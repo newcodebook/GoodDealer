@@ -12,3 +12,4 @@ export * from "./sellerhub-bin-price";
 export * from "./atom-standard-delist";
 
 export * from "./sellerhub-create";
+export * from "./sellerhub-dns-verification";

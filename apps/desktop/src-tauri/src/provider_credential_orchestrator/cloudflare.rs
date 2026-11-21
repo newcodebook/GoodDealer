@@ -119,7 +119,7 @@ pub(crate) async fn activate(
         result = provider.observe_candidate_guarded(&candidate, &mut provider_guard) => result,
     }
     .map_err(provider_error)?;
-    let checked = checked_observation(&candidate.zone_binding_digest(), observation);
+    let checked = checked_observation(&host, &candidate.zone_binding_digest(), observation)?;
 
     let prepared_host = Arc::clone(&host);
     let prepare_power = power.clone();
@@ -278,7 +278,7 @@ pub(crate) async fn observe(
         })
         .await
         .map_err(provider_error)?;
-    let checked = checked_observation(prepared.zone_digest(), observation);
+    let checked = checked_observation(&host, prepared.zone_digest(), observation)?;
     tauri::async_runtime::spawn_blocking(move || {
         host.commit_checked_cloudflare_observation(prepared, &checked)
     })
@@ -602,7 +602,9 @@ struct ForwardedRevocationInspection(InspectingCloudflareRevocation);
 
 impl CloudflarePrewriteInspection for ForwardedRevocationInspection {}
 
-struct ForwardedObservationPlan<'a>(&'a gooddealer_local_storage::PreparedCloudflareObservation);
+pub(super) struct ForwardedObservationPlan<'a>(
+    pub(super) &'a gooddealer_local_storage::PreparedCloudflareObservation,
+);
 
 impl CloudflareCredentialObservationPlan for ForwardedObservationPlan<'_> {
     fn connection_incarnation(&self) -> &str {
@@ -727,9 +729,14 @@ impl CloudflareCredentialRecoveryPlan for ForwardedRecoveryPlan<'_> {
 }
 
 fn checked_observation(
+    host: &DesktopLocalHost,
     zone_binding_digest: &str,
-    observation: CloudflareProviderObservation,
-) -> DesktopCloudflareCheckedObservation {
+    mut observation: CloudflareProviderObservation,
+) -> Result<DesktopCloudflareCheckedObservation, ProviderCredentialError> {
+    let digests = host
+        .cloudflare_dns_verification_digests(&observation.zone.name)
+        .map_err(host_error)?;
+    observation.exclude_verification_txt(&digests);
     let provider_version_token = observation
         .records
         .iter()
@@ -738,7 +745,7 @@ fn checked_observation(
         .unwrap_or(observation.zone.id.as_str())
         .to_owned();
     let authoritative_nameservers = observation.zone.authoritative_nameservers;
-    DesktopCloudflareCheckedObservation {
+    Ok(DesktopCloudflareCheckedObservation {
         entity_id: observation.zone.name.clone(),
         zone_binding_digest: zone_binding_digest.to_owned(),
         zone_name_ascii: observation.zone.name,
@@ -772,7 +779,7 @@ fn checked_observation(
             )
             .collect(),
         provider_version_token,
-    }
+    })
 }
 
 const fn map_kind(kind: DesktopCloudflareEnvelopeKind) -> CloudflareCredentialPublicKind {

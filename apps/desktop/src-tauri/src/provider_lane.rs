@@ -18,12 +18,13 @@ const OBSERVATION_MINIMUM_SPACING: Duration = Duration::from_secs(15);
 const OBSERVATION_LIMIT: usize = 4;
 
 // Each durable market capability gets a turn in the same slot.
-const DURABLE_MARKET_STEPS: [ProviderOperation; 5] = [
+const DURABLE_MARKET_STEPS: [ProviderOperation; 6] = [
     ProviderOperation::AfternicDelistStep,
     ProviderOperation::AfternicListingWriteStep,
     ProviderOperation::AtomStandardDelistStep,
     ProviderOperation::SellerHubBinStep,
     ProviderOperation::SellerHubCreateStep,
+    ProviderOperation::SellerHubDnsStep,
 ];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -34,6 +35,8 @@ pub(crate) enum ProviderOperation {
     AtomStandardDelistStep,
     SellerHubBinStep,
     SellerHubCreateStep,
+    SellerHubDnsStep,
+    SellerHubDnsPreview(crate::command_handlers::sellerhub_dns::DnsPreviewOperation),
     AfternicConnect {
         display_label: String,
     },
@@ -142,6 +145,7 @@ impl ProviderOperation {
                 | Self::AtomStandardDelistStep
                 | Self::SellerHubBinStep
                 | Self::SellerHubCreateStep
+                | Self::SellerHubDnsStep
         )
     }
 
@@ -150,6 +154,8 @@ impl ProviderOperation {
             Self::AfternicDelistStep => "afternic:delist",
             Self::AfternicListingWriteStep => "afternic:listing-write",
             Self::SellerHubCreateStep => "spaceship:sellerhub-create-listing",
+            Self::SellerHubDnsPreview(_) => "spaceship:sellerhub-dns-preview",
+            Self::SellerHubDnsStep => "spaceship:sellerhub-dns-verification",
             Self::SellerHubBinStep => "spaceship:sellerhub-bin-price",
             Self::AtomStandardDelistStep => "atom:standard-delist",
             Self::AfternicConnect { .. } => "afternic:new-connection",
@@ -247,6 +253,11 @@ impl ProviderRecoveryOutcome {
             ProviderOperation::SpaceshipConnect
             | ProviderOperation::SpaceshipRefresh { .. }
             | ProviderOperation::SpaceshipRevoke { .. } => self.spaceship,
+            ProviderOperation::SellerHubDnsStep | ProviderOperation::SellerHubDnsPreview(_) => {
+                (self.sellerhub == ProviderRecovery::Complete
+                    && self.cloudflare == ProviderRecovery::Complete)
+                    .into()
+            }
             ProviderOperation::SellerHubBinStep
             | ProviderOperation::SellerHubCreateStep
             | ProviderOperation::SellerHubConnect
@@ -412,6 +423,8 @@ impl ProviderAdmissionState {
             | ProviderOperation::AtomStandardDelistStep
             | ProviderOperation::SellerHubBinStep
             | ProviderOperation::SellerHubCreateStep
+            | ProviderOperation::SellerHubDnsStep
+            | ProviderOperation::SellerHubDnsPreview(_)
             | ProviderOperation::Revoke { .. }
             | ProviderOperation::Purge { .. }
             | ProviderOperation::SpaceshipRevoke { .. }
@@ -1072,7 +1085,7 @@ mod tests {
                     tokio::task::yield_now().await;
                     let mut items = record.lock().unwrap();
                     items.push(operation);
-                    if items.len() < 11 {
+                    if items.len() < 13 {
                         wake.wake_durable_operations();
                     } else {
                         wake.cancel();
@@ -1096,11 +1109,13 @@ mod tests {
                 ProviderOperation::AtomStandardDelistStep,
                 ProviderOperation::SellerHubBinStep,
                 ProviderOperation::SellerHubCreateStep,
+                ProviderOperation::SellerHubDnsStep,
                 ProviderOperation::AfternicDelistStep,
                 ProviderOperation::AfternicListingWriteStep,
                 ProviderOperation::AtomStandardDelistStep,
                 ProviderOperation::SellerHubBinStep,
                 ProviderOperation::SellerHubCreateStep,
+                ProviderOperation::SellerHubDnsStep,
             ]
         );
     }

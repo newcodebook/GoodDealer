@@ -109,6 +109,7 @@ pub use cloudflare_provider::{
     CloudflareRegistrarCredential, CloudflareRegistrarCredentialError,
     CloudflareRegistrarCredentialGuard, CloudflareRegistrarCredentialPlan, CloudflareRegistration,
     CloudflareRegistrationInventory, CloudflareRegistrationStanding,
+    CloudflareVerificationDelegation, CloudflareVerificationTxt, CloudflareVerificationTxtPresence,
     load_cloudflare_registrar_credential, publish_cloudflare_registrar_credential,
     purge_cloudflare_registrar_credential,
 };

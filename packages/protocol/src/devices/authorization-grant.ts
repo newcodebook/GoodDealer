@@ -23,6 +23,7 @@ export const DESKTOP_COMMERCIAL_CAPABILITIES = [
   "atom:marketplace:observe",
   "atom:marketplace:write",
   "cloudflare:dns:observe",
+  "cloudflare:dns:write",
   "cloudflare:registrar:observe",
   "godaddy:registrar:observe",
   "sedo:marketplace:observe",
@@ -42,6 +43,9 @@ export const desktopCommercialCapabilitiesSchema = z.array(desktopCommercialCapa
     }
     if (capabilities.includes("atom:marketplace:write") && !capabilities.includes("atom:marketplace:observe")) {
       context.addIssue({ code: "custom", message: "Atom writes require observation for reconciliation" });
+    }
+    if (capabilities.includes("cloudflare:dns:write") && !capabilities.includes("cloudflare:dns:observe")) {
+      context.addIssue({ code: "custom", message: "Cloudflare DNS writes require observation for reconciliation" });
     }
     if (capabilities.includes("spaceship:marketplace:write") && !capabilities.includes("spaceship:marketplace:observe")) {
       context.addIssue({ code: "custom", message: "SellerHub writes require observation for reconciliation" });

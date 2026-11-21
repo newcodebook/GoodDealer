@@ -15,6 +15,8 @@ use std::collections::{BTreeMap, BTreeSet};
 #[path = "spaceship_sellerhub_create_results.rs"]
 mod results;
 pub use results::SellerHubCreateReadback;
+#[path = "spaceship_sellerhub_dns_verification.rs"]
+pub(crate) mod dns_verification;
 
 pub(super) const KIND: &str = "sellerhub_create_listing";
 const MAX_PRICE_CENTS: u64 = 9_007_199_254_740_991;

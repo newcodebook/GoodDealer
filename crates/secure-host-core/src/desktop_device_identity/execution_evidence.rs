@@ -24,6 +24,12 @@ const SELLERHUB_CREATE_APPROVAL_ENVELOPE: &str =
     "GOODDEALER-SELLERHUB-CREATE-LISTING-ITEM-APPROVAL-ENVELOPE-V1";
 const SELLERHUB_CREATE_DISPATCH_KEY: &str =
     "GOODDEALER-SELLERHUB-CREATE-LISTING-LOCAL-DISPATCH-KEY-V1";
+const SELLERHUB_DNS_APPROVAL: &str = "GOODDEALER-SELLERHUB-DNS-VERIFICATION-ITEM-APPROVAL-V1";
+const SELLERHUB_DNS_APPROVAL_TYPE: &str = "gd.sellerhub-dns-verification-item-approval.v1";
+const SELLERHUB_DNS_APPROVAL_ENVELOPE: &str =
+    "GOODDEALER-SELLERHUB-DNS-VERIFICATION-ITEM-APPROVAL-ENVELOPE-V1";
+const SELLERHUB_DNS_DISPATCH_KEY: &str =
+    "GOODDEALER-SELLERHUB-DNS-VERIFICATION-LOCAL-DISPATCH-KEY-V1";
 const ATOM_STANDARD_DELIST_APPROVAL: &str = "GOODDEALER-ATOM-STANDARD-DELIST-ITEM-APPROVAL-V1";
 const ATOM_STANDARD_DELIST_APPROVAL_TYPE: &str = "gd.atom-standard-delist-item-approval.v1";
 const ATOM_STANDARD_DELIST_APPROVAL_ENVELOPE: &str =
@@ -101,6 +107,22 @@ impl DesktopDeviceIdentity {
         let object = decode(transcript, SELLERHUB_CREATE_APPROVAL)
             .ok_or(DesktopDeviceIdentityError::SigningRejected)?;
         if !sellerhub_create_listing_approval(&object) || !self.owns(&object) {
+            return Err(DesktopDeviceIdentityError::SigningRejected);
+        }
+        self.sign_validated(transcript)
+    }
+
+    /// Signs the exact TXT publication approval for a `SellerHub` verification.
+    ///
+    /// # Errors
+    /// Rejects a different purpose, invalid claims, or a different device or key.
+    pub fn sign_sellerhub_dns_verification_approval_transcript(
+        &self,
+        transcript: &[u8],
+    ) -> Result<[u8; 64], DesktopDeviceIdentityError> {
+        let object = decode(transcript, SELLERHUB_DNS_APPROVAL)
+            .ok_or(DesktopDeviceIdentityError::SigningRejected)?;
+        if !sellerhub_dns_approval(&object) || !self.owns(&object) {
             return Err(DesktopDeviceIdentityError::SigningRejected);
         }
         self.sign_validated(transcript)
@@ -391,6 +413,8 @@ fn approval_domain(object: &Object) -> &'static str {
         SELLERHUB_BIN_APPROVAL
     } else if literal(object, "typ", SELLERHUB_CREATE_APPROVAL_TYPE) {
         SELLERHUB_CREATE_APPROVAL
+    } else if literal(object, "typ", SELLERHUB_DNS_APPROVAL_TYPE) {
+        SELLERHUB_DNS_APPROVAL
     } else if literal(object, "typ", ATOM_STANDARD_DELIST_APPROVAL_TYPE) {
         ATOM_STANDARD_DELIST_APPROVAL
     } else if literal(object, "typ", "gd.afternic-listing-plan-item-approval.v2") {
@@ -412,6 +436,8 @@ fn envelope_domain(object: &Object) -> &'static str {
         SELLERHUB_BIN_APPROVAL_ENVELOPE
     } else if literal(object, "typ", SELLERHUB_CREATE_APPROVAL_TYPE) {
         SELLERHUB_CREATE_APPROVAL_ENVELOPE
+    } else if literal(object, "typ", SELLERHUB_DNS_APPROVAL_TYPE) {
+        SELLERHUB_DNS_APPROVAL_ENVELOPE
     } else if literal(object, "typ", ATOM_STANDARD_DELIST_APPROVAL_TYPE) {
         ATOM_STANDARD_DELIST_APPROVAL_ENVELOPE
     } else if literal(object, "typ", "gd.afternic-listing-plan-item-approval.v2") {
@@ -454,6 +480,14 @@ fn sellerhub_create_listing_approval(object: &Object) -> bool {
         && literal(object, "typ", SELLERHUB_CREATE_APPROVAL_TYPE)
         && literal(object, "action", "create_listing")
         && literal(object, "capability", "spaceship:marketplace:write")
+}
+
+fn sellerhub_dns_approval(object: &Object) -> bool {
+    approval_claims(object)
+        && literal(object, "typ", SELLERHUB_DNS_APPROVAL_TYPE)
+        && literal(object, "action", "publish_verification_txt")
+        && literal(object, "capability", "cloudflare:dns:write")
+        && number(object, "targetCount").is_some_and(|count| (1..=10).contains(&count))
 }
 
 fn atom_standard_delist_approval(object: &Object) -> bool {
@@ -647,6 +681,7 @@ fn sellerhub_bin_price_audit(object: &Object, event: &Object) -> bool {
 enum ReconciliationPurpose {
     SellerHubPrice,
     SellerHubCreation,
+    SellerHubDns,
     AtomRemoval,
 }
 
@@ -655,7 +690,7 @@ fn reconciliation_outcome_is_valid(object: &Object, purpose: ReconciliationPurpo
     let reason = text(object, "reason");
     let null_reason = object.get("reason") == Some(&Value::Null);
     match purpose {
-        ReconciliationPurpose::SellerHubPrice => {
+        ReconciliationPurpose::SellerHubPrice | ReconciliationPurpose::SellerHubDns => {
             (outcome == Some("matched") && null_reason)
                 || outcome.zip(reason) == Some(("different", "postcondition_pending"))
                 || outcome.zip(reason) == Some(("read_failed", "read_failed"))
@@ -707,10 +742,16 @@ fn single_attempt_audit(
                 object,
                 "schemaVersion provider action stage approvedOperationId operationId operationItemId attemptId planHash requestDigest approvalEnvelopeDigest reason",
             ) && claim_payload_fields(object)
-                && matches!(
-                    text(object, "reason"),
-                    Some("precondition_changed" | "connection_changed" | "provider_state_blocked")
-                )
+                && match text(object, "reason") {
+                    Some("precondition_changed" | "connection_changed") => true,
+                    Some("delegation_mismatch" | "already_present") => {
+                        matches!(purpose, ReconciliationPurpose::SellerHubDns)
+                    }
+                    Some("provider_state_blocked") => {
+                        !matches!(purpose, ReconciliationPurpose::SellerHubDns)
+                    }
+                    _ => false,
+                }
                 && runtime
         }
         Some("reconciled") => {
@@ -749,6 +790,28 @@ fn sellerhub_create_listing_audit(object: &Object, event: &Object) -> bool {
         event,
         "sellerhub_create_listing_attempt",
         ReconciliationPurpose::SellerHubCreation,
+    )
+}
+
+fn sellerhub_dns_payload(object: &Object) -> bool {
+    number(object, "schemaVersion") == Some(1)
+        && literal(object, "provider", "cloudflare")
+        && literal(object, "action", "publish_verification_txt")
+}
+
+fn sellerhub_dns_audit(object: &Object, event: &Object) -> bool {
+    if !sellerhub_dns_payload(object) {
+        return false;
+    }
+    if literal(object, "stage", "approved") {
+        return number(object, "targetCount").is_some_and(|count| (1..=10).contains(&count))
+            && single_attempt_approval_audit(object, event, "sellerhub_dns_verification_approval");
+    }
+    single_attempt_audit(
+        object,
+        event,
+        "sellerhub_dns_verification_attempt",
+        ReconciliationPurpose::SellerHubDns,
     )
 }
 
@@ -795,6 +858,15 @@ fn sellerhub_bin_price_fact(payload: &Object, event: &Object) -> bool {
 fn sellerhub_create_listing_fact(payload: &Object, event: &Object) -> bool {
     sellerhub_create_listing_payload(payload)
         && single_attempt_fact(payload, event, "sellerhub_create_listing_dispatch_claimed")
+}
+
+fn sellerhub_dns_fact(payload: &Object, event: &Object) -> bool {
+    sellerhub_dns_payload(payload)
+        && single_attempt_fact(
+            payload,
+            event,
+            "sellerhub_dns_verification_dispatch_claimed",
+        )
 }
 
 fn atom_standard_delist_fact(payload: &Object, event: &Object) -> bool {
@@ -1020,6 +1092,7 @@ fn audit(object: &Object) -> bool {
                     || plan_audit_payload(p, object)
                     || sellerhub_bin_price_audit(p, object)
                     || sellerhub_create_listing_audit(p, object)
+                    || sellerhub_dns_audit(p, object)
                     || atom_standard_delist_audit(p, object)
             })
     {
@@ -1090,6 +1163,10 @@ fn fact_payload(payload: &Object, object: &Object) -> bool {
         || !all(payload, "requestDigest approvalEnvelopeDigest", digest))
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "verifies the claim and its separately signed approval as one boundary"
+)]
 fn fact(object: &Object, key: &[u8; 32]) -> bool {
     if !keys(
         object,
@@ -1120,6 +1197,7 @@ fn fact(object: &Object, key: &[u8; 32]) -> bool {
         && !plan_fact_payload(payload, object)
         && !sellerhub_bin_price_fact(payload, object)
         && !sellerhub_create_listing_fact(payload, object)
+        && !sellerhub_dns_fact(payload, object)
         && !atom_standard_delist_fact(payload, object)
     {
         return false;
@@ -1172,6 +1250,8 @@ fn fact(object: &Object, key: &[u8; 32]) -> bool {
         SELLERHUB_BIN_DISPATCH_KEY
     } else if sellerhub_create_listing_payload(payload) {
         SELLERHUB_CREATE_DISPATCH_KEY
+    } else if sellerhub_dns_payload(payload) {
+        SELLERHUB_DNS_DISPATCH_KEY
     } else if atom_standard_delist_payload(payload) {
         ATOM_STANDARD_DELIST_DISPATCH_KEY
     } else {
@@ -1208,6 +1288,7 @@ fn verified_approval(evidence: &Object, key: &[u8; 32]) -> Option<(Object, [u8; 
     if !(approval(&approved)
         || sellerhub_bin_price_approval(&approved)
         || sellerhub_create_listing_approval(&approved)
+        || sellerhub_dns_approval(&approved)
         || atom_standard_delist_approval(&approved)
         || plan_item_approval(&approved, false)
         || plan_item_approval(&approved, true))
@@ -1331,6 +1412,78 @@ mod tests {
         assert!(
             device
                 .sign_device_audit_event_transcript(&transcript(AUDIT, &audit))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn sellerhub_dns_native_signing_matches_shared_vectors_and_refuses_other_purposes() {
+        let device = identity();
+        let vector: Value = serde_json::from_str(include_str!(
+            "../../../../packages/protocol/test-vectors/sellerhub-dns-verification/dispatch.json"
+        ))
+        .unwrap();
+        for name in [
+            "approveAudit",
+            "claimAudit",
+            "preflightAudit",
+            "reconciledAudit",
+        ] {
+            let mut event = vector[name].as_object().unwrap().clone();
+            let signature = event.remove("deviceSignature").unwrap();
+            assert_eq!(
+                URL_SAFE_NO_PAD.encode(
+                    device
+                        .sign_device_audit_event_transcript(&transcript(AUDIT, &event))
+                        .unwrap()
+                ),
+                signature
+            );
+            event.get_mut("payloadRedacted").unwrap()["provider"] = json!("spaceship");
+            rehash(&mut event);
+            assert!(
+                device
+                    .sign_device_audit_event_transcript(&transcript(AUDIT, &event))
+                    .is_err()
+            );
+        }
+        let mut fact = vector["fact"].as_object().unwrap().clone();
+        let signature = fact.remove("deviceSignature").unwrap();
+        assert_eq!(
+            URL_SAFE_NO_PAD.encode(
+                device
+                    .sign_execution_fact_transcript(&transcript(FACT, &fact))
+                    .unwrap()
+            ),
+            signature
+        );
+        let approval: Value = serde_json::from_str(include_str!(
+            "../../../../packages/protocol/test-vectors/sellerhub-dns-verification/approval.json"
+        ))
+        .unwrap();
+        let mut item = approval["approval"].as_object().unwrap().clone();
+        let signature = item.remove("deviceSignature").unwrap();
+        let signed = transcript(SELLERHUB_DNS_APPROVAL, &item);
+        assert_eq!(
+            URL_SAFE_NO_PAD.encode(
+                device
+                    .sign_sellerhub_dns_verification_approval_transcript(&signed)
+                    .unwrap()
+            ),
+            signature
+        );
+        assert!(
+            device
+                .sign_sellerhub_create_listing_approval_transcript(&signed)
+                .is_err()
+        );
+        item.insert("capability".into(), json!("cloudflare:dns:observe"));
+        assert!(
+            device
+                .sign_sellerhub_dns_verification_approval_transcript(&transcript(
+                    SELLERHUB_DNS_APPROVAL,
+                    &item
+                ))
                 .is_err()
         );
     }

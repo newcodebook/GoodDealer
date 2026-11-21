@@ -1,14 +1,16 @@
-import { sellerHubCreateRequestSchema, type SellerHubCreatePort, type SellerHubCreateStatus, type SellerHubPort } from "@gooddealer/client-core";
+import { sellerHubCreateRequestSchema, type SellerHubCreatePort, type SellerHubCreateStatus, type SellerHubDnsPort, type SellerHubPort } from "@gooddealer/client-core";
 import { getPresentationCopy, type Locale } from "@gooddealer/i18n";
 import { Button, Panel } from "@gooddealer/ui";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { SellerHubDnsPanel } from "./sellerhub-dns-panel";
 import { formatCents, parseRows } from "./sellerhub-price-input";
 import "./marketplace-batch.css";
 
-export function SellerHubCreatePanel({ locale, port, connectionsPort, readOnly, onChanged }: {
+export function SellerHubCreatePanel({ locale, port, dnsPort, connectionsPort, readOnly, onChanged }: {
   readonly locale: Locale;
   readonly port: SellerHubCreatePort;
   readonly connectionsPort: SellerHubPort;
+  readonly dnsPort?: SellerHubDnsPort | undefined;
   readonly readOnly: boolean;
   readonly onChanged: () => void;
 }) {
@@ -192,6 +194,10 @@ export function SellerHubCreatePanel({ locale, port, connectionsPort, readOnly, 
           <th scope="row">{item.domain}</th><td>{formatCents(locale,item.priceCents)}</td><td>{itemText[plan.items[index]!.state]}</td>
         </tr>)}</tbody>
       </table></div>
+      {dnsPort && (plan.phase === "executing" || plan.phase === "completed") && <SellerHubDnsPanel
+        key={plan.preview.planId} locale={locale} port={dnsPort} parentPlanId={plan.preview.planId}
+        domains={plan.items.filter(item => item.state === "ownership_pending" || item.state === "published"
+          || item.state === "unconfirmed").map(item => item.domain)} readOnly={readOnly} />}
       {mayApprove && <Button type="button" disabled={busy} onClick={() => {
         void run(async ticket => {
           await port.approve({ schemaVersion: 1, planId: plan.preview.planId, planHash: plan.preview.planHash });

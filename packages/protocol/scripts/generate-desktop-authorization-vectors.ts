@@ -34,6 +34,9 @@ const capabilityCase = (name: string, capabilities: unknown) => ({
 const cases = [
   capabilityCase("local-only", []),
   capabilityCase("cloudflare-only", ["cloudflare:dns:observe"]),
+  capabilityCase("cloudflare-dns-observe-and-write", ["cloudflare:dns:observe", "cloudflare:dns:write"]),
+  capabilityCase("cloudflare-dns-write-without-observe", ["cloudflare:dns:write"]),
+  capabilityCase("cloudflare-dns-write-with-registrar-only", ["cloudflare:dns:write", "cloudflare:registrar:observe"]),
   capabilityCase("afternic-observe", ["afternic:marketplace:observe"]),
   capabilityCase("afternic-observe-and-write", ["afternic:marketplace:observe", "afternic:marketplace:write"]),
   capabilityCase("both-observe", ["afternic:marketplace:observe", "cloudflare:dns:observe"]),

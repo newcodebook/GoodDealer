@@ -16,6 +16,7 @@ use serde_json::json;
 pub(in crate::active_workspace::business) enum ApprovalPurpose {
     SellerHubBinPrice,
     SellerHubCreateListing,
+    SellerHubDnsVerification,
     AtomStandardDelist,
 }
 
@@ -67,6 +68,21 @@ impl ApprovalPurpose {
                 envelope_domain: "GOODDEALER-SELLERHUB-CREATE-LISTING-ITEM-APPROVAL-ENVELOPE-V1",
                 target_set_domain: "GOODDEALER-SELLERHUB-CREATE-LISTING-TARGET-SET-V1",
                 signing_purpose: EvidenceSignaturePurpose::SellerHubCreateListingApproval,
+            },
+            Self::SellerHubDnsVerification => ApprovalScope {
+                provider: "cloudflare",
+                capability: "cloudflare:dns:write",
+                action: "publish_verification_txt",
+                audit_target: "sellerhub_dns_verification_approval",
+                plan_kind: "sellerhub_dns_verification",
+                attempt_target: "sellerhub_dns_verification_attempt",
+                claim_event: "sellerhub_dns_verification_dispatch_claimed",
+                dispatch_key_domain: "GOODDEALER-SELLERHUB-DNS-VERIFICATION-LOCAL-DISPATCH-KEY-V1",
+                approval_type: "gd.sellerhub-dns-verification-item-approval.v1",
+                signature_domain: "GOODDEALER-SELLERHUB-DNS-VERIFICATION-ITEM-APPROVAL-V1",
+                envelope_domain: "GOODDEALER-SELLERHUB-DNS-VERIFICATION-ITEM-APPROVAL-ENVELOPE-V1",
+                target_set_domain: "GOODDEALER-SELLERHUB-DNS-VERIFICATION-TARGET-SET-V1",
+                signing_purpose: EvidenceSignaturePurpose::SellerHubDnsVerificationApproval,
             },
             Self::AtomStandardDelist => ApprovalScope {
                 provider: "atom",
@@ -466,7 +482,9 @@ pub(in crate::active_workspace::business) fn record_reconciliation(
     }
     let (outcome, reason) = match outcome {
         ReconciliationOutcome::Matched => match purpose {
-            ApprovalPurpose::SellerHubBinPrice => ("matched", None),
+            ApprovalPurpose::SellerHubBinPrice | ApprovalPurpose::SellerHubDnsVerification => {
+                ("matched", None)
+            }
             ApprovalPurpose::SellerHubCreateListing => ("published", None),
             ApprovalPurpose::AtomStandardDelist => return Err(rejected()),
         },
@@ -520,6 +538,11 @@ pub(in crate::active_workspace::business) fn has_unattested_attempt(
                 conn,
                 workspace,
             )?
+            || has_unattested_attempt_for(
+                ApprovalPurpose::SellerHubDnsVerification,
+                conn,
+                workspace,
+            )?
             || has_unattested_attempt_for(ApprovalPurpose::AtomStandardDelist, conn, workspace)?,
     )
 }
@@ -538,6 +561,7 @@ fn has_unattested_attempt_for(
              WHERE j.workspace_id=a.workspace_id AND j.operation_id=a.operation_id AND j.item_id=a.item_id
               AND j.attempt_number=a.attempt_number AND batch.action=?5)
            OR (a.status!='queued'
+            AND NOT (?5='publish_verification_txt' AND a.status='cancelled' AND a.error_code='approval_superseded')
             AND NOT EXISTS(SELECT 1 FROM device_execution_fact_outbox f
               WHERE f.workspace_id=a.workspace_id AND f.operation_id=a.operation_id AND f.item_id=a.item_id
                AND f.attempt_number=a.attempt_number AND json_extract(f.envelope_json,'$.eventType')=?2)
@@ -545,7 +569,10 @@ fn has_unattested_attempt_for(
               ON d.workspace_id=r.workspace_id AND d.audit_event_id=json_extract(r.result_json,'$.auditEventId')
                AND d.event_hash=r.evidence_digest
               WHERE r.workspace_id=a.workspace_id AND r.operation_id=a.operation_id AND r.item_id=a.item_id
-               AND r.attempt_number=a.attempt_number AND r.outcome='failed_final' AND a.status='failed_final'
+               AND r.attempt_number=a.attempt_number
+               AND ((r.outcome='failed_final' AND a.status='failed_final')
+                 OR (?5='publish_verification_txt' AND r.outcome='succeeded' AND a.status='succeeded'
+                     AND json_extract(d.envelope_json,'$.payloadRedacted.reason')='already_present'))
                AND json_extract(d.envelope_json,'$.targetType')=?3
                AND json_extract(d.envelope_json,'$.payloadRedacted.stage')='preflight_refused'
                AND json_extract(d.envelope_json,'$.payloadRedacted.action')=?5

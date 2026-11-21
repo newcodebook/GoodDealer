@@ -180,6 +180,10 @@ fn setup_native_app(
     Ok(())
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "the application registers the reviewed IPC surface in one composition root"
+)]
 fn main() {
     let power_monitor = gooddealer_secure_host_core::NativePowerMonitor::start();
     let power_gate = power_monitor.gate();
@@ -253,8 +257,11 @@ fn main() {
             command_handlers::sellerhub_bin_price::sellerhub_bin_price_preview,
             command_handlers::sellerhub_bin_price::sellerhub_bin_price_status,
             command_handlers::sellerhub_create::sellerhub_create_approve,
+            command_handlers::sellerhub_dns::sellerhub_dns_approve,
             command_handlers::sellerhub_create::sellerhub_create_preview,
+            command_handlers::sellerhub_dns::sellerhub_dns_preview,
             command_handlers::sellerhub_create::sellerhub_create_status,
+            command_handlers::sellerhub_dns::sellerhub_dns_status,
             command_handlers::atom_standard_delist::atom_standard_delist_approve,
             command_handlers::atom_standard_delist::atom_standard_delist_preview,
             command_handlers::atom_standard_delist::atom_standard_delist_status,

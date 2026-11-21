@@ -118,6 +118,7 @@ describe("Desktop authorization Grant issuer", () => {
     [["feature:portfolio", "feature:provider-read"], []],
     [["cloudflare:dns:observe", "feature:portfolio"], ["cloudflare:dns:observe"]],
     [["cloudflare:registrar:observe", "feature:portfolio"], ["cloudflare:registrar:observe"]],
+    [["cloudflare:dns:*", "cloudflare:dns:observe", "cloudflare:dns:write"], ["cloudflare:dns:observe", "cloudflare:dns:write"]],
     [["aliyun:registrar:observe", "feature:portfolio"], ["aliyun:registrar:observe"]],
     [["atom:marketplace:observe", "feature:portfolio"], ["atom:marketplace:observe"]],
     [["feature:portfolio", "godaddy:registrar:observe"], ["godaddy:registrar:observe"]],

@@ -1867,6 +1867,7 @@ pub(crate) fn valid_provider_capabilities(values: &[String]) -> bool {
         crate::active_workspace::capability_qualification::ATOM_MARKETPLACE_OBSERVE,
         crate::active_workspace::capability_qualification::ATOM_MARKETPLACE_WRITE,
         "cloudflare:dns:observe",
+        "cloudflare:dns:write",
         "cloudflare:registrar:observe",
         "godaddy:registrar:observe",
         crate::active_workspace::capability_qualification::SEDO_MARKETPLACE_OBSERVE,
@@ -1881,6 +1882,7 @@ pub(crate) fn valid_provider_capabilities(values: &[String]) -> bool {
         && values.windows(2).all(|pair| pair[0] < pair[1])
         && [
             ("afternic:marketplace:write", "afternic:marketplace:observe"),
+            ("cloudflare:dns:write", "cloudflare:dns:observe"),
             (
                 crate::active_workspace::capability_qualification::ATOM_MARKETPLACE_WRITE,
                 crate::active_workspace::capability_qualification::ATOM_MARKETPLACE_OBSERVE,

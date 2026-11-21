@@ -433,6 +433,20 @@ impl NativeCloudCoordinator {
                                     wake.wake_durable_operations();
                                 }
                                 projection.wake();
+                            } else if let ProviderOperation::SellerHubDnsPreview(preview) = &operation {
+                                let run = Arc::new(crate::provider_credential_orchestrator::spaceship::Run::new(
+                                    host, cancel, power, false,
+                                ));
+                                preview.finish(run.sellerhub_dns_preview(preview.request().clone()).await.map_err(|_| "SELLERHUB_DNS_REJECTED"));
+                                projection.wake();
+                            } else if matches!(operation, ProviderOperation::SellerHubDnsStep) {
+                                let run = Arc::new(crate::provider_credential_orchestrator::spaceship::Run::new(
+                                    host, cancel, power, true,
+                                ));
+                                if run.sellerhub_dns_step().await.unwrap_or(false) {
+                                    wake.wake_durable_operations();
+                                }
+                                projection.wake();
                             } else if matches!(operation, ProviderOperation::SellerHubCreateStep) {
                                 let run = Arc::new(crate::provider_credential_orchestrator::spaceship::Run::new(
                                     host, cancel, power, true,
@@ -537,6 +551,10 @@ impl NativeCloudCoordinator {
             && power.ready
             && !power.paused
             && self.provider.sellerhub_status() == ProviderStatus::Ready
+    }
+
+    pub(crate) fn sellerhub_dns_lane_available(&self) -> bool {
+        self.sellerhub_write_lane_available() && self.provider.status() == ProviderStatus::Ready
     }
 
     pub(crate) fn wake_sellerhub_operations(&self) {
@@ -918,7 +936,9 @@ async fn run_provider_operation(
         | ProviderOperation::AfternicListingWriteStep
         | ProviderOperation::AtomStandardDelistStep
         | ProviderOperation::SellerHubBinStep
-        | ProviderOperation::SellerHubCreateStep => None,
+        | ProviderOperation::SellerHubCreateStep
+        | ProviderOperation::SellerHubDnsStep
+        | ProviderOperation::SellerHubDnsPreview(_) => None,
         ProviderOperation::AfternicConnect { display_label } => {
             let result = afternic::connect(host, display_label, cancel_fence, power).await;
             Some(ProviderOperationRecord::of(

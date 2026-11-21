@@ -621,3 +621,11 @@ Desktop 正常 Query 仍读取本地 SQLCipher。
 - SQLCipher 追加 `202611200014`，Cloud 追加 `202611200005` 与 `202611200006`。独立审查发现迁移目录断言遗漏，以及创建技术资格撤回时阻断既有只读对账。修订后独立复验通过，隔离 PostgreSQL 升级及 187 项通过。[独立审查](../reviews/2026-11-20-sellerhub-fixed-price-creation-review.md)
 - 官方 TXT 验证选项已在 Native 严格解析。下一步为批准 DNS 范围、确认权威 DNS 连接、只新增所需 TXT、精确读回并等待 SellerHub 确认。真实卖家认证创建、实机与发行待单独验收。
 - 最终根 `pnpm check` 通过，含 Desktop 441 项、Cloud 858 项、Tauri 198 项、SQLCipher 701 项和 Core 162 项。Linux 三个受影响 crate 的全目标严格 Clippy 通过。
+
+## 2026-11-20 SellerHub 待验证项的 Cloudflare TXT
+
+- 从「批量操作」为待验证挂牌保存同名 Zone、连接名称和完整 TXT 记录名，确认一次后逐项处理。已有记录零写入，缺失记录先持久认领再发送。重开只读取原 Zone 已保存的摘要。DNS 配置和 SellerHub 在售结果分别保存。
+- SQLCipher 追加 `202611200015`，Cloud 追加 `202611200007` 和 `202611200008`。隔离 PostgreSQL 18.4 从 81 条迁移升级至 83 条，既有校验和一致，完整授权与执行证据套件 199 项通过。独立审查复验只读对账、父挂牌确认时取消未发送记录、范围失效、签名用途和预览摘要过滤。[审查记录](../reviews/2026-11-20-sellerhub-dns-verification-review.md)
+- 隔离 PostgreSQL 18.6 从开发环境等长的 71 条前缀升级至 83 条并复跑目录，旧校验和与重复执行结果一致，全库 522 项通过。Linux 与 Windows GNU 三个相关 crate 的全目标严格 Clippy 通过。Linux 构建装配真实开发验签 registry，未在共享 Cloud 部署。
+- 最终根 `pnpm check` 通过，含结构 215 项、Protocol 620 项、Desktop 442 项、Cloud 859 项、SQLCipher 705 项、Tauri 198 项和 Native Core 168 项。Linux 构件通过隔离 WebKitGTK 窗口启动检查。
+- 真实验收需获准的 SellerHub 卖家、正式绑定且认证为 active 的 Cloudflare Zone、可达的公共 DNS 查询和当前签名授权。当前 Linux 公共 DoH 端点的直接匿名请求未连通。初次上架同批预览 DNS 范围、下架、双系统实机和发行资格继续推进。

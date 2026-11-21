@@ -1,3 +1,7 @@
+import {
+  encodeSellerHubDnsVerificationItemApprovalEnvelope, encodeSellerHubDnsVerificationItemApprovalSignatureTranscript,
+  encodeSellerHubDnsVerificationLocalDispatchKeyDigestInput,
+} from "@gooddealer/protocol/execution-events";
 import { encodeAfternicListingPlanItemApprovalSignatureTranscript, encodeAfternicListingPlanItemApprovalEnvelope, encodeAfternicListingPlanItemApprovalJson,
   encodeAfternicOwnershipReviewItemApprovalSignatureTranscript, encodeAfternicOwnershipReviewItemApprovalEnvelope, encodeAfternicOwnershipReviewItemApprovalJson } from "@gooddealer/protocol/execution-events";
 import { leaseIssuedOfflineHighWaterMigration } from "../../src/modules/devices/migrations/202611190026-lease-issued-offline-high-water";
@@ -502,22 +506,22 @@ describe("PostgreSQL execution context historical evidence", () => {
     expect(await contextService().issue(request(78),active)).toBeNull();
     expect((await ownerPool.query("SELECT count(*)::int AS count FROM device_execution_contexts")).rows).toEqual([{count:1}]);
   });
-  async function executionFixture(nonce=50, action:"remove"|"create"|"update"|"plan-create"|"plan-update"|"ownership"|"ownership-linked-create"|"ownership-linked-update"|"sellerhub"|"sellerhub-create"|"atom"="remove", deviceId:"device-a"|"device-b"="device-a"){
+  async function executionFixture(nonce=50, action:"remove"|"create"|"update"|"plan-create"|"plan-update"|"ownership"|"ownership-linked-create"|"ownership-linked-update"|"sellerhub"|"sellerhub-create"|"sellerhub-dns"|"atom"="remove", deviceId:"device-a"|"device-b"="device-a"){
     const deviceSigningKey=deviceId==="device-a"?deviceKeyPair:otherDeviceKeyPair;
-    const ownership=action.startsWith("ownership");const plan=action.startsWith("plan-");const creation=action==="sellerhub-create";const sellerHub=creation||action==="sellerhub";const atom=action==="atom";
-    const approvalTranscript=atom?encodeAtomStandardDelistItemApprovalSignatureTranscript:sellerHub?creation?encodeSellerHubCreateListingItemApprovalSignatureTranscript:encodeSellerHubBinPriceItemApprovalSignatureTranscript:ownership?encodeAfternicOwnershipReviewItemApprovalSignatureTranscript:plan?encodeAfternicListingPlanItemApprovalSignatureTranscript:action==="remove"?encodeAfternicDelistItemApprovalSignatureTranscript:encodeAfternicListingWriteItemApprovalSignatureTranscript;
-    const approvalEnvelope=atom?encodeAtomStandardDelistItemApprovalEnvelope:sellerHub?creation?encodeSellerHubCreateListingItemApprovalEnvelope:encodeSellerHubBinPriceItemApprovalEnvelope:ownership?encodeAfternicOwnershipReviewItemApprovalEnvelope:plan?encodeAfternicListingPlanItemApprovalEnvelope:action==="remove"?encodeAfternicDelistItemApprovalEnvelope:encodeAfternicListingWriteItemApprovalEnvelope;
-    const approvalJson=atom||sellerHub?(value:unknown)=>new TextEncoder().encode(JSON.stringify(value)):ownership?encodeAfternicOwnershipReviewItemApprovalJson:plan?encodeAfternicListingPlanItemApprovalJson:action==="remove"?encodeAfternicDelistItemApprovalJson:encodeAfternicListingWriteItemApprovalJson;
-    if(nonce===50&&deviceId==="device-a")await applyEntitlementState("active",atom?"evidence-atom":sellerHub?"evidence-sellerhub":"evidence-afternic",2,
-      atom?["atom:marketplace:observe","atom:marketplace:write"]:sellerHub?["spaceship:marketplace:observe","spaceship:marketplace:write"]:["afternic:marketplace:observe","afternic:marketplace:write"]);
+    const ownership=action.startsWith("ownership");const plan=action.startsWith("plan-");const dns=action==="sellerhub-dns";const creation=action==="sellerhub-create";const sellerHub=creation||action==="sellerhub";const atom=action==="atom";
+    const approvalTranscript=dns?encodeSellerHubDnsVerificationItemApprovalSignatureTranscript:atom?encodeAtomStandardDelistItemApprovalSignatureTranscript:sellerHub?creation?encodeSellerHubCreateListingItemApprovalSignatureTranscript:encodeSellerHubBinPriceItemApprovalSignatureTranscript:ownership?encodeAfternicOwnershipReviewItemApprovalSignatureTranscript:plan?encodeAfternicListingPlanItemApprovalSignatureTranscript:action==="remove"?encodeAfternicDelistItemApprovalSignatureTranscript:encodeAfternicListingWriteItemApprovalSignatureTranscript;
+    const approvalEnvelope=dns?encodeSellerHubDnsVerificationItemApprovalEnvelope:atom?encodeAtomStandardDelistItemApprovalEnvelope:sellerHub?creation?encodeSellerHubCreateListingItemApprovalEnvelope:encodeSellerHubBinPriceItemApprovalEnvelope:ownership?encodeAfternicOwnershipReviewItemApprovalEnvelope:plan?encodeAfternicListingPlanItemApprovalEnvelope:action==="remove"?encodeAfternicDelistItemApprovalEnvelope:encodeAfternicListingWriteItemApprovalEnvelope;
+    const approvalJson=dns||atom||sellerHub?(value:unknown)=>new TextEncoder().encode(JSON.stringify(value)):ownership?encodeAfternicOwnershipReviewItemApprovalJson:plan?encodeAfternicListingPlanItemApprovalJson:action==="remove"?encodeAfternicDelistItemApprovalJson:encodeAfternicListingWriteItemApprovalJson;
+    if(nonce===50&&deviceId==="device-a")await applyEntitlementState("active",dns?"evidence-dns":atom?"evidence-atom":sellerHub?"evidence-sellerhub":"evidence-afternic",2,
+      dns?["cloudflare:dns:observe","cloudflare:dns:write"]:atom?["atom:marketplace:observe","atom:marketplace:write"]:sellerHub?["spaceship:marketplace:observe","spaceship:marketplace:write"]:["afternic:marketplace:observe","afternic:marketplace:write"]);
     const principal=deviceId==="device-a"?await desktopGrantPrincipal():(await loginStandbyDevice()).principal;const response=await contextService().issue(request(nonce),principal);
     if(response===null)throw new Error("context refused");const c=response.context;
-    const marketFixture = atom ? "atom-standard-delist" : creation ? "sellerhub-create-listing" : "sellerhub-bin-price";
-    const v = atom || sellerHub ? {
+    const marketFixture = dns ? "sellerhub-dns-verification" : atom ? "atom-standard-delist" : creation ? "sellerhub-create-listing" : "sellerhub-bin-price";
+    const v = dns || atom || sellerHub ? {
       ...JSON.parse(readFileSync(new URL(`../../../../packages/protocol/test-vectors/${marketFixture}/dispatch.json`,import.meta.url),"utf8")),
       ...JSON.parse(readFileSync(new URL(`../../../../packages/protocol/test-vectors/${marketFixture}/approval.json`,import.meta.url),"utf8")),
     } : JSON.parse(readFileSync(new URL(ownership||plan?`../../../../packages/protocol/test-vectors/afternic-listing-plan-evidence/${action==="ownership"?"ownership-standalone":action.replace("plan-","")}.json`:action==="remove"?"../../../../packages/protocol/test-vectors/afternic-execution-evidence/valid.json":`../../../../packages/protocol/test-vectors/afternic-listing-write-evidence/${action}.json`,import.meta.url),"utf8"));
-    if (atom || sellerHub) v.approvalAudit=v.approveAudit;
+    if (dns || atom || sellerHub) v.approvalAudit=v.approveAudit;
     // Distinct context fixtures retain each vector's internal UUID references without sharing event identities.
     if(nonce!==50){
       const replacements=new Map<string,string>();let sequence=1;
@@ -544,7 +548,7 @@ describe("PostgreSQL execution context historical evidence", () => {
     const approvalAudit=audit({...v.approvalAudit,...auditBase,occurredAt:boundary(1000)});
     const claimAudit=audit({...v.claimAudit,...auditBase,occurredAt:boundary(2000),previousHash:approvalAudit.eventHash,payloadRedacted:{...v.claimAudit.payloadRedacted,approvalEnvelopeDigest:approvalDigest}});
     const {accountId:_account,...factBase}=base;
-    const fact=executionFactIngestRequestSchema.parse({schemaVersion:1,fact:{...v.fact,...factBase,authorizationHash:c.authorizationGrantDigest,idempotencyKeyHash:hash((atom?encodeAtomStandardDelistLocalDispatchKeyDigestInput:sellerHub?creation?encodeSellerHubCreateListingLocalDispatchKeyDigestInput:encodeSellerHubBinPriceLocalDispatchKeyDigestInput:encodeAfternicLocalDispatchKeyDigestInput)({schemaVersion:1,operationId:approval.operationId,operationItemId:approval.operationItemId,attemptNo:1,localOperationKey:approval.planId})),occurredAt:boundary(2000),requestStartBoundary:boundary(2000),executionAuthorizationEvidence:{...v.fact.executionAuthorizationEvidence,signingKeyId:c.signingKeyId,signingKeyVersion:c.signingKeyVersion,credentialEpoch:c.credentialEpoch,approvedOperationDigest:approvalDigest,approvedOperationEnvelope:Buffer.from(approvalJson(approval)).toString("base64url")},auditEventHash:claimAudit.eventHash,payloadRedacted:{...v.fact.payloadRedacted,approvalEnvelopeDigest:approvalDigest}}}).fact;
+    const fact=executionFactIngestRequestSchema.parse({schemaVersion:1,fact:{...v.fact,...factBase,authorizationHash:c.authorizationGrantDigest,idempotencyKeyHash:hash((dns?encodeSellerHubDnsVerificationLocalDispatchKeyDigestInput:atom?encodeAtomStandardDelistLocalDispatchKeyDigestInput:sellerHub?creation?encodeSellerHubCreateListingLocalDispatchKeyDigestInput:encodeSellerHubBinPriceLocalDispatchKeyDigestInput:encodeAfternicLocalDispatchKeyDigestInput)({schemaVersion:1,operationId:approval.operationId,operationItemId:approval.operationItemId,attemptNo:1,localOperationKey:approval.planId})),occurredAt:boundary(2000),requestStartBoundary:boundary(2000),executionAuthorizationEvidence:{...v.fact.executionAuthorizationEvidence,signingKeyId:c.signingKeyId,signingKeyVersion:c.signingKeyVersion,credentialEpoch:c.credentialEpoch,approvedOperationDigest:approvalDigest,approvedOperationEnvelope:Buffer.from(approvalJson(approval)).toString("base64url")},auditEventHash:claimAudit.eventHash,payloadRedacted:{...v.fact.payloadRedacted,approvalEnvelopeDigest:approvalDigest}}}).fact;
     const signFact=(draft:typeof fact)=>({...draft,deviceSignature:sign(null,encodeExecutionFactSignatureTranscript(draft),deviceSigningKey.privateKey).toString("base64url")});
     const authority=new PostgresExecutionEvidenceAuthority(identityTransactions,new PostgresDefaultWorkspaceTenantResolver(identityTransactions));
     const contexts=new PostgresHistoricalExecutionContext();
@@ -645,6 +649,123 @@ describe("PostgreSQL execution context historical evidence", () => {
       await expect(current.facts.ingest({schemaVersion:1,fact:current.fact},current.principal))
         .resolves.toMatchObject({outcome:"quarantined",receipt:{reason:"authorization"}});
       expect((await ownerPool.query("SELECT count(*)::int AS count FROM execution_fact_drain_records")).rows).toEqual([{count:1}]);
+    });
+  });
+  describe("SellerHub DNS verification evidence",()=>{
+    it("accepts a signed claim once and a new device's exact prior-source reconciliation under observe authority",async()=>{
+      const first=await executionFixture(50,"sellerhub-dns");
+      await expect(first.facts.ingest({schemaVersion:1,fact:first.fact},first.principal))
+        .resolves.toMatchObject({outcome:"pending",code:"APPROVAL_AUDIT_MISSING"});
+      for(const event of [first.approvalAudit,first.claimAudit])
+        await expect(first.audits.ingest({schemaVersion:1,event},first.principal)).resolves.toMatchObject({outcome:"accepted"});
+      const accepted=await first.facts.ingest({schemaVersion:1,fact:first.fact},first.principal);
+      expect(accepted).toMatchObject({outcome:"accepted"});
+      await expect(first.facts.ingest({schemaVersion:1,fact:first.fact},first.principal)).resolves.toEqual(accepted);
+      await releaseHeldLease();
+      await applyEntitlementState("active","evidence-dns-observe",3,["cloudflare:dns:observe"]);
+      const current=await executionFixture(51,"sellerhub-dns","device-b");
+      const event=current.audit({...current.approvalAudit, occurredAt:current.claimAudit.occurredAt,
+        monotonicDeltaMs:current.claimAudit.monotonicDeltaMs, actorKind:"device_service",eventType:"runtime_security_lifecycle",
+        authorizationSource:"runtime_security_context",targetType:"sellerhub_dns_verification_attempt",targetRef:first.fact.attemptId,
+        payloadRedacted:{schemaVersion:1,provider:"cloudflare",action:"publish_verification_txt",stage:"reconciled",
+          operationId:first.fact.operationId,operationItemId:first.fact.operationItemId,attemptId:first.fact.attemptId,
+          originalExecutionFactId:first.fact.executionFactId,originalExecutionFactDigest:hash(encodeDrainStreamEnvelope("execution_fact",first.fact)),
+          originalSourceDeviceId:first.fact.sourceDeviceId,originalActiveLeaseEpoch:first.fact.activeLeaseEpoch,outcome:"matched",reason:null}});
+      expect(event.activeLeaseEpoch).toBeGreaterThan(first.fact.activeLeaseEpoch);
+      const missing=current.audit({...event,payloadRedacted:{...event.payloadRedacted,originalSourceDeviceId:"another-device"}});
+      await expect(current.audits.ingest({schemaVersion:1,event:missing},current.principal))
+        .resolves.toMatchObject({outcome:"pending",code:"ORIGINAL_FACT_MISSING"});
+      await expect(current.audits.ingest({schemaVersion:1,event},current.principal))
+        .resolves.toMatchObject({outcome:"accepted"});
+      await expect(current.facts.ingest({schemaVersion:1,fact:current.fact},current.principal))
+        .resolves.toMatchObject({outcome:"quarantined",receipt:{reason:"authorization"}});
+      expect((await ownerPool.query("SELECT count(*)::int AS count FROM execution_fact_drain_records")).rows).toEqual([{count:1}]);
+    });
+
+    it("rejects an item signed for another purpose even when its outer fact is signed correctly", async () => {
+      const f=await executionFixture(50,"sellerhub-dns");
+      const {deviceSignature:_signature,...claims}=f.approval;
+      const changed={...f.approval,deviceSignature:sign(null,encodeDomainSeparatedWireValue("GOODDEALER-SELLERHUB-CREATE-LISTING-ITEM-APPROVAL-V1",claims),deviceKeyPair.privateKey).toString("base64url")};
+      const digest=hash(f.approvalEnvelope(changed));
+      const fact=f.signFact({...f.fact,payloadRedacted:{...f.fact.payloadRedacted,approvalEnvelopeDigest:digest},executionAuthorizationEvidence:{...f.fact.executionAuthorizationEvidence,approvedOperationDigest:digest,approvedOperationEnvelope:Buffer.from(f.approvalJson(changed)).toString("base64url")}});
+      await expect(f.facts.ingest({schemaVersion:1,fact},f.principal)).resolves.toMatchObject({outcome:"quarantined",receipt:{reason:"authorization"}});
+      expect((await ownerPool.query("SELECT count(*)::int AS count FROM execution_fact_drain_records")).rows).toEqual([{count:0}]);
+    });
+    it.each(["delegation_mismatch","precondition_changed","connection_changed","already_present"] as const)("keeps a %s refusal terminal without a dispatch fact",async reason=>{
+      const f=await executionFixture(50,"sellerhub-dns");
+      await expect(f.audits.ingest({schemaVersion:1,event:f.approvalAudit},f.principal)).resolves.toMatchObject({outcome:"accepted"});
+      const claim={...f.claimAudit.payloadRedacted};Reflect.deleteProperty(claim,"attemptNo");
+      const refused=f.audit({...f.claimAudit,actorKind:"device_service",eventType:"runtime_security_lifecycle",authorizationSource:"runtime_security_context",
+        payloadRedacted:{...claim,stage:"preflight_refused",reason}});
+      await expect(f.audits.ingest({schemaVersion:1,event:refused},f.principal)).resolves.toMatchObject({outcome:"accepted"});
+      await expect(f.facts.ingest({schemaVersion:1,fact:f.fact},f.principal)).resolves.toMatchObject({outcome:"quarantined",receipt:{reason:"authorization"}});
+      expect((await ownerPool.query("SELECT count(*)::int AS count FROM execution_fact_drain_records")).rows).toEqual([{count:0}]);
+    });
+    it("direct account SQL cannot broaden TXT purpose, targets, or embedded approval fields",async()=>{
+      const f=await executionFixture(50,"sellerhub-dns");
+      for(const mutation of ["provider","event","capability","count","secret","duplicate"]){
+        await expect(identityTransactions.withAccountCredential(f.principal.transactionCredential!,"devices_account",async tx=>{
+          await tx.query("SELECT set_config('gooddealer.workspace_id',$1,true)",[f.fact.workspaceId]);
+          const fact=structuredClone(f.fact);
+          const approval={...f.approval};
+          if(mutation==="provider")Object.assign(fact.payloadRedacted,{provider:"spaceship"});
+          if(mutation==="event")fact.eventType="sellerhub_create_listing_dispatch_claimed";
+          if(mutation==="capability")approval.capability="spaceship:marketplace:write";
+          if(mutation==="count")approval.targetCount=11;
+          if(mutation==="secret")Object.assign(approval,{txtValue:"not-allowed"});
+          const json=mutation==="duplicate"?'{"\\u0061ction":"publish_verification_txt",'+JSON.stringify(approval).slice(1):JSON.stringify(approval);
+          fact.executionAuthorizationEvidence.approvedOperationEnvelope=Buffer.from(json).toString("base64url");
+          await tx.query("SELECT public.execution_fact_evidence_append($1::jsonb,$2::bytea,NULL,true,NULL)",[JSON.stringify(fact),Buffer.from(encodeDrainStreamEnvelope("execution_fact",fact))]);
+        })).rejects.toMatchObject({code:"42501"});
+      }
+      for(const patch of [{targetCount:11},{provider:"spaceship"},{txtValue:"not-allowed"}]){
+        await expect(identityTransactions.withAccountCredential(f.principal.transactionCredential!,"devices_account",async tx=>{
+          await tx.query("SELECT set_config('gooddealer.workspace_id',$1,true)",[f.fact.workspaceId]);
+          const event={...f.approvalAudit,payloadRedacted:{...f.approvalAudit.payloadRedacted,...patch}};
+          await tx.query("SELECT public.audit_execution_evidence_append($1::jsonb,$2::bytea,NULL,true,NULL)",[JSON.stringify(event),Buffer.from(encodeDrainStreamEnvelope("device_audit",event))]);
+        })).rejects.toMatchObject({code:"42501"});
+      }
+    });
+    it("does not use marketplace write permission as Cloudflare DNS write authority",async()=>{
+      await applyEntitlementState("active","market-only",2,["spaceship:marketplace:observe","spaceship:marketplace:write"]);
+      const f=await executionFixture(51,"sellerhub-dns");
+      await expect(f.audits.ingest({schemaVersion:1,event:f.approvalAudit},f.principal))
+        .resolves.toMatchObject({outcome:"quarantined",receipt:{reason:"authorization"}});
+      await expect(f.facts.ingest({schemaVersion:1,fact:f.fact},f.principal))
+        .resolves.toMatchObject({outcome:"quarantined",receipt:{reason:"authorization"}});
+    });
+  it("production evidence commits concurrent exact retries only once and rolls back a lost transaction",async()=>{
+    const f=await executionFixture(50,"sellerhub-dns");
+    const rollback=new PostgresDeviceAuditEvidenceService({withActiveSource:async(principal,work)=>f.authority.withActiveSource(principal,async source=>{await work(source);throw new Error("fixture crash before commit");})},f.contexts,new PostgresExecutionFactEvidenceReader());
+    await expect(rollback.ingest({schemaVersion:1,event:f.approvalAudit},f.principal)).rejects.toThrow("fixture crash before commit");
+    expect((await ownerPool.query("SELECT count(*) FROM workspace_device_audit_drain_records")).rows[0].count).toBe("0");
+    const results=await Promise.all([1,2,3].map(()=>f.audits.ingest({schemaVersion:1,event:f.approvalAudit},f.principal)));
+    expect(results[0]).toMatchObject({outcome:"accepted"});expect(results[1]).toEqual(results[0]);expect(results[2]).toEqual(results[0]);
+    expect((await ownerPool.query("SELECT count(*) FROM workspace_device_audit_drain_records")).rows[0].count).toBe("1");
+  });
+  it("production evidence prevents caller-selected account workspace and source",async()=>{
+    const f=await executionFixture(50,"sellerhub-dns");
+    await expect(f.audits.ingest({schemaVersion:1,event:f.audit({...f.approvalAudit,accountId:"another-account"})},f.principal)).resolves.toBeNull();
+    await expect(f.facts.ingest({schemaVersion:1,fact:f.signFact({...f.fact,workspaceId:"another-workspace"})},f.principal)).resolves.toBeNull();
+    await expect(f.facts.ingest({schemaVersion:1,fact:f.signFact({...f.fact,sourceDeviceId:"another-device"})},f.principal)).resolves.toBeNull();
+    expect((await ownerPool.query("SELECT count(*) FROM execution_fact_drain_records")).rows[0].count).toBe("0");
+  });
+    it("rejects a revoked source without persisting DNS evidence",async()=>{
+      const f=await executionFixture(50,"sellerhub-dns");
+      await ownerPool.query("UPDATE device_signing_keys SET status='revoked' WHERE account_id='oauth-account'");
+      await expect(f.audits.ingest({schemaVersion:1,event:f.approvalAudit},f.principal)).resolves.toBeNull();
+      await expect(f.facts.ingest({schemaVersion:1,fact:f.fact},f.principal)).resolves.toBeNull();
+      expect((await ownerPool.query("SELECT count(*) FROM execution_fact_drain_records")).rows[0].count).toBe("0");
+    });
+    it("requires the exact immutable fact digest for DNS reconciliation",async()=>{
+      const f=await executionFixture(50,"sellerhub-dns");
+      for(const event of [f.approvalAudit,f.claimAudit])await f.audits.ingest({schemaVersion:1,event},f.principal);
+      await f.facts.ingest({schemaVersion:1,fact:f.fact},f.principal);
+      const event=f.audit({...f.claimAudit,auditEventId:"00000000-0000-4000-8000-000000000098",auditSequence:3,previousHash:f.claimAudit.eventHash,
+        eventType:"runtime_security_lifecycle",authorizationSource:"runtime_security_context",payloadRedacted:{schemaVersion:1,provider:"cloudflare",action:"publish_verification_txt",stage:"reconciled",
+        operationId:f.fact.operationId,operationItemId:f.fact.operationItemId,attemptId:f.fact.attemptId,originalExecutionFactId:f.fact.executionFactId,
+        originalExecutionFactDigest:"A".repeat(43),originalSourceDeviceId:f.fact.sourceDeviceId,originalActiveLeaseEpoch:f.fact.activeLeaseEpoch,outcome:"matched",reason:null}});
+      await expect(f.audits.ingest({schemaVersion:1,event},f.principal)).resolves.toMatchObject({outcome:"quarantined",receipt:{reason:"authorization"}});
     });
   });
   describe.each(["plan-create","plan-update","ownership","ownership-linked-create","ownership-linked-update"] as const)("Afternic v2 %s production stream",action=>{

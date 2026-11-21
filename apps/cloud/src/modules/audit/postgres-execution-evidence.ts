@@ -1,3 +1,6 @@
+import {
+  sellerHubDnsVerificationApprovalAuditPayloadSchema, sellerHubDnsVerificationAuditPayloadSchema, sellerHubDnsVerificationClaimPayloadSchema,
+} from "@gooddealer/protocol/execution-events";
 import { createHash, verify } from "node:crypto";
 import {
   atomStandardDelistApprovalAuditPayloadSchema, atomStandardDelistAuditPayloadSchema, atomStandardDelistClaimPayloadSchema,
@@ -162,9 +165,12 @@ export class PostgresDeviceAuditEvidenceService {
   }> {
     const sellerHub = sellerHubBinPriceAuditPayloadSchema.safeParse(event.payloadRedacted);
     const creation = sellerHubCreateListingAuditPayloadSchema.safeParse(event.payloadRedacted);
+    const dns = sellerHubDnsVerificationAuditPayloadSchema.safeParse(event.payloadRedacted);
     const seller = creation.success ? creation : sellerHub;
     const atom = atomStandardDelistAuditPayloadSchema.safeParse(event.payloadRedacted);
-    const requiredCapability = atom.success
+    const requiredCapability = dns.success
+      ? dns.data.stage === "reconciled" ? "cloudflare:dns:observe" : "cloudflare:dns:write"
+      : atom.success
       ? atom.data.stage === "reconciled" ? "atom:marketplace:observe" : "atom:marketplace:write"
       : seller.success
       ? seller.data.stage === "reconciled" ? "spaceship:marketplace:observe" : "spaceship:marketplace:write"
@@ -222,11 +228,11 @@ export class PostgresDeviceAuditEvidenceService {
       ) !== event.chainId
     )
       return verdict("audit_chain");
-    const marketplace = atom.success ? atom : seller;
+    const marketplace = dns.success ? dns : atom.success ? atom : seller;
     if (marketplace.success) {
       const p = marketplace.data;
-      const claim = atom.success ? atomStandardDelistClaimPayloadSchema : creation.success ? sellerHubCreateListingClaimPayloadSchema : sellerHubBinPriceClaimPayloadSchema;
-      const approval = atom.success ? atomStandardDelistApprovalAuditPayloadSchema : creation.success ? sellerHubCreateListingApprovalAuditPayloadSchema : sellerHubBinPriceApprovalAuditPayloadSchema;
+      const claim = dns.success ? sellerHubDnsVerificationClaimPayloadSchema : atom.success ? atomStandardDelistClaimPayloadSchema : creation.success ? sellerHubCreateListingClaimPayloadSchema : sellerHubBinPriceClaimPayloadSchema;
+      const approval = dns.success ? sellerHubDnsVerificationApprovalAuditPayloadSchema : atom.success ? atomStandardDelistApprovalAuditPayloadSchema : creation.success ? sellerHubCreateListingApprovalAuditPayloadSchema : sellerHubBinPriceApprovalAuditPayloadSchema;
       if (p.stage === "approved") return verdict(null);
       if (p.stage === "reconciled") {
         if (p.originalActiveLeaseEpoch > event.activeLeaseEpoch) return verdict("authorization");
@@ -243,6 +249,7 @@ export class PostgresDeviceAuditEvidenceService {
           prior.executionFactId === p.originalExecutionFactId &&
           prior.operationId === p.operationId && prior.operationItemId === p.operationItemId &&
           prior.attemptId === p.attemptId && prior.occurredAt <= event.occurredAt &&
+          (!dns.success || prior.eventType === "sellerhub_dns_verification_dispatch_claimed") &&
           claim.safeParse(prior.payloadRedacted).success &&
           hash(encodeDrainStreamEnvelope("execution_fact", prior)) === p.originalExecutionFactDigest
             ? null : "authorization",

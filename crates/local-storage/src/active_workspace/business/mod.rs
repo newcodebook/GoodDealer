@@ -1551,10 +1551,12 @@ pub use afternic_listing_plan_wire::{
     DesktopAfternicListingPlanWrite,
 };
 
-pub(crate) use spaceship_sellerhub_create::SellerHubCreateWork;
 pub use spaceship_sellerhub_create::{
     DesktopSellerHubCreateApproval, DesktopSellerHubCreateApproveRequest,
     DesktopSellerHubCreateDetail, DesktopSellerHubCreatePlanSummary, DesktopSellerHubCreatePreview,
     DesktopSellerHubCreatePreviewRequest, DesktopSellerHubCreateStatusRequest,
     SellerHubCreateReadback,
+};
+pub(crate) use spaceship_sellerhub_create::{
+    SellerHubCreateWork, dns_verification as sellerhub_dns_verification,
 };

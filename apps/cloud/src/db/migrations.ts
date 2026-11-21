@@ -1,3 +1,5 @@
+import { auditSellerHubDnsVerificationEvidenceMigration } from "../modules/audit/migrations/202611200007-audit-sellerhub-dns-verification-evidence";
+import { executionSellerHubDnsVerificationEvidenceMigration } from "../modules/execution-ledger/migrations/202611200008-execution-sellerhub-dns-verification-evidence";
 import { executionSellerHubCreateListingEvidenceMigration } from "../modules/execution-ledger/migrations/202611200006-execution-sellerhub-create-listing-evidence";
 import { auditSellerHubCreateListingEvidenceMigration } from "../modules/audit/migrations/202611200005-audit-sellerhub-create-listing-evidence";
 import { auditAtomStandardDelistEvidenceMigration } from "../modules/audit/migrations/202611200003-audit-atom-standard-delist-evidence";
@@ -164,6 +166,8 @@ export const cloudMigrations: readonly CloudMigration[] = [
   executionAtomStandardDelistEvidenceMigration,
   auditSellerHubCreateListingEvidenceMigration,
   executionSellerHubCreateListingEvidenceMigration,
+  auditSellerHubDnsVerificationEvidenceMigration,
+  executionSellerHubDnsVerificationEvidenceMigration,
 ];
 
 // Validate ordering and checksums when the catalog is imported, before any database access.

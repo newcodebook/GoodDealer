@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sellerhub-dns-preview"
+description = "Enables the sellerhub_dns_preview command without any pre-configured scope."
+commands.allow = ["sellerhub_dns_preview"]
+
+[[permission]]
+identifier = "deny-sellerhub-dns-preview"
+description = "Denies the sellerhub_dns_preview command without any pre-configured scope."
+commands.deny = ["sellerhub_dns_preview"]

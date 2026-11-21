@@ -234,6 +234,12 @@ pub use desktop_local_host::sedo_marketplace::{
 pub use desktop_local_host::spaceship_registrar::{
     DesktopSpaceshipConnection, DesktopSpaceshipRegistrarStatus,
 };
+pub use desktop_local_host::spaceship_sellerhub::dns_verification::{
+    DesktopSellerHubDnsClaim, DesktopSellerHubDnsStatus, DesktopSellerHubDnsTarget,
+    DesktopSellerHubDnsWork, SellerHubDnsApproveRequest, SellerHubDnsObservation,
+    SellerHubDnsPreview, SellerHubDnsProgress, SellerHubDnsRecord, SellerHubDnsRecordProgress,
+    SellerHubDnsRequest,
+};
 pub use desktop_local_host::spaceship_sellerhub::{
     DesktopSellerHubBinClaim, DesktopSellerHubBinStatus, DesktopSellerHubBinWork,
     DesktopSellerHubConnection, DesktopSellerHubCreateClaim, DesktopSellerHubCreateStatus,

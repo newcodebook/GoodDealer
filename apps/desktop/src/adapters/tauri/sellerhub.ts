@@ -5,6 +5,8 @@ import {
   sellerHubBinPriceStatusRequestSchema, sellerHubIntentSchema,
   parseSellerHubCreatePreview, parseSellerHubCreateStatus, sellerHubCreateApproveSchema,
   sellerHubCreateRequestSchema, sellerHubCreateStatusRequestSchema,
+  parseSellerHubDnsOperation, parseSellerHubDnsPreview, parseSellerHubDnsStatus,
+  sellerHubDnsApproveSchema, sellerHubDnsRequestSchema, type SellerHubDnsPort,
   type SellerHubBinPricePort, type SellerHubCreatePort, type SellerHubPort,
 } from "@gooddealer/client-core";
 
@@ -70,6 +72,32 @@ export function createSellerHubCreatePort(): SellerHubCreatePort {
         throw new TypeError("SellerHub creation status does not match request");
       }
       return status;
+    },
+  };
+}
+
+export function createSellerHubDnsPort(): SellerHubDnsPort {
+  const body = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
+  return {
+    async preview(request) {
+      const input = sellerHubDnsRequestSchema.parse(request);
+      const result = parseSellerHubDnsPreview(await invoke("sellerhub_dns_preview", body(input)));
+      if (result.parentPlanId !== input.parentPlanId || result.domain !== input.domain) {
+        throw new TypeError("SellerHub DNS preview does not match request");
+      }
+      return result;
+    },
+    async approve(request) {
+      const input = sellerHubDnsApproveSchema.parse(request);
+      return parseSellerHubDnsOperation(await invoke("sellerhub_dns_approve", body(input)));
+    },
+    async status(request) {
+      const input = sellerHubDnsRequestSchema.parse(request);
+      const view = parseSellerHubDnsStatus(await invoke("sellerhub_dns_status", body(input)));
+      if (view.progress && (view.progress.plan.parentPlanId !== input.parentPlanId || view.progress.plan.domain !== input.domain)) {
+        throw new TypeError("SellerHub DNS status does not match request");
+      }
+      return view;
     },
   };
 }

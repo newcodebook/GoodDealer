@@ -40,6 +40,10 @@ impl BusinessDatabase {
         clippy::too_many_arguments,
         reason = "the observed state, claimed work, and signing authority are separate inputs"
     )]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the signed readback, DNS cancellation and inventory refresh share one commit fence"
+    )]
     pub(crate) fn settle_sellerhub_create_observation<G>(
         &mut self,
         work: &SellerHubCreateWork,
@@ -134,6 +138,14 @@ impl BusinessDatabase {
             params![workspace,work.operation_id,work.plan_id,item,status,audit_id,reason,audit_digest,at],
         ).map_err(storage)?;
         if status == "succeeded" {
+            super::dns_verification::cancel_after_listing_verified(
+                &tx,
+                workspace,
+                &work.operation_id,
+                item,
+                sequence,
+                at,
+            )?;
             queue_scan_in_transaction(
                 &tx,
                 workspace,

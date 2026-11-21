@@ -12,6 +12,9 @@ use gooddealer_local_storage::{
 };
 use gooddealer_secure_host_core::{SpaceshipSellerHubListing, SpaceshipSellerHubStatus};
 
+#[path = "spaceship_sellerhub_dns.rs"]
+mod dns_verification;
+
 #[path = "spaceship_sellerhub_creation.rs"]
 mod creation;
 

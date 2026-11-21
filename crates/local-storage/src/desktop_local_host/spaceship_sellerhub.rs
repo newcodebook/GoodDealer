@@ -23,6 +23,9 @@ use crate::{
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
+#[path = "sellerhub_dns_verification.rs"]
+pub(crate) mod dns_verification;
+
 #[path = "spaceship_sellerhub_creation.rs"]
 mod creation;
 pub use creation::{

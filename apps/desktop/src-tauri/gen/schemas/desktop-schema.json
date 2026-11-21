@@ -819,6 +819,24 @@
           "markdownDescription": "Enables the sellerhub_create_status command without any pre-configured scope."
         },
         {
+          "description": "Enables the sellerhub_dns_approve command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-sellerhub-dns-approve",
+          "markdownDescription": "Enables the sellerhub_dns_approve command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the sellerhub_dns_preview command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-sellerhub-dns-preview",
+          "markdownDescription": "Enables the sellerhub_dns_preview command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the sellerhub_dns_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-sellerhub-dns-status",
+          "markdownDescription": "Enables the sellerhub_dns_status command without any pre-configured scope."
+        },
+        {
           "description": "Enables the sellerhub_status command without any pre-configured scope.",
           "type": "string",
           "const": "allow-sellerhub-status",
@@ -1339,6 +1357,24 @@
           "type": "string",
           "const": "deny-sellerhub-create-status",
           "markdownDescription": "Denies the sellerhub_create_status command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the sellerhub_dns_approve command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-sellerhub-dns-approve",
+          "markdownDescription": "Denies the sellerhub_dns_approve command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the sellerhub_dns_preview command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-sellerhub-dns-preview",
+          "markdownDescription": "Denies the sellerhub_dns_preview command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the sellerhub_dns_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-sellerhub-dns-status",
+          "markdownDescription": "Denies the sellerhub_dns_status command without any pre-configured scope."
         },
         {
           "description": "Denies the sellerhub_status command without any pre-configured scope.",

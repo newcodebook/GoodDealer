@@ -26,6 +26,8 @@ use crate::{
 mod registrar;
 #[path = "cloudflare_registrar_credential.rs"]
 mod registrar_credential;
+#[path = "cloudflare_verification_txt.rs"]
+mod verification_txt;
 pub use registrar::{
     CloudflareRegistration, CloudflareRegistrationInventory, CloudflareRegistrationStanding,
 };
@@ -34,6 +36,9 @@ pub use registrar_credential::{
     CloudflareRegistrarCredentialGuard, CloudflareRegistrarCredentialPlan,
     load_cloudflare_registrar_credential, publish_cloudflare_registrar_credential,
     purge_cloudflare_registrar_credential,
+};
+pub use verification_txt::{
+    CloudflareVerificationDelegation, CloudflareVerificationTxt, CloudflareVerificationTxtPresence,
 };
 
 const API_PREFIX: &str = "/client/v4";
@@ -45,7 +50,7 @@ const MAX_REQUESTS: usize = 37;
 const MAX_JSON_DEPTH: usize = 32;
 const MAX_JSON_NODES: usize = 8192;
 
-/// Closed v1 endpoint set for Zone details and DNS record listing.
+/// Closed Cloudflare endpoint set for Zone details and DNS record listing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum CloudflareEndpoint {
     ZoneDetails,
@@ -73,7 +78,7 @@ impl CloudflareEndpoint {
 /// Authorization header and never in this type's formatting implementations.
 pub(crate) struct CloudflareProviderRequest {
     origin: &'static str,
-    method: CloudflareProviderMethod,
+    operation: CloudflareProviderOperation,
     path: String,
     query: String,
     accept: &'static str,
@@ -88,7 +93,7 @@ impl fmt::Debug for CloudflareProviderRequest {
         formatter
             .debug_struct("CloudflareProviderRequest")
             .field("origin", &self.origin)
-            .field("method", &self.method)
+            .field("method", &self.operation.method())
             .field("path", &self.path)
             .field("query", &self.query)
             .field("accept", &self.accept)
@@ -100,6 +105,21 @@ impl fmt::Debug for CloudflareProviderRequest {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CloudflareProviderMethod {
     Get,
+    Post,
+}
+
+enum CloudflareProviderOperation {
+    Get,
+    CreateVerificationTxt(Zeroizing<Vec<u8>>),
+}
+
+impl CloudflareProviderOperation {
+    const fn method(&self) -> CloudflareProviderMethod {
+        match self {
+            Self::Get => CloudflareProviderMethod::Get,
+            Self::CreateVerificationTxt(_) => CloudflareProviderMethod::Post,
+        }
+    }
 }
 
 impl CloudflareProviderRequest {
@@ -112,7 +132,7 @@ impl CloudflareProviderRequest {
     #[cfg(test)]
     #[must_use]
     pub(crate) const fn method(&self) -> CloudflareProviderMethod {
-        self.method
+        self.operation.method()
     }
 
     #[cfg(test)]
@@ -148,7 +168,7 @@ pub(crate) trait CloudflareProviderTransport: Send {
     >;
 }
 
-/// Closed, GET-only Cloudflare Zone/DNS client. It has no write or caller-selected URL surface.
+/// Cloudflare Zone/DNS client with fixed endpoints and verification TXT creation.
 ///
 /// Provider transport and wire types are deliberately not part of the crate's public API:
 ///
@@ -376,7 +396,7 @@ impl CloudflareProviderClient {
             .execute(
                 CloudflareProviderRequest {
                     origin: ORIGIN,
-                    method: CloudflareProviderMethod::Get,
+                    operation: CloudflareProviderOperation::Get,
                     path: path.to_owned(),
                     query: query.to_owned(),
                     accept: "application/json",
@@ -855,8 +875,14 @@ impl CloudflareProviderTransport for CloudflareProductionTransport {
             let mut auth = header::HeaderValue::from_str(request.authorization())
                 .map_err(|_| CloudflareProviderError::Transport)?;
             auth.set_sensitive(true);
-            let response = client
-                .get(url)
+            let request_builder = match request.operation {
+                CloudflareProviderOperation::Get => client.get(url),
+                CloudflareProviderOperation::CreateVerificationTxt(mut body) => client
+                    .post(url)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .body(std::mem::take(&mut *body)),
+            };
+            let response = request_builder
                 .header(header::AUTHORIZATION, auth)
                 .header(header::ACCEPT, request.accept)
                 .send()
@@ -1137,6 +1163,100 @@ mod tests {
             responses,
         });
         (client, requests)
+    }
+
+    #[test]
+    fn cloudflare_verification_txt_claimed_post_and_get_have_distinct_effects() {
+        let account_value = "fixture-challenge";
+        let record =
+            CloudflareVerificationTxt::new("example.com", "_proof", account_value).unwrap();
+        let nameservers = [
+            "one.ns.example.com".to_owned(),
+            "two.ns.example.com".to_owned(),
+        ];
+        let zone = serde_json::json!({
+            "success": true,
+            "result": {"id": ZONE_ID, "name": "example.com", "status": "active", "name_servers": nameservers},
+            "errors": [],
+            "messages": [],
+        });
+        let observed = serde_json::json!({
+            "id": ACCOUNT_ID,
+            "name": "_proof.example.com",
+            "type": "TXT",
+            "ttl": 1,
+            "proxied": false,
+            "content": format!("\"{account_value}\""),
+            "modified_on": "2026-11-20T01:00:00Z",
+        });
+        let mut other = observed.clone();
+        other["content"] = serde_json::json!("someone-else");
+        let existing = serde_json::json!({
+            "success":true,"errors":[],"messages":[],
+            "result":[other],
+            "result_info":{"page":1,"per_page":100,"count":1,"total_count":1,"total_pages":1},
+        });
+        let mut present = existing.clone();
+        present["result"][0] = observed.clone();
+        let receipt =
+            serde_json::json!({"success":true,"errors":[],"messages":[],"result":observed});
+        let (mut client, requests) = registrar_response_client(
+            [existing, zone.clone(), zone, receipt, present]
+                .map(|response| serde_json::to_vec(&response).unwrap()),
+        );
+        let rt = runtime();
+        let mut guard = || Ok(());
+        assert_eq!(
+            rt.block_on(client.read_verification_txt_records(
+                ZONE_ID,
+                "fixture-key",
+                &record,
+                &mut guard
+            )),
+            Ok(CloudflareVerificationTxtPresence::Absent)
+        );
+        let other_delegation = ["elsewhere.ns.example.com".to_owned()];
+        assert_eq!(
+            rt.block_on(client.add_verification_txt_for_zone(
+                ZONE_ID,
+                "fixture-key",
+                &record,
+                &other_delegation,
+                &mut guard,
+            )),
+            Err(CloudflareProviderError::InvalidInput)
+        );
+        rt.block_on(client.add_verification_txt_for_zone(
+            ZONE_ID,
+            "fixture-key",
+            &record,
+            &nameservers,
+            &mut guard,
+        ))
+        .unwrap();
+        assert_eq!(
+            rt.block_on(client.read_verification_txt_records(
+                ZONE_ID,
+                "fixture-key",
+                &record,
+                &mut guard
+            )),
+            Ok(CloudflareVerificationTxtPresence::Present)
+        );
+        let requests = requests.lock().unwrap();
+        assert_eq!(requests.len(), 5);
+        let post = &requests[3];
+        assert!(matches!(
+            &post.operation,
+            CloudflareProviderOperation::CreateVerificationTxt(_)
+        ));
+        let path = format!("/client/v4/zones/{ZONE_ID}/dns_records");
+        assert_eq!(post.path(), path);
+        assert_eq!(post.query.len(), 0);
+        assert!(!format!("{post:?}").contains(account_value));
+        assert_eq!(requests[0].method(), CloudflareProviderMethod::Get);
+        assert_eq!(requests[1].method(), CloudflareProviderMethod::Get);
+        assert_eq!(requests[4].method(), CloudflareProviderMethod::Get);
     }
 
     #[test]

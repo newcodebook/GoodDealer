@@ -362,7 +362,7 @@ function BatchRoute({ locale, ports, readGeneration, onStale, readOnly }: {
     {ports.atomStandardDelist && ports.atom && <AtomStandardDelistPanel locale={locale}
       port={ports.atomStandardDelist} connectionsPort={ports.atom} readOnly={readOnly} />}
     {ports.sellerhubCreate && ports.sellerhub && <SellerHubCreatePanel locale={locale}
-      port={ports.sellerhubCreate} connectionsPort={ports.sellerhub} readOnly={readOnly} onChanged={onStale} />}
+      port={ports.sellerhubCreate} dnsPort={ports.sellerhubDns} connectionsPort={ports.sellerhub} readOnly={readOnly} onChanged={onStale} />}
     {ports.sellerhubBinPrice && ports.sellerhub && <SellerHubBinPricePanel locale={locale}
       port={ports.sellerhubBinPrice} connectionsPort={ports.sellerhub} readOnly={readOnly} onChanged={onStale} />}
     <div className="afternic-batch-history">

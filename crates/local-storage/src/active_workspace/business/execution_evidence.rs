@@ -107,6 +107,7 @@ pub(crate) enum EvidenceSignaturePurpose {
     AfternicOwnershipReviewApproval,
     SellerHubBinPriceApproval,
     SellerHubCreateListingApproval,
+    SellerHubDnsVerificationApproval,
     AtomStandardDelistApproval,
     DeviceAudit,
     ExecutionFact,

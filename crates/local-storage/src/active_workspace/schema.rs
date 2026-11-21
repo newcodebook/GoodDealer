@@ -150,6 +150,19 @@ pub(crate) const ACTIVE_TABLE_MANIFEST: &[(&str, &[&str])] = &[
         ],
     ),
     (
+        "sellerhub_dns_verification_targets",
+        &[
+            "workspace_id",
+            "plan_id",
+            "parent_plan_id",
+            "parent_operation_id",
+            "parent_item_id",
+            "parent_attempt_number",
+            "target_json",
+            "approval_authority_json",
+        ],
+    ),
+    (
         "sedo_marketplace_connections",
         &[
             "workspace_id",
