@@ -633,4 +633,9 @@ Desktop 正常 Query 仍读取本地 SQLCipher。
 - SQLCipher 追加 `202611200015`，Cloud 追加 `202611200007` 和 `202611200008`。隔离 PostgreSQL 18.4 从 81 条迁移升级至 83 条，既有校验和一致，完整授权与执行证据套件 199 项通过。独立审查复验只读对账、父挂牌确认时取消未发送记录、范围失效、签名用途和预览摘要过滤。[审查记录](../reviews/2026-11-20-sellerhub-dns-verification-review.md)
 - 隔离 PostgreSQL 18.6 从开发环境等长的 71 条前缀升级至 83 条并复跑目录，旧校验和与重复执行结果一致，全库 522 项通过。Linux 与 Windows GNU 三个相关 crate 的全目标严格 Clippy 通过。Linux 构建装配真实开发验签 registry，未在共享 Cloud 部署。
 - 最终根 `pnpm check` 通过，含结构 215 项、Protocol 620 项、Desktop 442 项、Cloud 859 项、SQLCipher 705 项、Tauri 198 项和 Native Core 168 项。Linux 构件通过隔离 WebKitGTK 窗口启动检查。
-- 真实验收需获准的 SellerHub 卖家、正式绑定且认证为 active 的 Cloudflare Zone、可达的公共 DNS 查询和当前签名授权。当前 Linux 公共 DoH 端点的直接匿名请求未连通。初次上架同批预览 DNS 范围、下架、双系统实机和发行资格继续推进。
+- 真实验收需获准的 SellerHub 卖家、正式绑定且认证为 active 的 Cloudflare Zone、可达的公共 DNS 查询和当前签名授权。当前 Linux 公共 DoH 端点的直接匿名请求未连通。下架、双系统实机和发行资格继续推进。
+
+## 2026-11-24 SellerHub 初次上架同批 DNS 范围
+
+- 整批目标均有正式、认证且 active 的 Cloudflare Zone 时，`sellerhub_create_dns_scope_gates` 持久阻止父 POST，客户入口显示 `awaiting_dns_scope` 并可从同一父计划预览/批准 DNS 子计划；全部子范围批准后 gate 只释放一次，父计划进入执行。追加 SQLCipher 迁移 `202611240001` 与 `202611240002`，Rust/客户端/桌面回归覆盖 gate、父释放、准入负例和 UI 入口。
+- 本轮源码验证通过 SellerHub DNS 专项 6 项、SellerHub 相关 local-storage 20 项、迁移目录 32 项、client-core 465 项和 Desktop 58 个文件/443 项测试。真实 SellerHub/Cloudflare 接口、下架 DELETE/GET、双系统实机和发行资格仍未取得。

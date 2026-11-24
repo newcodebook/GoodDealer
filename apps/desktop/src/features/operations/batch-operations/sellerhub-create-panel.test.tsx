@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { SellerHubCreateDetail, SellerHubCreatePort, SellerHubPort } from "@gooddealer/client-core";
+import type { SellerHubCreateDetail, SellerHubCreatePort, SellerHubDnsPort, SellerHubPort } from "@gooddealer/client-core";
 import { SellerHubCreatePanel } from "./sellerhub-create-panel";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -22,7 +22,7 @@ afterEach(async () => {
   container.remove();
 });
 
-function fixture() {
+function fixture(initialPhase: SellerHubCreateDetail["phase"] = "awaiting_approval") {
   let saved: SellerHubCreateDetail | null = null;
   const port: SellerHubCreatePort = {
     preview: vi.fn<SellerHubCreatePort["preview"]>(async request => {
@@ -36,7 +36,7 @@ function fixture() {
           ...item, currency: "USD" as const, binPriceEnabled: true as const, minPriceEnabled: false as const,
         })),
       };
-      saved = { preview, phase: "awaiting_approval", items: preview.items.map(({ domain }) => ({ domain, state: "planned" })) };
+      saved = { preview, phase: initialPhase, items: preview.items.map(({ domain }) => ({ domain, state: "planned" })) };
       return preview;
     }),
     approve: vi.fn(async () => {
@@ -63,8 +63,8 @@ function fixture() {
   return { port, connectionsPort };
 }
 
-async function mount(ports: ReturnType<typeof fixture>, readOnly = false) {
-  await act(async () => root.render(<SellerHubCreatePanel locale="en-US" {...ports} readOnly={readOnly} onChanged={vi.fn()} />));
+async function mount(ports: ReturnType<typeof fixture>, readOnly = false, dnsPort?: SellerHubDnsPort) {
+  await act(async () => root.render(<SellerHubCreatePanel locale="en-US" {...ports} dnsPort={dnsPort} readOnly={readOnly} onChanged={vi.fn()} />));
 }
 
 async function preview() {
@@ -119,4 +119,17 @@ it("keeps saved plans readable when current authority no longer allows confirmat
   expect(container.textContent).toContain("example.test");
   expect(confirmButton()).toBeUndefined();
   expect(ports.port.approve).not.toHaveBeenCalled();
+});
+
+it("keeps the DNS scope entry visible while a parent listing is held", async () => {
+  const ports = fixture("awaiting_dns_scope");
+  const dnsPort: SellerHubDnsPort = {
+    status: vi.fn(async () => ({ schemaVersion: 1 as const, canPrepare: true, progress: null })),
+    preview: vi.fn(),
+    approve: vi.fn(),
+  };
+  await mount(ports, false, dnsPort);
+  await preview();
+  expect(container.querySelector('select[name="domain"]')).toBeDefined();
+  expect(container.textContent).toContain("SellerHub ownership verification");
 });

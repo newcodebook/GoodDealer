@@ -287,6 +287,44 @@ fn scope_hash(
     Ok(hex_digest(&scope))
 }
 
+fn verified_cloudflare_zone_exists(
+    db: &Connection,
+    workspace: &str,
+    domain: &str,
+) -> Result<bool> {
+    db.query_row(
+        "SELECT EXISTS(
+           SELECT 1 FROM domain_asset_provider_bindings b
+           JOIN local_provider_connections c USING(workspace_id,connection_id)
+           JOIN cloudflare_credential_roots r
+             ON r.workspace_id=b.workspace_id AND r.logical_connection_id=b.connection_id
+            AND r.connection_incarnation_id=c.connection_incarnation_id
+           JOIN cloudflare_dns_staged_batches stage
+             ON stage.workspace_id=b.workspace_id AND stage.connection_incarnation_id=r.connection_incarnation_id
+            AND stage.entity_id=b.entity_id AND stage.zone_name_ascii=b.resource_label
+            AND stage.zone_digest=b.resource_binding_digest AND stage.observation_digest=b.observation_digest
+            AND stage.scope_digest=c.active_credential_scope_digest
+            AND stage.visibility='committed' AND stage.observation_availability='available'
+            AND stage.cloudflare_zone_status='active'
+           WHERE b.workspace_id=?1 AND b.entity_id=?2 AND b.resource_kind='zone'
+             AND b.provider_kind='cloudflare' AND b.resource_label=b.entity_id
+             AND b.validation_status='verified' AND c.provider_kind='cloudflare'
+             AND c.lifecycle_status='active' AND c.validation_status='valid'
+             AND c.credential_use_state='active' AND c.revoked_at IS NULL AND c.deleted_at IS NULL
+             AND c.active_credential_generation=b.binding_generation
+             AND c.active_credential_zone_digest=b.resource_binding_digest
+             AND r.retirement_requested_at IS NULL AND r.retired_at IS NULL
+             AND r.known_envelope_kind='active' AND r.known_envelope_generation=c.active_credential_generation
+             AND r.known_scope_digest=c.active_credential_scope_digest
+             AND r.known_zone_digest=c.active_credential_zone_digest
+             AND r.known_public_proof=c.active_credential_public_proof
+         )",
+        params![workspace, domain],
+        |row| row.get(0),
+    )
+    .map_err(storage)
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "one strict read validates the persisted rows and their aggregate plan hash"
@@ -297,7 +335,7 @@ fn read_plan(db: &Connection, workspace: &str, plan_id: &str) -> Result<StoredCr
         .query_row(
             "SELECT plan_hash,created_at,expires_at,item_count,phase FROM operation_plans
          WHERE workspace_id=?1 AND plan_id=?2 AND operation_kind=?3
-           AND phase IN ('awaiting_approval','executing','completed') AND risk_level='standard'",
+           AND phase IN ('awaiting_approval','approved','executing','completed') AND risk_level='standard'",
             params![workspace, plan_id, KIND],
             |row| {
                 Ok((
@@ -312,6 +350,20 @@ fn read_plan(db: &Connection, workspace: &str, plan_id: &str) -> Result<StoredCr
         .optional()
         .map_err(storage)?
         .ok_or(BusinessDatabaseError::MutationStale)?;
+    let phase = if phase == "approved"
+        && db
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sellerhub_create_dns_scope_gates
+                 WHERE workspace_id=?1 AND parent_plan_id=?2)",
+                params![workspace, plan_id],
+                |row| row.get::<_, bool>(0),
+            )
+            .map_err(storage)?
+    {
+        "awaiting_dns_scope".to_owned()
+    } else {
+        phase
+    };
     let count = usize::try_from(count).map_err(|_| invalid)?;
     if !(1..=MAX_ITEMS).contains(&count) {
         return Err(invalid);
@@ -563,10 +615,14 @@ impl BusinessDatabase {
         let workspace = &self.workspace_id;
         let mut q = db
             .prepare(
-                "SELECT plan_id,CASE WHEN phase='awaiting_approval' AND expires_at<=?3
-             THEN 'expired' ELSE phase END,item_count FROM operation_plans
+            "SELECT plan_id,CASE
+               WHEN phase='awaiting_approval' AND expires_at<=?3 THEN 'expired'
+               WHEN phase='approved' AND EXISTS(SELECT 1 FROM sellerhub_create_dns_scope_gates g
+                 WHERE g.workspace_id=operation_plans.workspace_id AND g.parent_plan_id=operation_plans.plan_id)
+                 THEN 'awaiting_dns_scope'
+               ELSE phase END,item_count FROM operation_plans
              WHERE workspace_id=?1 AND operation_kind=?2
-             AND phase IN ('awaiting_approval','executing','completed')
+             AND phase IN ('awaiting_approval','approved','executing','completed')
              ORDER BY created_at DESC,local_commit_sequence DESC LIMIT 20",
             )
             .map_err(storage)?;
@@ -608,7 +664,7 @@ impl BusinessDatabase {
                 .as_ref()
                 .map(|(status, reason)| (status.as_str(), reason.as_deref()))
             {
-                None if plan.phase == "awaiting_approval" => "planned",
+                None if matches!(plan.phase.as_str(), "awaiting_approval" | "awaiting_dns_scope") => "planned",
                 Some(("queued", _)) => "queued",
                 Some(("running", _)) => "reconciling",
                 Some(("waiting_remote", Some("ownership_verifying"))) => "ownership_pending",
@@ -724,13 +780,30 @@ impl BusinessDatabase {
                     &targets,
                     signer,
                 )?;
-                tx.execute("UPDATE operation_plans SET phase='executing' WHERE workspace_id=?1 AND plan_id=?2",
-                    params![workspace,id]).map_err(storage)?;
-                tx.execute("UPDATE operations SET phase='running',started_at=?3 WHERE workspace_id=?1 AND operation_id=?2",
-                    params![workspace,operation_id,at]).map_err(storage)?;
+                let dns_required = !plan.frozen.is_empty()
+                    && plan
+                        .frozen
+                        .iter()
+                        .map(|item| verified_cloudflare_zone_exists(&tx, workspace, &item.terms.domain))
+                        .collect::<Result<Vec<_>>>()?
+                        .into_iter()
+                        .all(|present| present);
+                if dns_required {
+                    tx.execute(
+                        "INSERT INTO sellerhub_create_dns_scope_gates(workspace_id,parent_plan_id,created_at)
+                         VALUES(?1,?2,?3)",
+                        params![workspace, id, at],
+                    )
+                    .map_err(storage)?;
+                } else {
+                    tx.execute("UPDATE operation_plans SET phase='executing' WHERE workspace_id=?1 AND plan_id=?2",
+                        params![workspace,id]).map_err(storage)?;
+                    tx.execute("UPDATE operations SET phase='running',started_at=?3 WHERE workspace_id=?1 AND operation_id=?2",
+                        params![workspace,operation_id,at]).map_err(storage)?;
+                }
                 (operation_id, Some(plan.expires_at.as_str()))
             }
-            "executing" | "completed" => {
+            "awaiting_dns_scope" | "executing" | "completed" => {
                 let operation_id = tx.query_row(
                     "SELECT o.operation_id FROM operations o JOIN afternic_listing_approvals approval
                      USING(workspace_id,operation_id,plan_id)

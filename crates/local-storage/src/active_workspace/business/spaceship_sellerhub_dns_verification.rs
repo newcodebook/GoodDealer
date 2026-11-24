@@ -300,9 +300,15 @@ fn current_target(
         "SELECT a.operation_id FROM operation_attempts a
          WHERE a.workspace_id=?1 AND a.plan_id=?2 AND a.item_id=?3 AND a.attempt_number=1
            AND a.request_digest=?4 AND (
-             a.status='queued'
-             OR (?5 AND a.status='waiting_remote' AND a.error_code='ownership_verifying'
-               AND EXISTS(SELECT 1 FROM device_execution_fact_outbox f
+             (?5 AND (
+               a.status='queued'
+               OR (a.status='waiting_remote' AND a.error_code='ownership_verifying'
+                 AND EXISTS(SELECT 1 FROM device_execution_fact_outbox f
+                  WHERE f.workspace_id=a.workspace_id AND f.operation_id=a.operation_id AND f.item_id=a.item_id
+                    AND f.attempt_number=1 AND json_extract(f.envelope_json,'$.eventType')='sellerhub_create_listing_dispatch_claimed')
+               )
+             ))
+             OR (NOT ?5 AND EXISTS(SELECT 1 FROM device_execution_fact_outbox f
                WHERE f.workspace_id=a.workspace_id AND f.operation_id=a.operation_id AND f.item_id=a.item_id
                  AND f.attempt_number=1 AND json_extract(f.envelope_json,'$.eventType')='sellerhub_create_listing_dispatch_claimed'))
            )",
@@ -728,6 +734,41 @@ impl BusinessDatabase {
             params![workspace, id],
         )
         .map_err(storage)?;
+        // A SellerHub creation that was held for an all-domain DNS scope becomes executable
+        // only after every required domain has an approved DNS child plan.
+        let released = tx
+            .execute(
+            "UPDATE operation_plans SET phase='executing'
+             WHERE workspace_id=?1 AND plan_id=(SELECT parent_plan_id FROM sellerhub_dns_verification_targets WHERE workspace_id=?1 AND plan_id=?2)
+               AND phase='approved'
+               AND EXISTS(SELECT 1 FROM sellerhub_create_dns_scope_gates gate
+                    WHERE gate.workspace_id=operation_plans.workspace_id
+                      AND gate.parent_plan_id=operation_plans.plan_id)
+               AND (SELECT count(*) FROM operation_plan_items i
+                    WHERE i.workspace_id=operation_plans.workspace_id AND i.plan_id=operation_plans.plan_id)
+                 = (SELECT count(*) FROM sellerhub_dns_verification_targets t JOIN operation_plans child
+                      ON child.workspace_id=t.workspace_id AND child.plan_id=t.plan_id
+                     WHERE t.workspace_id=operation_plans.workspace_id
+                       AND t.parent_plan_id=operation_plans.plan_id AND child.phase='executing')",
+            params![workspace, id],
+        )
+        .map_err(storage)?;
+        if released == 1 {
+            tx.execute(
+                "DELETE FROM sellerhub_create_dns_scope_gates
+                 WHERE workspace_id=?1 AND parent_plan_id=(SELECT parent_plan_id
+                   FROM sellerhub_dns_verification_targets WHERE workspace_id=?1 AND plan_id=?2)",
+                params![workspace, id],
+            )
+            .map_err(storage)?;
+            tx.execute(
+                "UPDATE operations SET phase='running',started_at=COALESCE(started_at,?2)
+                 WHERE workspace_id=?1 AND plan_id=(SELECT parent_plan_id FROM sellerhub_dns_verification_targets WHERE workspace_id=?1 AND plan_id=?3)
+                   AND phase='queued'",
+                params![workspace, at, id],
+            )
+            .map_err(storage)?;
+        }
         let _guard = guard(&plan.expires)?;
         tx.commit().map_err(storage)?;
         Ok(operation)
@@ -1211,7 +1252,8 @@ pub(super) fn cancel_after_listing_verified(
 mod tests {
     use super::*;
     use crate::{
-        DesktopSellerHubCreateApproveRequest, LocalDatabaseKey, SellerHubCreateReadback,
+        DesktopSellerHubCreateApproveRequest, DesktopSellerHubCreateStatusRequest, LocalDatabaseKey,
+        SellerHubCreateReadback,
         active_workspace::business::spaceship_sellerhub::{
             DesktopSellerHubListingFact, DesktopSellerHubListingState, SellerHubInventoryCommit,
         },
@@ -1336,6 +1378,9 @@ mod tests {
             || Ok(()),
         )
         .unwrap();
+        db.seed_verified_cloudflare_binding_for_test(DOMAIN);
+        db.bind_latest_cloudflare_zone(DOMAIN, true, true, AT, || Ok(()))
+            .unwrap();
         let input = serde_json::from_value(json!({
             "schemaVersion":1, "connectionId":connection.connection_id,
             "items":[{"domain":DOMAIN,"priceCents":25000}],
@@ -1363,10 +1408,85 @@ mod tests {
         let mut db = BusinessDatabase::open(&path, &key, WORKSPACE).unwrap();
         let (context, _) = execution_evidence::test_context(WORKSPACE, AT);
         let parent = queued_listing(&mut db, &context);
-        db.seed_verified_cloudflare_binding_for_test(DOMAIN);
-        db.bind_latest_cloudflare_zone(DOMAIN, true, true, AT, || Ok(()))
+        let (_, detail) = db
+            .read_sellerhub_create_status(
+                &DesktopSellerHubCreateStatusRequest {
+                    schema_version: 1,
+                    plan_id: Some(parent.clone()),
+                },
+                AT,
+            )
             .unwrap();
+        assert_eq!(detail.unwrap().phase, "awaiting_dns_scope");
+        let gate: bool = db
+            .store
+            .raw_connection()
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sellerhub_create_dns_scope_gates WHERE parent_plan_id=?1)",
+                [&parent],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(gate);
         assert!(db.sellerhub_dns_target(&parent, DOMAIN).is_ok());
+    }
+
+    #[test]
+    fn approving_the_dns_scope_releases_the_parent_creation_once() {
+        let directory = crate::test_tempdir::tempdir().unwrap();
+        let path = directory.path().join("queued-dns-release.db");
+        let key = LocalDatabaseKey::from_bytes([0x72; 32]);
+        let mut db = BusinessDatabase::open(&path, &key, WORKSPACE).unwrap();
+        let (context, mut signer) = execution_evidence::test_context(WORKSPACE, AT);
+        let parent = queued_listing(&mut db, &context);
+        let target = db.sellerhub_dns_target(&parent, DOMAIN).unwrap();
+        let dns = db
+            .preview_sellerhub_dns(
+                &target,
+                &[SellerHubDnsRecord {
+                    owner: "_ownership.example.test".to_owned(),
+                    digest: "a".repeat(64),
+                }],
+                &context,
+                || Ok(()),
+            )
+            .unwrap();
+        db.approve_sellerhub_dns(
+            &SellerHubDnsApproveRequest {
+                schema_version: 1,
+                plan_id: dns.plan_id,
+                plan_hash: dns.plan_hash,
+            },
+            &context,
+            &mut signer,
+            |_| Ok(()),
+        )
+        .unwrap();
+        let phase: String = db
+            .store
+            .raw_connection()
+            .query_row(
+                "SELECT phase FROM operation_plans WHERE plan_id=?1",
+                [&parent],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(phase, "executing");
+        let gate: bool = db
+            .store
+            .raw_connection()
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM sellerhub_create_dns_scope_gates WHERE parent_plan_id=?1)",
+                [&parent],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(!gate);
+        let parent_work = db
+            .next_sellerhub_create_work(true, &context)
+            .unwrap()
+            .unwrap();
+        assert_eq!(parent_work.domain(), DOMAIN);
     }
 
     #[test]

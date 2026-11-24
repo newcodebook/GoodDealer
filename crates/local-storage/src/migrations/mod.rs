@@ -5,6 +5,11 @@ use crate::active_workspace::schema::{
     AFTERNIC_LISTING_MIGRATION_ID, AFTERNIC_LISTING_MIGRATION_OWNER, AFTERNIC_LISTING_MIGRATION_SQL,
 };
 use crate::active_workspace::schema::{
+    SELLERHUB_CREATE_DNS_SCOPE_MIGRATION_ID, SELLERHUB_CREATE_DNS_SCOPE_MIGRATION_OWNER,
+    SELLERHUB_CREATE_DNS_SCOPE_MIGRATION_SQL, SELLERHUB_DNS_PARENT_GATE_MIGRATION_ID,
+    SELLERHUB_DNS_PARENT_GATE_MIGRATION_OWNER, SELLERHUB_DNS_PARENT_GATE_MIGRATION_SQL,
+};
+use crate::active_workspace::schema::{
     AFTERNIC_LISTING_WRITE_MIGRATION_ID, AFTERNIC_LISTING_WRITE_MIGRATION_OWNER,
     AFTERNIC_LISTING_WRITE_MIGRATION_SQL,
 };
@@ -385,6 +390,16 @@ const ACTIVE_MIGRATIONS: &[ActiveMigration] = &[
         owner: "active-workspace/sellerhub-dns-verification",
         sql: include_str!("../active_workspace/sellerhub_dns_verification.sql"),
     },
+    ActiveMigration {
+        id: SELLERHUB_CREATE_DNS_SCOPE_MIGRATION_ID,
+        owner: SELLERHUB_CREATE_DNS_SCOPE_MIGRATION_OWNER,
+        sql: SELLERHUB_CREATE_DNS_SCOPE_MIGRATION_SQL,
+    },
+    ActiveMigration {
+        id: SELLERHUB_DNS_PARENT_GATE_MIGRATION_ID,
+        owner: SELLERHUB_DNS_PARENT_GATE_MIGRATION_OWNER,
+        sql: SELLERHUB_DNS_PARENT_GATE_MIGRATION_SQL,
+    },
 ];
 
 /// Migrations that rebuild a table other tables reference. SQLite cannot alter a column CHECK, and
@@ -754,7 +769,7 @@ mod tests {
         reason = "the manifest test intentionally enumerates the complete schema in one proof"
     )]
     fn complete_business_schema_matches_the_fail_closed_manifest() {
-        assert_eq!(super::ACTIVE_MIGRATIONS.len(), 58);
+        assert_eq!(super::ACTIVE_MIGRATIONS.len(), 60);
         assert!(!super::ACTIVE_MIGRATIONS[0].sql.contains("ALTER TABLE"));
         let mut connection = Connection::open_in_memory().unwrap();
         connection
@@ -779,7 +794,7 @@ mod tests {
                 |row| row.get(0),
             )
             .unwrap();
-        assert_eq!(table_count, 97);
+        assert_eq!(table_count, 98);
         assert!(business_index_count >= 24);
 
         connection

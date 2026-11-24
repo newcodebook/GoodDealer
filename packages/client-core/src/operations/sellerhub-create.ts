@@ -8,7 +8,7 @@ export const sellerHubCreateApproveSchema = sellerHubBinPriceApproveSchema;
 export const sellerHubCreateStatusRequestSchema = sellerHubBinPriceStatusRequestSchema;
 
 const reference = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u);
-const phase = z.enum(["awaiting_approval", "expired", "executing", "completed"]);
+const phase = z.enum(["awaiting_approval", "awaiting_dns_scope", "expired", "executing", "completed"]);
 const terms = z.object({
   domain: canonicalDomainNameSchema,
   priceCents: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
@@ -35,7 +35,7 @@ const detail = z.object({
   items: z.array(itemStatus).min(1).max(500),
 }).strict().refine(plan => {
   if (plan.items.length !== plan.preview.items.length) return false;
-  const planned = plan.phase === "awaiting_approval" || plan.phase === "expired";
+  const planned = plan.phase === "awaiting_approval" || plan.phase === "awaiting_dns_scope" || plan.phase === "expired";
   const finished = plan.items.every(item => item.state === "published" || item.state === "not_sent");
   return (plan.phase === "completed") === finished && plan.items.every((item, index) =>
     item.domain === plan.preview.items[index]!.domain && (item.state === "planned") === planned);

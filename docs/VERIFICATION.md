@@ -309,6 +309,8 @@ Linux 真实账号已通过连接、完整库存归集和重开复读。首次�
 
 用认证账户精确 GET 核对 `verifying` 显示「等待所有权验证」。在同域名处于 `onSale` 且固定价格、币种、启用状态与议价条款一致时核对已核实状态及后续销售投影。模拟 POST 回执丢失或退出，重开只读取已认领的域名。撤回创建技术资格后仍须按当前观察授权核对原项，余下项不得发送。真实卖家创建、TXT 发布及终态、Windows/macOS 实机和发行分别验收。
 
+若整批目标均有正式、认证且 active 的 Cloudflare Zone，批准创建后应显示 `awaiting_dns_scope`，并在同一客户入口显示每个域名的 DNS 范围预览。未批准 DNS 范围前不得产生 SellerHub POST claim。逐个批准所有 DNS 子计划后，父计划应从 gate 原子进入执行，重开仍能读取 gate 和子计划。混合未绑定目标不进入该 gate，仍按 SellerHub 自身的验证状态对账。
+
 ### SellerHub 批量下架
 
 在已归集且当前仍为 `onSale` 的 SellerHub 挂牌上生成下架预览。预览冻结连接 incarnation、资产和挂牌绑定代次，用户一次批准后逐项保存签名认领。Native 发送官方 DELETE 后必须使用账户精确 GET 读回缺席，DELETE 回执、断线或重启都进入只读对账，未知结果不会自动重发。连接轮换、资产代次变化、绑定变更和非在售状态均拒绝发送并显示可重试原因。客户入口、SQLCipher 计划/尝试/结果、Cloud 审计与执行证据迁移已接入。真实 SellerHub DELETE/GET、Windows/macOS 实机和发行资格仍需分别验收。

@@ -163,6 +163,10 @@ pub(crate) const ACTIVE_TABLE_MANIFEST: &[(&str, &[&str])] = &[
         ],
     ),
     (
+        "sellerhub_create_dns_scope_gates",
+        &["workspace_id", "parent_plan_id", "created_at"],
+    ),
+    (
         "sedo_marketplace_connections",
         &[
             "workspace_id",
@@ -1627,3 +1631,14 @@ pub(crate) const AFTERNIC_LISTING_WRITE_MIGRATION_OWNER: &str =
     "active-workspace/afternic-listing-write";
 pub(crate) const AFTERNIC_LISTING_WRITE_MIGRATION_SQL: &str =
     include_str!("afternic_listing_write.sql");
+
+pub(crate) const SELLERHUB_CREATE_DNS_SCOPE_MIGRATION_ID: i64 = 202_611_240_001;
+pub(crate) const SELLERHUB_CREATE_DNS_SCOPE_MIGRATION_OWNER: &str =
+    "active-workspace/spaceship-sellerhub-create-dns-scope";
+pub(crate) const SELLERHUB_CREATE_DNS_SCOPE_MIGRATION_SQL: &str =
+    include_str!("spaceship_sellerhub_create_dns_scope.sql");
+pub(crate) const SELLERHUB_DNS_PARENT_GATE_MIGRATION_ID: i64 = 202_611_240_002;
+pub(crate) const SELLERHUB_DNS_PARENT_GATE_MIGRATION_OWNER: &str =
+    "active-workspace/spaceship-sellerhub-dns-parent-gate";
+pub(crate) const SELLERHUB_DNS_PARENT_GATE_MIGRATION_SQL: &str =
+    include_str!("spaceship_sellerhub_dns_parent_gate.sql");

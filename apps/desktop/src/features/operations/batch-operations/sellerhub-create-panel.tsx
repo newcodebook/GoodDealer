@@ -134,6 +134,7 @@ export function SellerHubCreatePanel({ locale, port, dnsPort, connectionsPort, r
 
   const phaseText = {
     awaiting_approval: copy.sellerHubBinAwaiting,
+    awaiting_dns_scope: copy.sellerHubCreateExecuting,
     expired: copy.sellerHubBinExpired,
     executing: copy.sellerHubCreateExecuting,
     completed: copy.sellerHubCreateCompleted,
@@ -194,9 +195,9 @@ export function SellerHubCreatePanel({ locale, port, dnsPort, connectionsPort, r
           <th scope="row">{item.domain}</th><td>{formatCents(locale,item.priceCents)}</td><td>{itemText[plan.items[index]!.state]}</td>
         </tr>)}</tbody>
       </table></div>
-      {dnsPort && (plan.phase === "executing" || plan.phase === "completed") && <SellerHubDnsPanel
+      {dnsPort && (plan.phase === "awaiting_dns_scope" || plan.phase === "executing" || plan.phase === "completed") && <SellerHubDnsPanel
         key={plan.preview.planId} locale={locale} port={dnsPort} parentPlanId={plan.preview.planId}
-        domains={plan.items.filter(item => item.state === "ownership_pending" || item.state === "published"
+        domains={plan.items.filter(item => plan.phase === "awaiting_dns_scope" || item.state === "ownership_pending" || item.state === "published"
           || item.state === "unconfirmed").map(item => item.domain)} readOnly={readOnly} />}
       {mayApprove && <Button type="button" disabled={busy} onClick={() => {
         void run(async ticket => {
