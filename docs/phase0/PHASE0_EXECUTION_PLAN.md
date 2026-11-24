@@ -624,7 +624,7 @@ Desktop 正常 Query 仍读取本地 SQLCipher。
 
 - 「批量操作」可保存既有资产的固定 USD 一口价预览、核对条款后确认一次，并从计划历史查看各域名结果。每项在完整认证库存中检查目标缺席，先持久认领再发送官方 POST。响应丢失、退出及重开均以同账户精确 GET 对账。平台正在验证时保存待验证，读到同域名在售且条款一致时记为已核实，并排队刷新销售投影。
 - SQLCipher 追加 `202611200014`，Cloud 追加 `202611200005` 与 `202611200006`。独立审查发现迁移目录断言遗漏，以及创建技术资格撤回时阻断既有只读对账。修订后独立复验通过，隔离 PostgreSQL 升级及 187 项通过。[独立审查](../reviews/2026-11-20-sellerhub-fixed-price-creation-review.md)
-- 官方 TXT 验证选项已在 Native 严格解析。下一步为批准 DNS 范围、确认权威 DNS 连接、只新增所需 TXT、精确读回并等待 SellerHub 确认。真实卖家认证创建、实机与发行待单独验收。
+- 官方 TXT 验证选项已在 Native 严格解析。初次上架的 DNS 范围预览/批准及父计划 gate 已完成，后续仍需确认权威 DNS 连接、只新增所需 TXT、精确读回并等待 SellerHub 确认。真实卖家认证创建、实机与发行待单独验收。
 - 最终根 `pnpm check` 通过，含 Desktop 441 项、Cloud 858 项、Tauri 198 项、SQLCipher 701 项和 Core 162 项。Linux 三个受影响 crate 的全目标严格 Clippy 通过。
 
 ## 2026-11-20 SellerHub 待验证项的 Cloudflare TXT
