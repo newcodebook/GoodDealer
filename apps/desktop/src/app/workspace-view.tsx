@@ -366,7 +366,7 @@ function BatchRoute({ locale, ports, readGeneration, onStale, readOnly }: {
     {ports.sellerhubBinPrice && ports.sellerhub && <SellerHubBinPricePanel locale={locale}
       port={ports.sellerhubBinPrice} connectionsPort={ports.sellerhub} readOnly={readOnly} onChanged={onStale} />}
     {ports.sellerhubDelist && ports.sellerhub && <SellerHubDelistPanel
-      port={ports.sellerhubDelist} connectionsPort={ports.sellerhub} readOnly={readOnly} onChanged={onStale} />}
+      locale={locale} port={ports.sellerhubDelist} connectionsPort={ports.sellerhub} readOnly={readOnly} onChanged={onStale} />}
     <div className="afternic-batch-history">
       {state.kind === "ready" ? <BatchList locale={locale} jobs={state.value.items} creationAvailability={state.value.creationAvailability} /> : <HostRouteStatus state={state} copy={copy} onRetry={retry} />}
     </div>

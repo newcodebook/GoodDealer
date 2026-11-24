@@ -640,3 +640,4 @@ Desktop 正常 Query 仍读取本地 SQLCipher。
 - 整批目标均有正式、认证且 active 的 Cloudflare Zone 时，`sellerhub_create_dns_scope_gates` 持久阻止父 POST，客户入口显示 `awaiting_dns_scope` 并可从同一父计划预览/批准 DNS 子计划；全部子范围批准后 gate 只释放一次，父计划进入执行。追加 SQLCipher 迁移 `202611240001` 与 `202611240002`，Rust/客户端/桌面回归覆盖 gate、父释放、准入负例和 UI 入口。
 - 本轮源码验证通过 SellerHub DNS 专项 6 项、SellerHub 相关 local-storage 20 项、迁移目录 32 项、client-core 465 项和 Desktop 58 个文件/443 项测试。真实 SellerHub/Cloudflare 接口、下架 DELETE/GET、双系统实机和发行资格仍未取得。
 - 共享开发 Cloud 只读核对显示 Cloud、Provider worker 和 OpenBao v2 均 active，当前 release 仍为 `f872727`，商业配置只含 Afternic observe/write，未含 `spaceship:marketplace:observe/write`。因此 SellerHub 真实连接与写入仍被商业授权门禁阻断，未以本地测试或手工权益替代它。加入 SellerHub capability、重启共享服务及真实验收需要单独的当前用户授权。
+- 下架客户入口继续沿用同一 Native/local-storage 合同，补齐中英文客户文案、历史计划选取、逐项状态和读取失败保留。批准回复丢失时 UI 立即切换到持久化计划，避免把批准前草稿当作事实；预览失败、未知结果和重开对账均有桌面回归。该切片未改变 SellerHub 的保守 404 处理，真实 DELETE/GET 仍需在获准卖家账户中确认。
