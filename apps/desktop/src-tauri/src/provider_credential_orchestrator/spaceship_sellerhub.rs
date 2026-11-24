@@ -18,6 +18,9 @@ mod dns_verification;
 #[path = "spaceship_sellerhub_creation.rs"]
 mod creation;
 
+#[path = "spaceship_sellerhub_delist.rs"]
+mod delist;
+
 struct Slot<'a>(&'a DesktopSellerHubConnection);
 impl SpaceshipCredentialPlan for Slot<'_> {
     fn connection_incarnation(&self) -> &str {

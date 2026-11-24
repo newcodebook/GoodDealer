@@ -130,6 +130,22 @@ export {
 export type { AtomStandardDelistItemApproval } from "./atom-standard-delist-evidence";
 
 export {
+  sellerHubDelistItemApprovalSchema,
+  sellerHubDelistAuditPayloadSchema,
+  decodeSellerHubDelistItemApprovalJson,
+  encodeSellerHubDelistLocalDispatchKeyDigestInput,
+  sellerHubDelistApprovalAuditPayloadSchema,
+  sellerHubDelistClaimAuditPayloadSchema,
+  sellerHubDelistClaimPayloadSchema,
+  sellerHubDelistPreflightRefusedAuditPayloadSchema,
+  sellerHubDelistReconciledAuditPayloadSchema,
+  encodeSellerHubDelistItemApprovalSignatureTranscript,
+  encodeSellerHubDelistItemApprovalEnvelope,
+  encodeSellerHubDelistTargetSetDigestInput,
+} from "./sellerhub-delist-evidence";
+export type { SellerHubDelistItemApproval } from "./sellerhub-delist-evidence";
+
+export {
   sellerHubDnsVerificationItemApprovalSchema,
   sellerHubDnsVerificationAuditPayloadSchema,
   decodeSellerHubDnsVerificationItemApprovalJson,

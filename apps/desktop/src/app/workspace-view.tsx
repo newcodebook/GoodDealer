@@ -7,7 +7,7 @@ import { DesktopShell, type DesktopShellStatus, type ShellNavigationSection, typ
 import { AssetLibrary, DomainDetail, type AssetLibraryPresentation, type DomainDetailPresentation } from "../features/portfolio";
 import { DnsVerification } from "../features/dns";
 import { SalesDesk } from "../features/marketplace";
-import { AfternicDelistPanel, AfternicListingWritePanel, AtomStandardDelistPanel, BatchList, SellerHubBinPricePanel, SellerHubCreatePanel } from "../features/operations/batch-operations";
+import { AfternicDelistPanel, AfternicListingWritePanel, AtomStandardDelistPanel, BatchList, SellerHubBinPricePanel, SellerHubCreatePanel, SellerHubDelistPanel } from "../features/operations/batch-operations";
 import { ManualTaskInbox } from "../features/operations/manual-tasks";
 import { OperationHistory } from "../features/operations/operation-history";
 import { RenewalDesk, type RenewalListView } from "../features/registration";
@@ -365,6 +365,8 @@ function BatchRoute({ locale, ports, readGeneration, onStale, readOnly }: {
       port={ports.sellerhubCreate} dnsPort={ports.sellerhubDns} connectionsPort={ports.sellerhub} readOnly={readOnly} onChanged={onStale} />}
     {ports.sellerhubBinPrice && ports.sellerhub && <SellerHubBinPricePanel locale={locale}
       port={ports.sellerhubBinPrice} connectionsPort={ports.sellerhub} readOnly={readOnly} onChanged={onStale} />}
+    {ports.sellerhubDelist && ports.sellerhub && <SellerHubDelistPanel
+      port={ports.sellerhubDelist} connectionsPort={ports.sellerhub} readOnly={readOnly} onChanged={onStale} />}
     <div className="afternic-batch-history">
       {state.kind === "ready" ? <BatchList locale={locale} jobs={state.value.items} creationAvailability={state.value.creationAvailability} /> : <HostRouteStatus state={state} copy={copy} onRetry={retry} />}
     </div>

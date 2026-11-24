@@ -32,6 +32,10 @@ pub use creation::{
     DesktopSellerHubCreateClaim, DesktopSellerHubCreateStatus, DesktopSellerHubCreateWork,
 };
 
+#[path = "spaceship_sellerhub_delist.rs"]
+pub(crate) mod delist;
+pub use delist::{DesktopSellerHubDelistClaim, DesktopSellerHubDelistWork};
+
 /// Opaque Native-only receipt for one exact credential incarnation and scan head.
 pub struct DesktopSellerHubConnection {
     admission: DesktopNativeCloudAdmission,

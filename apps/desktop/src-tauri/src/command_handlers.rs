@@ -12,6 +12,7 @@ pub(crate) mod godaddy_registrar;
 pub(crate) mod sedo_marketplace;
 pub(crate) mod sellerhub_bin_price;
 pub(crate) mod sellerhub_create;
+pub(crate) mod sellerhub_delist;
 pub(crate) mod sellerhub_dns;
 pub(crate) mod spaceship_registrar;
 pub(crate) mod spaceship_sellerhub;

@@ -38,6 +38,32 @@ pub enum DesktopSellerHubListingState {
     LeaseActive,
     Sold,
 }
+
+pub(super) fn listing_observation_digest(
+    binding_digest: &str,
+    domain: &str,
+    state: DesktopSellerHubListingState,
+) -> Result<String> {
+    let state = serde_json::to_string(&state).map_err(|_| BusinessDatabaseError::InvalidInput)?;
+    Ok(hex_digest(format!("{binding_digest}:{domain}:{state}").as_bytes()))
+}
+
+pub(super) fn listing_binding_digest(
+    incarnation: &str,
+    resource_digest: &str,
+    asset_generation: i64,
+) -> String {
+    hex_digest(format!("gooddealer:sellerhub:v2:{incarnation}:{asset_generation}:{resource_digest}").as_bytes())
+}
+
+pub(super) fn listing_resource_digest(
+    domain: &str,
+    state: DesktopSellerHubListingState,
+    enabled_bin_price_usd: Option<&str>,
+) -> String {
+    let state = serde_json::to_string(&state).expect("sellerhub state is serializable");
+    hex_digest(format!("gooddealer:sellerhub:resource:v1:{domain}:{state}:{}", enabled_bin_price_usd.unwrap_or_default()).as_bytes())
+}
 impl DesktopSellerHubListingState {
     fn listing_status(self) -> &'static str {
         match self {
@@ -210,15 +236,17 @@ impl SellerHubInventoryCommit<'_> {
             "UPDATE active_workspace_metadata SET local_commit_sequence=local_commit_sequence+1,updated_at=?1
              WHERE singleton=1 RETURNING local_commit_sequence", [self.at], |row| row.get(0),
         ).map_err(|_| BusinessDatabaseError::SequenceExhausted)?;
-        let state =
-            serde_json::to_string(&item.state).map_err(|_| BusinessDatabaseError::InvalidInput)?;
         let amount = displayed_price(item.enabled_bin_price_usd.as_deref())?;
-        let observed = hex_digest(format!(
-            "gooddealer:sellerhub:observation:v1:{connection}:{domain}:{asset_generation}:{state}:{}",
-            item.enabled_bin_price_usd.as_deref().unwrap_or_default()
-        ).as_bytes());
-        let (resource, binding_generation) =
-            self.write_binding(tx, workspace, domain, asset_generation, sequence, &observed)?;
+        let (resource, binding_generation) = self.write_binding(
+            tx,
+            workspace,
+            domain,
+            asset_generation,
+            sequence,
+            &listing_resource_digest(domain, item.state, item.enabled_bin_price_usd.as_deref()),
+            item.state,
+        )?;
+        let observed = listing_observation_digest(&resource, domain, item.state)?;
         tx.execute(
             "INSERT INTO provider_observation_targets (workspace_id,observation_run_id,entity_id,ordinal,status,requested_at)
              VALUES (?1,?2,?3,?4,'requested',?5)",
@@ -250,9 +278,15 @@ impl SellerHubInventoryCommit<'_> {
         domain: &str,
         asset_generation: i64,
         sequence: i64,
-        observed: &str,
+        provider_resource_digest: &str,
+        state: DesktopSellerHubListingState,
     ) -> Result<(String, i64)> {
         let connection = &self.seed.connection_id;
+        let expected_resource = listing_binding_digest(
+            &self.seed.incarnation_id,
+            provider_resource_digest,
+            asset_generation,
+        );
         let current: Option<(String, i64, Option<i64>)> = tx.query_row(
             "SELECT b.resource_binding_digest,b.binding_generation,(
                 SELECT m.sellerhub_asset_generation FROM marketplace_listing_observations m
@@ -262,8 +296,8 @@ impl SellerHubInventoryCommit<'_> {
                 ORDER BY m.rowid DESC LIMIT 1
              ) FROM domain_asset_provider_bindings b WHERE b.workspace_id=?1 AND b.entity_id=?2
                AND b.connection_id=?3 AND b.provider_kind='spaceship' AND b.resource_kind='listing'
-               AND b.validation_status!='detached'",
-            params![workspace,domain,connection], |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?)),
+               AND b.validation_status!='detached' AND b.resource_binding_digest=?4",
+            params![workspace,domain,connection,expected_resource], |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?)),
         ).optional().map_err(storage)?;
         if let Some((resource, generation, prior_asset)) = current {
             if prior_asset == Some(asset_generation) {
@@ -271,7 +305,7 @@ impl SellerHubInventoryCommit<'_> {
                     "UPDATE domain_asset_provider_bindings SET observation_digest=?1,local_commit_sequence=?2,
                      last_observed_at=?3,updated_at=?3 WHERE workspace_id=?4 AND entity_id=?5 AND connection_id=?6
                      AND resource_kind='listing' AND resource_binding_digest=?7 AND binding_generation=?8",
-                    params![observed,sequence,self.at,workspace,domain,connection,resource,generation],
+                    params![listing_observation_digest(&resource, domain, state)?,sequence,self.at,workspace,domain,connection,resource,generation],
                 ).map_err(storage)?;
                 return Ok((resource, generation));
             }
@@ -284,24 +318,30 @@ impl SellerHubInventoryCommit<'_> {
                 params![sequence,self.at,workspace,domain,connection,resource,generation],
             ).map_err(storage)?;
         }
+        tx.execute(
+            "UPDATE domain_asset_provider_bindings SET validation_status='detached',verified_at=NULL,
+             local_commit_sequence=?1,updated_at=?2 WHERE workspace_id=?3 AND entity_id=?4 AND connection_id=?5
+             AND provider_kind='spaceship' AND resource_kind='listing' AND validation_status!='detached'",
+            params![sequence,self.at,workspace,domain,connection],
+        ).map_err(storage)?;
+        let binding_generation: i64 = tx.query_row(
+            "SELECT COALESCE(MAX(binding_generation),0)+1 FROM domain_asset_provider_bindings
+             WHERE workspace_id=?1 AND entity_id=?2 AND connection_id=?3
+               AND provider_kind='spaceship' AND resource_kind='listing'",
+            params![workspace, domain, connection],
+            |row| row.get(0),
+        ).map_err(storage)?;
         // The API supplies no immutable Listing ID. Scope a local occurrence to this
         // connection and never reconstruct an old digest from the domain.
-        let resource = hex_digest(
-            format!(
-                "gooddealer:sellerhub:listing:v1:{}:{}",
-                self.seed.incarnation_id,
-                random_id()?
-            )
-            .as_bytes(),
-        );
+        let resource = expected_resource;
         tx.execute(
             "INSERT INTO domain_asset_provider_bindings (workspace_id,entity_id,connection_id,provider_kind,
              resource_kind,resource_binding_digest,observation_digest,resource_label,binding_generation,
              local_commit_sequence,validation_status,last_observed_at,created_at,updated_at)
-             VALUES (?1,?2,?3,'spaceship','listing',?4,?5,?2,1,?6,'unverified',?7,?7,?7)",
-            params![workspace,domain,connection,resource,observed,sequence,self.at],
+             VALUES (?1,?2,?3,'spaceship','listing',?4,?5,?2,?6,?7,'unverified',?8,?8,?8)",
+            params![workspace,domain,connection,resource,listing_observation_digest(&resource, domain, state)?,binding_generation,sequence,self.at],
         ).map_err(storage)?;
-        Ok((resource, 1))
+        Ok((resource, binding_generation))
     }
 }
 

@@ -819,6 +819,24 @@
           "markdownDescription": "Enables the sellerhub_create_status command without any pre-configured scope."
         },
         {
+          "description": "Enables the sellerhub_delist_approve command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-sellerhub-delist-approve",
+          "markdownDescription": "Enables the sellerhub_delist_approve command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the sellerhub_delist_preview command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-sellerhub-delist-preview",
+          "markdownDescription": "Enables the sellerhub_delist_preview command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the sellerhub_delist_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-sellerhub-delist-status",
+          "markdownDescription": "Enables the sellerhub_delist_status command without any pre-configured scope."
+        },
+        {
           "description": "Enables the sellerhub_dns_approve command without any pre-configured scope.",
           "type": "string",
           "const": "allow-sellerhub-dns-approve",
@@ -1357,6 +1375,24 @@
           "type": "string",
           "const": "deny-sellerhub-create-status",
           "markdownDescription": "Denies the sellerhub_create_status command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the sellerhub_delist_approve command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-sellerhub-delist-approve",
+          "markdownDescription": "Denies the sellerhub_delist_approve command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the sellerhub_delist_preview command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-sellerhub-delist-preview",
+          "markdownDescription": "Denies the sellerhub_delist_preview command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the sellerhub_delist_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-sellerhub-delist-status",
+          "markdownDescription": "Denies the sellerhub_delist_status command without any pre-configured scope."
         },
         {
           "description": "Denies the sellerhub_dns_approve command without any pre-configured scope.",

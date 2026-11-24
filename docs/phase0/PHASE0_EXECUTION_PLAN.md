@@ -583,6 +583,11 @@ Desktop 正常 Query 仍读取本地 SQLCipher。
 - 重新观察到两个匿名官方只读响应均为 HTTP 200 与 `text/html`，`/domains?type=standard` 返回凭据缺失，`/domain-details` 返回凭据无效或权限不足。都没有提供认证账户内 Listing 精确缺席的证据。Standard 下架仍待执行流程与真实对账完成。[接口证据](../PROVIDER_API_REVIEW.md)
 - 根 `pnpm check` 通过，含 SQLCipher 682 项、Tauri 192 项和 Core 138 项。Linux 与 Windows GNU 的相关 crate 全目标严格 Clippy 通过。Linux 隔离 D-Bus 的原生 Atom 凭据槽读取及撤销通过。认证卖家接口与 Windows/macOS 实机分别待验收。
 
+## 2026-11-20 GoDaddy 生产网络复核
+
+- 同一 Linux 环境按 Native 的直连 HTTPS 设置访问生产 `/v3/domains/domain-names?pageSize=100`，DNS 解析成功，强制 IPv4 后仍在建立 TCP 连接前超时，未取得 TLS 或 HTTP 响应。相同 OTE 路径完成 TCP 和 TLS 并返回匿名 401。当前生产失败发生在认证之前。
+- 生产端点可达且具名准入与只读 PAT 齐备后，先独立复验 Native 完整游标扫描和账户计数，再验证设置、归集和重开。后续 Provider 也将可复跑的认证读取和桌面整合分别取证。运行会重启当前测试二进制的 Rust 检查期间保持该 target 目录稳定；需并行构建的工作线分配独立 `CARGO_TARGET_DIR`。
+
 ## 2026-11-20 Spaceship SellerHub 账户挂牌归集
 
 - 设置接入独立 SellerHub 连接。同一 Spaceship Native Service 先用候选密钥通过完整库存预检，再发布并精确读回凭据槽。刷新受理前保存请求，重开按同一连接 incarnation、设备与 Lease 从首面续读。断开先持久撤销，之后按精确槽位元数据清理并确认缺席。

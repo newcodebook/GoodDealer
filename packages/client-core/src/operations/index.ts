@@ -9,6 +9,7 @@ export * from "./afternic-listing-write";
 export * from "./afternic-listing-plan";
 
 export * from "./sellerhub-bin-price";
+export * from "./sellerhub-delist";
 export * from "./atom-standard-delist";
 
 export * from "./sellerhub-create";

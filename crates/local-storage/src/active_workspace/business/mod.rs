@@ -118,6 +118,13 @@ mod spaceship_registrar;
 mod spaceship_sellerhub;
 mod spaceship_sellerhub_bin;
 mod spaceship_sellerhub_create;
+mod spaceship_sellerhub_delist;
+pub(crate) use spaceship_sellerhub_delist::SellerHubDelistWorkSeed;
+pub use spaceship_sellerhub_delist::{
+    DesktopSellerHubListingObservation, DesktopSellerHubDelistApproveRequest, DesktopSellerHubDelistPreview,
+    DesktopSellerHubDelistPreviewRequest, DesktopSellerHubDelistStatus,
+    DesktopSellerHubDelistStatusRequest,
+};
 pub(crate) use aliyun_registrar::{AliyunConnectionSeed, AliyunInventoryCommit};
 pub use aliyun_registrar::{DesktopAliyunConnectionState, DesktopAliyunConnectionSummary};
 pub(crate) use atom_marketplace::{AtomConnectionSeed, AtomInventoryCommit};

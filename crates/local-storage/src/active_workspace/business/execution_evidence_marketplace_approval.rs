@@ -17,6 +17,7 @@ pub(in crate::active_workspace::business) enum ApprovalPurpose {
     SellerHubBinPrice,
     SellerHubCreateListing,
     SellerHubDnsVerification,
+    SellerHubDelist,
     AtomStandardDelist,
 }
 
@@ -83,6 +84,21 @@ impl ApprovalPurpose {
                 envelope_domain: "GOODDEALER-SELLERHUB-DNS-VERIFICATION-ITEM-APPROVAL-ENVELOPE-V1",
                 target_set_domain: "GOODDEALER-SELLERHUB-DNS-VERIFICATION-TARGET-SET-V1",
                 signing_purpose: EvidenceSignaturePurpose::SellerHubDnsVerificationApproval,
+            },
+            Self::SellerHubDelist => ApprovalScope {
+                provider: "spaceship",
+                capability: SPACESHIP_MARKETPLACE_WRITE,
+                action: "remove_listing",
+                audit_target: "sellerhub_delist_approval",
+                plan_kind: "sellerhub_delist_listing",
+                attempt_target: "sellerhub_delist_attempt",
+                claim_event: "sellerhub_delist_dispatch_claimed",
+                dispatch_key_domain: "GOODDEALER-SELLERHUB-DELIST-LOCAL-DISPATCH-KEY-V1",
+                approval_type: "gd.sellerhub-delist-item-approval.v1",
+                signature_domain: "GOODDEALER-SELLERHUB-DELIST-ITEM-APPROVAL-V1",
+                envelope_domain: "GOODDEALER-SELLERHUB-DELIST-ITEM-APPROVAL-ENVELOPE-V1",
+                target_set_domain: "GOODDEALER-SELLERHUB-DELIST-TARGET-SET-V1",
+                signing_purpose: EvidenceSignaturePurpose::SellerHubDelistApproval,
             },
             Self::AtomStandardDelist => ApprovalScope {
                 provider: "atom",
@@ -482,7 +498,9 @@ pub(in crate::active_workspace::business) fn record_reconciliation(
     }
     let (outcome, reason) = match outcome {
         ReconciliationOutcome::Matched => match purpose {
-            ApprovalPurpose::SellerHubBinPrice | ApprovalPurpose::SellerHubDnsVerification => {
+            ApprovalPurpose::SellerHubBinPrice
+            | ApprovalPurpose::SellerHubDnsVerification
+            | ApprovalPurpose::SellerHubDelist => {
                 ("matched", None)
             }
             ApprovalPurpose::SellerHubCreateListing => ("published", None),
@@ -543,6 +561,7 @@ pub(in crate::active_workspace::business) fn has_unattested_attempt(
                 conn,
                 workspace,
             )?
+            || has_unattested_attempt_for(ApprovalPurpose::SellerHubDelist, conn, workspace)?
             || has_unattested_attempt_for(ApprovalPurpose::AtomStandardDelist, conn, workspace)?,
     )
 }

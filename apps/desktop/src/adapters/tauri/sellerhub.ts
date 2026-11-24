@@ -8,6 +8,9 @@ import {
   parseSellerHubDnsOperation, parseSellerHubDnsPreview, parseSellerHubDnsStatus,
   sellerHubDnsApproveSchema, sellerHubDnsRequestSchema, type SellerHubDnsPort,
   type SellerHubBinPricePort, type SellerHubCreatePort, type SellerHubPort,
+  parseSellerHubDelistApproval, parseSellerHubDelistPreview, parseSellerHubDelistStatus,
+  sellerHubDelistApproveSchema, sellerHubDelistPreviewRequestSchema, sellerHubDelistStatusRequestSchema,
+  type SellerHubDelistPort,
 } from "@gooddealer/client-core";
 
 export function createSellerHubPort(): SellerHubPort {
@@ -20,6 +23,30 @@ export function createSellerHubPort(): SellerHubPort {
       if (!parsed.success) throw new TypeError("invalid SellerHub intent");
       const wire = new TextEncoder().encode(JSON.stringify(parsed.data));
       await invoke("sellerhub_submit", wire);
+    },
+  };
+}
+
+export function createSellerHubDelistPort(): SellerHubDelistPort {
+  const body = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
+  return {
+    async preview(request) {
+      const input = sellerHubDelistPreviewRequestSchema.parse(request);
+      const plan = parseSellerHubDelistPreview(await invoke("sellerhub_delist_preview", body(input)));
+      if (plan.connectionId !== input.connectionId || plan.domains.length !== input.domains.length
+        || plan.domains.some((domain, index) => domain !== [...input.domains].sort()[index])) {
+        throw new TypeError("SellerHub delist preview does not match request");
+      }
+      return plan;
+    },
+    async approve(request) {
+      return parseSellerHubDelistApproval(await invoke("sellerhub_delist_approve", body(sellerHubDelistApproveSchema.parse(request))));
+    },
+    async status(request) {
+      const input = sellerHubDelistStatusRequestSchema.parse(request);
+      const status = parseSellerHubDelistStatus(await invoke("sellerhub_delist_status", body(input)));
+      if (input.planId !== null && status.plan?.planId !== input.planId) throw new TypeError("SellerHub delist status does not match request");
+      return status;
     },
   };
 }

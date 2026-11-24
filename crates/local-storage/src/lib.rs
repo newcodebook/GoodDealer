@@ -188,6 +188,9 @@ pub use active_workspace::business::{
     DesktopSellerHubCreateApproval, DesktopSellerHubCreateApproveRequest,
     DesktopSellerHubCreateDetail, DesktopSellerHubCreatePlanSummary, DesktopSellerHubCreatePreview,
     DesktopSellerHubCreatePreviewRequest, DesktopSellerHubCreateStatusRequest,
+    DesktopSellerHubDelistApproveRequest, DesktopSellerHubDelistPreview,
+    DesktopSellerHubDelistPreviewRequest, DesktopSellerHubDelistStatus,
+    DesktopSellerHubDelistStatusRequest, DesktopSellerHubListingObservation,
     DesktopSellerHubListingFact, DesktopSellerHubListingState, DesktopSellerHubScanReceipt,
     DesktopSpaceshipConnectionState, DesktopSpaceshipConnectionSummary, SellerHubCreateReadback,
 };
@@ -243,7 +246,8 @@ pub use desktop_local_host::spaceship_sellerhub::dns_verification::{
 pub use desktop_local_host::spaceship_sellerhub::{
     DesktopSellerHubBinClaim, DesktopSellerHubBinStatus, DesktopSellerHubBinWork,
     DesktopSellerHubConnection, DesktopSellerHubCreateClaim, DesktopSellerHubCreateStatus,
-    DesktopSellerHubCreateWork, DesktopSellerHubStatus,
+    DesktopSellerHubCreateWork, DesktopSellerHubDelistClaim, DesktopSellerHubDelistWork,
+    DesktopSellerHubStatus,
 };
 #[cfg(all(test, unix))]
 pub(crate) use portfolio_projection::DomainAssetProjectionRow;

@@ -309,6 +309,10 @@ Linux 真实账号已通过连接、完整库存归集和重开复读。首次�
 
 用认证账户精确 GET 核对 `verifying` 显示「等待所有权验证」。在同域名处于 `onSale` 且固定价格、币种、启用状态与议价条款一致时核对已核实状态及后续销售投影。模拟 POST 回执丢失或退出，重开只读取已认领的域名。撤回创建技术资格后仍须按当前观察授权核对原项，余下项不得发送。真实卖家创建、TXT 发布及终态、Windows/macOS 实机和发行分别验收。
 
+### SellerHub 批量下架
+
+在已归集且当前仍为 `onSale` 的 SellerHub 挂牌上生成下架预览。预览冻结连接 incarnation、资产和挂牌绑定代次，用户一次批准后逐项保存签名认领。Native 发送官方 DELETE 后必须使用账户精确 GET 读回缺席，DELETE 回执、断线或重启都进入只读对账，未知结果不会自动重发。连接轮换、资产代次变化、绑定变更和非在售状态均拒绝发送并显示可重试原因。客户入口、SQLCipher 计划/尝试/结果、Cloud 审计与执行证据迁移已接入。真实 SellerHub DELETE/GET、Windows/macOS 实机和发行资格仍需分别验收。
+
 ### SellerHub 待验证项的 Cloudflare TXT
 
 选同域名正式绑定 Cloudflare Zone、处于待所有权验证并已有原认领的挂牌。核对追加预览的 Zone、本地连接名称与完整 TXT 选项的所有 owner。批准一次后，公共递归 NS 与认证 active Zone 的 NS 不符应记录未发送。存在完全相同的记录时应读到该项已满足。缺少的记录逐条认领后至多发送一次，保留同名其他 TXT。模拟在认领后退出并丢弃响应，重开只能在同一 Zone 以已存摘要核对。撤回 DNS 写权益或 SellerHub 连接后，仍可用当前合格 Cloudflare 观察权益核对精确原 Zone。确认挂牌或改变绑定时持久结束未发送项。原 Cloudflare 槽或绑定失效时应显示暂停，保留认领和未知结果。选项变化和未发送的旧授权需要新预览批准。DNS 配置匹配表示记录存在，最终挂牌由原 SellerHub 精确读回确认。独立实网核对父区委派、真实账号与目标系统按 [工作包](phase0/SELLERHUB_DNS_VERIFICATION_TASK_FRAME.md) 执行。

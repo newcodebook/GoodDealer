@@ -177,6 +177,11 @@ pub trait DesktopExecutionContextNativePort: Send + Sync {
         Err(Error::Unavailable)
     }
 
+    /// Signs only a `SellerHub` listing removal item approval.
+    fn sign_sellerhub_delist_approval(&self, _transcript: &[u8]) -> Result<[u8; 64], Error> {
+        Err(Error::Unavailable)
+    }
+
     /// Signs only an Atom Standard removal item approval.
     /// # Errors
     /// Rejects an unavailable purpose-specific signer.
@@ -934,6 +939,9 @@ impl DesktopLocalHost {
             }
             EvidenceSignaturePurpose::SellerHubDnsVerificationApproval => {
                 native.sign_sellerhub_dns_verification_approval(transcript)
+            }
+            EvidenceSignaturePurpose::SellerHubDelistApproval => {
+                native.sign_sellerhub_delist_approval(transcript)
             }
             EvidenceSignaturePurpose::AtomStandardDelistApproval => {
                 native.sign_atom_standard_delist_approval(transcript)

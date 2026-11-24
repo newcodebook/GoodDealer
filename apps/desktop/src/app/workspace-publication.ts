@@ -7,6 +7,7 @@ import {
   type SellerHubBinPricePort,
   type SellerHubCreatePort,
   type SellerHubDnsPort,
+  type SellerHubDelistPort,
   type AliyunRegistrarPort,
   type GoDaddyRegistrarPort,
   type CloudflareRegistrarAccountPort,
@@ -83,6 +84,7 @@ export interface AuthoritativeWorkspacePorts {
   readonly sellerhubBinPrice?: SellerHubBinPricePort;
   readonly sellerhubCreate?: SellerHubCreatePort;
   readonly sellerhubDns?: SellerHubDnsPort;
+  readonly sellerhubDelist?: SellerHubDelistPort;
   readonly atomStandardDelist?: AtomStandardDelistPort;
   readonly aliyun?: AliyunRegistrarPort;
   readonly godaddy?: GoDaddyRegistrarPort;

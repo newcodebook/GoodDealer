@@ -30,6 +30,10 @@ const SELLERHUB_DNS_APPROVAL_ENVELOPE: &str =
     "GOODDEALER-SELLERHUB-DNS-VERIFICATION-ITEM-APPROVAL-ENVELOPE-V1";
 const SELLERHUB_DNS_DISPATCH_KEY: &str =
     "GOODDEALER-SELLERHUB-DNS-VERIFICATION-LOCAL-DISPATCH-KEY-V1";
+const SELLERHUB_DELIST_APPROVAL: &str = "GOODDEALER-SELLERHUB-DELIST-ITEM-APPROVAL-V1";
+const SELLERHUB_DELIST_APPROVAL_TYPE: &str = "gd.sellerhub-delist-item-approval.v1";
+const SELLERHUB_DELIST_APPROVAL_ENVELOPE: &str =
+    "GOODDEALER-SELLERHUB-DELIST-ITEM-APPROVAL-ENVELOPE-V1";
 const ATOM_STANDARD_DELIST_APPROVAL: &str = "GOODDEALER-ATOM-STANDARD-DELIST-ITEM-APPROVAL-V1";
 const ATOM_STANDARD_DELIST_APPROVAL_TYPE: &str = "gd.atom-standard-delist-item-approval.v1";
 const ATOM_STANDARD_DELIST_APPROVAL_ENVELOPE: &str =
@@ -123,6 +127,19 @@ impl DesktopDeviceIdentity {
         let object = decode(transcript, SELLERHUB_DNS_APPROVAL)
             .ok_or(DesktopDeviceIdentityError::SigningRejected)?;
         if !sellerhub_dns_approval(&object) || !self.owns(&object) {
+            return Err(DesktopDeviceIdentityError::SigningRejected);
+        }
+        self.sign_validated(transcript)
+    }
+
+    /// Signs a device-bound SellerHub listing removal approval.
+    pub fn sign_sellerhub_delist_approval_transcript(
+        &self,
+        transcript: &[u8],
+    ) -> Result<[u8; 64], DesktopDeviceIdentityError> {
+        let object = decode(transcript, SELLERHUB_DELIST_APPROVAL)
+            .ok_or(DesktopDeviceIdentityError::SigningRejected)?;
+        if !sellerhub_delist_approval(&object) || !self.owns(&object) {
             return Err(DesktopDeviceIdentityError::SigningRejected);
         }
         self.sign_validated(transcript)
@@ -415,6 +432,8 @@ fn approval_domain(object: &Object) -> &'static str {
         SELLERHUB_CREATE_APPROVAL
     } else if literal(object, "typ", SELLERHUB_DNS_APPROVAL_TYPE) {
         SELLERHUB_DNS_APPROVAL
+    } else if literal(object, "typ", SELLERHUB_DELIST_APPROVAL_TYPE) {
+        SELLERHUB_DELIST_APPROVAL
     } else if literal(object, "typ", ATOM_STANDARD_DELIST_APPROVAL_TYPE) {
         ATOM_STANDARD_DELIST_APPROVAL
     } else if literal(object, "typ", "gd.afternic-listing-plan-item-approval.v2") {
@@ -438,6 +457,8 @@ fn envelope_domain(object: &Object) -> &'static str {
         SELLERHUB_CREATE_APPROVAL_ENVELOPE
     } else if literal(object, "typ", SELLERHUB_DNS_APPROVAL_TYPE) {
         SELLERHUB_DNS_APPROVAL_ENVELOPE
+    } else if literal(object, "typ", SELLERHUB_DELIST_APPROVAL_TYPE) {
+        SELLERHUB_DELIST_APPROVAL_ENVELOPE
     } else if literal(object, "typ", ATOM_STANDARD_DELIST_APPROVAL_TYPE) {
         ATOM_STANDARD_DELIST_APPROVAL_ENVELOPE
     } else if literal(object, "typ", "gd.afternic-listing-plan-item-approval.v2") {
@@ -488,6 +509,13 @@ fn sellerhub_dns_approval(object: &Object) -> bool {
         && literal(object, "action", "publish_verification_txt")
         && literal(object, "capability", "cloudflare:dns:write")
         && number(object, "targetCount").is_some_and(|count| (1..=10).contains(&count))
+}
+
+fn sellerhub_delist_approval(object: &Object) -> bool {
+    approval_claims(object)
+        && literal(object, "typ", SELLERHUB_DELIST_APPROVAL_TYPE)
+        && literal(object, "action", "remove_listing")
+        && literal(object, "capability", "spaceship:marketplace:write")
 }
 
 fn atom_standard_delist_approval(object: &Object) -> bool {

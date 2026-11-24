@@ -1,5 +1,6 @@
 use super::{PAGE_SIZE, SpaceshipError, valid_hostname};
 use serde::{Deserialize, Deserializer, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
 const MAX_LISTINGS: usize = 10_000;
@@ -9,6 +10,8 @@ const MAX_APPROVED_CENTS: u64 = 9_007_199_254_740_991;
 /// returns no separate immutable Listing ID in this collection.
 pub struct SpaceshipSellerHubListing {
     pub domain: String,
+    /// Digest of the exact allowlisted provider fields used for preflight binding.
+    pub resource_digest: String,
     pub status: SpaceshipSellerHubStatus,
     pub bin_price_usd: Option<String>,
     pub min_price_usd: Option<String>,
@@ -28,7 +31,7 @@ impl SpaceshipSellerHubListing {
     }
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum SpaceshipSellerHubStatus {
     Failed,
@@ -166,6 +169,14 @@ impl Listing {
             return Err(SpaceshipError::ProtocolRejected);
         }
         Ok(SpaceshipSellerHubListing {
+            resource_digest: resource_digest(
+                &self.name,
+                self.status,
+                self.bin_price
+                    .as_ref()
+                    .filter(|_| self.bin_price_enabled == Some(true))
+                    .map(|price| price.amount.as_str()),
+            ),
             domain: self.name,
             status: self.status,
             bin_price_usd: self.bin_price.map(Price::into_amount).transpose()?,
@@ -174,6 +185,25 @@ impl Listing {
             min_price_enabled: self.min_price_enabled,
         })
     }
+}
+
+fn resource_digest(
+    domain: &str,
+    status: SpaceshipSellerHubStatus,
+    bin_price: Option<&str>,
+) -> String {
+    let bytes = format!(
+        "gooddealer:sellerhub:resource:v1:{domain}:{}:{}",
+        serde_json::to_string(&status).expect("sellerhub status serializable"),
+        bin_price.unwrap_or_default()
+    );
+    Sha256::digest(bytes.as_bytes())
+        .iter()
+        .fold(String::with_capacity(64), |mut output, byte| {
+            use std::fmt::Write;
+            let _ = write!(output, "{byte:02x}");
+            output
+        })
 }
 
 fn same_domain(value: &str, name: &str) -> bool {
