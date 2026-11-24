@@ -57,7 +57,6 @@ impl SellerHubDelistWorkSeed {
 
     pub(crate) fn matches_preflight(&self, observation: &DesktopSellerHubListingObservation) -> bool {
         observation.domain == self.target.domain
-            && observation.reported_standard
             && matches!(observation.state, DesktopSellerHubListingState::OnSale)
             && listing_binding_digest(
                 &self.target.connection_incarnation_id,

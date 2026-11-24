@@ -33,7 +33,6 @@ pub struct DesktopSellerHubListingObservation {
     pub domain: String,
     pub resource_digest: String,
     pub state: DesktopSellerHubListingState,
-    pub reported_standard: bool,
 }
 
 #[derive(Deserialize)]
@@ -150,7 +149,7 @@ fn read_plan(db: &Connection, workspace: &str, id: &str) -> Result<StoredPlan> {
         "SELECT item_id,entity_id,connection_id,ordinal,precondition_json,
            capability=?3 AND field_path='listing' AND risk_level='standard'
            AND execution_mode='automatic' AND inclusion_status='included'
-           AND old_value_json=json_object('listingType','standard') AND new_value_json=json_object('action',?5)
+           AND old_value_json=json_object('listingState','onSale') AND new_value_json=json_object('action',?5)
          FROM operation_plan_items WHERE workspace_id=?1 AND plan_id=?2 ORDER BY ordinal LIMIT ?4"
     ).map_err(storage)?;
     let limit = i64::try_from(MAX_TARGETS + 1).map_err(|_| bad)?;
@@ -245,7 +244,7 @@ fn freeze_listing(
           AND c.state='active' AND c.purged_at IS NULL
           AND s.scan_id=(SELECT scan_id FROM spaceship_sellerhub_scans latest
             WHERE latest.workspace_id=c.workspace_id AND latest.connection_id=c.connection_id ORDER BY latest.rowid DESC LIMIT 1)
-          AND s.standard_observed_count>0 AND s.completed_at<=?4
+          AND s.observed_count>0 AND s.completed_at<=?4
           AND m.marketplace_kind='spaceship' AND m.confirmed=1 AND m.observation_availability='available'
           AND m.evidence_status='confirmed' AND m.observed_at<=?4
           AND a.lifecycle_status='active' AND a.deleted_at IS NULL AND b.validation_status IN ('verified','unverified')
@@ -385,7 +384,7 @@ impl BusinessDatabase {
         tx.execute(
             "INSERT INTO operation_plans(workspace_id,plan_id,operation_kind,plan_hash,title,phase,risk_level,item_count,
               created_at,expires_at,local_commit_sequence)
-             VALUES(?1,?2,?3,?4,'Atom Standard delisting','awaiting_approval','standard',?5,?6,?7,?8)",
+             VALUES(?1,?2,?3,?4,'SellerHub delisting','awaiting_approval','standard',?5,?6,?7,?8)",
             params![workspace,plan_id,KIND,plan_hash,count,at,expires_at,sequence],
         ).map_err(storage)?;
         for (ordinal, target) in listings.iter().enumerate() {
@@ -395,7 +394,7 @@ impl BusinessDatabase {
                 "INSERT INTO operation_plan_items(workspace_id,plan_id,item_id,ordinal,entity_id,connection_id,
                  capability,field_path,old_value_json,new_value_json,precondition_json,risk_level,execution_mode,inclusion_status)
                  VALUES(?1,?2,?3,?4,?5,?6,?7,'listing',
-                 json_object('listingType','standard'),json_object('action',?8),?9,'standard','automatic','included')",
+                 json_object('listingState','onSale'),json_object('action',?8),?9,'standard','automatic','included')",
                 params![workspace,plan_id,target.item_id,i64::try_from(ordinal).map_err(|_| bad)?,
                   target.domain,target.connection_id,SPACESHIP_MARKETPLACE_WRITE,ACTION,frozen],
             ).map_err(storage)?;

@@ -1,6 +1,8 @@
 use super::*;
 use crate::active_workspace::business::{SellerHubConnectionSeed, SellerHubInventoryCommit};
-use crate::{DesktopSellerHubListingFact, DesktopSellerHubListingState};
+use crate::{
+    DesktopSellerHubDelistPreviewRequest, DesktopSellerHubListingFact, DesktopSellerHubListingState,
+};
 
 const AT: &str = "2026-11-20T00:00:00Z";
 const EXECUTION: (&str, u64) = ("device-local", 1);
@@ -97,4 +99,55 @@ fn replicated_asset_re_add_retires_old_bindings_on_each_connection() {
     assert_eq!(count(&db, &a.connection_id, "detached"), 1);
     assert_eq!(count(&db, &a.connection_id, "unverified"), 1);
     assert_eq!(count(&db, &b.connection_id, "detached"), 0);
+}
+
+#[test]
+fn sellerhub_delist_preview_freezes_an_on_sale_observation_without_atom_fields() {
+    let mut db = database();
+    db.apply_sync_page_v2(
+        "reader-local",
+        &generation_page(
+            0,
+            vec![generation_mutation(
+                "create-on-sale",
+                "on-sale.test",
+                1,
+                0,
+                &serde_json::json!([{"fieldPath": "note", "value": "listed"}]),
+            )],
+        ),
+        "confirm-on-sale",
+    )
+    .unwrap();
+    let connection = db
+        .prepare_sellerhub_connection("SellerHub", AT, EXECUTION, || Ok(()))
+        .unwrap();
+    db.import_sellerhub_inventory(
+        &SellerHubInventoryCommit {
+            seed: &connection,
+            listings: &[DesktopSellerHubListingFact {
+                domain: "on-sale.test".to_owned(),
+                state: DesktopSellerHubListingState::OnSale,
+                enabled_bin_price_usd: Some("100".to_owned()),
+            }],
+            device_id: EXECUTION.0,
+            lease_epoch: EXECUTION.1,
+            at: AT,
+        },
+        || Ok(()),
+    )
+    .unwrap();
+    let preview = db
+        .preview_sellerhub_delist_listing(
+            &DesktopSellerHubDelistPreviewRequest {
+                schema_version: 1,
+                connection_id: connection.connection_id,
+                domains: vec!["on-sale.test".to_owned()],
+            },
+            AT,
+            AT,
+            || Ok(()),
+        )
+        .unwrap();
+    assert_eq!(preview.domains, ["on-sale.test"]);
 }

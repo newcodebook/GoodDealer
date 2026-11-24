@@ -113,6 +113,5 @@ fn sellerhub_observation(row: SpaceshipSellerHubListing) -> DesktopSellerHubList
             gooddealer_secure_host_core::SpaceshipSellerHubStatus::LeaseActive => DesktopSellerHubListingState::LeaseActive,
             gooddealer_secure_host_core::SpaceshipSellerHubStatus::Sold => DesktopSellerHubListingState::Sold,
         },
-        reported_standard: true,
     }
 }
