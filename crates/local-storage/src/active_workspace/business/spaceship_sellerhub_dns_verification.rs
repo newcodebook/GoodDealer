@@ -684,9 +684,24 @@ impl BusinessDatabase {
             .map_err(storage)?;
         execution_evidence::require_no_barrier(&tx, workspace)?;
         let plan = load_plan(&tx, workspace, &request.plan_id)?;
+        let parent_gate_expired: bool = tx
+            .query_row(
+                "SELECT EXISTS(
+                   SELECT 1 FROM sellerhub_create_dns_scope_gates gate
+                   JOIN operation_plans parent
+                     ON parent.workspace_id=gate.workspace_id AND parent.plan_id=gate.parent_plan_id
+                   JOIN sellerhub_dns_verification_targets target
+                     ON target.workspace_id=gate.workspace_id AND target.parent_plan_id=gate.parent_plan_id
+                   WHERE gate.workspace_id=?1 AND target.plan_id=?2 AND parent.expires_at<=?3
+                 )",
+                params![workspace, request.plan_id, at],
+                |row| row.get(0),
+            )
+            .map_err(storage)?;
         if plan.hash != request.plan_hash
             || plan.expires <= *at
             || plan.phase != "awaiting_approval"
+            || parent_gate_expired
             || current_target(
                 &tx,
                 workspace,
@@ -1487,6 +1502,53 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(parent_work.domain(), DOMAIN);
+    }
+
+    #[test]
+    fn an_expired_parent_dns_gate_cannot_be_approved_or_released() {
+        let directory = crate::test_tempdir::tempdir().unwrap();
+        let path = directory.path().join("expired-dns-gate.db");
+        let key = LocalDatabaseKey::from_bytes([0x73; 32]);
+        let mut db = BusinessDatabase::open(&path, &key, WORKSPACE).unwrap();
+        let (mut context, mut signer) = execution_evidence::test_context(WORKSPACE, AT);
+        let parent = queued_listing(&mut db, &context);
+        let (_, detail) = db
+            .read_sellerhub_create_status(
+                &DesktopSellerHubCreateStatusRequest {
+                    schema_version: 1,
+                    plan_id: Some(parent.clone()),
+                },
+                "2026-11-20T00:16:00Z",
+            )
+            .unwrap();
+        assert_eq!(detail.unwrap().phase, "expired");
+        context.occurred_at = "2026-11-20T00:16:00Z".to_owned();
+        let target = db.sellerhub_dns_target(&parent, DOMAIN).unwrap();
+        let dns = db
+            .preview_sellerhub_dns(
+                &target,
+                &[SellerHubDnsRecord {
+                    owner: "_expired.example.test".to_owned(),
+                    digest: "a".repeat(64),
+                }],
+                &context,
+                || Ok(()),
+            )
+            .unwrap();
+        assert!(matches!(
+            db.approve_sellerhub_dns(
+                &SellerHubDnsApproveRequest {
+                    schema_version: 1,
+                    plan_id: dns.plan_id,
+                    plan_hash: dns.plan_hash,
+                },
+                &context,
+                &mut signer,
+                |_| Ok(()),
+            ),
+            Err(MutationStale)
+        ));
+        assert!(db.next_sellerhub_create_work(true, &context).unwrap().is_none());
     }
 
     #[test]

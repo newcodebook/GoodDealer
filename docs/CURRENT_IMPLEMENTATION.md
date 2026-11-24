@@ -38,6 +38,7 @@ SellerHub 固定价上架冻结连接 incarnation、资产代次和 USD 一口�
 SellerHub 待所有权验证的挂牌支持追加 Cloudflare DNS 预览和一次批准。预览展示正式绑定的同名 Zone、本地连接名称和完整 TXT 选项的各条记录名。Native 核对认证 active Zone 与公网递归 NS，先读取精确 TXT，再对缺少的项逐条保存签名认领并只发送一次。重开按已存 owner 和摘要只读原 Cloudflare Zone，即使 SellerHub 轮换挑战值或断开连接。原 Cloudflare 槽或绑定失效时显示暂停对账，保留未知结果。父挂牌先确认或绑定范围改变时结束未发送项。DNS 记录存在后，挂牌仍由 SellerHub 精确 GET 确认。SQLCipher 追加 `202611200015`，Cloud 追加 `202611200007/008`。Linux 当前无法直连公共 DoH，真实 Cloudflare/SellerHub 联合验收及运行资格待取得。
 
 本轮追加 SQLCipher 迁移 `202611240001` 的 DNS gate 和 `202611240002` 的父计划预览准入。真实 Cloudflare/SellerHub 联合接口、双系统实机和发行资格仍未取得。
+父计划的原始预览期限也约束 DNS gate，过期后客户状态为 `expired`，DNS 子计划不能释放父 POST。
 
 Sedo 使用与其他市场分立的 `sedo:marketplace:observe` 签名权限。设置通过固定 Native 窗口录入四项凭据，完整官方 XML 预检后才建槽。刷新先落盘，同一连接 incarnation、设备和 Lease 重开后从首面读取。资产、Outbox、原 Listing 绑定、价格观察和扫描回执同事务提交。源清单缺席只撤去旧观察的新鲜度，账户内记录保留官方 `forsale` 和 `fixedprice`，当前挂牌状态仍为未知。断开先撤销后精确清理槽位。
 

@@ -619,6 +619,9 @@ impl BusinessDatabase {
                WHEN phase='awaiting_approval' AND expires_at<=?3 THEN 'expired'
                WHEN phase='approved' AND EXISTS(SELECT 1 FROM sellerhub_create_dns_scope_gates g
                  WHERE g.workspace_id=operation_plans.workspace_id AND g.parent_plan_id=operation_plans.plan_id)
+                 AND expires_at<=?3 THEN 'expired'
+               WHEN phase='approved' AND EXISTS(SELECT 1 FROM sellerhub_create_dns_scope_gates g
+                 WHERE g.workspace_id=operation_plans.workspace_id AND g.parent_plan_id=operation_plans.plan_id)
                  THEN 'awaiting_dns_scope'
                ELSE phase END,item_count FROM operation_plans
              WHERE workspace_id=?1 AND operation_kind=?2
@@ -641,7 +644,9 @@ impl BusinessDatabase {
             return Ok((recent, None));
         };
         let plan = read_plan(db, workspace, id)?;
-        let phase = if plan.phase == "awaiting_approval" && plan.expires_at.as_str() <= at {
+        let phase = if matches!(plan.phase.as_str(), "awaiting_approval" | "awaiting_dns_scope")
+            && plan.expires_at.as_str() <= at
+        {
             "expired".to_owned()
         } else {
             plan.phase.clone()
@@ -803,7 +808,21 @@ impl BusinessDatabase {
                 }
                 (operation_id, Some(plan.expires_at.as_str()))
             }
-            "awaiting_dns_scope" | "executing" | "completed" => {
+            "awaiting_dns_scope" => {
+                if plan.expires_at.as_str() <= at.max(context.occurred_at.as_str()) {
+                    return Err(stale);
+                }
+                let operation_id = tx.query_row(
+                    "SELECT o.operation_id FROM operations o JOIN afternic_listing_approvals approval
+                     USING(workspace_id,operation_id,plan_id)
+                     WHERE o.workspace_id=?1 AND o.plan_id=?2
+                       AND approval.action='create_listing' AND approval.plan_hash=?3",
+                    params![workspace, id, execution_evidence::hex_to_digest(&plan.plan_hash)?],
+                    |row| row.get(0),
+                ).map_err(storage)?;
+                (operation_id, None)
+            }
+            "executing" | "completed" => {
                 let operation_id = tx.query_row(
                     "SELECT o.operation_id FROM operations o JOIN afternic_listing_approvals approval
                      USING(workspace_id,operation_id,plan_id)
