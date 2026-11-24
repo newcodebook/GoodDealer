@@ -299,10 +299,13 @@ fn current_target(
     let parent_operation = db.query_row(
         "SELECT a.operation_id FROM operation_attempts a
          WHERE a.workspace_id=?1 AND a.plan_id=?2 AND a.item_id=?3 AND a.attempt_number=1
-           AND a.request_digest=?4 AND (NOT ?5 OR (a.status='waiting_remote' AND a.error_code='ownership_verifying'))
-           AND EXISTS(SELECT 1 FROM device_execution_fact_outbox f
+           AND a.request_digest=?4 AND (
+             a.status='queued'
+             OR (?5 AND a.status='waiting_remote' AND a.error_code='ownership_verifying'
+               AND EXISTS(SELECT 1 FROM device_execution_fact_outbox f
                WHERE f.workspace_id=a.workspace_id AND f.operation_id=a.operation_id AND f.item_id=a.item_id
-                 AND f.attempt_number=1 AND json_extract(f.envelope_json,'$.eventType')='sellerhub_create_listing_dispatch_claimed')",
+                 AND f.attempt_number=1 AND json_extract(f.envelope_json,'$.eventType')='sellerhub_create_listing_dispatch_claimed'))
+           )",
         params![workspace, plan_id, item.item_id, parent_request,
             parent_requirement == ParentRequirement::AwaitingVerification],
         |row| row.get::<_, String>(0),
