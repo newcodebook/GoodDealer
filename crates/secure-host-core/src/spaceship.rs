@@ -242,6 +242,47 @@ impl SpaceshipClient {
         guard()
     }
 
+    /// Sends one claimed SellerHub delisting request exactly once.
+    /// A 204 response is only a provider receipt. The caller must perform a
+    /// fresh account-scoped GET before settling the durable attempt.
+    pub async fn send_sellerhub_listing_delete(
+        &self,
+        credential: &SpaceshipCredential,
+        domain: &str,
+        guard: &mut SpaceshipGuard<'_>,
+    ) -> Result<(), SpaceshipError> {
+        guard()?;
+        let request = self.sellerhub_delete_request(credential, domain)?;
+        guard()?;
+        let response = self
+            .client
+            .execute(request)
+            .await
+            .map_err(|_| SpaceshipError::Unavailable)?;
+        guard()?;
+        match response.status() {
+            StatusCode::NO_CONTENT => {}
+            StatusCode::UNAUTHORIZED => return Err(SpaceshipError::AuthenticationRequired),
+            StatusCode::FORBIDDEN => return Err(SpaceshipError::Forbidden),
+            StatusCode::TOO_MANY_REQUESTS => return Err(SpaceshipError::RateLimited),
+            status if status.is_server_error() => return Err(SpaceshipError::Unavailable),
+            _ => return Err(SpaceshipError::ProtocolRejected),
+        }
+        if response.content_length().is_some_and(|length| length != 0)
+            || response.headers().contains_key(header::CONTENT_TYPE)
+        {
+            return Err(SpaceshipError::ProtocolRejected);
+        }
+        let mut body = response.bytes_stream();
+        while let Some(chunk) = body.next().await {
+            guard()?;
+            if !chunk.map_err(|_| SpaceshipError::Unavailable)?.is_empty() {
+                return Err(SpaceshipError::ProtocolRejected);
+            }
+        }
+        guard()
+    }
+
     /// Observes the exact terms and publication state after a `SellerHub` creation claim.
     ///
     /// # Errors
@@ -348,6 +389,17 @@ impl SpaceshipClient {
                 .post(SELLERHUB_DOMAINS)
                 .header(header::CONTENT_TYPE, "application/json")
                 .body(body),
+        )
+    }
+
+    fn sellerhub_delete_request(
+        &self,
+        credential: &SpaceshipCredential,
+        domain: &str,
+    ) -> Result<Request, SpaceshipError> {
+        Self::keyed_request(
+            credential,
+            self.client.delete(sellerhub_listing_url(domain)?),
         )
     }
 
@@ -601,5 +653,37 @@ mod tests {
                 .sellerhub_create_request(&credential, "example.com", 0)
                 .is_err()
         );
+    }
+
+    #[test]
+    fn sellerhub_delete_uses_the_exact_domain_resource_and_sensitive_auth_headers() {
+        let client = SpaceshipClient::production().unwrap();
+        let credential = SpaceshipCredential {
+            key: Zeroizing::new("synthetic-key".to_owned()),
+            secret: Zeroizing::new("synthetic-secret".to_owned()),
+        };
+        let request = client
+            .sellerhub_delete_request(&credential, "example.com")
+            .unwrap();
+        assert_eq!(request.method(), reqwest::Method::DELETE);
+        assert_eq!(
+            request.url().as_str(),
+            "https://spaceship.dev/api/v1/sellerhub/domains/example.com"
+        );
+        assert!(request.headers()["x-api-key"].is_sensitive());
+        assert!(request.headers()["x-api-secret"].is_sensitive());
+        for domain in [
+            "EXAMPLE.com",
+            "example.com.",
+            "example.com/path",
+            "127.0.0.1",
+        ] {
+            assert_eq!(
+                client
+                    .sellerhub_delete_request(&credential, domain)
+                    .unwrap_err(),
+                SpaceshipError::InputRejected
+            );
+        }
     }
 }
