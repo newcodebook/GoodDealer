@@ -1299,6 +1299,76 @@ mod tests {
         approval.plan_id
     }
 
+    fn queued_listing(db: &mut BusinessDatabase, context: &Context) -> String {
+        let admission = (
+            context.source_device_id.as_str(),
+            context.active_lease_epoch,
+        );
+        let connection = db
+            .prepare_sellerhub_connection("SellerHub", AT, admission, || Ok(()))
+            .unwrap();
+        db.import_sellerhub_inventory(
+            &SellerHubInventoryCommit {
+                seed: &connection,
+                listings: &[DesktopSellerHubListingFact {
+                    domain: DOMAIN.to_owned(),
+                    state: DesktopSellerHubListingState::Verifying,
+                    enabled_bin_price_usd: None,
+                }],
+                device_id: admission.0,
+                lease_epoch: admission.1,
+                at: AT,
+            },
+            || Ok(()),
+        )
+        .unwrap();
+        let refresh = db
+            .queue_sellerhub_scan(&connection.connection_id, admission, || Ok(()))
+            .unwrap();
+        db.import_sellerhub_inventory(
+            &SellerHubInventoryCommit {
+                seed: &refresh,
+                listings: &[],
+                device_id: admission.0,
+                lease_epoch: admission.1,
+                at: AT,
+            },
+            || Ok(()),
+        )
+        .unwrap();
+        let input = serde_json::from_value(json!({
+            "schemaVersion":1, "connectionId":connection.connection_id,
+            "items":[{"domain":DOMAIN,"priceCents":25000}],
+        }))
+        .unwrap();
+        let plan = db
+            .preview_sellerhub_create(&input, AT, AT, || Ok(()))
+            .unwrap();
+        let approval = DesktopSellerHubCreateApproveRequest {
+            schema_version: 1,
+            plan_id: plan.plan_id,
+            plan_hash: plan.plan_hash,
+        };
+        let (_, mut signer) = execution_evidence::test_context(WORKSPACE, AT);
+        db.approve_sellerhub_create(&approval, AT, context, &mut signer, |_| Ok(()))
+            .unwrap();
+        approval.plan_id
+    }
+
+    #[test]
+    fn dns_scope_can_be_previewed_while_the_parent_create_is_still_queued() {
+        let directory = crate::test_tempdir::tempdir().unwrap();
+        let path = directory.path().join("queued-dns.db");
+        let key = LocalDatabaseKey::from_bytes([0x71; 32]);
+        let mut db = BusinessDatabase::open(&path, &key, WORKSPACE).unwrap();
+        let (context, _) = execution_evidence::test_context(WORKSPACE, AT);
+        let parent = queued_listing(&mut db, &context);
+        db.seed_verified_cloudflare_binding_for_test(DOMAIN);
+        db.bind_latest_cloudflare_zone(DOMAIN, true, true, AT, || Ok(()))
+            .unwrap();
+        assert!(db.sellerhub_dns_target(&parent, DOMAIN).is_ok());
+    }
+
     #[test]
     #[expect(
         clippy::too_many_lines,
