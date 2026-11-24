@@ -54,9 +54,10 @@ describe("Stripe test provider configuration", () => {
     })).toThrow(/strictly ascending/u);
   });
 
-  it("accepts explicit local-only and Afternic policies without inventing features", () => {
+  it("accepts explicit local-only, Afternic, and SellerHub policies without inventing features", () => {
     for (const features of [["feature:portfolio", "feature:provider-read"],
-      ["afternic:marketplace:observe", "afternic:marketplace:write"]]) {
+      ["afternic:marketplace:observe", "afternic:marketplace:write"],
+      ["spaceship:marketplace:observe", "spaceship:marketplace:write"]]) {
       expect(parseStripeTestProviderConfiguration({
         ...configuration(), policy: { ...configuration().policy, featureEntitlements: features },
       }).policy.featureEntitlements).toEqual(features);
