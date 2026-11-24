@@ -5,8 +5,8 @@ import { canonicalDomainNameSchema, copyPlainData } from "../portfolio/index";
 
 const reference = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u);
 const hash = z.string().regex(/^[0-9a-f]{64}$/u);
-const itemState = z.enum(["awaiting_approval", "queued", "outcome_unknown", "failed_final"]);
-const planState = z.enum(["awaiting_approval", "expired", "executing", "partially_failed"]);
+const itemState = z.enum(["awaiting_approval", "queued", "outcome_unknown", "removed", "failed_final"]);
+const planState = z.enum(["awaiting_approval", "expired", "executing", "completed", "partially_failed"]);
 
 export const sellerHubDelistPreviewRequestSchema = z.object({
   schemaVersion: z.literal(1), connectionId: reference,
@@ -28,7 +28,11 @@ export const sellerHubDelistPreviewSchema = z.object({
 export const sellerHubDelistPlanSchema = z.object({
   planId: reference, planHash: hash, connectionId: reference, expiresAt: canonicalUtcTimestamp,
   state: planState, items: z.array(item).min(1).max(500),
-}).strict().refine(({ items }) => new Set(items.map(row => row.domain)).size === items.length);
+}).strict()
+  .refine(({ items }) => new Set(items.map(row => row.domain)).size === items.length)
+  .refine(({ state, items }) => state === "completed"
+    ? items.every(item => item.state === "removed")
+    : state === "partially_failed" || items.every(item => item.state !== "removed"));
 const summary = z.object({ planId: reference, connectionLabel: connectionLabelSchema, createdAt: canonicalUtcTimestamp }).strict();
 export const sellerHubDelistStatusSchema = z.object({
   schemaVersion: z.literal(1), executionAvailable: z.boolean(), recent: z.array(summary).max(20), plan: sellerHubDelistPlanSchema.nullable(),

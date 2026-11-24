@@ -29,10 +29,19 @@ const MAX_TARGETS: usize = 500;
 type Result<T> = std::result::Result<T, BusinessDatabaseError>;
 
 /// Native-only account observation from the exact domain-details response.
+#[derive(Clone)]
 pub struct DesktopSellerHubListingObservation {
     pub domain: String,
     pub resource_digest: String,
     pub state: DesktopSellerHubListingState,
+}
+
+/// Native keeps an account-wide absence proof separate from an unreadable
+/// exact response. Only the former may settle a claimed removal as complete.
+pub(crate) enum DesktopSellerHubListingRead {
+    Present(DesktopSellerHubListingObservation),
+    Absent { domain: String },
+    Failed,
 }
 
 #[derive(Deserialize)]

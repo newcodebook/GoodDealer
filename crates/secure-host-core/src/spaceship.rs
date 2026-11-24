@@ -191,6 +191,30 @@ impl SpaceshipClient {
         Ok(listing)
     }
 
+    /// Reads a delisting postcondition. A rejected exact resource response is
+    /// resolved only by a complete, unchanged account scan that excludes the
+    /// requested domain. Authentication, transport and incomplete scans remain
+    /// errors and are handled as unknown by the caller.
+    ///
+    /// # Errors
+    /// Returns an error when authority, authentication, transport or either
+    /// response contract cannot be verified.
+    pub async fn observe_sellerhub_listing_for_delist(
+        &self,
+        credential: &SpaceshipCredential,
+        domain: &str,
+        guard: &mut SpaceshipGuard<'_>,
+    ) -> Result<Option<SpaceshipSellerHubListing>, SpaceshipError> {
+        match self.observe_sellerhub_listing(credential, domain, guard).await {
+            Ok(listing) => Ok(Some(listing)),
+            Err(SpaceshipError::ProtocolRejected) => {
+                let listings = self.scan_sellerhub_listings(credential, guard).await?;
+                prove_sellerhub_delist_absence(domain, &listings)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
     /// Sends the amount specified by an already claimed BIN change exactly once.
     ///
     /// # Errors
@@ -242,9 +266,12 @@ impl SpaceshipClient {
         guard()
     }
 
-    /// Sends one claimed SellerHub delisting request exactly once.
+    /// Sends one claimed `SellerHub` delisting request exactly once.
     /// A 204 response is only a provider receipt. The caller must perform a
     /// fresh account-scoped GET before settling the durable attempt.
+    ///
+    /// # Errors
+    /// Refuses stale authority, authentication failure, provider rejection or an invalid response.
     pub async fn send_sellerhub_listing_delete(
         &self,
         credential: &SpaceshipCredential,
@@ -447,6 +474,16 @@ impl SpaceshipClient {
     }
 }
 
+fn prove_sellerhub_delist_absence(
+    domain: &str,
+    listings: &[SpaceshipSellerHubListing],
+) -> Result<Option<SpaceshipSellerHubListing>, SpaceshipError> {
+    if listings.iter().any(|listing| listing.domain == domain) {
+        return Err(SpaceshipError::ProtocolRejected);
+    }
+    Ok(None)
+}
+
 fn sellerhub_listing_url(domain: &str) -> Result<String, SpaceshipError> {
     if !valid_hostname(domain) {
         return Err(SpaceshipError::InputRejected);
@@ -512,6 +549,30 @@ async fn read_page(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn listing(domain: &str) -> SpaceshipSellerHubListing {
+        SpaceshipSellerHubListing {
+            domain: domain.to_owned(),
+            resource_digest: "a".repeat(64),
+            status: SpaceshipSellerHubStatus::OnSale,
+            bin_price_usd: Some("100".to_owned()),
+            min_price_usd: None,
+            bin_price_enabled: Some(true),
+            min_price_enabled: Some(false),
+        }
+    }
+
+    #[test]
+    fn complete_account_scan_is_the_only_absence_proof_for_delisting() {
+        assert!(matches!(
+            prove_sellerhub_delist_absence("missing.test", &[listing("other.test")]),
+            Ok(None)
+        ));
+        assert!(matches!(
+            prove_sellerhub_delist_absence("listed.test", &[listing("listed.test")]),
+            Err(SpaceshipError::ProtocolRejected)
+        ));
+    }
 
     #[test]
     fn domain_request_has_fixed_destination_and_sensitive_auth_headers() {

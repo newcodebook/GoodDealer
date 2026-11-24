@@ -37,6 +37,8 @@ SellerHub 固定价上架冻结连接 incarnation、资产代次和 USD 一口�
 
 SellerHub 待所有权验证的挂牌支持追加 Cloudflare DNS 预览和一次批准。预览展示正式绑定的同名 Zone、本地连接名称和完整 TXT 选项的各条记录名。Native 核对认证 active Zone 与公网递归 NS，先读取精确 TXT，再对缺少的项逐条保存签名认领并只发送一次。重开按已存 owner 和摘要只读原 Cloudflare Zone，即使 SellerHub 轮换挑战值或断开连接。原 Cloudflare 槽或绑定失效时显示暂停对账，保留未知结果。父挂牌先确认或绑定范围改变时结束未发送项。DNS 记录存在后，挂牌仍由 SellerHub 精确 GET 确认。SQLCipher 追加 `202611200015`，Cloud 追加 `202611200007/008`。Linux 当前无法直连公共 DoH，真实 Cloudflare/SellerHub 联合验收及运行资格待取得。
 
+SellerHub 下架在精确资源 GET 返回不可用的响应时，会以同一认证连接完成全量账户扫描。只有扫描完整且目标缺席，Native 才发布缺席读回；local-storage 随后提交签名 `matched` 对账、`removed` 项和 `completed` 计划。目标仍在账户中、扫描不完整或认证/传输失败都继续保留未知。
+
 本轮追加 SQLCipher 迁移 `202611240001` 的 DNS gate 和 `202611240002` 的父计划预览准入。真实 Cloudflare/SellerHub 联合接口、双系统实机和发行资格仍未取得。
 父计划的原始预览期限也约束 DNS gate，过期后客户状态为 `expired`，DNS 子计划不能释放父 POST。
 共享开发 Cloud 的只读核对仍显示当前 release 为 `f872727`，商业配置仅含 Afternic observe/write，SellerHub observe/write 尚未加入；这项授权边界保持未改动。

@@ -69,6 +69,7 @@ const reconciliation = {
   originalActiveLeaseEpoch: safePositiveInteger,
 };
 export const sellerHubDelistReconciledAuditPayloadSchema = z.discriminatedUnion("outcome", [
+  z.object({ ...reconciliation, outcome: z.literal("matched"), reason: z.null() }).strict(),
   z.object({ ...reconciliation, outcome: z.literal("different"), reason: z.literal("postcondition_pending") }).strict(),
   z.object({ ...reconciliation, outcome: z.literal("read_failed"), reason: z.literal("read_failed") }).strict(),
 ]);

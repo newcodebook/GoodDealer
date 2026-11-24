@@ -120,8 +120,10 @@ mod spaceship_sellerhub_bin;
 mod spaceship_sellerhub_create;
 mod spaceship_sellerhub_delist;
 pub(crate) use spaceship_sellerhub_delist::SellerHubDelistWorkSeed;
+pub(crate) use spaceship_sellerhub_delist::DesktopSellerHubListingRead;
 pub use spaceship_sellerhub_delist::{
-    DesktopSellerHubListingObservation, DesktopSellerHubDelistApproveRequest, DesktopSellerHubDelistPreview,
+    DesktopSellerHubListingObservation,
+    DesktopSellerHubDelistApproveRequest, DesktopSellerHubDelistPreview,
     DesktopSellerHubDelistPreviewRequest, DesktopSellerHubDelistStatus,
     DesktopSellerHubDelistStatusRequest,
 };

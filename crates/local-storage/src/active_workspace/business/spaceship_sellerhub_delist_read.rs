@@ -134,6 +134,7 @@ impl BusinessDatabase {
             ("awaiting_approval", None) if plan.expires_at.as_str() <= at => "expired",
             ("awaiting_approval", None) => "awaiting_approval",
             ("executing", Some("running")) => "executing",
+            ("completed", Some("completed")) => "completed",
             ("completed", Some("partially_failed")) => "partially_failed",
             _ => return Err(bad),
         };
@@ -160,6 +161,7 @@ impl BusinessDatabase {
                     ("queued", None) => ("queued", None, retry),
                     ("queued", Some("read_failed")) => ("queued", Some("read_failed"), retry),
                     ("running", None) => ("outcome_unknown", None, retry),
+                    ("succeeded", None) => ("removed", None, None),
                     ("waiting_remote", Some("read_failed")) => {
                         ("outcome_unknown", Some("read_failed"), retry)
                     }

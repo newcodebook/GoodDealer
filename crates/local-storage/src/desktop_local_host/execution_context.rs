@@ -178,6 +178,8 @@ pub trait DesktopExecutionContextNativePort: Send + Sync {
     }
 
     /// Signs only a `SellerHub` listing removal item approval.
+    /// # Errors
+    /// Rejects an unavailable purpose-specific signer.
     fn sign_sellerhub_delist_approval(&self, _transcript: &[u8]) -> Result<[u8; 64], Error> {
         Err(Error::Unavailable)
     }

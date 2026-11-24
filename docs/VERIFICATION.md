@@ -314,7 +314,7 @@ Linux 真实账号已通过连接、完整库存归集和重开复读。首次�
 
 ### SellerHub 批量下架
 
-在已归集且当前仍为 `onSale` 的 SellerHub 挂牌上生成下架预览。预览冻结连接 incarnation、资产和挂牌绑定代次，用户一次批准后逐项保存签名认领。Native 发送官方 DELETE 后必须使用账户精确 GET 读回缺席，DELETE 回执、断线或重启都进入只读对账，未知结果不会自动重发。连接轮换、资产代次变化、绑定变更和非在售状态均拒绝发送并显示可重试原因。客户入口、SQLCipher 计划/尝试/结果、Cloud 审计与执行证据迁移已接入。真实 SellerHub DELETE/GET、Windows/macOS 实机和发行资格仍需分别验收。
+在已归集且当前仍为 `onSale` 的 SellerHub 挂牌上生成下架预览。预览冻结连接 incarnation、资产和挂牌绑定代次，用户一次批准后逐项保存签名认领。Native 发送官方 DELETE 后先用账户精确 GET 读取，若精确资源响应不能证明缺席，再用同一认证连接完成全量账户扫描。只有完整扫描排除目标才写入缺席读回，DELETE 回执、断线或重启都进入只读对账，未知结果不会自动重发。连接轮换、资产代次变化、绑定变更和非在售状态均拒绝发送并显示可重试原因。客户入口、SQLCipher 计划/尝试/结果、Cloud 审计与执行证据迁移已接入。真实 SellerHub DELETE/GET、Windows/macOS 实机和发行资格仍需分别验收。
 
 ### SellerHub 待验证项的 Cloudflare TXT
 

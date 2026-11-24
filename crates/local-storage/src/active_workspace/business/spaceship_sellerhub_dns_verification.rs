@@ -662,6 +662,10 @@ impl BusinessDatabase {
         })
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one transaction owns DNS approval, claims and the final publication fence"
+    )]
     pub(crate) fn approve_sellerhub_dns<G>(
         &mut self,
         request: &SellerHubDnsApproveRequest,

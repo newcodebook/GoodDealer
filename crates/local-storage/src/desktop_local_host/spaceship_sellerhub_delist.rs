@@ -1,4 +1,4 @@
-//! Host admission for preview, confirmation and Native claims on SellerHub listings.
+//! Host admission for preview, confirmation and Native claims on `SellerHub` listings.
 use super::{DesktopSellerHubConnection, RuntimeRestriction, database_error, now, require_observe};
 use crate::{
     BusinessDatabaseError, DesktopSellerHubListingObservation,
@@ -7,7 +7,7 @@ use crate::{
     DesktopSellerHubDelistStatusRequest, DesktopLocalHost, DesktopLocalHostError,
     DesktopNativeCloudAdmission, DesktopSpaceshipConnectionState,
     active_workspace::{
-        business::{SellerHubConnectionSeed, SellerHubDelistWorkSeed, BusinessDatabase},
+        business::{DesktopSellerHubListingRead, SellerHubConnectionSeed, SellerHubDelistWorkSeed, BusinessDatabase},
         capability_qualification::{
             SPACESHIP_MARKETPLACE_OBSERVE as OBSERVE, SPACESHIP_MARKETPLACE_WRITE as WRITE,
             capability_qualified,
@@ -84,7 +84,7 @@ fn require_exact_slot(
 }
 
 impl DesktopLocalHost {
-    /// Freezes a batch from the latest confirmed SellerHub evidence.
+    /// Freezes a batch from the latest confirmed `SellerHub` evidence.
     /// # Errors
     /// Refuses unavailable authority, invalid targets, or stale inventory.
     pub fn preview_sellerhub_delist(
@@ -239,25 +239,35 @@ impl DesktopLocalHost {
         })
     }
 
-    /// Commits the exact observation, minting a dispatch claim only for current SellerHub preflight.
+    /// Commits the exact observation, minting a dispatch claim only for current `SellerHub` preflight.
     /// # Errors
     /// Refuses a changed target or authority, and rolls back if the final fence fails.
     pub fn commit_sellerhub_delist_preflight(
         &self,
         work: DesktopSellerHubDelistWork,
         observation: Option<&DesktopSellerHubListingObservation>,
+        absent: bool,
     ) -> Result<Option<DesktopSellerHubDelistClaim>, DesktopLocalHostError> {
         if work.is_reconciliation() {
             return Err(DesktopLocalHostError::AuthorityRejected);
         }
-        if let Some(observed) = observation.filter(|fact| work.seed.matches_preflight(fact)) {
+        let read = if absent {
+            DesktopSellerHubListingRead::Absent { domain: work.domain().to_owned() }
+        } else if let Some(observation) = observation {
+            DesktopSellerHubListingRead::Present(observation.clone())
+        } else {
+            DesktopSellerHubListingRead::Failed
+        };
+        if let DesktopSellerHubListingRead::Present(observed) = &read
+            && work.seed.matches_preflight(observed)
+        {
             match self.claim_sellerhub_delist(&work, observed) {
                 Ok(()) => return Ok(Some(DesktopSellerHubDelistClaim(work))),
                 Err(DesktopLocalHostError::AuthorityRejected) => {}
                 Err(error) => return Err(error),
             }
         }
-        self.settle_sellerhub_delist(&work, observation)?;
+        self.settle_sellerhub_delist(&work, observation, absent)?;
         Ok(None)
     }
 
@@ -330,6 +340,7 @@ impl DesktopLocalHost {
         &self,
         work: &DesktopSellerHubDelistWork,
         observation: Option<&DesktopSellerHubListingObservation>,
+        absent: bool,
     ) -> Result<(), DesktopLocalHostError> {
         let at = now()?;
         self.with_sync_business_write(
@@ -349,10 +360,16 @@ impl DesktopLocalHost {
                 }
                 let context = self.execution_evidence_context(run)?;
                 business
-                    .database_for_backup_mut()
+                .database_for_backup_mut()
                     .settle_sellerhub_delist_listing_observation(
                         &work.seed,
-                        observation,
+                        &if absent {
+                            DesktopSellerHubListingRead::Absent { domain: work.domain().to_owned() }
+                        } else if let Some(observation) = observation {
+                            DesktopSellerHubListingRead::Present(observation.clone())
+                        } else {
+                            DesktopSellerHubListingRead::Failed
+                        },
                         &at,
                         &context,
                         &mut |purpose, transcript| {

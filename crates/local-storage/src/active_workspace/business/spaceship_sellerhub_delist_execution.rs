@@ -4,6 +4,7 @@ use super::{
     ExecutionEvidenceContext, FrozenListing, KIND, OptionalExtension, Result, TransactionBehavior,
     freeze_listing, marketplace_approval, next_sequence, params, read_plan, request_digest,
     require_no_barrier, storage,
+    DesktopSellerHubListingRead,
 };
 use crate::{
     DesktopSellerHubListingObservation, DesktopSellerHubListingState,
@@ -61,7 +62,7 @@ impl SellerHubDelistWorkSeed {
             && listing_binding_digest(
                 &self.target.connection_incarnation_id,
                 &observation.resource_digest,
-                self.target.asset_generation as i64,
+                self.target.asset_generation.cast_signed(),
             ) == self.target.resource_binding_digest
     }
 }
@@ -282,7 +283,7 @@ impl BusinessDatabase {
     pub(crate) fn settle_sellerhub_delist_listing_observation<G>(
         &mut self,
         work: &SellerHubDelistWorkSeed,
-        observed: Option<&DesktopSellerHubListingObservation>,
+        read: &DesktopSellerHubListingRead,
         at: &str,
         context: &ExecutionEvidenceContext,
         signer: &mut EvidenceSigner<'_>,
@@ -290,7 +291,7 @@ impl BusinessDatabase {
     ) -> Result<()> {
         let workspace = &self.workspace_id;
         if context.workspace_id != *workspace
-            || observed.is_some_and(|fact| fact.domain != work.domain())
+            || matches!(read, DesktopSellerHubListingRead::Present(fact) if fact.domain != work.domain())
         {
             return Err(STALE);
         }
@@ -307,27 +308,48 @@ impl BusinessDatabase {
             work.stage,
             work.retry_after.as_deref(),
         )?;
+        let removed = work.claimed()
+            && matches!(read, DesktopSellerHubListingRead::Absent { .. });
         if work.claimed() {
             if !connection_is_current(&tx, workspace, &work.target)? {
                 return Err(STALE);
             }
-            if let Some(observed) = observed {
-                super::validate_sha256_hex(&observed.resource_digest)?;
+            match read {
+                DesktopSellerHubListingRead::Present(observed) => {
+                    super::validate_sha256_hex(&observed.resource_digest)?;
+                    record_unverified_observation(&tx, work, Some(observed), at, context, signer)?;
+                }
+                DesktopSellerHubListingRead::Absent { domain } => {
+                    if domain != work.domain() { return Err(STALE); }
+                    record_absent_observation(&tx, work, at, context, signer)?;
+                }
+                DesktopSellerHubListingRead::Failed => {
+                    record_unverified_observation(&tx, work, None, at, context, signer)?;
+                }
             }
-            record_unverified_observation(&tx, work, observed, at, context, signer)?;
         } else if !connection_is_current(&tx, workspace, &work.target)? {
             refuse(&tx, work, "connection_changed", at, context, signer)?;
         } else if !target_is_current(&tx, workspace, &work.target, at)? {
             refuse(&tx, work, "precondition_changed", at, context, signer)?;
-        } else if let Some(observed) = observed {
-            if work.matches_preflight(observed) {
-                return Err(STALE);
-            }
-            refuse(&tx, work, "provider_state_blocked", at, context, signer)?;
         } else {
-            defer_observation(&tx, work, context, "read_failed")?;
+            match read {
+                DesktopSellerHubListingRead::Present(observed) => {
+                    if work.matches_preflight(observed) { return Err(STALE); }
+                    refuse(&tx, work, "provider_state_blocked", at, context, signer)?;
+                }
+                DesktopSellerHubListingRead::Absent { domain } => {
+                    if domain != work.domain() { return Err(STALE); }
+                    refuse(&tx, work, "provider_state_blocked", at, context, signer)?;
+                }
+                DesktopSellerHubListingRead::Failed => {
+                    defer_observation(&tx, work, context, "read_failed")?;
+                }
+            }
         }
         next_sequence(&tx, at)?;
+        if removed {
+            finish_absent_plan(&tx, context.workspace_id.as_str(), work, at)?;
+        }
         let _guard = guard()?;
         tx.commit().map_err(storage)
     }
@@ -364,6 +386,72 @@ fn check_attempt(
     if !matches || request_digest(&work.target)? != work.request_digest {
         return Err(STALE);
     }
+    Ok(())
+}
+
+fn record_absent_observation(
+    tx: &Connection,
+    work: &SellerHubDelistWorkSeed,
+    at: &str,
+    context: &ExecutionEvidenceContext,
+    signer: &mut EvidenceSigner<'_>,
+) -> Result<()> {
+    let (audit_id, audit_hash) = marketplace_approval::record_reconciliation(
+        PURPOSE,
+        tx,
+        context,
+        &work.operation_id,
+        &work.target.item_id,
+        &work.request_digest,
+        ReconciliationOutcome::Matched,
+        signer,
+    )?;
+    tx.execute(
+        "UPDATE operation_attempts SET status='succeeded',started_at=coalesce(started_at,?4),completed_at=?4,
+          retry_after=NULL,error_code=NULL WHERE workspace_id=?1 AND operation_id=?2 AND item_id=?3
+          AND attempt_number=1",
+        params![context.workspace_id, work.operation_id, work.target.item_id, at],
+    ).map_err(storage)?;
+    tx.execute(
+        "INSERT INTO operation_results(workspace_id,operation_id,plan_id,item_id,attempt_number,
+          result_version,outcome,result_json,evidence_digest,observed_at)
+         SELECT ?1,?2,?3,?4,1,coalesce(max(result_version),0)+1,'succeeded',
+                json_object('schemaVersion',1,'auditEventId',?5,'reason',NULL),?6,?7
+         FROM operation_results WHERE workspace_id=?1 AND operation_id=?2 AND item_id=?4",
+        params![context.workspace_id,work.operation_id,work.plan_id,work.target.item_id,audit_id,audit_hash,at],
+    ).map_err(storage)?;
+    Ok(())
+}
+
+fn finish_absent_plan(
+    tx: &Connection,
+    workspace: &str,
+    work: &SellerHubDelistWorkSeed,
+    at: &str,
+) -> Result<()> {
+    let next_phase: Option<String> = tx.query_row(
+        "SELECT CASE WHEN sum(status IN ('queued','running','waiting_remote'))!=0 THEN NULL
+          WHEN sum(status='failed_final')!=0 THEN 'partially_failed' ELSE 'completed' END
+         FROM operation_attempts WHERE workspace_id=?1 AND operation_id=?2",
+        params![workspace, work.operation_id],
+        |row| row.get(0),
+    ).map_err(storage)?;
+    let Some(phase) = next_phase else { return Ok(()); };
+    let sequence: i64 = tx.query_row(
+        "SELECT local_commit_sequence FROM active_workspace_metadata WHERE singleton=1",
+        [],
+        |row| row.get(0),
+    ).map_err(storage)?;
+    tx.execute(
+        "UPDATE operations SET phase=?3,completed_at=?4,local_commit_sequence=?5
+         WHERE workspace_id=?1 AND operation_id=?2",
+        params![workspace, work.operation_id, phase, at, sequence],
+    ).map_err(storage)?;
+    tx.execute(
+        "UPDATE operation_plans SET phase='completed',local_commit_sequence=?3
+         WHERE workspace_id=?1 AND plan_id=?2",
+        params![workspace, work.plan_id, sequence],
+    ).map_err(storage)?;
     Ok(())
 }
 

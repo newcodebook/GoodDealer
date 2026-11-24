@@ -79,12 +79,14 @@ export function SellerHubDelistPanel({ locale, port, connectionsPort, readOnly, 
     awaiting_approval: copy.sellerHubDelistAwaiting,
     expired: copy.sellerHubDelistExpired,
     executing: copy.sellerHubDelistExecuting,
+    completed: copy.sellerHubDelistCompleted,
     partially_failed: copy.sellerHubDelistPartiallyFailed,
   } as const;
   const itemText = {
     awaiting_approval: copy.sellerHubDelistAwaiting,
     queued: copy.sellerHubDelistQueued,
     outcome_unknown: copy.sellerHubDelistUnknown,
+    removed: copy.sellerHubDelistRemoved,
     failed_final: copy.sellerHubDelistFailed,
   } as const;
   const reasonText = {

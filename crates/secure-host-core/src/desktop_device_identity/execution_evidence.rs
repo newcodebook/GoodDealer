@@ -132,7 +132,10 @@ impl DesktopDeviceIdentity {
         self.sign_validated(transcript)
     }
 
-    /// Signs a device-bound SellerHub listing removal approval.
+    /// Signs a device-bound `SellerHub` listing removal approval.
+    ///
+    /// # Errors
+    /// Returns an error when the installed device key cannot sign the fixed purpose transcript.
     pub fn sign_sellerhub_delist_approval_transcript(
         &self,
         transcript: &[u8],

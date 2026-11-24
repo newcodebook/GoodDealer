@@ -1,4 +1,4 @@
-//! Native SellerHub delisting with an exact read, one durable claim, and post-write readback.
+//! Native `SellerHub` delisting with an exact read, one durable claim, and post-write readback.
 use super::{
     Arc, ProviderCredentialError, Result, Run, Slot, SpaceshipClient, SpaceshipError,
     host_error, load_spaceship_credential_guarded, native_error,
@@ -39,7 +39,7 @@ impl Run {
                 tokio::select! {
                     biased;
                     _ = self.power.wait_for_epoch_change(self.epoch) => Err(SpaceshipError::AuthorityStale),
-                    result = client.observe_sellerhub_listing(credential, work.domain(), &mut guard) => result,
+                    result = client.observe_sellerhub_listing_for_delist(credential, work.domain(), &mut guard) => result,
                 }
             }
             Ok(None) => Err(SpaceshipError::CustodyMismatch),
@@ -48,17 +48,21 @@ impl Run {
         if matches!(read, Err(SpaceshipError::AuthorityStale)) {
             return Err(ProviderCredentialError::Host);
         }
-        let observation = read.ok().map(sellerhub_observation);
+        let (observation, absent) = match read {
+            Ok(Some(row)) => (Some(sellerhub_observation(row)), false),
+            Ok(None) => (None, true),
+            Err(_) => (None, false),
+        };
         let run = Arc::clone(self);
         let claim = tauri::async_runtime::spawn_blocking(move || {
             if work.is_reconciliation() {
-                run.commit(|host| host.settle_sellerhub_delist(&work, observation.as_ref()))?;
+                run.commit(|host| host.settle_sellerhub_delist(&work, observation.as_ref(), absent))?;
                 return Ok(None);
             }
             let _power = run.power.hold_write_epoch(run.epoch)
                 .map_err(|_| ProviderCredentialError::Host)?;
             run.cancel.commit(|| {
-                run.host.commit_sellerhub_delist_preflight(work, observation.as_ref())
+                run.host.commit_sellerhub_delist_preflight(work, observation.as_ref(), absent)
             }).ok_or(ProviderCredentialError::Host)?.map_err(host_error)
         })
         .await

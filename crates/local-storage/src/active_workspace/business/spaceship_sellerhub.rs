@@ -271,6 +271,10 @@ impl SellerHubInventoryCommit<'_> {
         Ok(())
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the single writer binds the exact connection, asset and provider observation"
+    )]
     fn write_binding(
         &self,
         tx: &Connection,

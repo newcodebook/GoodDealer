@@ -1,4 +1,4 @@
-//! Customer command surface for one exact SellerHub removal batch.
+//! Customer command surface for one exact `SellerHub` removal batch.
 use crate::{native_cloud_runtime::NativeCloudCoordinator, provider_ipc::decode_provider_request};
 use gooddealer_local_storage::{
     DesktopSellerHubDelistApproveRequest, DesktopSellerHubDelistPreview,
