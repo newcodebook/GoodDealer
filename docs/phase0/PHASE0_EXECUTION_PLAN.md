@@ -644,3 +644,4 @@ Desktop 正常 Query 仍读取本地 SQLCipher。
 - 下架客户入口继续沿用同一 Native/local-storage 合同，补齐中英文客户文案、历史计划选取、逐项状态和读取失败保留。批准回复丢失时 UI 立即切换到持久化计划，避免把批准前草稿当作事实；预览失败、未知结果和重开对账均有桌面回归。精确资源失败仍保守处理，后续全量账户扫描只用于形成有界缺席证据。
 - 下架读回继续保持保守边界，同时补齐可证明的成功终态。精确资源响应被拒时，Native 仅在同一认证连接完成全量账户扫描且目标缺席后发布缺席读回；local-storage 以 SellerHub `matched` 证据提交 `removed` 项和 `completed` 计划。账户扫描不完整、目标仍在账户中、认证失败或传输失败都保持未知。新增 secure-host、协议和 client-core 负例回归；真实 DELETE/GET 仍需现场验收。
 - 2026-11-24 只读复核共享开发环境：Cloud、Provider worker、OpenBao、PostgreSQL 与 Mailpit 均 active，迁移目录为 71 条，当前 release 仍为 `f872727`，商业配置仍只有 Afternic observe/write 与通用本地能力。公网失败关闭探针返回 API `401`、畸形 OAuth `400`、未认证 Grant `401`；Spaceship SellerHub 清单和验证端点匿名请求均为 `401`。本次未修改共享 Cloud，也未取得真实 SellerHub 或 Cloudflare 账号证据。
+- 初次上架与待验证挂牌现在共用批量 DNS 客户入口：整批预览/一次确认、逐项批准、部分失败重开恢复、过期范围重新预览，以及 `listing_verified` 后只读收敛。Desktop 回归达到 450 项，最新平台中立检查、结构边界检查和 `git diff --check` 通过。
