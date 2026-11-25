@@ -309,7 +309,7 @@ Linux 真实账号已通过连接、完整库存归集和重开复读。首次�
 
 用认证账户精确 GET 核对 `verifying` 显示「等待所有权验证」。在同域名处于 `onSale` 且固定价格、币种、启用状态与议价条款一致时核对已核实状态及后续销售投影。模拟 POST 回执丢失或退出，重开只读取已认领的域名。撤回创建技术资格后仍须按当前观察授权核对原项，余下项不得发送。真实卖家创建、TXT 发布及终态、Windows/macOS 实机和发行分别验收。
 
-若整批目标均有正式、认证且 active 的 Cloudflare Zone，批准创建后应显示 `awaiting_dns_scope`，并在同一客户入口显示每个域名的 DNS 范围预览。未批准 DNS 范围前不得产生 SellerHub POST claim。逐个批准所有 DNS 子计划后，父计划应从 gate 原子进入执行，重开仍能读取 gate 和子计划。混合未绑定目标不进入该 gate，仍按 SellerHub 自身的验证状态对账。
+若整批目标均有正式、认证且 active 的 Cloudflare Zone，批准创建后应显示 `awaiting_dns_scope`，并在同一客户入口一次展示全部域名的 DNS 范围预览。未批准 DNS 范围前不得产生 SellerHub POST claim。一次确认后自动批准各 DNS 子计划，父计划应在所有子计划批准后从 gate 原子进入执行，任一项失败保留该项状态并可在重开后恢复。混合未绑定目标不进入该 gate，仍按 SellerHub 自身的验证状态对账。
 超过父预览期限后应显示 `expired`，即使 DNS 子预览仍可读，批准也必须被拒绝且不能启动父计划。
 
 ### SellerHub 批量下架

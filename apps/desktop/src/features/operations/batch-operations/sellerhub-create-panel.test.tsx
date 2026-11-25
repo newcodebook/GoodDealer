@@ -67,13 +67,13 @@ async function mount(ports: ReturnType<typeof fixture>, readOnly = false, dnsPor
   await act(async () => root.render(<SellerHubCreatePanel locale="en-US" {...ports} dnsPort={dnsPort} readOnly={readOnly} onChanged={vi.fn()} />));
 }
 
-async function preview() {
+async function preview(domains = ["example.test"]) {
   const select = container.querySelector<HTMLSelectElement>('select[name="connection"]')!;
   const rows = container.querySelector<HTMLTextAreaElement>("textarea")!;
   await act(async () => {
     select.value = connectionId;
     select.dispatchEvent(new Event("change", { bubbles: true }));
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(rows, "example.test,1250.50");
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(rows, domains.map(domain => `${domain},1250.50`).join("\n"));
     rows.dispatchEvent(new Event("input", { bubbles: true }));
   });
   await act(async () => rows.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
@@ -129,7 +129,60 @@ it("keeps the DNS scope entry visible while a parent listing is held", async () 
     approve: vi.fn(),
   };
   await mount(ports, false, dnsPort);
-  await preview();
-  expect(container.querySelector('select[name="domain"]')).toBeDefined();
+  await preview(["example.test", "second.test"]);
+  expect(container.querySelector('select[name="domain"]')).toBeNull();
+  expect([...container.querySelectorAll("button")].some(button => button.textContent === "Preview DNS verification")).toBe(true);
   expect(container.textContent).toContain("SellerHub ownership verification");
+});
+
+it("previews and approves every initial DNS scope from one customer action", async () => {
+  const ports = fixture("awaiting_dns_scope");
+  let approved = false;
+  const previewed = new Set<string>();
+  const dnsPort: SellerHubDnsPort = {
+    status: vi.fn(async ({ domain }) => ({
+      schemaVersion: 1 as const,
+      canPrepare: true,
+      progress: (approved || previewed.has(domain)) ? {
+        plan: {
+          schemaVersion: 1 as const,
+          parentPlanId: planId,
+          planId: `${domain === "example.test" ? "bb000000-0000-4000-8000-000000000003" : "bb000000-0000-4000-8000-000000000004"}`,
+          planHash,
+          domain,
+          dnsConnectionLabel: "Cloudflare",
+          expiresAt: "2026-11-20T01:15:00Z",
+          owners: [`_ownership.${domain}`],
+        },
+        phase: approved ? "executing" as const : "awaiting_approval" as const,
+        records: [{ owner: `_ownership.${domain}`, state: "queued" as const, reason: null }],
+      } : null,
+    })),
+    preview: vi.fn(async ({ domain }) => {
+      const result = {
+        schemaVersion: 1 as const,
+        parentPlanId: planId,
+        planId: `${domain === "example.test" ? "bb000000-0000-4000-8000-000000000003" : "bb000000-0000-4000-8000-000000000004"}`,
+        planHash,
+        domain,
+        dnsConnectionLabel: "Cloudflare",
+        expiresAt: "2026-11-20T01:15:00Z",
+        owners: [`_ownership.${domain}`],
+      };
+      previewed.add(domain);
+      return result;
+    }),
+    approve: vi.fn(async () => {
+      approved = true;
+      return "bb000000-0000-4000-8000-000000000005";
+    }),
+  };
+  await mount(ports, false, dnsPort);
+  await preview(["example.test", "second.test"]);
+  const scopePreview = [...container.querySelectorAll("button")].find(button => button.textContent === "Preview DNS verification")!;
+  await act(async () => scopePreview.click());
+  expect(dnsPort.preview).toHaveBeenCalledTimes(2);
+  const approve = [...container.querySelectorAll("button")].find(button => button.textContent === "Confirm TXT publication")!;
+  await act(async () => approve.click());
+  expect(dnsPort.approve).toHaveBeenCalledTimes(2);
 });

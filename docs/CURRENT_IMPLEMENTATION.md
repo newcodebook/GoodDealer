@@ -33,7 +33,7 @@ SellerHub 一口价操作只接受当前账户中明确在售并已启用一口�
 
 SellerHub 固定价上架冻结连接 incarnation、资产代次和 USD 一口价，关闭议价。每项在发送前先用完整认证库存确认目标缺席，再持久认领一次。POST 回执、超时和重开均进入账户精确 GET。平台返回 `verifying` 时显示「等待所有权验证」，仅同域名在售且条款匹配时保存为已核实，并排队刷新销售投影。撤回创建资格后，当前观察授权仍可核对已认领项。追加 SQLCipher `202611200014` 与 Cloud `202611200005/006`，分别保存本机计划和独立签名证据。
 
-若整批目标均有正式、认证且 active 的 Cloudflare Zone，批准创建后本地持久 DNS gate 将计划显示为 `awaiting_dns_scope`，DNS 子计划可在父 POST 之前预览；所有目标的 DNS 范围批准后 gate 才一次性释放父计划，未发送请求不会抢跑。
+若整批目标均有正式、认证且 active 的 Cloudflare Zone，批准创建后本地持久 DNS gate 将计划显示为 `awaiting_dns_scope`，客户入口会把全部 DNS 子计划作为一组预览，并在一次 DNS 范围确认后自动批准各项；所有目标的 DNS 范围批准后 gate 才一次性释放父计划，未发送请求不会抢跑。单项仍分别保存计划、认领、结果和失败恢复状态。
 
 SellerHub 待所有权验证的挂牌支持追加 Cloudflare DNS 预览和一次批准。预览展示正式绑定的同名 Zone、本地连接名称和完整 TXT 选项的各条记录名。Native 核对认证 active Zone 与公网递归 NS，先读取精确 TXT，再对缺少的项逐条保存签名认领并只发送一次。重开按已存 owner 和摘要只读原 Cloudflare Zone，即使 SellerHub 轮换挑战值或断开连接。原 Cloudflare 槽或绑定失效时显示暂停对账，保留未知结果。父挂牌先确认或绑定范围改变时结束未发送项。DNS 记录存在后，挂牌仍由 SellerHub 精确 GET 确认。SQLCipher 追加 `202611200015`，Cloud 追加 `202611200007/008`。Linux 当前无法直连公共 DoH，真实 Cloudflare/SellerHub 联合验收及运行资格待取得。
 
