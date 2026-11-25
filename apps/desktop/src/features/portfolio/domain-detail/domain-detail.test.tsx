@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { DomainDetail, type DomainDetailProps } from "./index";
 
-function detail(overrides: { readonly state?: "normal" | "conflict" | "sold"; readonly readOnly?: boolean; readonly expiring?: boolean } = {}): DomainDetailViewModel {
+function detail(overrides: { readonly state?: "normal" | "conflict" | "sold"; readonly readOnly?: boolean; readonly expiring?: boolean; readonly registeredOn?: string; readonly listing?: unknown } = {}): DomainDetailViewModel {
   const state = overrides.state ?? "normal";
   return parseDomainDetailViewModel({
     schemaVersion: 3,
@@ -23,7 +23,7 @@ function detail(overrides: { readonly state?: "normal" | "conflict" | "sold"; re
       id: "kanban.ai", domain: "kanban.ai", tags: ["AI"], registrar: "Namecheap",
       lifecycleStatus: state === "sold" ? "sold" : "active",
       syncStatus: state === "conflict" ? "conflicted" : "clean",
-      targetPrice: { currency: "USD", amount: "45000" }, expiresOn: "2027-01-28", expiring: overrides.expiring ?? false, assetVersion: 2,
+      targetPrice: { currency: "USD", amount: "45000" }, expiresOn: "2027-01-28", expiring: overrides.expiring ?? false, assetVersion: 2, registeredOn: overrides.registeredOn ?? null, listing: overrides.listing ?? null,
       acquiredOn: "2025-01-28", acquisitionCost: { currency: "USD", amount: "8100" },
       autoRenew: true, registrarLock: true, note: null, portfolioId: null,
     },
@@ -53,7 +53,26 @@ describe("Domain detail presentation", () => {
     expect(html).toContain("编辑价格");
   });
 
-  it("hides listing, DNS, ownership, and history panels until those sections are supplied", () => {
+  it("shows the Host's registration date and merged listing, one row per market", () => {
+    const html = render({ presentation: { state: "ready", data: detail({
+      registeredOn: "2019-04-02",
+      listing: { marketplaces: ["afternic", "spaceship"], listingStatus: "active", askingPrice: { currency: "USD", amount: "45000" } },
+    }) } });
+
+    expect(html).toContain("2019-04-02");
+    expect(html).not.toContain("2025-01-28");
+    expect(html).toContain("Afternic");
+    expect(html).toContain("Spaceship");
+    expect(html).not.toContain("未在任何平台上架");
+    // Markets that disagree are shown as unconfirmed, never as listed.
+    const conflict = render({ presentation: { state: "ready", data: detail({
+      listing: { marketplaces: ["afternic", "spaceship"], listingStatus: "conflict", askingPrice: null },
+    }) } });
+    expect(conflict).toContain("待确认");
+    expect(conflict).not.toContain(">在售<");
+  });
+
+  it("shows an empty listing panel from the Host and hides DNS, ownership, and history until supplied", () => {
     const bare = render({ presentation: { state: "ready", data: detail() } });
     const full = render({
       presentation: { state: "ready", data: detail() },
@@ -65,7 +84,8 @@ describe("Domain detail presentation", () => {
       },
     });
 
-    expect(bare).not.toContain("销售 Listing");
+    expect(bare).toContain("销售 Listing");
+    expect(bare).toContain("未在任何平台上架");
     expect(bare).not.toContain("DNS 记录");
     expect(full).toContain("销售 Listing");
     expect(full).toContain("ada.ns.cloudflare.com");

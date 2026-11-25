@@ -4,24 +4,41 @@ import { launchPlatformKindSchema, launchPlatformNames } from "../connections/la
 import { commerceMoneySchema } from "../pricing/index";
 import { canonicalDomainNameSchema } from "../portfolio/domain-name";
 import { copyPlainData, portfolioFreshnessSchema } from "../portfolio/view-models";
+import { listingSummarySchema } from "../portfolio/listing-summary";
 import { salesDeskViewModelSchema, type ListingView, type SalesDeskViewModel } from "./index";
 
 /** ADR-0027 launch platforms; the Host rejects any other. */
 export const salesMarketplaceKindSchema = launchPlatformKindSchema;
 
-/**
- * One listed domain, merged by the Host across its markets: `unknown` when a market has not
- * confirmed its state, `conflict` when two markets report different definite states, and no price
- * unless every market agrees on one. Nothing is chosen on the person's behalf.
- */
-const salesListingRowSchema = z.object({
-  entityId: canonicalDomainNameSchema,
-  marketplaces: z.array(salesMarketplaceKindSchema).min(1).max(salesMarketplaceKindSchema.options.length).readonly()
-    .refine((kinds) => kinds.every((kind, index) => index === 0 || kinds[index - 1]! < kind), "marketplaces must be unique and ordered"),
+// `refine` wraps the summary schema, so its object shape is taken from the inner object.
+const listingSummaryShape = {
+  marketplaces: z.array(salesMarketplaceKindSchema).readonly(),
   listingStatus: z.enum(["draft", "active", "reserved", "sold", "suspended", "unknown", "conflict"]),
   askingPrice: commerceMoneySchema.nullable(),
-}).strict().refine((row) => row.listingStatus !== "conflict" || row.marketplaces.length > 1, {
-  path: ["listingStatus"], message: "markets can only disagree when there are two of them",
+};
+
+/** A listing write the Host admits now on one of the row's markets (ADR-0034). */
+export const salesListingActionSchema = z.object({
+  marketplace: salesMarketplaceKindSchema,
+  action: z.enum(["change_price", "delist_listing"]),
+}).strict();
+
+/** One listed domain: the Host's merged listing plus the actions it admits on it. */
+const salesListingRowSchema = z.object({
+  entityId: canonicalDomainNameSchema,
+  ...listingSummaryShape,
+  actions: z.array(salesListingActionSchema).max(24).readonly(),
+}).strict().superRefine((row, context) => {
+  const summary = listingSummarySchema.safeParse({
+    marketplaces: row.marketplaces, listingStatus: row.listingStatus, askingPrice: row.askingPrice,
+  });
+  if (!summary.success) context.addIssue({ code: "custom", path: ["listingStatus"], message: "invalid merged listing" });
+  const keys = row.actions.map((entry) => `${entry.marketplace}:${entry.action}`);
+  if (new Set(keys).size !== keys.length
+    || row.actions.some((entry) => !row.marketplaces.includes(entry.marketplace))
+    || (row.actions.length > 0 && row.listingStatus !== "active")) {
+    context.addIssue({ code: "custom", path: ["actions"], message: "actions must be unique, on a listed market, and only on an active listing" });
+  }
 });
 
 export const salesWindowRequestSchema = z.object({
@@ -69,6 +86,7 @@ export const salesReadSchema = z.object({
 export type SalesWindowRequest = z.infer<typeof salesWindowRequestSchema>;
 export type SalesRead = z.infer<typeof salesReadSchema>;
 export type SalesListingRow = z.infer<typeof salesListingRowSchema>;
+export type SalesListingAction = z.infer<typeof salesListingActionSchema>;
 
 export function parseSalesRead(input: unknown): SalesRead {
   return salesReadSchema.parse(copyPlainData(input));
@@ -90,6 +108,11 @@ function listingView(row: SalesListingRow): ListingView {
     // A marketplace reservation is the platform's state; it is never shown as local sync progress.
     status: row.listingStatus,
     listedAtLabel: null,
+    actions: row.actions.map((entry) => ({
+      marketplace: entry.marketplace,
+      platform: launchPlatformNames[entry.marketplace],
+      action: entry.action,
+    })),
   };
 }
 
@@ -97,7 +120,7 @@ function listingView(row: SalesListingRow): ListingView {
  * Projects one Host sales page into the sales desk. Every window must come from one Host generation
  * and together cover the page; the metrics are the Host's, over every listed domain. Offers, deals,
  * views and listing dates are not observed by any qualified capability, so they are reported
- * unavailable and no write action is granted.
+ * unavailable. Listing writes are granted per row by the Host (ADR-0034), never workspace-wide.
  */
 export function projectSalesDeskViewModel(windows: readonly SalesRead[], pageSize: number): SalesDeskViewModel {
   const first = windows[0];

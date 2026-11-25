@@ -24,6 +24,7 @@ import { AddDomainDialog, type AddDomainOutcome } from "./add-domain-dialog";
 
 import {
   assetRowStatus,
+  rowListing,
   parseTargetPriceInput,
   type AssetBatchAction,
   type AssetLibraryFilters,
@@ -135,18 +136,19 @@ export function AssetLibrary({
     { key: "registrar", label: copy.registrar, muted: true, priority: "secondary", render: (row) => row.registrar ?? "—" },
     ...(showListing ? [
       { key: "dns", label: copy.dns, muted: true, priority: "supplementary" as const, render: (row: AssetLibraryRow) => listingSummaries.get(row.id)?.dnsProvider ?? "—" },
-      {
-        key: "platforms",
-        label: copy.platform,
-        muted: true,
-        priority: "secondary" as const,
-        render: (row: AssetLibraryRow) => {
-          const platforms = listingSummaries.get(row.id)?.platforms ?? [];
-          return platforms.length === 0 ? "—" : platforms.join(" · ");
-        },
-      },
     ] : []),
-    { key: "status", label: copy.status, priority: "essential", render: (row) => <AssetStatusBadge locale={locale} status={assetRowStatus(row, listingSummaries?.get(row.id))} /> },
+    {
+      key: "platforms",
+      label: copy.platform,
+      muted: true,
+      priority: "secondary",
+      // The Host's merged listing (ADR-0034) is the same one the sales desk shows.
+      render: (row) => {
+        const platforms = rowListing(row, listingSummaries).platforms;
+        return platforms.length === 0 ? "—" : platforms.join(" · ");
+      },
+    },
+    { key: "status", label: copy.status, priority: "essential", render: (row) => <AssetStatusBadge locale={locale} status={assetRowStatus(row, rowListing(row, listingSummaries))} /> },
     {
       key: "targetPrice",
       label: copy.bin,
@@ -170,6 +172,7 @@ export function AssetLibrary({
         );
       },
     },
+    { key: "registeredOn", label: copy.registeredOn, numeric: true, muted: true, priority: "supplementary", render: (row) => row.registeredOn ?? "—" },
     {
       key: "expiresOn",
       label: copy.expiry,

@@ -216,7 +216,8 @@ impl<'a> ActivePortfolioReader<'a> {
                  WHEN EXISTS (SELECT 1 FROM domain_asset_field_versions f WHERE f.workspace_id=a.workspace_id AND f.entity_id=a.entity_id AND f.sync_state='pending') THEN 'pending'
                  WHEN EXISTS (SELECT 1 FROM domain_asset_field_versions f WHERE f.workspace_id=a.workspace_id AND f.entity_id=a.entity_id AND f.sync_state='local_only') THEN 'local_only'
                  ELSE 'clean' END,
-               d.target_price_currency, d.target_price_amount, {expiry}, a.local_commit_sequence, {expiring}
+               d.target_price_currency, d.target_price_amount, {expiry}, a.local_commit_sequence, {expiring},
+               {registered_on}
              FROM page p
              JOIN domain_assets a ON a.workspace_id=p.workspace_id AND a.entity_id=p.entity_id
              LEFT JOIN domain_asset_desired_state d ON d.workspace_id=a.workspace_id AND d.entity_id=a.entity_id
@@ -226,6 +227,7 @@ impl<'a> ActivePortfolioReader<'a> {
             registrar_inventory = inventory.join("a"),
             expiry = inventory.field("a", "expires_on"),
             expiring = expiring_column(inventory, &today),
+            registered_on = inventory.registered_on(),
         )).map_err(|_| PortfolioReadError::SchemaRejected)?;
         let rows = statement
             .query_map(
@@ -286,7 +288,7 @@ impl<'a> ActivePortfolioReader<'a> {
                WHEN EXISTS (SELECT 1 FROM domain_asset_field_versions f WHERE f.workspace_id=a.workspace_id AND f.entity_id=a.entity_id AND f.sync_state='pending') THEN 'pending'
                WHEN EXISTS (SELECT 1 FROM domain_asset_field_versions f WHERE f.workspace_id=a.workspace_id AND f.entity_id=a.entity_id AND f.sync_state='local_only') THEN 'local_only' ELSE 'clean' END,
           d.target_price_currency, d.target_price_amount, {expiry}, a.local_commit_sequence, {expiring},
-          a.acquired_on, a.acquisition_cost_currency, a.acquisition_cost_amount, {auto_renew}, {registrar_lock}, d.note, d.portfolio_id
+          {registered_on}, a.acquired_on, a.acquisition_cost_currency, a.acquisition_cost_amount, {auto_renew}, {registrar_lock}, d.note, d.portfolio_id
           FROM domain_assets a LEFT JOIN domain_asset_desired_state d ON d.workspace_id=a.workspace_id AND d.entity_id=a.entity_id
           {registrar_inventory}
           WHERE a.workspace_id=?1 AND a.entity_id=?2 AND a.deleted_at IS NULL",
@@ -295,11 +297,12 @@ impl<'a> ActivePortfolioReader<'a> {
           expiry = inventory.field("a", "expires_on"),
           auto_renew = inventory.field("a", "auto_renew"),
           registrar_lock = inventory.field("a", "registrar_lock"),
+          registered_on = inventory.registered_on(),
           expiring = expiring_column(inventory, &super::renewals::HostDay::read(&transaction)?));
         let detail = transaction
             .query_row(&sql, params![requested_workspace_id, entity_id], |row| {
                 let base = map_asset_row(row)?;
-                let acquisition_cost = optional_money(row.get(11)?, row.get(12)?)?;
+                let acquisition_cost = optional_money(row.get(12)?, row.get(13)?)?;
                 Ok(DomainDetailAsset {
                     id: base.id,
                     domain: base.domain,
@@ -310,13 +313,15 @@ impl<'a> ActivePortfolioReader<'a> {
                     target_price: base.target_price,
                     expires_on: base.expires_on,
                     expiring: base.expiring,
-                    acquired_on: row.get(10)?,
+                    registered_on: base.registered_on,
+                    listing: None,
+                    acquired_on: row.get(11)?,
                     acquisition_cost,
-                    auto_renew: row.get::<_, Option<i64>>(13)?.map(|v| v != 0),
-                    registrar_lock: row.get::<_, Option<i64>>(14)?.map(|v| v != 0),
-                    note: row.get(15)?,
+                    auto_renew: row.get::<_, Option<i64>>(14)?.map(|v| v != 0),
+                    registrar_lock: row.get::<_, Option<i64>>(15)?.map(|v| v != 0),
+                    note: row.get(16)?,
                     asset_version: base.asset_version,
-                    portfolio_id: row.get(16)?,
+                    portfolio_id: row.get(17)?,
                 })
             })
             .optional()
@@ -418,6 +423,8 @@ fn map_asset_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<AssetLibraryRow> {
             1 => true,
             _ => return Err(rusqlite::Error::InvalidQuery),
         },
+        registered_on: row.get(10)?,
+        listing: None,
     })
 }
 
@@ -451,6 +458,10 @@ fn validate_asset_rows(rows: &[AssetLibraryRow]) -> Result<(), PortfolioReadErro
             .expires_on
             .as_deref()
             .is_some_and(|date| !crate::portfolio_projection::valid_date(date))
+            || row
+                .registered_on
+                .as_deref()
+                .is_some_and(|date| !crate::portfolio_projection::valid_date(date))
             // The predicate holds only for a kept asset with a recorded expiry.
             || (row.expiring
                 && (row.expires_on.is_none()
@@ -480,6 +491,8 @@ fn validate_detail(detail: &DomainDetailAsset) -> Result<(), PortfolioReadError>
         expires_on: detail.expires_on.clone(),
         expiring: detail.expiring,
         asset_version: detail.asset_version,
+        registered_on: detail.registered_on.clone(),
+        listing: None,
     }])?;
     if detail.note.as_ref().is_some_and(|v| {
         v.chars().count() > 10_000

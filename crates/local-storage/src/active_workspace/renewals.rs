@@ -106,6 +106,15 @@ impl RegistrarInventoryRead {
         }
     }
 
+    /// The registration date, only ever from the account view: an asset outside every account
+    /// scan has none.
+    pub(super) const fn registered_on(self) -> &'static str {
+        match self {
+            Self::Legacy => "NULL",
+            Self::Account => "f.registered_on",
+        }
+    }
+
     pub(super) fn name(self, alias: &str) -> String {
         let legacy = legacy_registrar_name(alias);
         match self {

@@ -88,8 +88,8 @@ describe("Sales desk from the Host sales projection", () => {
     freshness: { source: "active_local", readOnlyReason: null, serverRevision: 2, lastReplicationActivityAt: null, lastSuccessfulProviderObservationAt: null, canEdit: true },
     totalRows: 2, activeListingCount: 1, listedValue: { currency: "USD", amount: "280000" },
     window: { startIndex: 0, size: 200, rows: [
-      { entityId: "vault.io", marketplaces: ["atom"], listingStatus: "active", askingPrice: { currency: "USD", amount: "280000" } },
-      { entityId: "zeta.io", marketplaces: ["afternic"], listingStatus: "unknown", askingPrice: null },
+      { entityId: "vault.io", marketplaces: ["atom"], listingStatus: "active", askingPrice: { currency: "USD", amount: "280000" }, actions: [] },
+      { entityId: "zeta.io", marketplaces: ["afternic"], listingStatus: "unknown", askingPrice: null, actions: [] },
     ] },
   })], 200);
 
@@ -102,13 +102,35 @@ describe("Sales desk from the Host sales projection", () => {
     for (const control of ["改价", ">暂停<", "下架", "新建 Listing", ">接受<"]) expect(html).not.toContain(control);
   });
 
+  it("offers exactly the listing writes the Host admitted, naming the market when there are several", () => {
+    const admitted = projectSalesDeskViewModel([parseSalesRead({
+      schemaVersion: 1, kind: "sales", readGeneration: 1,
+      freshness: { source: "active_local", readOnlyReason: null, serverRevision: 2, lastReplicationActivityAt: null, lastSuccessfulProviderObservationAt: null, canEdit: true },
+      totalRows: 2, activeListingCount: 2, listedValue: null,
+      window: { startIndex: 0, size: 200, rows: [
+        { entityId: "one.io", marketplaces: ["spaceship"], listingStatus: "active", askingPrice: { currency: "USD", amount: "120" },
+          actions: [{ marketplace: "spaceship", action: "change_price" }, { marketplace: "spaceship", action: "delist_listing" }] },
+        { entityId: "two.io", marketplaces: ["afternic", "atom"], listingStatus: "active", askingPrice: null,
+          actions: [{ marketplace: "atom", action: "delist_listing" }, { marketplace: "afternic", action: "delist_listing" }] },
+      ] },
+    })], 200);
+    const offered = renderToStaticMarkup(<SalesDesk locale="zh-CN" view={admitted} initialTab="listings" onHostListingAction={noop} />);
+    expect(offered).toContain(">改价<");
+    expect(offered).toContain(">下架<");
+    expect(offered).toContain("下架 · Atom");
+    expect(offered).toContain("下架 · Afternic");
+    expect(offered).not.toContain(">暂停<");
+    // Without a route to the plan flows, admitted actions are not offered.
+    expect(renderToStaticMarkup(<SalesDesk locale="zh-CN" view={admitted} initialTab="listings" />)).not.toContain(">改价<");
+  });
+
   it("names a disagreement between markets apart from the sync Conflict Center", () => {
     const split = projectSalesDeskViewModel([parseSalesRead({
       schemaVersion: 1, kind: "sales", readGeneration: 1,
       freshness: { source: "active_local", readOnlyReason: null, serverRevision: 2, lastReplicationActivityAt: null, lastSuccessfulProviderObservationAt: null, canEdit: true },
       totalRows: 1, activeListingCount: 0, listedValue: null,
       window: { startIndex: 0, size: 200, rows: [
-        { entityId: "split.io", marketplaces: ["afternic", "atom"], listingStatus: "conflict", askingPrice: null },
+        { entityId: "split.io", marketplaces: ["afternic", "atom"], listingStatus: "conflict", askingPrice: null, actions: [] },
       ] },
     })], 200);
     const zh = renderToStaticMarkup(<SalesDesk locale="zh-CN" view={split} initialTab="listings" />);
@@ -123,7 +145,7 @@ describe("Sales desk from the Host sales projection", () => {
       freshness: { source: "active_local", readOnlyReason: null, serverRevision: 2, lastReplicationActivityAt: null, lastSuccessfulProviderObservationAt: null, canEdit: true },
       totalRows: 1_234, activeListingCount: 900, listedValue: { currency: "USD", amount: "88000" },
       window: { startIndex: 50, size: 50, rows: Array.from({ length: 50 }, (_, index) => ({
-        entityId: `page-${String(index).padStart(2, "0")}.io`, marketplaces: ["atom"], listingStatus: "active", askingPrice: null,
+        entityId: `page-${String(index).padStart(2, "0")}.io`, marketplaces: ["atom"], listingStatus: "active", askingPrice: null, actions: []
       })) },
     })], 50);
     const html = renderToStaticMarkup(<SalesDesk locale="en-US" view={paged} initialTab="listings" onPageChange={() => undefined} />);
@@ -143,7 +165,7 @@ describe("Sales desk from the Host sales projection", () => {
       freshness: { source: "active_local", readOnlyReason: null, serverRevision: 2, lastReplicationActivityAt: null, lastSuccessfulProviderObservationAt: null, canEdit: true },
       totalRows: 1, activeListingCount: 1, listedValue: { currency: "USD", amount: "1000.5" },
       window: { startIndex: 0, size: 200, rows: [
-        { entityId: "vault.io", marketplaces: ["afternic", "atom"], listingStatus: "active", askingPrice: { currency: "USD", amount: "1000.50" } },
+        { entityId: "vault.io", marketplaces: ["afternic", "atom"], listingStatus: "active", askingPrice: { currency: "USD", amount: "1000.50" }, actions: [] },
       ] },
     })], 200);
     const html = renderToStaticMarkup(<SalesDesk locale="en-US" view={view} initialTab="listings" />);

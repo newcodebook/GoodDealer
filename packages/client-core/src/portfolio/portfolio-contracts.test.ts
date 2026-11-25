@@ -39,7 +39,7 @@ function row(index: number): AssetLibraryRow {
     targetPrice: { currency: "USD", amount: "1200" },
     expiresOn: "2027-03-14",
     expiring: false,
-    assetVersion: index + 1,
+    assetVersion: index + 1, registeredOn: null, listing: null,
   };
 }
 

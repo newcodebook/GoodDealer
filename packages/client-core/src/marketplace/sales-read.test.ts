@@ -9,6 +9,7 @@ const row = {
   marketplaces: ["atom", "spaceship"],
   listingStatus: "active",
   askingPrice: { currency: "USD", amount: "1000.5" },
+  actions: [{ marketplace: "spaceship", action: "change_price" }],
 } as const;
 
 function read(rows: readonly unknown[], overrides: Record<string, unknown> = {}): unknown {
@@ -22,9 +23,9 @@ function read(rows: readonly unknown[], overrides: Record<string, unknown> = {})
 describe("sales Host read", () => {
   it("projects Host-merged domains and reports offers, deals and views as unavailable", () => {
     const view = projectSalesDeskViewModel([parseSalesRead(read([
-      { ...row, entityId: "mint.io", marketplaces: ["afternic", "godaddy"], listingStatus: "conflict", askingPrice: null },
+      { ...row, entityId: "mint.io", marketplaces: ["afternic", "godaddy"], listingStatus: "conflict", askingPrice: null, actions: [] },
       row,
-      { ...row, entityId: "zeta.io", marketplaces: ["dynadot"], listingStatus: "reserved" },
+      { ...row, entityId: "zeta.io", marketplaces: ["dynadot"], listingStatus: "reserved", actions: [] },
     ]))], 200);
     expect(salesDeskViewModelSchema.parse(view)).toEqual(view);
     expect(view.offerDealAvailability).toBe("unavailable");
@@ -33,6 +34,9 @@ describe("sales Host read", () => {
     expect(view.listings[0]).toMatchObject({ platforms: ["Afternic", "GoDaddy"], bin: null, status: "conflict" });
     expect(view.listings[1]).toMatchObject({ id: "vault.io", platforms: ["Atom", "Spaceship"], bin: row.askingPrice, views: null, offerCount: null, listedAtLabel: null, status: "active" });
     expect(view.listings[2]?.status).toBe("reserved");
+    // Listing writes are granted per row by the Host, with the market's display name.
+    expect(view.listings[1]?.actions).toEqual([{ marketplace: "spaceship", platform: "Spaceship", action: "change_price" }]);
+    expect(view.listings[0]?.actions).toEqual([]);
   });
 
   it("takes its metrics from the Host's whole-workspace counts, not from the page", () => {
@@ -66,8 +70,14 @@ describe("sales Host read", () => {
       read([{ ...row, marketplaces: ["spaceship", "atom"] }]),
       read([{ ...row, marketplaces: ["atom", "atom"] }]),
       read([{ ...row, listingStatus: "unlisted" }]),
-      read([{ ...row, marketplaces: ["atom"], listingStatus: "conflict" }]),
+      read([{ ...row, marketplaces: ["atom"], listingStatus: "conflict", actions: [] }]),
       read([{ ...row, askingPrice: { currency: "USD", amount: "1e3" } }]),
+      // ADR-0034: actions only on a listed market, once each, of a known kind, and only while active.
+      read([{ ...row, actions: [{ marketplace: "afternic", action: "change_price" }] }]),
+      read([{ ...row, actions: [row.actions[0], row.actions[0]] }]),
+      read([{ ...row, actions: [{ marketplace: "spaceship", action: "transfer" }] }]),
+      read([{ ...row, listingStatus: "unknown" }]),
+      read([{ ...row, actions: undefined }]),
       // A domain repeated on the page means the Host did not merge its markets.
       read([row, row]),
       read([{ ...row, entityId: "zeta.io" }, row]),

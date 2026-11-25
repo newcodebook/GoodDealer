@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { canonicalDomainNameSchema } from "./domain-name";
+import { listingSummarySchema } from "./listing-summary";
 export const portfolioFreshnessSchema = z
   .object({
     source: z.enum(["active_local", "standby_cloud"]),
@@ -53,6 +54,10 @@ export const assetLibraryRowSchema = z
     // The Host's renewals predicate on its own date, so the highlight matches the desk it leads to.
     expiring: z.boolean(),
     assetVersion: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+    /** The registration date every current registrar observation agrees on. */
+    registeredOn: z.iso.date().nullable(),
+    /** The sales desk's merged listing for this domain; null when no market lists it. */
+    listing: listingSummarySchema.nullable(),
   })
   .strict()
   .superRefine((row, context) => {

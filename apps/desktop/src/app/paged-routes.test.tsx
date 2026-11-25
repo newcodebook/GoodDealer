@@ -29,7 +29,7 @@ const portfolio: AssetLibraryViewModel = {
   totalRows: 1, totalValue: null, expiringWithin60Days: 120, conflictCount: 0, listingCount: 0,
   window: { startIndex: 0, size: 25, rows: [{
     id: "vault.io", domain: "vault.io", tags: [], registrar: null, lifecycleStatus: "active", syncStatus: "clean",
-    targetPrice: null, expiresOn: "2026-09-01", expiring: false, assetVersion: 1,
+    targetPrice: null, expiresOn: "2026-09-01", expiring: false, assetVersion: 1, registeredOn: null, listing: null,
   }] },
 };
 const sync: SyncSnapshotViewModel = {
@@ -64,7 +64,7 @@ function hostPorts() {
   const loadSales = vi.fn(async (request: HostWindowRequest) => parseSalesRead({
     schemaVersion: 1, kind: "sales", readGeneration: generation, freshness,
     totalRows: total, activeListingCount: 0, listedValue: null,
-    window: { ...request, rows: rows(request, (index) => ({ entityId: domain(index), marketplaces: ["atom"], listingStatus: "draft", askingPrice: null })) },
+    window: { ...request, rows: rows(request, (index) => ({ entityId: domain(index), marketplaces: ["atom"], listingStatus: "draft", askingPrice: null, actions: [] })) },
   }));
   // The Host counts both revisions as today's, although neither row's date is the test's today.
   const loadHistory = vi.fn(async (request: HostWindowRequest) => parseHistoryRead({

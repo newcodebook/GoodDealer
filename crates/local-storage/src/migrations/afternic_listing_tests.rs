@@ -98,7 +98,7 @@ fn forward_migration_preserves_legacy_evidence_and_applied_sql() {
         .read("ws", 0, 20)
         .unwrap();
     assert_eq!(sales.active_listing_count, 1);
-    assert_eq!(sales.window.rows[0].marketplaces, ["afternic"]);
+    assert_eq!(sales.window.rows[0].listing.marketplaces, ["afternic"]);
     verify_active_manifest(&c).unwrap();
     run_active_migrations(&mut c).unwrap();
     assert_eq!(
@@ -303,15 +303,15 @@ fn sales_merge_keeps_each_connection_and_invalidates_on_binding_or_custody_chang
         1
     );
     observe(&c, "run-3", "af-2", 'b', "sold");
-    assert_eq!(read().window.rows[0].listing_status, "conflict");
+    assert_eq!(read().window.rows[0].listing.listing_status, "conflict");
     c.execute("UPDATE domain_asset_provider_bindings SET validation_status='detached' WHERE connection_id='af-2'",[]).unwrap();
-    assert_eq!(read().window.rows[0].listing_status, "unknown");
+    assert_eq!(read().window.rows[0].listing.listing_status, "unknown");
     bind(&c, "af-2", 'c');
     // New binding evidence wins even if its timestamp sorts before retained old evidence.
     observe(&c, "run-0", "af-2", 'c', "active");
     assert_eq!(read().active_listing_count, 1);
     c.execute("UPDATE afternic_connection_publications SET publication_state='revoked' WHERE connection_id='af-1'",[]).unwrap();
-    assert_eq!(read().window.rows[0].listing_status, "unknown");
+    assert_eq!(read().window.rows[0].listing.listing_status, "unknown");
     assert_eq!(read().total_rows, 1);
     assert_eq!(
         ActiveSettingsReader::new(&c, &cache)
@@ -370,6 +370,7 @@ fn details_keep_ownership_status_and_reject_invalid_money_or_mutation() {
             .unwrap()
             .window
             .rows[0]
+            .listing
             .listing_status,
         "unknown"
     );
@@ -516,7 +517,7 @@ fn stale_absence_is_unknown_after_disconnect_or_binding_generation_change() {
     };
     assert_eq!(read().total_rows, 0);
     c.execute("UPDATE local_provider_connections SET validation_status='unreachable' WHERE connection_id='af-1'", []).unwrap();
-    assert_eq!(read().window.rows[0].listing_status, "unknown");
+    assert_eq!(read().window.rows[0].listing.listing_status, "unknown");
     c.execute("UPDATE local_provider_connections SET validation_status='valid' WHERE connection_id='af-1'", []).unwrap();
     assert_eq!(read().total_rows, 0);
     c.execute(
@@ -524,7 +525,7 @@ fn stale_absence_is_unknown_after_disconnect_or_binding_generation_change() {
         [],
     )
     .unwrap();
-    assert_eq!(read().window.rows[0].listing_status, "unknown");
+    assert_eq!(read().window.rows[0].listing.listing_status, "unknown");
     assert_eq!(read().active_listing_count, 0);
     assert_eq!(
         ActiveSettingsReader::new(&c, &cache)

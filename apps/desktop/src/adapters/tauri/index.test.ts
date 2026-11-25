@@ -362,7 +362,7 @@ describe("Desktop Tauri local-business adapter", () => {
       freshness: { source: "active_local", readOnlyReason: null, serverRevision: 1, lastReplicationActivityAt: null, lastSuccessfulProviderObservationAt: null, canEdit: true },
       totalRows: 1, activeListingCount: 1, listedValue: null,
       window: { startIndex: 0, size: 200, rows: [{
-        entityId: "vault.io", marketplaces: ["atom"], listingStatus: "active", askingPrice: null,
+        entityId: "vault.io", marketplaces: ["atom"], listingStatus: "active", askingPrice: null, actions: []
       }] },
     };
     const port = createLocalSalesPort();

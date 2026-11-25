@@ -29,7 +29,8 @@ function priceFromDollars(value: string, field: PriceField): number | null {
   return Number(dollars * 1_000_000n);
 }
 
-function ListingWriteEditor({ locale, connections, controlledDomain, reviewEnabled, disabled, preview }: {
+function ListingWriteEditor({ locale, connections, controlledDomain, reviewEnabled, disabled, preview, initial }: {
+  readonly initial?: { readonly action: "create" | "update"; readonly domains: string } | undefined;
   readonly locale: Locale; readonly connections: AfternicConnectionsStatus["connections"];
   readonly controlledDomain: string | null; readonly reviewEnabled: boolean;
   readonly disabled: boolean; readonly preview: (request: PreviewRequest) => void;
@@ -37,8 +38,8 @@ function ListingWriteEditor({ locale, connections, controlledDomain, reviewEnabl
   const copy = getPresentationCopy(locale, "batchOperation");
   const id = useId();
   const [connectionId, setConnectionId] = useState("");
-  const [action, setAction] = useState<Plan["action"]>("create");
-  const [domains, setDomains] = useState(controlledDomain ?? "");
+  const [action, setAction] = useState<Plan["action"]>(initial?.action ?? "create");
+  const [domains, setDomains] = useState(controlledDomain ?? initial?.domains ?? "");
   const [rows, setRows] = useState<Draft[]>([]);
   const [errors, setErrors] = useState<ReadonlySet<string>>(new Set());
   const labels = { buynowPriceMicroUsd: copy.afternicWriteBuynow, floorPriceMicroUsd: copy.afternicWriteFloor, minbidPriceMicroUsd: copy.afternicWriteMinbid };
@@ -151,7 +152,9 @@ function ListingWriteEditor({ locale, connections, controlledDomain, reviewEnabl
 }
 
 /** Durable local plans are read after uncertain replies; reads never approve or dispatch work. */
-export function AfternicListingWritePanel({ locale, port, planPort, connectionsPort, readOnly, onChanged }: {
+export function AfternicListingWritePanel({ locale, port, planPort, connectionsPort, readOnly, onChanged, initial }: {
+  /** Domains a sales-desk row action opened this panel with; the person still previews and approves. */
+  readonly initial?: { readonly action: "create" | "update"; readonly domains: string } | undefined;
   readonly locale: Locale; readonly port: AfternicListingWritePort; readonly connectionsPort: AfternicConnectionPort;
   readonly planPort?: AfternicListingPlanPort | undefined;
   readonly readOnly: boolean; readonly onChanged: () => void;
@@ -310,7 +313,7 @@ export function AfternicListingWritePanel({ locale, port, planPort, connectionsP
       {status !== null && !readOnly && !status.writeQualified && controlled === null ? <p>{copy.afternicDelistQualification}</p> : null}
       {status !== null && !readOnly && !status.executionAvailable ? <p>{copy.afternicDelistExecutionUnavailable}</p> : null}
       {selected === null && canWrite ? <ListingWriteEditor key={`${JSON.stringify(controlled)}:${canReview}`} locale={locale}
-        connections={connections} controlledDomain={controlled?.domain ?? null} reviewEnabled={canReview} disabled={pending || reading} preview={preview} /> : null}
+        connections={connections} controlledDomain={controlled?.domain ?? null} reviewEnabled={canReview} disabled={pending || reading} preview={preview} initial={initial} /> : null}
       {selected !== null ? <Button type="button" disabled={pending} onClick={() => { setSelected(null); setNotice(null); }}>{readOnly ? copy.afternicWriteHistory : copy.afternicWriteNewPreview}</Button> : null}
     </Panel>
     {plan !== null ? <Panel title={<h3 ref={heading} tabIndex={-1}>{plan.connectionLabel} · {actions[plan.action]} · {states[plan.state]}</h3>}>

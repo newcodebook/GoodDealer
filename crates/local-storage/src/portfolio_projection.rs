@@ -63,6 +63,10 @@ pub struct AssetLibraryRow {
     /// expiring count, so a highlight never disagrees with the desk it leads to.
     pub expiring: bool,
     pub asset_version: u64,
+    /// The registration date every current registrar observation agrees on (ADR-0034).
+    pub registered_on: Option<String>,
+    /// The listing exactly as the sales desk merges it; `None` when no market lists the asset.
+    pub listing: Option<crate::active_workspace::sales::ListingSummary>,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
@@ -101,6 +105,9 @@ pub struct DomainDetailAsset {
     pub expires_on: Option<String>,
     /// The asset library row's `expiring`, for the same asset.
     pub expiring: bool,
+    /// The asset library row's `registered_on` and `listing`, for the same asset.
+    pub registered_on: Option<String>,
+    pub listing: Option<crate::active_workspace::sales::ListingSummary>,
     pub acquired_on: Option<String>,
     pub acquisition_cost: Option<Money>,
     pub auto_renew: Option<bool>,

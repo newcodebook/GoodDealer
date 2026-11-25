@@ -175,9 +175,10 @@ fn sales_never_lets_an_unfinished_run_hide_a_confirmed_listing() {
     let [listing] = rows.as_slice() else {
         panic!("expected one listing");
     };
-    assert_eq!(listing.listing_status, "active");
+    assert_eq!(listing.listing.listing_status, "active");
     assert_eq!(
         listing
+            .listing
             .asking_price
             .as_ref()
             .map(|price| price.amount.as_str()),
@@ -189,6 +190,22 @@ fn sales_never_lets_an_unfinished_run_hide_a_confirmed_listing() {
         database.read_asset_library(0, 1, "").unwrap().listing_count,
         1
     );
+    // ADR-0034: the library row and domain detail carry the sales desk's own merged listing.
+    assert_eq!(
+        database.read_asset_library(0, 1, "").unwrap().window.rows[0]
+            .listing
+            .as_ref(),
+        Some(&listing.listing)
+    );
+    assert_eq!(
+        database
+            .read_domain_detail("alpha.test")
+            .unwrap()
+            .asset
+            .listing
+            .as_ref(),
+        Some(&listing.listing)
+    );
 
     // Once a run completes with this asset's target succeeded, its newer observation wins.
     complete_observation_run(
@@ -197,8 +214,14 @@ fn sales_never_lets_an_unfinished_run_hide_a_confirmed_listing() {
         "alpha.test",
     );
     let rows = database.read_sales(0, 10).unwrap().window.rows;
-    assert_eq!(rows[0].listing_status, "sold");
+    assert_eq!(rows[0].listing.listing_status, "sold");
     assert_eq!(database.read_sales(0, 10).unwrap().total_rows, 1);
+    assert_eq!(
+        database.read_asset_library(0, 1, "").unwrap().window.rows[0]
+            .listing
+            .as_ref(),
+        Some(&rows[0].listing)
+    );
     assert_eq!(
         database.read_asset_library(0, 1, "").unwrap().listing_count,
         0
@@ -254,9 +277,9 @@ fn sales_reports_latest_listing_observations_without_identifiers() {
     assert_eq!(
         (
             row.entity_id.as_str(),
-            row.marketplaces.as_slice(),
-            row.listing_status.as_str(),
-            row.asking_price.as_ref()
+            row.listing.marketplaces.as_slice(),
+            row.listing.listing_status.as_str(),
+            row.listing.asking_price.as_ref()
         ),
         (
             "alpha.test",
@@ -292,7 +315,7 @@ fn sales_reports_latest_listing_observations_without_identifiers() {
     let rows = tied.read_sales(0, 10).unwrap().window.rows;
     assert_eq!(
         rows.iter()
-            .map(|row| row.listing_status.as_str())
+            .map(|row| row.listing.listing_status.as_str())
             .collect::<Vec<_>>(),
         ["active"]
     );
@@ -375,7 +398,7 @@ fn sales_rereads_after_a_listing_write_on_this_or_another_connection() {
     let status = |database: &BusinessDatabase| {
         let snapshot = database.read_sales(0, 10).unwrap();
         (
-            snapshot.window.rows[0].listing_status.clone(),
+            snapshot.window.rows[0].listing.listing_status.clone(),
             snapshot.active_listing_count,
         )
     };
@@ -462,8 +485,9 @@ fn sales_pages_domains_and_reports_workspace_wide_metrics() {
     let first = database.read_sales(0, 1).unwrap().window.rows;
     assert_eq!(
         (
-            first[0].marketplaces.as_slice(),
+            first[0].listing.marketplaces.as_slice(),
             first[0]
+                .listing
                 .asking_price
                 .as_ref()
                 .map(|price| price.amount.as_str())

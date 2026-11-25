@@ -70,6 +70,12 @@ Native 在发领取前通过原 publication 锁持久化安装资格与 journal 
 - [生产根组件](../apps/desktop/src/app.tsx)组合启动、登录、锁定、首次接入引导和工作区。
   [工作区入口](../apps/desktop/src/app/workspace-view.tsx)组合资产库、详情、续费、销售、DNS、
   批量任务、人工任务、历史、冲突和设置；存在页面不意味着它展示的每项 Provider 操作已经可执行。
+- [ADR-0034](adr/0034-unified-domain-read-model-and-host-listing-actions.md)：资产库、域名详情与销售台
+  读取同一份 Host 事实。追加迁移 `202611250005` 重建 `registrar_inventory_read_facts`，带出所有当前
+  注册观察一致的注册日；资产行与详情的挂牌摘要取自销售台同一合并结果（`MergedDesk`）。销售行携带
+  Host 判定的操作（运行限制、资格、Grant 与平台支持均满足，且仅 `active` 合并状态）：Spaceship 改价/下架、
+  Afternic 改价/下架、Atom 下架。点击后进入批量操作页对应面板并预填域名（Spaceship 改价预填当前 USD 价），
+  照常预览、一次确认、本机执行与对账；行内不新增写入路径。
 - 资产手动创建、编辑、删除和按同步代次约束的重新添加走本地 SQLCipher；业务状态与 Outbox
   在同一事务提交。设置已组合存储行修复及 Cloudflare 被拒凭据的撤销/清除维护入口，均由 Host
   重新验证授权、代次和请求，不由 UI 自行裁决。

@@ -1,11 +1,11 @@
-import type { AssetLibraryRow, AssetLibraryViewModel, PortfolioReadState } from "@gooddealer/client-core";
+import { launchPlatformNames, type AssetLibraryRow, type AssetLibraryViewModel, type PortfolioReadState } from "@gooddealer/client-core";
 
 export type AssetLibraryPresentation = PortfolioReadState<AssetLibraryViewModel>;
 
 /**
- * Listing and DNS facts the Asset Library can show beside each row. The Host projection does not
- * carry them yet, so production omits this map and the DNS / platform columns stay hidden; the mock
- * design host supplies it to design the full table.
+ * Listing and DNS facts the design host supplies beside each row. Production omits this map: each
+ * Host row carries its merged listing (ADR-0034), and the DNS column stays hidden until the Host
+ * projects DNS providers.
  */
 export interface AssetListingSummary {
   readonly dnsProvider: string | null;
@@ -41,4 +41,9 @@ export function parseTargetPriceInput(input: string): string | null {
   const [whole, fraction = ""] = normalized.split(".");
   const trimmed = fraction.replace(/0+$/u, "");
   return trimmed === "" ? whole ?? null : `${whole}.${trimmed}`;
+}
+
+/** A row's listing facts: the design host's map when supplied, otherwise the Host's merged listing. */
+export function rowListing(row: AssetLibraryRow, summaries: ReadonlyMap<string, AssetListingSummary> | undefined): AssetListingSummary {
+  return summaries?.get(row.id) ?? { dnsProvider: null, platforms: row.listing?.marketplaces.map((kind) => launchPlatformNames[kind]) ?? [] };
 }

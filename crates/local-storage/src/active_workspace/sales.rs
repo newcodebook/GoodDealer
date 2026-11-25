@@ -139,6 +139,26 @@ pub struct SalesWindow {
 #[serde(rename_all = "camelCase")]
 pub struct SalesListingRow {
     pub entity_id: String,
+    #[serde(flatten)]
+    pub listing: ListingSummary,
+    /// The listing actions the Host admits now, each on one market; filled by the Host from its
+    /// authority (ADR-0034) and empty wherever no write is admitted.
+    pub actions: Vec<SalesListingAction>,
+}
+
+/// One admitted listing action: the market it runs on and what it does.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SalesListingAction {
+    pub marketplace: String,
+    pub action: String,
+}
+
+/// A domain's listing merged across its markets, as the sales desk, the asset library and
+/// domain detail all show it.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ListingSummary {
     /// Marketplace kinds in code-point order, each once.
     pub marketplaces: Vec<String>,
     /// A listing status, `unknown` when a market's state is unconfirmed, or `conflict` when two
@@ -254,6 +274,13 @@ impl DeskRow {
     fn row(&self) -> SalesListingRow {
         SalesListingRow {
             entity_id: self.entity_id.to_string(),
+            listing: self.summary(),
+            actions: Vec::new(),
+        }
+    }
+
+    fn summary(&self) -> ListingSummary {
+        ListingSummary {
             // `LAUNCH_PLATFORMS` is in code-point order, so the bits read out in that order.
             marketplaces: LAUNCH_PLATFORMS
                 .iter()
@@ -361,6 +388,33 @@ impl<'a> ActiveSalesReader<'a> {
         }
     }
 
+    /// The listing of each asset in `entity_ids`, from the same merged desk the sales desk pages,
+    /// so the asset library, domain detail and sales show one listing fact (ADR-0034). The desk
+    /// is read in its own snapshot; an asset unlisted there has `None`.
+    pub(crate) fn summaries<'id>(
+        &self,
+        requested_workspace_id: &str,
+        entity_ids: impl IntoIterator<Item = &'id str>,
+    ) -> Result<Vec<Option<ListingSummary>>, PortfolioReadError> {
+        let desk = match self.desk(requested_workspace_id, true)? {
+            Some((desk, _)) => desk,
+            None => {
+                self.desk(requested_workspace_id, false)?
+                    .ok_or(PortfolioReadError::StorageRejected)?
+                    .0
+            }
+        };
+        Ok(entity_ids
+            .into_iter()
+            .map(|id| {
+                desk.rows
+                    .binary_search_by(|row| row.entity_id.as_bytes().cmp(id.as_bytes()))
+                    .ok()
+                    .map(|index| desk.rows[index].summary())
+            })
+            .collect())
+    }
+
     /// One read; `None` when `use_cache` served a desk whose generation moved during the read.
     fn read_once(
         &self,
@@ -369,6 +423,45 @@ impl<'a> ActiveSalesReader<'a> {
         size: u16,
         use_cache: bool,
     ) -> Result<Option<SalesReadSnapshot>, PortfolioReadError> {
+        if start_index > 1_000_000 || !(1..=200).contains(&size) {
+            return Err(PortfolioReadError::WindowRejected);
+        }
+        let Some((desk, freshness)) = self.desk(requested_workspace_id, use_cache)? else {
+            return Ok(None);
+        };
+        let to_u32 =
+            |value: usize| u32::try_from(value).map_err(|_| PortfolioReadError::ProjectionRejected);
+        let start = usize::try_from(start_index).map_err(|_| PortfolioReadError::WindowRejected)?;
+        let rows = desk
+            .rows
+            .iter()
+            .skip(start)
+            .take(usize::from(size))
+            .map(DeskRow::row)
+            .collect();
+        Ok(Some(SalesReadSnapshot {
+            schema_version: 1,
+            kind: "sales".to_owned(),
+            read_generation: 0,
+            freshness,
+            total_rows: to_u32(desk.rows.len())?,
+            active_listing_count: to_u32(desk.active)?,
+            listed_value: desk.listed_value.clone(),
+            window: SalesWindow {
+                start_index,
+                size,
+                rows,
+            },
+        }))
+    }
+
+    /// The workspace's merged desk and the freshness of the snapshot it was read in; `None` when
+    /// `use_cache` served a desk whose generation moved during the read.
+    fn desk(
+        &self,
+        requested_workspace_id: &str,
+        use_cache: bool,
+    ) -> Result<Option<(Arc<MergedDesk>, PortfolioReadFreshness)>, PortfolioReadError> {
         // The generation is read before the snapshot begins and again after it ends: only when the
         // two agree did no commit land in between, so the snapshot's data is that generation's.
         let before = data_generation(self.connection)?;
@@ -377,9 +470,6 @@ impl<'a> ActiveSalesReader<'a> {
             .unchecked_transaction()
             .map_err(|_| PortfolioReadError::StorageRejected)?;
         validate_workspace(&transaction, requested_workspace_id)?;
-        if start_index > 1_000_000 || !(1..=200).contains(&size) {
-            return Err(PortfolioReadError::WindowRejected);
-        }
         let cached = if use_cache {
             self.cache
                 .0
@@ -408,30 +498,7 @@ impl<'a> ActiveSalesReader<'a> {
             *self.cache.0.borrow_mut() = None;
             return Ok(None);
         }
-        let to_u32 =
-            |value: usize| u32::try_from(value).map_err(|_| PortfolioReadError::ProjectionRejected);
-        let start = usize::try_from(start_index).map_err(|_| PortfolioReadError::WindowRejected)?;
-        let rows = desk
-            .rows
-            .iter()
-            .skip(start)
-            .take(usize::from(size))
-            .map(DeskRow::row)
-            .collect();
-        Ok(Some(SalesReadSnapshot {
-            schema_version: 1,
-            kind: "sales".to_owned(),
-            read_generation: 0,
-            freshness,
-            total_rows: to_u32(desk.rows.len())?,
-            active_listing_count: to_u32(desk.active)?,
-            listed_value: desk.listed_value.clone(),
-            window: SalesWindow {
-                start_index,
-                size,
-                rows,
-            },
-        }))
+        Ok(Some((desk, freshness)))
     }
 }
 
@@ -703,8 +770,98 @@ fn project_listing(raw: RawListing) -> Result<(String, MarketListing), Portfolio
     ))
 }
 
+/// Each market whose listing writes the Desktop runs: its write capability and the actions it
+/// supports on an active listing. Every action names an existing plan flow (preview, one
+/// approval, local dispatch, exact read-back); a market absent here offers no action.
+const LISTING_WRITES: &[(&str, &str, &[&str])] = &[
+    (
+        "afternic",
+        "afternic:marketplace:write",
+        &["change_price", "delist_listing"],
+    ),
+    (
+        "atom",
+        super::capability_qualification::ATOM_MARKETPLACE_WRITE,
+        &["delist_listing"],
+    ),
+    (
+        "spaceship",
+        super::capability_qualification::SPACESHIP_MARKETPLACE_WRITE,
+        &["change_price", "delist_listing"],
+    ),
+];
+
+/// Fills a row's actions (ADR-0034). `admitted` answers whether a write capability may run now:
+/// qualified, granted, and the Host writable. Only an `active` merged listing takes an action:
+/// an unknown or conflicting state leaves nothing to act on safely, and the merge reports
+/// `unknown` for a market whose binding is no longer valid.
+pub(crate) fn admit_listing_actions(row: &mut SalesListingRow, admitted: impl Fn(&str) -> bool) {
+    row.actions.clear();
+    if row.listing.listing_status != "active" {
+        return;
+    }
+    for (market, capability, actions) in LISTING_WRITES {
+        if row.listing.marketplaces.iter().any(|kind| kind == market) && admitted(capability) {
+            row.actions
+                .extend(actions.iter().map(|action| SalesListingAction {
+                    marketplace: (*market).to_owned(),
+                    action: (*action).to_owned(),
+                }));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use super::{ListingSummary, SalesListingAction, SalesListingRow, admit_listing_actions};
+
+    #[test]
+    fn listing_actions_follow_the_market_status_and_admitted_writes() {
+        let row = |markets: &[&str], status: &str| SalesListingRow {
+            entity_id: "a.test".to_owned(),
+            listing: ListingSummary {
+                marketplaces: markets.iter().map(|m| (*m).to_owned()).collect(),
+                listing_status: status.to_owned(),
+                asking_price: None,
+            },
+            actions: vec![SalesListingAction {
+                marketplace: "stale".to_owned(),
+                action: "stale".to_owned(),
+            }],
+        };
+        let pairs = |row: &SalesListingRow| {
+            row.actions
+                .iter()
+                .map(|a| (a.marketplace.clone(), a.action.clone()))
+                .collect::<Vec<_>>()
+        };
+        let all = |_: &str| true;
+        let mut active = row(&["atom", "sedo", "spaceship"], "active");
+        admit_listing_actions(&mut active, all);
+        assert_eq!(
+            pairs(&active),
+            [
+                ("atom".into(), "delist_listing".into()),
+                ("spaceship".into(), "change_price".into()),
+                ("spaceship".into(), "delist_listing".into()),
+            ]
+        );
+        // Only the admitted write counts, and a non-active state offers nothing.
+        let mut one = row(&["atom", "spaceship"], "active");
+        admit_listing_actions(&mut one, |capability| {
+            capability == super::super::capability_qualification::SPACESHIP_MARKETPLACE_WRITE
+        });
+        assert_eq!(pairs(&one).len(), 2);
+        assert!(one.actions.iter().all(|a| a.marketplace == "spaceship"));
+        for status in ["unknown", "conflict", "sold", "draft", "reserved"] {
+            let mut other = row(&["spaceship"], status);
+            admit_listing_actions(&mut other, all);
+            assert!(other.actions.is_empty(), "{status}");
+        }
+        let mut none = row(&["spaceship"], "active");
+        admit_listing_actions(&mut none, |_| false);
+        assert!(none.actions.is_empty());
+    }
     use super::{ListingStatus, MarketListing, SalesDesk, SalesMoney, merge, money};
     use crate::active_workspace::launch_platforms::LAUNCH_PLATFORMS;
 
@@ -728,14 +885,15 @@ mod tests {
             .map(|kind| market(kind, "active", None))
             .collect();
         let row = merge("a.test".into(), &listings).row();
-        assert_eq!(row.marketplaces, LAUNCH_PLATFORMS);
-        assert_eq!(row.listing_status, "active");
+        assert_eq!(row.listing.marketplaces, LAUNCH_PLATFORMS);
+        assert_eq!(row.listing.listing_status, "active");
     }
 
     #[test]
     fn merge_never_chooses_a_state_or_price_for_the_person() {
-        let status =
-            |markets: &[MarketListing]| merge("a.test".into(), markets).row().listing_status;
+        let status = |markets: &[MarketListing]| {
+            merge("a.test".into(), markets).row().listing.listing_status
+        };
         assert_eq!(status(&[market("atom", "active", None)]), "active");
         assert_eq!(
             status(&[
@@ -762,7 +920,8 @@ mod tests {
             ]),
             "conflict"
         );
-        let price = |markets: &[MarketListing]| merge("a.test".into(), markets).row().asking_price;
+        let price =
+            |markets: &[MarketListing]| merge("a.test".into(), markets).row().listing.asking_price;
         assert_eq!(
             price(&[
                 market("afternic", "active", Some(("USD", "10.50"))),

@@ -313,6 +313,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one end-to-end scenario: observe, remove, re-add, re-observe"
+    )]
     fn current_registrar_inventory_cannot_rebind_an_observation_to_a_readded_asset() {
         let mut db = TestDatabase::open([0x75; 32]);
         let domain = "readded.test";
@@ -378,13 +382,33 @@ mod tests {
                 .as_deref(),
             Some("Spaceship")
         );
+        // ADR-0034: the registration date reaches the detail and the library row alike.
+        assert_eq!(
+            db.read_domain_detail(domain)
+                .unwrap()
+                .asset
+                .registered_on
+                .as_deref(),
+            Some("2025-01-01")
+        );
+        assert_eq!(
+            db.read_asset_library(0, 10, "").unwrap().window.rows[0]
+                .registered_on
+                .as_deref(),
+            Some("2025-01-01")
+        );
         let mut readd = remote("second-life", 2, 2, Some("second"));
         readd["reAddsDeletedRevision"] = serde_json::json!(2);
         pull(&mut db, 1, vec![remote("deleted", 1, 1, None), readd]);
         let asset = db.read_domain_detail(domain).unwrap().asset;
         assert_eq!(
-            (asset.registrar, asset.expires_on, asset.auto_renew),
-            (None, None, None)
+            (
+                asset.registrar,
+                asset.expires_on,
+                asset.auto_renew,
+                asset.registered_on
+            ),
+            (None, None, None, None)
         );
         let scan = db
             .queue_spaceship_scan(&connection.connection_id, ("device-local", 1), || Ok(()))
@@ -402,6 +426,7 @@ mod tests {
         .unwrap();
         let asset = db.read_domain_detail(domain).unwrap().asset;
         assert_eq!(asset.expires_on.as_deref(), Some("2027-12-01"));
+        assert_eq!(asset.registered_on.as_deref(), Some("2025-01-01"));
         assert_eq!(asset.note.as_deref(), Some("second"));
     }
 }

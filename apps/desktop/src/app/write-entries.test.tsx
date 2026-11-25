@@ -35,7 +35,7 @@ const portfolio: AssetLibraryViewModel = {
   totalRows: 1, totalValue: null, expiringWithin60Days: 0, conflictCount: 1, listingCount: 0,
   window: { startIndex: 0, size: 25, rows: [{
     id: "vault.io", domain: "vault.io", tags: [], registrar: null, lifecycleStatus: "active", syncStatus: "conflicted",
-    targetPrice: { currency: "USD", amount: "4500" }, expiresOn: "2027-09-01", expiring: false, assetVersion: 2,
+    targetPrice: { currency: "USD", amount: "4500" }, expiresOn: "2027-09-01", expiring: false, assetVersion: 2, registeredOn: null, listing: null,
   }] },
 };
 const conflicts = parseConflictCenterViewModel({
@@ -66,7 +66,7 @@ function ports(cloudflare: () => Promise<CloudflareConnectionStatus> = async () 
     schemaVersion: 3, kind: "domain_detail", readGeneration: generation, freshness, state: "conflict",
     asset: {
       id: "vault.io", domain: "vault.io", tags: [], registrar: null, lifecycleStatus: "active", syncStatus: "conflicted",
-      targetPrice: { currency: "USD", amount: "4500" }, expiresOn: "2027-09-01", expiring: false, assetVersion: 2,
+      targetPrice: { currency: "USD", amount: "4500" }, expiresOn: "2027-09-01", expiring: false, assetVersion: 2, registeredOn: null, listing: null,
       acquiredOn: null, acquisitionCost: null, autoRenew: null, registrarLock: null, note: null, portfolioId: null,
     },
     conflictFields: ["BIN"],

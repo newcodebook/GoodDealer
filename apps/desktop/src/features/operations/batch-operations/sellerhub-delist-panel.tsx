@@ -6,7 +6,9 @@ import { getPresentationCopy, type Locale } from "@gooddealer/i18n";
 import { Button, Panel } from "@gooddealer/ui";
 import { useEffect, useState } from "react";
 
-export function SellerHubDelistPanel({ locale, port, connectionsPort, readOnly, onChanged }: {
+export function SellerHubDelistPanel({ locale, port, connectionsPort, readOnly, onChanged, initialText = "" }: {
+  /** Domains a sales-desk row action opened this panel with; the person still previews and approves. */
+  readonly initialText?: string | undefined;
   readonly locale: Locale;
   readonly port: SellerHubDelistPort;
   readonly connectionsPort: SellerHubPort;
@@ -17,7 +19,7 @@ export function SellerHubDelistPanel({ locale, port, connectionsPort, readOnly, 
   const [status, setStatus] = useState<SellerHubDelistStatus | null>(null);
   const [connections, setConnections] = useState<Awaited<ReturnType<SellerHubPort["status"]>>["connections"]>([]);
   const [connectionId, setConnectionId] = useState("");
-  const [domains, setDomains] = useState("");
+  const [domains, setDomains] = useState(initialText);
   const [plan, setPlan] = useState<SellerHubDelistPlan | null>(null);
   const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);

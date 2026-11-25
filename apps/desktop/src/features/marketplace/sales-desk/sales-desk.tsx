@@ -3,6 +3,7 @@ import {
   midpointWholeAmount,
   type CommerceMoney,
   type DealView,
+  type ListingRowActionView,
   type ListingView,
   type MarketplaceAction,
   type OfferView,
@@ -47,6 +48,8 @@ export interface SalesDeskProps {
   readonly busy?: boolean;
   readonly onCreateListing?: () => void;
   readonly onListingAction?: (listing: ListingView, action: ListingRowAction) => void;
+  /** Runs one action the Host admitted on a row's market (ADR-0034); rows from a Host read use only this. */
+  readonly onHostListingAction?: (listing: ListingView, entry: ListingRowActionView) => void;
   /** Fires only after the binding acknowledgement; the Host builds the accept plan from this exact offer. */
   readonly onAcceptOffer?: (offer: OfferView) => void;
   readonly onCounterOffer?: (offer: OfferView, counter: CommerceMoney) => void;
@@ -73,6 +76,7 @@ export function SalesDesk({
   busy = false,
   onCreateListing,
   onListingAction,
+  onHostListingAction,
   onAcceptOffer,
   onCounterOffer,
   onDeclineOffer,
@@ -110,6 +114,16 @@ export function SalesDesk({
   // Unobserved values render as a dash so they never read as a zero or a definite fact.
   const dash = <span className="sales-faint">—</span>;
   const listingActions = (listing: ListingView) => {
+    if (listing.actions !== undefined) {
+      if (onHostListingAction === undefined || readOnly || listing.actions.length === 0) return null;
+      // A domain listed on several markets names the market each action runs on.
+      const several = new Set(listing.actions.map((entry) => entry.marketplace)).size > 1;
+      return <span className="sales-actions">{listing.actions.map((entry) => {
+        const label = entry.action === "change_price" ? copy.changePrice : copy.delist;
+        return <Button key={`${entry.marketplace}:${entry.action}`} size="sm" variant="ghost"
+          onClick={() => onHostListingAction(listing, entry)}>{several ? `${label} · ${entry.platform}` : label}</Button>;
+      })}</span>;
+    }
     if (onListingAction === undefined) return null;
     const action = (kind: ListingRowAction, label: string, variant: "primary" | "ghost" = "ghost") =>
       can(kind) ? <Button key={kind} size="sm" variant={variant} onClick={() => onListingAction(listing, kind)}>{label}</Button> : null;

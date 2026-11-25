@@ -124,3 +124,5 @@ export type {
   PortfolioReadErrorCode,
   PortfolioReadState,
 } from "./view-models";
+export { listingSummarySchema } from "./listing-summary";
+export type { ListingSummary } from "./listing-summary";

@@ -254,7 +254,7 @@ fn scale_reads(assets: u32, markets: usize) -> Vec<(&'static str, std::time::Dur
     time(SALES_MERGE, &mut || {
         let snapshot = database.read_sales(0, 50).unwrap();
         assert_eq!(snapshot.total_rows, listed);
-        assert_eq!(snapshot.window.rows[0].marketplaces.len(), markets);
+        assert_eq!(snapshot.window.rows[0].listing.marketplaces.len(), markets);
     });
     // The heap the cached desk requests from the allocator: a lower bound that leaves out
     // allocator overhead and the merge's transient peak. A resident-set delta reads zero here

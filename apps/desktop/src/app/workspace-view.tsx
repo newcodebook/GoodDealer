@@ -1,4 +1,4 @@
-import { historyEntryLimit, parseAssetLibraryQuery, projectManualTaskInbox, type ManualTasksRead, projectBatchOperationList, projectOperationHistory, type HistoryRead, projectConnectionSettings, projectDnsHealthViewModel, projectRenewalDeskViewModel, projectSalesDeskViewModel, type RenewalsRead, type AssetLibraryViewModel, type ConnectionSettingsViewModel, type SettingsStorageIntegrity, type StorageRepairKind, type CanonicalDomainName, type ConflictResolutionChoice, type DomainDetailViewModel, type SettingsConnection, type SettingsConnectionRole } from "@gooddealer/client-core";
+import { historyEntryLimit, parseAssetLibraryQuery, projectManualTaskInbox, type ManualTasksRead, projectBatchOperationList, projectOperationHistory, type HistoryRead, projectConnectionSettings, projectDnsHealthViewModel, projectRenewalDeskViewModel, projectSalesDeskViewModel, type RenewalsRead, type AssetLibraryViewModel, type ConnectionSettingsViewModel, type SettingsStorageIntegrity, type StorageRepairKind, type CanonicalDomainName, type ConflictResolutionChoice, type DomainDetailViewModel, type SettingsConnection, type SettingsConnectionRole, type ListingRowActionView, type ListingView } from "@gooddealer/client-core";
 import { getCapabilityCopy, getPresentationCopy, type Locale } from "@gooddealer/i18n";
 import { AlertTriangleIcon, Banner, Button, CoinsIcon, GlobeIcon, HistoryIcon, InboxIcon, ListChecksIcon, SettingsIcon, ShieldIcon } from "@gooddealer/ui";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -7,7 +7,7 @@ import { DesktopShell, type DesktopShellStatus, type ShellNavigationSection, typ
 import { AssetLibrary, DomainDetail, type AssetLibraryPresentation, type DomainDetailPresentation } from "../features/portfolio";
 import { DnsVerification } from "../features/dns";
 import { SalesDesk } from "../features/marketplace";
-import { AfternicDelistPanel, AfternicListingWritePanel, AtomStandardDelistPanel, BatchList, SellerHubBinPricePanel, SellerHubCreatePanel, SellerHubDelistPanel } from "../features/operations/batch-operations";
+import { AfternicDelistPanel, AfternicListingWritePanel, AtomStandardDelistPanel, BatchList, listingActionPrefill, SellerHubBinPricePanel, SellerHubCreatePanel, SellerHubDelistPanel, type ListingActionPrefill } from "../features/operations/batch-operations";
 import { ManualTaskInbox } from "../features/operations/manual-tasks";
 import { OperationHistory } from "../features/operations/operation-history";
 import { RenewalDesk, type RenewalListView } from "../features/registration";
@@ -68,6 +68,8 @@ export function WorkspaceView({ locale, presentation, ports, windowFrame, onPubl
   const { surface, publication, readOnly } = presentation;
   const [route, setRoute] = useState<AppRoute>(createAppRoute(surface.defaultRouteId));
   const [actionFailed, setActionFailed] = useState(false);
+  // Set only by a sales-desk row action; rail navigation opens the batch page without one.
+  const [prefill, setPrefill] = useState<ListingActionPrefill | null>(null);
   const pendingConflicts = publication.conflicts.conflicts.filter((item) => item.status === "pending").length;
 
   const navigation = useMemo((): readonly ShellNavigationSection[] => {
@@ -115,7 +117,7 @@ export function WorkspaceView({ locale, presentation, ports, windowFrame, onPubl
       title={getAppRouteLabel(locale, route.id)}
       navigation={navigation}
       activeNavigationId={navigationId}
-      onNavigate={(id) => { setActionFailed(false); if (id === "portfolio.list" || id === "sales.desk" || id === "dns.health" || id === "operations.batch" || id === "operations.manualTasks" || id === "operations.history" || id === "sync.conflicts" || id === "settings") setRoute(createAppRoute(id)); }}
+      onNavigate={(id) => { setActionFailed(false); setPrefill(null); if (id === "portfolio.list" || id === "sales.desk" || id === "dns.health" || id === "operations.batch" || id === "operations.manualTasks" || id === "operations.history" || id === "sync.conflicts" || id === "settings") setRoute(createAppRoute(id)); }}
       status={status}
       windowFrame={windowFrame}
       onRefresh={() => { setActionFailed(false); onRefresh(); }}
@@ -168,6 +170,12 @@ export function WorkspaceView({ locale, presentation, ports, windowFrame, onPubl
               ports={ports}
               readGeneration={publication.status.readGeneration}
               onStale={onRefresh}
+              onListingAction={readOnly !== null || !surface.availableRouteIds.includes("operations.batch") ? undefined : (listing, entry) => {
+                const next = listingActionPrefill(listing, entry, (prefill?.seq ?? 0) + 1);
+                if (next === null) return;
+                setPrefill(next);
+                setRoute(createAppRoute("operations.batch"));
+              }}
             />
           ),
           "dns.health": () => (
@@ -188,6 +196,7 @@ export function WorkspaceView({ locale, presentation, ports, windowFrame, onPubl
               readGeneration={publication.status.readGeneration}
               onStale={onRefresh}
               readOnly={readOnly !== null}
+              prefill={prefill}
             />
           ),
           "operations.manualTasks": () => (
@@ -351,34 +360,50 @@ const hostWindowSize = 200;
  * General history remains a Host-generation projection. Afternic's concrete removal journey uses
  * its persisted opaque plan references; synthetic presentation row IDs never authorize an action.
  */
-function BatchRoute({ locale, ports, readGeneration, onStale, readOnly }: {
+function BatchRoute({ locale, ports, readGeneration, onStale, readOnly, prefill }: {
   readonly locale: Locale;
   readonly ports: AuthoritativeWorkspacePorts;
   readonly readGeneration: number;
   readonly onStale: () => void;
   readonly readOnly: boolean;
+  /** The sales-desk row action that opened this route; its panel comes first, prefilled. */
+  readonly prefill: ListingActionPrefill | null;
 }) {
+  // Each new row action remounts only its panel, so the prefill replaces that form's draft.
+  const seeded = (panel: ListingActionPrefill["panel"]) => prefill?.panel === panel ? prefill : null;
+  const textOf = (panel: ListingActionPrefill["panel"]) => { const entry = seeded(panel); return entry !== null && "text" in entry ? entry.text : undefined; };
+  const keyOf = (panel: ListingActionPrefill["panel"]) => `${panel}:${seeded(panel)?.seq ?? 0}`;
+  const afternicUpdate = seeded("afternic_update");
   const copy = getPresentationCopy(locale, "batchOperation");
   const { state, retry } = useHostRouteRead(
     ports.batches, (port, request) => port.loadBatchOperations(request), readGeneration, onStale,
     projectBatchOperationList, { windowSize: hostWindowSize },
   );
   return <div className="afternic-batch-route">
-    <AfternicListingWritePanel locale={locale} port={ports.afternicListingWrite} planPort={ports.afternicListingPlan}
-      connectionsPort={ports.afternic} readOnly={readOnly} onChanged={onStale} />
-    <AfternicDelistPanel locale={locale} port={ports.afternicDelist} connectionsPort={ports.afternic} readOnly={readOnly} onChanged={onStale} />
-    {ports.atomStandardDelist && ports.atom && <AtomStandardDelistPanel locale={locale}
-      port={ports.atomStandardDelist} connectionsPort={ports.atom} readOnly={readOnly} />}
-    {ports.sellerhubCreate && ports.sellerhub && <SellerHubCreatePanel locale={locale}
-      port={ports.sellerhubCreate} dnsPort={ports.sellerhubDns} connectionsPort={ports.sellerhub} readOnly={readOnly} onChanged={onStale} />}
-    {ports.sellerhubBinPrice && ports.sellerhub && <SellerHubBinPricePanel locale={locale}
-      port={ports.sellerhubBinPrice} connectionsPort={ports.sellerhub} readOnly={readOnly} onChanged={onStale} />}
-    {ports.sellerhubDelist && ports.sellerhub && <SellerHubDelistPanel
-      locale={locale} port={ports.sellerhubDelist} connectionsPort={ports.sellerhub} readOnly={readOnly} onChanged={onStale} />}
+    {sortByPrefill(prefill?.panel, [
+      ["afternic_update", <AfternicListingWritePanel key={keyOf("afternic_update")} locale={locale} port={ports.afternicListingWrite} planPort={ports.afternicListingPlan}
+        connectionsPort={ports.afternic} readOnly={readOnly} onChanged={onStale}
+        initial={afternicUpdate !== null && "domains" in afternicUpdate ? { action: "update", domains: afternicUpdate.domains } : undefined} />],
+      ["afternic_delist", <AfternicDelistPanel key={keyOf("afternic_delist")} locale={locale} port={ports.afternicDelist} connectionsPort={ports.afternic}
+        readOnly={readOnly} onChanged={onStale} initialText={textOf("afternic_delist")} />],
+      ["atom_delist", ports.atomStandardDelist && ports.atom ? <AtomStandardDelistPanel key={keyOf("atom_delist")} locale={locale}
+        port={ports.atomStandardDelist} connectionsPort={ports.atom} readOnly={readOnly} initialText={textOf("atom_delist")} /> : null],
+      ["sellerhub_create", ports.sellerhubCreate && ports.sellerhub ? <SellerHubCreatePanel key="sellerhub_create" locale={locale}
+        port={ports.sellerhubCreate} dnsPort={ports.sellerhubDns} connectionsPort={ports.sellerhub} readOnly={readOnly} onChanged={onStale} /> : null],
+      ["sellerhub_price", ports.sellerhubBinPrice && ports.sellerhub ? <SellerHubBinPricePanel key={keyOf("sellerhub_price")} locale={locale}
+        port={ports.sellerhubBinPrice} connectionsPort={ports.sellerhub} readOnly={readOnly} onChanged={onStale} initialText={textOf("sellerhub_price")} /> : null],
+      ["sellerhub_delist", ports.sellerhubDelist && ports.sellerhub ? <SellerHubDelistPanel key={keyOf("sellerhub_delist")}
+        locale={locale} port={ports.sellerhubDelist} connectionsPort={ports.sellerhub} readOnly={readOnly} onChanged={onStale} initialText={textOf("sellerhub_delist")} /> : null],
+    ])}
     <div className="afternic-batch-history">
       {state.kind === "ready" ? <BatchList locale={locale} jobs={state.value.items} creationAvailability={state.value.creationAvailability} /> : <HostRouteStatus state={state} copy={copy} onRetry={retry} />}
     </div>
   </div>;
+}
+
+/** Puts the panel a row action opened first, so the person lands on the prefilled form. */
+function sortByPrefill(first: string | undefined, panels: readonly (readonly [string, ReactNode])[]): ReactNode[] {
+  return [...panels].sort(([a], [b]) => Number(b === first) - Number(a === first)).map(([, panel]) => panel);
 }
 
 const keepWindows = <T,>(windows: readonly T[]): readonly T[] => windows;
@@ -528,15 +553,17 @@ const salesPageSize = 50;
 
 /**
  * Reads one page of listed domains for one Host generation; the Host merges each domain's markets
- * and reports workspace-wide metrics, so the desk never reads every window. The desk gets no action
- * callbacks: listing, offer and transfer writes need marketplace capabilities that are not
- * qualified, and the projection grants none.
+ * and reports workspace-wide metrics, so the desk never reads every window. Each row carries the
+ * listing writes the Host admitted (ADR-0034); choosing one opens that platform's batch panel
+ * prefilled. Offer and transfer writes have no qualified capability, so the desk gets no callback.
  */
-function SalesRoute({ locale, ports, readGeneration, onStale }: {
+function SalesRoute({ locale, ports, readGeneration, onStale, onListingAction }: {
   readonly locale: Locale;
   readonly ports: AuthoritativeWorkspacePorts;
   readonly readGeneration: number;
   readonly onStale: () => void;
+  /** Absent while the workspace is read-only or batch operations are unavailable. */
+  readonly onListingAction?: ((listing: ListingView, entry: ListingRowActionView) => void) | undefined;
 }) {
   const copy = getPresentationCopy(locale, "salesDesk");
   const [page, setPage] = useState({ startIndex: 0, size: salesPageSize });
@@ -552,7 +579,9 @@ function SalesRoute({ locale, ports, readGeneration, onStale }: {
   // Another page keeps the desk, and its tab, mounted on the last page, marked busy, until it arrives.
   const shown = state.kind === "ready" ? state.value : state.previous;
   if (shown !== undefined) {
-    return withReadFailure(state, copy, retry, <SalesDesk locale={locale} view={shown} busy={state.kind === "loading"} initialTab="listings" onPageChange={(startIndex, size) => changeHostPage(state, page, { startIndex, size }, setPage, retry)} />);
+    return withReadFailure(state, copy, retry, <SalesDesk locale={locale} view={shown} busy={state.kind === "loading"} initialTab="listings"
+      {...(onListingAction === undefined ? {} : { onHostListingAction: onListingAction })}
+      onPageChange={(startIndex, size) => changeHostPage(state, page, { startIndex, size }, setPage, retry)} />);
   }
   return <HostRouteStatus state={state} copy={copy} onRetry={retry} />;
 }

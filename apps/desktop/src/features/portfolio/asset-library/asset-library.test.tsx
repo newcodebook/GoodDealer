@@ -8,7 +8,7 @@ import { assetRowStatus, parseTargetPriceInput } from "./asset-library-contract"
 function row(domain: string, overrides: Partial<AssetLibraryRow> = {}): AssetLibraryRow {
   return {
     id: domain, domain, tags: [], registrar: "Spaceship", lifecycleStatus: "active", syncStatus: "clean",
-    targetPrice: { currency: "USD", amount: "3500" }, expiresOn: "2027-01-01", expiring: false, assetVersion: 1, ...overrides,
+    targetPrice: { currency: "USD", amount: "3500" }, expiresOn: "2027-01-01", expiring: false, assetVersion: 1, registeredOn: null, listing: null, ...overrides,
   };
 }
 

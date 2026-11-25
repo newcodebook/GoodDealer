@@ -421,6 +421,11 @@ const ACTIVE_MIGRATIONS: &[ActiveMigration] = &[
         owner: SELLERHUB_DNS_PARENT_GATE_MIGRATION_OWNER,
         sql: SELLERHUB_DNS_PARENT_GATE_MIGRATION_SQL,
     },
+    ActiveMigration {
+        id: 202_611_250_005,
+        owner: "active-workspace/registrar-registration-date",
+        sql: include_str!("../active_workspace/registrar_registration_date.sql"),
+    },
 ];
 
 /// Migrations that rebuild a table other tables reference. SQLite cannot alter a column CHECK, and
@@ -790,7 +795,7 @@ mod tests {
         reason = "the manifest test intentionally enumerates the complete schema in one proof"
     )]
     fn complete_business_schema_matches_the_fail_closed_manifest() {
-        assert_eq!(super::ACTIVE_MIGRATIONS.len(), 64);
+        assert_eq!(super::ACTIVE_MIGRATIONS.len(), 65);
         assert!(!super::ACTIVE_MIGRATIONS[0].sql.contains("ALTER TABLE"));
         let mut connection = Connection::open_in_memory().unwrap();
         connection

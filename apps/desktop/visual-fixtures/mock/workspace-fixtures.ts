@@ -76,7 +76,7 @@ export function initialMockAssets(): readonly MockAssetRecord[] {
       targetPrice: asset.bin === null ? null : { currency: "USD", amount: asset.bin },
       expiresOn: asset.expiresOn,
       expiring: mockExpiring(asset),
-      assetVersion: index + 3,
+      assetVersion: index + 3, registeredOn: null, listing: null,
     },
     listing: { dnsProvider: asset.dnsProvider, platforms: asset.platforms },
   }));

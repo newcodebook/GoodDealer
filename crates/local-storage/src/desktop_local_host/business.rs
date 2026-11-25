@@ -110,9 +110,21 @@ impl DesktopLocalHost {
         &self,
         request: crate::DesktopSalesReadRequest,
     ) -> Result<crate::SalesReadSnapshot, DesktopLocalHostError> {
-        self.with_authorized_business(false, |runtime, _, _, restriction| {
+        self.with_authorized_business(false, |runtime, authority, _, restriction| {
             let mut snapshot = runtime.read_sales(request.start_index, request.size)?;
             apply_read_restriction(&mut snapshot.freshness, restriction);
+            // The same conditions the connection reads report as available (ADR-0034): a write
+            // shows only when it is qualified, in the Cloud-signed Grant, and the Host writable.
+            let admitted = |capability: &str| {
+                restriction == RuntimeRestriction::Active
+                    && crate::active_workspace::capability_qualification::capability_qualified(
+                        capability,
+                    )
+                    && authority.capabilities.iter().any(|cap| cap == capability)
+            };
+            for row in &mut snapshot.window.rows {
+                crate::active_workspace::sales::admit_listing_actions(row, admitted);
+            }
             Ok(snapshot)
         })
     }

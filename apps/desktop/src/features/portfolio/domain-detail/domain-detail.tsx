@@ -1,4 +1,4 @@
-import { amountSign, subtractAmounts, type DomainDetailViewModel } from "@gooddealer/client-core";
+import { amountSign, launchPlatformNames, subtractAmounts, type DomainDetailViewModel, type ListingSummary } from "@gooddealer/client-core";
 import { formatNumber, getPresentationCopy, type Locale } from "@gooddealer/i18n";
 import {
   Badge,
@@ -82,7 +82,9 @@ export function DomainDetail({
   const view: DomainDetailViewModel = presentation.data;
   const { asset } = view;
   const canEdit = view.freshness.canEdit;
-  const listings = sections.listings;
+  // Production listings come from the Host's merged listing (ADR-0034), the same one the sales desk
+  // reads; the design host may still supply a richer section.
+  const listings = sections.listings ?? hostListings(asset.listing);
   const status = assetRowStatus(asset, listings === undefined ? undefined : { dnsProvider: null, platforms: listings.map((listing) => listing.platform) });
   const listed = status !== "unlisted" && status !== "sold";
   // A sold asset has no price left to manage; its listing history stays visible read-only.
@@ -110,7 +112,9 @@ export function DomainDetail({
     ? <Badge tone="gold">SOLD</Badge>
     : listing.status === "pending"
       ? <Badge tone="warning" mono={false}>{copy.listingPending}</Badge>
-      : <Badge tone="success" mono={false}>{copy.listingActive}</Badge>;
+      : listing.status === "unconfirmed"
+        ? <Badge mono={false}>{copy.listingUnconfirmed}</Badge>
+        : <Badge tone="success" mono={false}>{copy.listingActive}</Badge>;
 
   return (
     <section className="domain-detail" aria-label={copy.title} data-state="ready">
@@ -167,7 +171,7 @@ export function DomainDetail({
             <Panel title={copy.registration}>
               <KeyValueList>
                 <KeyValueRow label={copy.registrar} value={asset.registrar ?? "—"} />
-                <KeyValueRow label={copy.registeredOn} value={asset.acquiredOn ?? "—"} mono tone="muted" />
+                <KeyValueRow label={copy.registeredOn} value={asset.registeredOn ?? "—"} mono tone="muted" />
                 <KeyValueRow label={copy.expiry} value={<span className={expiringSoon ? "domain-detail-expiring" : undefined}>{asset.expiresOn ?? "—"}</span>} mono />
                 {asset.acquisitionCost === null ? null : (
                   <KeyValueRow label={copy.acquisitionCost} value={money(asset.acquisitionCost.amount, asset.acquisitionCost.currency)} mono tone="muted" />
@@ -343,4 +347,13 @@ export function DomainDetail({
       </Dialog>
     </section>
   );
+}
+
+/** One row per market of the Host's merged listing; the merged state and agreed price apply to each. */
+function hostListings(listing: ListingSummary | null): readonly DomainListing[] {
+  if (listing === null) return [];
+  const status: DomainListing["status"] = listing.listingStatus === "active" ? "active"
+    : listing.listingStatus === "sold" ? "sold"
+      : listing.listingStatus === "draft" ? "pending" : "unconfirmed";
+  return listing.marketplaces.map((kind) => ({ platform: launchPlatformNames[kind], status, price: listing.askingPrice, updatedLabel: "—" }));
 }

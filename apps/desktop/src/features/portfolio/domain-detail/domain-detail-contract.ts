@@ -8,7 +8,8 @@ export type DomainDetailPresentation = PortfolioReadState<DomainDetailViewModel>
  */
 export interface DomainListing {
   readonly platform: string;
-  readonly status: "active" | "pending" | "sold";
+  /** `unconfirmed`: the Host merge could not confirm one state (unknown, conflicting or held). */
+  readonly status: "active" | "pending" | "sold" | "unconfirmed";
   readonly price: CanonicalMoneyView | null;
   readonly updatedLabel: string;
 }

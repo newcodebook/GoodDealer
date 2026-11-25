@@ -43,7 +43,9 @@ function PriceChanges({ locale, plan }: { readonly locale: Locale; readonly plan
   </div>;
 }
 
-export function SellerHubBinPricePanel({ locale, port, connectionsPort, readOnly, onChanged }: {
+export function SellerHubBinPricePanel({ locale, port, connectionsPort, readOnly, onChanged, initialText = "" }: {
+  /** Domains a sales-desk row action opened this panel with; the person still previews and approves. */
+  readonly initialText?: string | undefined;
   readonly locale: Locale;
   readonly port: SellerHubBinPricePort;
   readonly connectionsPort: SellerHubPort;
@@ -58,7 +60,7 @@ export function SellerHubBinPricePanel({ locale, port, connectionsPort, readOnly
   const [status, setStatus] = useState<SellerHubBinPriceStatus | null>(null);
   const [connections, setConnections] = useState<Connections>([]);
   const [connection, setConnection] = useState("");
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initialText);
   const [invalid, setInvalid] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [review, setReview] = useState<SellerHubBinPricePlan | null>(null);

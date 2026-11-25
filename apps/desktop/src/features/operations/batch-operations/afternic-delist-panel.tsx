@@ -12,7 +12,9 @@ import "./afternic-delist-panel.css";
 type Item = AfternicDelistPlan["items"][number];
 
 /** Local preview and one approval; the Native runner alone dispatches or reconciles an item. */
-export function AfternicDelistPanel({ locale, port, connectionsPort, readOnly, onChanged }: {
+export function AfternicDelistPanel({ locale, port, connectionsPort, readOnly, onChanged, initialText = "" }: {
+  /** Domains a sales-desk row action opened this panel with; the person still previews and approves. */
+  readonly initialText?: string | undefined;
   readonly locale: Locale;
   readonly port: AfternicDelistPort;
   readonly connectionsPort: AfternicConnectionPort;
@@ -24,7 +26,7 @@ export function AfternicDelistPanel({ locale, port, connectionsPort, readOnly, o
   const [connections, setConnections] = useState<AfternicConnectionsStatus["connections"]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [connectionId, setConnectionId] = useState("");
-  const [domains, setDomains] = useState("");
+  const [domains, setDomains] = useState(initialText);
   const [invalid, setInvalid] = useState(false);
   const [pending, setPending] = useState(false);
   const [reading, setReading] = useState(true);

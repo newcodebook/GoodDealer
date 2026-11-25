@@ -1,3 +1,4 @@
+import { launchPlatformKindSchema } from "../connections/launch-platforms";
 import { z } from "zod";
 
 import {
@@ -42,6 +43,18 @@ export const marketplaceFreshnessSchema = z
   })
   .strict();
 
+/**
+ * A listing write the Host admitted on one market of the row (ADR-0034). The Renderer offers
+ * exactly these and routes each into that platform's plan flow; it never infers one itself.
+ */
+export const listingRowActionSchema = z
+  .object({
+    marketplace: launchPlatformKindSchema,
+    platform: commerceDisplayTextSchema.max(80),
+    action: z.enum(["change_price", "delist_listing"]),
+  })
+  .strict();
+
 export const listingViewSchema = z
   .object({
     id: z.string().min(1).max(160),
@@ -54,6 +67,8 @@ export const listingViewSchema = z
     offerCount: z.number().int().nonnegative().nullable(),
     status: z.enum(["active", "paused", "draft", "pending", "conflict", "sold", "reserved", "suspended", "unknown"]),
     listedAtLabel: z.string().min(1).max(80).nullable(),
+    /** Absent where no Host row backs the view; an empty list admits nothing. */
+    actions: z.array(listingRowActionSchema).max(24).readonly().optional(),
   })
   .strict();
 
@@ -252,6 +267,7 @@ export const confirmedTransferSubmissionSchema = z
 export type MarketplaceQuerySource = z.infer<typeof marketplaceQuerySourceSchema>;
 export type MarketplaceAction = z.infer<typeof marketplaceActionSchema>;
 export type ListingView = z.infer<typeof listingViewSchema>;
+export type ListingRowActionView = z.infer<typeof listingRowActionSchema>;
 export type OfferView = z.infer<typeof offerViewSchema>;
 export type DealView = z.infer<typeof dealViewSchema>;
 export type SalesDeskViewModel = z.infer<typeof salesDeskViewModelSchema>;

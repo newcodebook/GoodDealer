@@ -11,7 +11,9 @@ type Review = Pick<AtomStandardDelistPreview, "planId" | "planHash" | "connectio
 type Connections = Awaited<ReturnType<AtomMarketplacePort["status"]>>["connections"];
 type Notice = "load" | "preview" | "approve" | null;
 
-export function AtomStandardDelistPanel({ locale, port, connectionsPort, readOnly }: {
+export function AtomStandardDelistPanel({ locale, port, connectionsPort, readOnly, initialText = "" }: {
+  /** Domains a sales-desk row action opened this panel with; the person still previews and approves. */
+  readonly initialText?: string | undefined;
   readonly locale: Locale;
   readonly port: AtomStandardDelistPort;
   readonly connectionsPort: AtomMarketplacePort;
@@ -24,7 +26,7 @@ export function AtomStandardDelistPanel({ locale, port, connectionsPort, readOnl
   const [connections, setConnections] = useState<Connections>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [connectionId, setConnectionId] = useState("");
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initialText);
   const [review, setReview] = useState<Review | null>(null);
   const [busy, setBusy] = useState(false);
   const [edited, setEdited] = useState(false);
