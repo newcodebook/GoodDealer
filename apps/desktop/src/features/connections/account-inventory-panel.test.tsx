@@ -426,3 +426,29 @@ it("offers the Spaceship connect when only the SellerHub role is entitled", asyn
     container.remove();
   }
 });
+
+it("re-reads the SellerHub card when the shared Spaceship connection changes elsewhere", async () => {
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const connectionId = "4fe4d4c0-f7dc-42bd-81dd-4d3e12dd2953";
+  const empty: SellerHubStatus = {
+    schemaVersion: 1, observeQualified: true, observeEntitled: true, capturable: true,
+    laneState: "ready", connections: [], lastOperation: null,
+  };
+  const connected: SellerHubStatus = {
+    ...empty,
+    connections: [{ connectionId, state: "active", scanPending: false,
+      lastScan: { observed: 157, imported: 1, skipped: 0, completedAt: "2026-11-25T16:03:00Z" } }],
+  };
+  const port = { status: vi.fn<() => Promise<SellerHubStatus>>().mockResolvedValueOnce(empty).mockResolvedValue(connected), submit: vi.fn() };
+  const render = (revision: number) => root.render(<SellerHubPanel locale="zh-CN" port={port} writable onChanged={() => {}} revision={revision} />);
+  try {
+    await act(async () => render(0));
+    expect(container.textContent).not.toContain("读取 157 个");
+    await act(async () => render(1));
+    expect(container.textContent).toContain("读取 157 个，新增 1 个，跳过 0 个。");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});

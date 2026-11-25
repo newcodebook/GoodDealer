@@ -8,6 +8,9 @@ type InventoryPanelProps<P> = {
   readonly port: P;
   readonly writable: boolean;
   readonly onChanged: () => void;
+  /** Bumped by the host view whenever any connection changes. One Spaceship connection serves
+   * two cards, so a card must re-read when a sibling card created or retired that connection. */
+  readonly revision?: number;
 };
 
 export function SpaceshipRegistrarPanel(props: InventoryPanelProps<SpaceshipRegistrarPort>) {
@@ -42,7 +45,7 @@ export function CloudflareRegistrarAccountPanel(props: InventoryPanelProps<Cloud
   return <AccountInventoryPanel provider="cloudflare_registrar_account" {...props} />;
 }
 
-function AccountInventoryPanel({ provider, locale, port, writable, onChanged }:
+function AccountInventoryPanel({ provider, locale, port, writable, onChanged, revision }:
   InventoryPanelProps<SpaceshipRegistrarPort | SellerHubPort | AliyunRegistrarPort | GoDaddyRegistrarPort | PorkbunRegistrarPort | AtomMarketplacePort | SedoMarketplacePort | CloudflareRegistrarAccountPort> & {
     readonly provider: "spaceship" | "sellerhub" | "aliyun" | "godaddy" | "porkbun" | "atom" | "sedo" | "cloudflare_registrar_account";
   }) {
@@ -85,7 +88,7 @@ function AccountInventoryPanel({ provider, locale, port, writable, onChanged }:
     };
     void read();
     return () => { generation.current += 1; clearTimeout(timer); };
-  }, [port, retry]);
+  }, [port, retry, revision]);
 
   const ready = view?.laneState === "ready" && !readFailed && submission !== "pending";
   const canScan = writable && ready && view.observeQualified && view.observeEntitled;

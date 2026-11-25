@@ -318,14 +318,14 @@ function SettingsRoute({ locale, ports, revisionBase, writable, standby, onRepai
         {onOpenBackup === undefined ? null : <Button variant="secondary" onClick={onOpenBackup}>{getCapabilityCopy(locale, "recovery").portableTitle}</Button>}
         <AfternicPanel locale={locale} port={ports.afternic} readOnly={!writable} onChanged={() => setAttempt((current) => current + 1)} />
         <CloudflareRegistrarPanel locale={locale} port={ports.cloudflare} writable={writable} onChanged={() => setAttempt((current) => current + 1)} />
-        {ports.cloudflareRegistrarAccount === undefined ? null : <CloudflareRegistrarAccountPanel locale={locale} port={ports.cloudflareRegistrarAccount} writable={writable} onChanged={() => setAttempt((current) => current + 1)} />}
-        {ports.spaceship === undefined ? null : <SpaceshipRegistrarPanel locale={locale} port={ports.spaceship} writable={writable} onChanged={() => setAttempt((current) => current + 1)} />}
-        {ports.sellerhub === undefined ? null : <SellerHubPanel locale={locale} port={ports.sellerhub} writable={writable} onChanged={() => setAttempt((current) => current + 1)} />}
-        {ports.aliyun === undefined ? null : <AliyunRegistrarPanel locale={locale} port={ports.aliyun} writable={writable} onChanged={() => setAttempt((current) => current + 1)} />}
-        {ports.godaddy === undefined ? null : <GoDaddyRegistrarPanel locale={locale} port={ports.godaddy} writable={writable} onChanged={() => setAttempt((current) => current + 1)} />}
-        {ports.porkbun === undefined ? null : <PorkbunRegistrarPanel locale={locale} port={ports.porkbun} writable={writable} onChanged={() => setAttempt((current) => current + 1)} />}
-        {ports.atom === undefined ? null : <AtomMarketplacePanel locale={locale} port={ports.atom} writable={writable} onChanged={() => setAttempt((current) => current + 1)} />}
-        {ports.sedo === undefined ? null : <SedoMarketplacePanel locale={locale} port={ports.sedo} writable={writable} onChanged={() => setAttempt((current) => current + 1)} />}
+        {ports.cloudflareRegistrarAccount === undefined ? null : <CloudflareRegistrarAccountPanel locale={locale} revision={attempt} port={ports.cloudflareRegistrarAccount} writable={writable} onChanged={() => setAttempt((current) => current + 1)} />}
+        {ports.spaceship === undefined ? null : <SpaceshipRegistrarPanel locale={locale} revision={attempt} port={ports.spaceship} writable={writable} onChanged={() => setAttempt((current) => current + 1)} />}
+        {ports.sellerhub === undefined ? null : <SellerHubPanel locale={locale} revision={attempt} port={ports.sellerhub} writable={writable} onChanged={() => setAttempt((current) => current + 1)} />}
+        {ports.aliyun === undefined ? null : <AliyunRegistrarPanel locale={locale} revision={attempt} port={ports.aliyun} writable={writable} onChanged={() => setAttempt((current) => current + 1)} />}
+        {ports.godaddy === undefined ? null : <GoDaddyRegistrarPanel locale={locale} revision={attempt} port={ports.godaddy} writable={writable} onChanged={() => setAttempt((current) => current + 1)} />}
+        {ports.porkbun === undefined ? null : <PorkbunRegistrarPanel locale={locale} revision={attempt} port={ports.porkbun} writable={writable} onChanged={() => setAttempt((current) => current + 1)} />}
+        {ports.atom === undefined ? null : <AtomMarketplacePanel locale={locale} revision={attempt} port={ports.atom} writable={writable} onChanged={() => setAttempt((current) => current + 1)} />}
+        {ports.sedo === undefined ? null : <SedoMarketplacePanel locale={locale} revision={attempt} port={ports.sedo} writable={writable} onChanged={() => setAttempt((current) => current + 1)} />}
         {writable ? <CloudflareRetirementPanel locale={locale} port={ports.cloudflare} onChanged={() => setAttempt((current) => current + 1)} /> : null}
       </>}
       devices={null}
