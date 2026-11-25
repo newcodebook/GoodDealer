@@ -25,7 +25,8 @@ function requiresPreview(view: DomainView): boolean {
   if (progress === null) return true;
   if (progress.phase === "expired") return true;
   return progress.phase === "completed"
-    && progress.records.some(record => record.state !== "succeeded");
+    && progress.records.some(record => record.state === "failed_final"
+      || (record.state === "cancelled" && record.reason !== "listing_verified"));
 }
 
 export function SellerHubDnsBatchPanel({ locale, port, parentPlanId, domains, readOnly }: {

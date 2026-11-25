@@ -233,3 +233,33 @@ it("offers a fresh batch preview after an expired DNS scope", async () => {
   await preview();
   expect([...container.querySelectorAll("button")].some(button => button.textContent === "Preview DNS verification")).toBe(true);
 });
+
+it("keeps a listing-verified DNS scope read-only without an unavailable warning", async () => {
+  const ports = fixture("completed");
+  const dnsPort: SellerHubDnsPort = {
+    status: vi.fn(async () => ({
+      schemaVersion: 1 as const,
+      canPrepare: false,
+      progress: {
+        plan: {
+          schemaVersion: 1 as const,
+          parentPlanId: planId,
+          planId: "bb000000-0000-4000-8000-000000000003",
+          planHash,
+          domain: "example.test",
+          dnsConnectionLabel: "Cloudflare",
+          expiresAt: "2026-11-20T01:15:00Z",
+          owners: ["_ownership.example.test"],
+        },
+        phase: "completed" as const,
+        records: [{ owner: "_ownership.example.test", state: "cancelled" as const, reason: "listing_verified" as const }],
+      },
+    })),
+    preview: vi.fn(),
+    approve: vi.fn(),
+  };
+  await mount(ports, false, dnsPort);
+  await preview();
+  expect([...container.querySelectorAll("button")].some(button => button.textContent === "Preview DNS verification")).toBe(false);
+  expect(container.textContent).not.toContain("A waiting listing and an authorized Cloudflare DNS connection are required.");
+});
