@@ -2,7 +2,6 @@ import { sellerHubCreateRequestSchema, type SellerHubCreatePort, type SellerHubC
 import { getPresentationCopy, type Locale } from "@gooddealer/i18n";
 import { Button, Panel } from "@gooddealer/ui";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { SellerHubDnsPanel } from "./sellerhub-dns-panel";
 import { SellerHubDnsBatchPanel } from "./sellerhub-dns-batch-panel";
 import { formatCents, parseRows } from "./sellerhub-price-input";
 import "./marketplace-batch.css";
@@ -196,13 +195,10 @@ export function SellerHubCreatePanel({ locale, port, dnsPort, connectionsPort, r
           <th scope="row">{item.domain}</th><td>{formatCents(locale,item.priceCents)}</td><td>{itemText[plan.items[index]!.state]}</td>
         </tr>)}</tbody>
       </table></div>
-      {dnsPort && plan.phase === "awaiting_dns_scope" && <SellerHubDnsBatchPanel
-        key={`${plan.preview.planId}-scope`} locale={locale} port={dnsPort} parentPlanId={plan.preview.planId}
-        domains={plan.preview.items.map(item => item.domain)} readOnly={readOnly} />}
-      {dnsPort && (plan.phase === "executing" || plan.phase === "completed") && <SellerHubDnsPanel
+      {dnsPort && (plan.phase === "awaiting_dns_scope" || plan.phase === "executing" || plan.phase === "completed") && <SellerHubDnsBatchPanel
         key={plan.preview.planId} locale={locale} port={dnsPort} parentPlanId={plan.preview.planId}
-        domains={plan.items.filter(item => item.state === "ownership_pending" || item.state === "published"
-          || item.state === "unconfirmed").map(item => item.domain)} readOnly={readOnly} />}
+        domains={plan.items.filter(item => plan.phase === "awaiting_dns_scope" || item.state === "ownership_pending"
+          || item.state === "published" || item.state === "unconfirmed").map(item => item.domain)} readOnly={readOnly} />}
       {mayApprove && <Button type="button" disabled={busy} onClick={() => {
         void run(async ticket => {
           await port.approve({ schemaVersion: 1, planId: plan.preview.planId, planHash: plan.preview.planHash });

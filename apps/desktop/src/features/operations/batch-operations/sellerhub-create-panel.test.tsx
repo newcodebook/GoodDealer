@@ -36,7 +36,10 @@ function fixture(initialPhase: SellerHubCreateDetail["phase"] = "awaiting_approv
           ...item, currency: "USD" as const, binPriceEnabled: true as const, minPriceEnabled: false as const,
         })),
       };
-      saved = { preview, phase: initialPhase, items: preview.items.map(({ domain }) => ({ domain, state: "planned" })) };
+      saved = { preview, phase: initialPhase, items: preview.items.map(({ domain }) => ({
+        domain,
+        state: initialPhase === "awaiting_approval" || initialPhase === "awaiting_dns_scope" ? "planned" : "ownership_pending",
+      })) };
       return preview;
     }),
     approve: vi.fn(async () => {
@@ -185,4 +188,19 @@ it("previews and approves every initial DNS scope from one customer action", asy
   const approve = [...container.querySelectorAll("button")].find(button => button.textContent === "Confirm TXT publication")!;
   await act(async () => approve.click());
   expect(dnsPort.approve).toHaveBeenCalledTimes(2);
+});
+
+it("uses the same batch DNS entry for multiple waiting listings", async () => {
+  const ports = fixture("executing");
+  const dnsPort: SellerHubDnsPort = {
+    status: vi.fn(async () => ({ schemaVersion: 1 as const, canPrepare: true, progress: null })),
+    preview: vi.fn(),
+    approve: vi.fn(),
+  };
+  await mount(ports, false, dnsPort);
+  await preview(["example.test", "second.test"]);
+  expect(container.querySelector('select[name="domain"]')).toBeNull();
+  expect([...container.querySelectorAll("button")].some(button => button.textContent === "Preview DNS verification")).toBe(true);
+  expect(container.textContent).toContain("example.test");
+  expect(container.textContent).toContain("second.test");
 });

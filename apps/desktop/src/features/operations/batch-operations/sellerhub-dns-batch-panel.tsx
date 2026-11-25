@@ -74,6 +74,7 @@ export function SellerHubDnsBatchPanel({ locale, port, parentPlanId, domains, re
   const awaitingApproval = views.filter(view => view.status.progress?.phase === "awaiting_approval");
   const allHaveProgress = views.length === requestedDomains.length
     && views.every(view => view.status.progress !== null);
+  const needsPreparation = pendingDomains.length > 0;
   const canPreview = !readOnly && allPrepared && pendingDomains.length > 0;
   const canApprove = !readOnly && allPrepared && allHaveProgress && awaitingApproval.length > 0;
 
@@ -135,7 +136,7 @@ export function SellerHubDnsBatchPanel({ locale, port, parentPlanId, domains, re
     : busy ? copy.sellerHubDnsWorking
     : views.some(view => view.status.progress?.phase === "paused") ? copy.sellerHubDnsPaused
     : views.some(view => view.status.progress?.phase === "expired") ? copy.sellerHubBinExpired
-    : !allPrepared && views.length === requestedDomains.length ? copy.sellerHubDnsUnavailable
+    : !allPrepared && needsPreparation && views.length === requestedDomains.length ? copy.sellerHubDnsUnavailable
     : null;
 
   return <section aria-labelledby={`${id}-heading`}>
