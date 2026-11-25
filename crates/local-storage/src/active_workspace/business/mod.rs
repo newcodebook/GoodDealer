@@ -112,21 +112,17 @@ mod cloudflare_registrar;
 mod cloudflare_registrar_account;
 mod cloudflare_retirement;
 mod godaddy_registrar;
+mod porkbun_delegation;
+mod porkbun_dns;
+mod porkbun_registrar;
 mod registrar_inventory;
 mod sedo_marketplace;
+mod spaceship_account;
 mod spaceship_registrar;
 mod spaceship_sellerhub;
 mod spaceship_sellerhub_bin;
 mod spaceship_sellerhub_create;
 mod spaceship_sellerhub_delist;
-pub(crate) use spaceship_sellerhub_delist::SellerHubDelistWorkSeed;
-pub(crate) use spaceship_sellerhub_delist::DesktopSellerHubListingRead;
-pub use spaceship_sellerhub_delist::{
-    DesktopSellerHubListingObservation,
-    DesktopSellerHubDelistApproveRequest, DesktopSellerHubDelistPreview,
-    DesktopSellerHubDelistPreviewRequest, DesktopSellerHubDelistStatus,
-    DesktopSellerHubDelistStatusRequest,
-};
 pub(crate) use aliyun_registrar::{AliyunConnectionSeed, AliyunInventoryCommit};
 pub use aliyun_registrar::{DesktopAliyunConnectionState, DesktopAliyunConnectionSummary};
 pub(crate) use atom_marketplace::{AtomConnectionSeed, AtomInventoryCommit};
@@ -147,6 +143,12 @@ pub use cloudflare_registrar_account::{
 pub(crate) use cloudflare_registrar_account::{RegistrarAccountCommit, RegistrarAccountSeed};
 pub use godaddy_registrar::{DesktopGoDaddyConnectionState, DesktopGoDaddyConnectionSummary};
 pub(crate) use godaddy_registrar::{GoDaddyConnectionSeed, GoDaddyInventoryCommit};
+pub use porkbun_delegation::DesktopPorkbunDelegationReceipt;
+pub(crate) use porkbun_delegation::PorkbunDelegationCommit;
+pub(crate) use porkbun_dns::PorkbunDnsCommit;
+pub use porkbun_dns::{DesktopPorkbunDnsReceipt, DesktopPorkbunDnsRecord};
+pub use porkbun_registrar::{DesktopPorkbunConnectionState, DesktopPorkbunConnectionSummary};
+pub(crate) use porkbun_registrar::{PorkbunConnectionSeed, PorkbunInventoryCommit};
 pub use registrar_inventory::{
     DesktopRegistrarScanReceipt, DesktopRegistrationFact, DesktopRegistrationStanding,
 };
@@ -155,6 +157,8 @@ pub use sedo_marketplace::{
     DesktopSedoMarketplaceListingFact, DesktopSedoMarketplaceScanReceipt,
 };
 pub(crate) use sedo_marketplace::{SedoMarketplaceConnectionSeed, SedoMarketplaceInventoryCommit};
+pub(crate) use spaceship_account::SpaceshipAccountSeeds;
+pub use spaceship_account::SpaceshipRoles;
 pub use spaceship_registrar::{DesktopSpaceshipConnectionState, DesktopSpaceshipConnectionSummary};
 pub(crate) use spaceship_registrar::{SpaceshipConnectionSeed, SpaceshipInventoryCommit};
 pub use spaceship_sellerhub::{
@@ -167,6 +171,13 @@ pub use spaceship_sellerhub_bin::{
     DesktopSellerHubBinApproval, DesktopSellerHubBinApproveRequest, DesktopSellerHubBinPlan,
     DesktopSellerHubBinPlanItem, DesktopSellerHubBinPlanSummary, DesktopSellerHubBinPreviewRequest,
     DesktopSellerHubBinStatusRequest, DesktopSellerHubBinTarget,
+};
+pub(crate) use spaceship_sellerhub_delist::DesktopSellerHubListingRead;
+pub(crate) use spaceship_sellerhub_delist::SellerHubDelistWorkSeed;
+pub use spaceship_sellerhub_delist::{
+    DesktopSellerHubDelistApproveRequest, DesktopSellerHubDelistPreview,
+    DesktopSellerHubDelistPreviewRequest, DesktopSellerHubDelistStatus,
+    DesktopSellerHubDelistStatusRequest, DesktopSellerHubListingObservation,
 };
 mod drain_claims;
 mod normal_handoff;

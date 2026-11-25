@@ -229,6 +229,19 @@ pub(crate) const ACTIVE_TABLE_MANIFEST: &[(&str, &[&str])] = &[
         ],
     ),
     (
+        "porkbun_registrar_connections",
+        &[
+            "workspace_id",
+            "connection_id",
+            "incarnation_id",
+            "credential_proof",
+            "state",
+            "scan_pending",
+            "created_at",
+            "purged_at",
+        ],
+    ),
+    (
         "aliyun_registrar_scans",
         &[
             "workspace_id",
@@ -243,6 +256,19 @@ pub(crate) const ACTIVE_TABLE_MANIFEST: &[(&str, &[&str])] = &[
     ),
     (
         "godaddy_registrar_scans",
+        &[
+            "workspace_id",
+            "scan_id",
+            "connection_id",
+            "observation_run_id",
+            "observed_count",
+            "imported_count",
+            "skipped_count",
+            "completed_at",
+        ],
+    ),
+    (
+        "porkbun_registrar_scans",
         &[
             "workspace_id",
             "scan_id",
@@ -323,6 +349,40 @@ pub(crate) const ACTIVE_TABLE_MANIFEST: &[(&str, &[&str])] = &[
             "device_id",
             "lease_epoch",
             "request_id",
+        ],
+    ),
+    (
+        "porkbun_registrar_pending_scans",
+        &[
+            "workspace_id",
+            "connection_id",
+            "incarnation_id",
+            "device_id",
+            "lease_epoch",
+            "request_id",
+        ],
+    ),
+    (
+        "porkbun_dns_reads",
+        &[
+            "workspace_id",
+            "observation_run_id",
+            "connection_id",
+            "entity_id",
+            "record_count",
+            "answered_elsewhere",
+            "completed_at",
+        ],
+    ),
+    (
+        "registrar_delegation_observations",
+        &[
+            "workspace_id",
+            "delegation_observation_id",
+            "entity_id",
+            "connection_id",
+            "nameservers_json",
+            "observed_at",
         ],
     ),
     (
@@ -1632,12 +1692,17 @@ pub(crate) const AFTERNIC_LISTING_WRITE_MIGRATION_OWNER: &str =
 pub(crate) const AFTERNIC_LISTING_WRITE_MIGRATION_SQL: &str =
     include_str!("afternic_listing_write.sql");
 
-pub(crate) const SELLERHUB_CREATE_DNS_SCOPE_MIGRATION_ID: i64 = 202_611_240_001;
+/// Codex's `SellerHub` DNS migrations were first numbered before the Porkbun and Spaceship
+/// migrations but merged after them; the positional ledger only accepts appends, so they follow
+/// `202611250001` here. No release used the earlier numbers; a development database created by
+/// the unmerged branch must be rebuilt.
+pub(crate) const SELLERHUB_DNS_VERIFICATION_MIGRATION_ID: i64 = 202_611_250_002;
+pub(crate) const SELLERHUB_CREATE_DNS_SCOPE_MIGRATION_ID: i64 = 202_611_250_003;
 pub(crate) const SELLERHUB_CREATE_DNS_SCOPE_MIGRATION_OWNER: &str =
     "active-workspace/spaceship-sellerhub-create-dns-scope";
 pub(crate) const SELLERHUB_CREATE_DNS_SCOPE_MIGRATION_SQL: &str =
     include_str!("spaceship_sellerhub_create_dns_scope.sql");
-pub(crate) const SELLERHUB_DNS_PARENT_GATE_MIGRATION_ID: i64 = 202_611_240_002;
+pub(crate) const SELLERHUB_DNS_PARENT_GATE_MIGRATION_ID: i64 = 202_611_250_004;
 pub(crate) const SELLERHUB_DNS_PARENT_GATE_MIGRATION_OWNER: &str =
     "active-workspace/spaceship-sellerhub-dns-parent-gate";
 pub(crate) const SELLERHUB_DNS_PARENT_GATE_MIGRATION_SQL: &str =

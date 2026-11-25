@@ -2,13 +2,14 @@
 use super::{
     BusinessDatabase, BusinessDatabaseError,
     afternic::random_id,
-    spaceship_sellerhub::listing_observation_digest,
     execution_evidence::{
         self, ApprovalTarget, EvidenceSigner, ExecutionEvidenceContext,
         marketplace_approval::{self, ApprovalPurpose},
         require_no_barrier,
     },
-    hex_digest, is_uuid_v4, validate_domain_asset_id, validate_sha256_hex, validate_timestamp,
+    hex_digest, is_uuid_v4,
+    spaceship_sellerhub::listing_observation_digest,
+    validate_domain_asset_id, validate_sha256_hex, validate_timestamp,
 };
 use crate::DesktopSellerHubListingState;
 use crate::active_workspace::capability_qualification::SPACESHIP_MARKETPLACE_WRITE;
@@ -548,4 +549,3 @@ fn persist_approval(
     ).map_err(storage)?;
     Ok(operation)
 }
-

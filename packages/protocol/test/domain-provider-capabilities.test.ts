@@ -75,9 +75,63 @@ describe("domain Provider coverage and financial confirmation", () => {
         "atom:marketplace.listing.observe",
         "cloudflare:registrar.domain.observe", "cloudflare:zone.observe", "cloudflare:dns.records.observe",
         "godaddy:registrar.domain.observe",
+        "porkbun:registrar.domain.observe", "porkbun:dns.records.observe",
         "sedo:marketplace.listing.observe",
-        "spaceship:registrar.domain.observe",
+        "spaceship:registrar.domain.observe", "spaceship:marketplace.listing.observe", "spaceship:marketplace.price.manage",
       ]);
+    // A platform whose phase checked its official facts leaves no capability pending on facts.
+    const porkbun = domainProviderCapabilityManifest.filter(({ platform }) => platform === "porkbun");
+    expect(porkbun.filter(({ reason }) => reason === "platform_facts_pending")).toEqual([]);
+    expect(porkbun.filter(({ reason }) => reason === "official_api_absent").map(({ capabilityId }) => capabilityId)).toEqual([
+      "registrar.restore", "registrar.transfer.out", "registrar.auth-code.request", "registrar.lock.manage",
+      "registrar.privacy.manage", "marketplace.listing.observe", "marketplace.listing.manage", "marketplace.price.manage",
+      "marketplace.sales.observe", "marketplace.sale.auth-code.deliver", "marketplace.ownership.verify",
+      "marketplace.monitor", "acquisition.bid", "acquisition.backorder", "acquisition.monitor",
+    ]);
+    expect(domainProviderManifestEntry("porkbun", "dns.records.observe")?.reason).toBe("qualification_pending");
+    const spaceship = domainProviderCapabilityManifest.filter(({ platform }) => platform === "spaceship");
+    expect(spaceship.filter(({ reason }) => reason === "platform_facts_pending")).toEqual([]);
+    expect(spaceship.filter(({ reason }) => reason === "official_api_absent").map(({ capabilityId }) => capabilityId)).toEqual([
+      "dnssec.manage", "marketplace.sale.auth-code.deliver", "acquisition.bid", "acquisition.backorder", "acquisition.monitor",
+    ]);
+    const cloudflare = domainProviderCapabilityManifest.filter(({ platform }) => platform === "cloudflare");
+    expect(cloudflare.filter(({ reason }) => reason === "platform_facts_pending")).toEqual([]);
+    expect(cloudflare.filter(({ reason }) => reason === "implementation_pending").map(({ capabilityId }) => capabilityId)).toEqual([
+      "registrar.register", "registrar.transfer.in", "registrar.auto-renew.manage", "registrar.monitor",
+      "dns.records.manage", "dnssec.manage", "dns.monitor",
+      "acquisition.search", "acquisition.offer.observe", "acquisition.arrival.reconcile",
+    ]);
+    const afternic = domainProviderCapabilityManifest.filter(({ platform }) => platform === "afternic");
+    expect(afternic.filter(({ reason }) => reason === "platform_facts_pending")).toEqual([]);
+    // A seller-only API: every capability outside the marketplace role is absent.
+    expect(afternic.filter(({ reason }) => reason !== "official_api_absent").map(({ capabilityId }) => capabilityId)).toEqual([
+      "marketplace.listing.observe", "marketplace.listing.manage", "marketplace.price.manage",
+      "marketplace.sales.observe", "marketplace.sale.auth-code.deliver", "marketplace.monitor",
+    ]);
+    const atom = domainProviderCapabilityManifest.filter(({ platform }) => platform === "atom");
+    expect(atom.filter(({ reason }) => reason === "platform_facts_pending")).toEqual([]);
+    expect(atom.filter(({ reason }) => reason === "official_api_absent").map(({ capabilityId }) => capabilityId)).toEqual([
+      "registrar.restore", "registrar.transfer.out", "registrar.auth-code.request", "registrar.glue.manage",
+      "marketplace.sale.auth-code.deliver", "acquisition.bid", "acquisition.backorder", "acquisition.monitor",
+    ]);
+    const sedo = domainProviderCapabilityManifest.filter(({ platform }) => platform === "sedo");
+    expect(sedo.filter(({ reason }) => reason === "platform_facts_pending")).toEqual([]);
+    expect(sedo.filter(({ reason }) => reason !== "official_api_absent").map(({ capabilityId }) => capabilityId)).toEqual([
+      "marketplace.listing.observe", "marketplace.listing.manage", "marketplace.price.manage", "marketplace.monitor",
+      "acquisition.search", "acquisition.offer.observe",
+    ]);
+    const aliyun = domainProviderCapabilityManifest.filter(({ platform }) => platform === "aliyun");
+    expect(aliyun.filter(({ reason }) => reason === "platform_facts_pending")).toEqual([]);
+    expect(aliyun.filter(({ reason }) => reason === "official_api_absent").map(({ capabilityId }) => capabilityId)).toEqual([
+      "marketplace.listing.observe", "marketplace.listing.manage", "marketplace.price.manage", "marketplace.sales.observe",
+      "marketplace.sale.auth-code.deliver", "marketplace.ownership.verify", "marketplace.monitor", "acquisition.bid",
+    ]);
+    // Fixed-price creation alone does not make listing management implemented: delisting is missing.
+    expect(domainProviderManifestEntry("spaceship", "marketplace.listing.manage")?.reason).toBe("implementation_pending");
+    // The record read reports no Zone status or nameservers, so Zone observation is not implemented.
+    expect(domainProviderManifestEntry("porkbun", "zone.observe")?.reason).toBe("implementation_pending");
+    // Platforms whose phase has not checked facts stay pending rather than inheriting another's.
+    expect(domainProviderManifestEntry("namecheap", "dns.records.observe")?.reason).toBe("platform_facts_pending");
     expect(Object.isFrozen(domainProviderCapabilityManifest)).toBe(true);
     expect(domainProviderCapabilityManifest.every((entry) => Object.isFrozen(entry))).toBe(true);
     // The schema has no executable state and no field a Renderer could read as a permission.

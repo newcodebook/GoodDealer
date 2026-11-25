@@ -5,11 +5,6 @@ use crate::active_workspace::schema::{
     AFTERNIC_LISTING_MIGRATION_ID, AFTERNIC_LISTING_MIGRATION_OWNER, AFTERNIC_LISTING_MIGRATION_SQL,
 };
 use crate::active_workspace::schema::{
-    SELLERHUB_CREATE_DNS_SCOPE_MIGRATION_ID, SELLERHUB_CREATE_DNS_SCOPE_MIGRATION_OWNER,
-    SELLERHUB_CREATE_DNS_SCOPE_MIGRATION_SQL, SELLERHUB_DNS_PARENT_GATE_MIGRATION_ID,
-    SELLERHUB_DNS_PARENT_GATE_MIGRATION_OWNER, SELLERHUB_DNS_PARENT_GATE_MIGRATION_SQL,
-};
-use crate::active_workspace::schema::{
     AFTERNIC_LISTING_WRITE_MIGRATION_ID, AFTERNIC_LISTING_WRITE_MIGRATION_OWNER,
     AFTERNIC_LISTING_WRITE_MIGRATION_SQL,
 };
@@ -37,6 +32,12 @@ use crate::active_workspace::schema::{
 use crate::active_workspace::schema::{
     NORMAL_HANDOFF_REQUEST_MIGRATION_ID, NORMAL_HANDOFF_REQUEST_MIGRATION_OWNER,
     NORMAL_HANDOFF_REQUEST_MIGRATION_SQL,
+};
+use crate::active_workspace::schema::{
+    SELLERHUB_CREATE_DNS_SCOPE_MIGRATION_ID, SELLERHUB_CREATE_DNS_SCOPE_MIGRATION_OWNER,
+    SELLERHUB_CREATE_DNS_SCOPE_MIGRATION_SQL, SELLERHUB_DNS_PARENT_GATE_MIGRATION_ID,
+    SELLERHUB_DNS_PARENT_GATE_MIGRATION_OWNER, SELLERHUB_DNS_PARENT_GATE_MIGRATION_SQL,
+    SELLERHUB_DNS_VERIFICATION_MIGRATION_ID,
 };
 use rusqlite::{Connection, TransactionBehavior, params};
 use sha2::{Digest, Sha256};
@@ -386,7 +387,27 @@ const ACTIVE_MIGRATIONS: &[ActiveMigration] = &[
         sql: include_str!("../active_workspace/spaceship_sellerhub_create_approval.sql"),
     },
     ActiveMigration {
-        id: 202_611_200_015,
+        id: 202_611_240_001,
+        owner: "active-workspace/porkbun-registrar-inventory",
+        sql: include_str!("../active_workspace/porkbun_registrar_inventory.sql"),
+    },
+    ActiveMigration {
+        id: 202_611_240_002,
+        owner: "active-workspace/porkbun-dns-observation",
+        sql: include_str!("../active_workspace/porkbun_dns_observation.sql"),
+    },
+    ActiveMigration {
+        id: 202_611_240_003,
+        owner: "active-workspace/registrar-delegation-observation",
+        sql: include_str!("../active_workspace/registrar_delegation_observation.sql"),
+    },
+    ActiveMigration {
+        id: 202_611_250_001,
+        owner: "active-workspace/spaceship-shared-connection",
+        sql: include_str!("../active_workspace/spaceship_shared_connection.sql"),
+    },
+    ActiveMigration {
+        id: SELLERHUB_DNS_VERIFICATION_MIGRATION_ID,
         owner: "active-workspace/sellerhub-dns-verification",
         sql: include_str!("../active_workspace/sellerhub_dns_verification.sql"),
     },
@@ -413,7 +434,7 @@ const TABLE_REBUILD_MIGRATIONS: &[i64] = &[
     202_611_200_011,
     202_611_200_012,
     202_611_200_014,
-    202_611_200_015,
+    SELLERHUB_DNS_VERIFICATION_MIGRATION_ID,
 ];
 
 // Test diagnostics identify backend failures without exposing SQL, paths, or database values.
@@ -769,7 +790,7 @@ mod tests {
         reason = "the manifest test intentionally enumerates the complete schema in one proof"
     )]
     fn complete_business_schema_matches_the_fail_closed_manifest() {
-        assert_eq!(super::ACTIVE_MIGRATIONS.len(), 60);
+        assert_eq!(super::ACTIVE_MIGRATIONS.len(), 64);
         assert!(!super::ACTIVE_MIGRATIONS[0].sql.contains("ALTER TABLE"));
         let mut connection = Connection::open_in_memory().unwrap();
         connection
@@ -794,7 +815,7 @@ mod tests {
                 |row| row.get(0),
             )
             .unwrap();
-        assert_eq!(table_count, 98);
+        assert_eq!(table_count, 103);
         assert!(business_index_count >= 24);
 
         connection
@@ -1956,6 +1977,9 @@ mod afternic_delist_tests;
 
 #[cfg(test)]
 mod sellerhub_inventory_tests;
+
+#[cfg(test)]
+mod porkbun_dns_tests;
 
 #[cfg(test)]
 pub(crate) fn test_pre_listing_write_connection() -> Connection {

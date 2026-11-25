@@ -1,13 +1,13 @@
 // @vitest-environment happy-dom
-import { parseCloudflareRegistrarAccountStatus, parseSedoMarketplaceStatus, type AliyunRegistrarStatus, type AtomMarketplaceStatus, type CloudflareRegistrarAccountStatus, type GoDaddyRegistrarStatus, type SedoMarketplaceStatus, type SellerHubStatus, type SpaceshipRegistrarStatus } from "@gooddealer/client-core";
+import { parseCloudflareRegistrarAccountStatus, parseSedoMarketplaceStatus, type AliyunRegistrarStatus, type AtomMarketplaceStatus, type CloudflareRegistrarAccountStatus, type GoDaddyRegistrarStatus, type PorkbunRegistrarStatus, type SedoMarketplaceStatus, type SellerHubStatus, type SpaceshipRegistrarStatus } from "@gooddealer/client-core";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
-import { AliyunRegistrarPanel, AtomMarketplacePanel, CloudflareRegistrarAccountPanel, GoDaddyRegistrarPanel, SedoMarketplacePanel, SellerHubPanel, SpaceshipRegistrarPanel } from "./account-inventory-panel";
+import { AliyunRegistrarPanel, AtomMarketplacePanel, CloudflareRegistrarAccountPanel, GoDaddyRegistrarPanel, PorkbunRegistrarPanel, SedoMarketplacePanel, SellerHubPanel, SpaceshipRegistrarPanel } from "./account-inventory-panel";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-it("uses the separate SellerHub role and keeps the saved inventory available read-only", async () => {
+it("shows SellerHub as a role of the Spaceship connection without its own connect", async () => {
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
   const connectionId = "4fe4d4c0-f7dc-42bd-81dd-4d3e12dd2953";
@@ -19,23 +19,23 @@ it("uses the separate SellerHub role and keeps the saved inventory available rea
     ...ready,
     connections: [{ connectionId, state: "active", scanPending: false,
       lastScan: { observed: 2, imported: 2, skipped: 0, completedAt: "2026-11-20T00:00:00Z" } }],
-    lastOperation: { kind: "sellerhub_connect", outcome: "confirmed" },
+    lastOperation: { kind: "sellerhub_refresh", outcome: "confirmed" },
   };
   const status = vi.fn<() => Promise<SellerHubStatus>>().mockResolvedValueOnce(ready).mockResolvedValue(saved);
   const submit = vi.fn().mockResolvedValue(undefined);
   const port = { status, submit };
   const render = (writable: boolean) => root.render(<SellerHubPanel locale="zh-CN" port={port} writable={writable} onChanged={() => {}} />);
-  const connect = () => [...container.querySelectorAll("button")].find((node) => node.textContent === "连接 SellerHub");
+  const connect = () => [...container.querySelectorAll("button")].find((node) => node.textContent?.startsWith("连接"));
   const refresh = () => container.querySelector<HTMLButtonElement>('button[aria-label="刷新 SellerHub 挂牌 SellerHub"]');
   try {
     await act(async () => render(true));
     expect(container.textContent).toContain("sellerhub:read");
     expect(container.querySelector("input")).toBeNull();
-    await act(async () => connect()!.click());
-    expect(submit).toHaveBeenNthCalledWith(1, { schemaVersion: 1, action: "connect" });
+    expect(connect()).toBeUndefined();
+    await act(async () => root.render(<SellerHubPanel locale="zh-CN" port={port} writable onChanged={() => {}} key="saved" />));
     expect(container.querySelector('[role="status"]')?.textContent).toBe("SellerHub 归集结果已保存。");
     await act(async () => refresh()!.click());
-    expect(submit).toHaveBeenNthCalledWith(2, { schemaVersion: 1, action: "refresh", connectionId });
+    expect(submit).toHaveBeenNthCalledWith(1, { schemaVersion: 1, action: "refresh", connectionId });
     await act(async () => render(false));
     expect(connect()).toBeUndefined();
     expect(refresh()).toBeNull();
@@ -51,7 +51,7 @@ it("connects once, reads the saved scan and preserves it after a later failed re
   const container = document.body.appendChild(document.createElement("div"));
   const root = createRoot(container);
   const initial: SpaceshipRegistrarStatus = {
-    schemaVersion: 1, laneState: "ready", observeEntitled: true, observeQualified: true, capturable: true,
+    schemaVersion: 1, laneState: "ready", observeEntitled: true, connectAvailable: true, observeQualified: true, capturable: true,
     lastOperation: null, connections: [],
   };
   const id = "11111111-1111-4111-a111-111111111111";
@@ -163,6 +163,123 @@ it("sends only the GoDaddy account intent and retains the saved result in read-o
     expect(connect()).toBeUndefined();
     expect(refresh()).toBeNull();
     expect(container.textContent).toContain("读取 2 个，新增 2 个，跳过 0 个。");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("sends only the Porkbun account intent and retains the saved result in read-only mode", async () => {
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const connectionId = "4fe4d4c0-f7dc-42bd-81dd-4d3e12dd2953";
+  const ready: PorkbunRegistrarStatus = {
+    schemaVersion: 1, observeQualified: true, observeEntitled: true, dnsObserve: { qualified: false, entitled: true },
+    capturable: true, laneState: "ready", connections: [], lastOperation: null,
+  };
+  const saved: PorkbunRegistrarStatus = {
+    ...ready,
+    connections: [{ connectionId, state: "active", scanPending: false,
+      lastScan: { observed: 2, imported: 2, skipped: 0, completedAt: "2026-11-20T00:00:00Z" } }],
+    lastOperation: { kind: "porkbun_connect", outcome: "confirmed" },
+  };
+  const status = vi.fn<() => Promise<PorkbunRegistrarStatus>>().mockResolvedValueOnce(ready).mockResolvedValue(saved);
+  const submit = vi.fn().mockResolvedValue(undefined);
+  const port = { status, submit };
+  const render = (writable: boolean) => root.render(<PorkbunRegistrarPanel locale="zh-CN" port={port} writable={writable} onChanged={() => {}} />);
+  const connect = () => [...container.querySelectorAll("button")].find((node) => node.textContent === "连接 Porkbun");
+  const refresh = () => container.querySelector<HTMLButtonElement>('button[aria-label="刷新注册域名 Porkbun"]');
+  try {
+    await act(async () => render(true));
+    expect(container.querySelector("input")).toBeNull();
+    await act(async () => connect()!.click());
+    expect(submit).toHaveBeenNthCalledWith(1, { schemaVersion: 1, action: "connect" });
+    expect(container.querySelector('[role="status"]')?.textContent).toBe("Porkbun 归集结果已保存。");
+    await act(async () => refresh()!.click());
+    expect(submit).toHaveBeenNthCalledWith(2, { schemaVersion: 1, action: "refresh", connectionId });
+    await act(async () => render(false));
+    expect(connect()).toBeUndefined();
+    expect(refresh()).toBeNull();
+    expect(container.textContent).toContain("读取 2 个，新增 2 个，跳过 0 个。");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("keeps the Porkbun DNS read unavailable until qualified and sends only the canonical domain", async () => {
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const connectionId = "4fe4d4c0-f7dc-42bd-81dd-4d3e12dd2953";
+  const unqualified: PorkbunRegistrarStatus = {
+    schemaVersion: 1, observeQualified: true, observeEntitled: true, dnsObserve: { qualified: false, entitled: true },
+    capturable: true, laneState: "ready", lastOperation: null,
+    connections: [{ connectionId, state: "active", scanPending: false,
+      lastScan: { observed: 1, imported: 1, skipped: 0, completedAt: "2026-11-24T00:00:00Z" } }],
+  };
+  const qualified: PorkbunRegistrarStatus = { ...unqualified, dnsObserve: { qualified: true, entitled: true } };
+  const answered: PorkbunRegistrarStatus = { ...qualified, lastOperation: { kind: "porkbun_dns_observe", outcome: "answered_elsewhere" } };
+  const status = vi.fn<() => Promise<PorkbunRegistrarStatus>>().mockResolvedValueOnce(unqualified)
+    .mockResolvedValueOnce(qualified).mockResolvedValue(answered);
+  const submit = vi.fn().mockResolvedValue(undefined);
+  const render = () => root.render(<PorkbunRegistrarPanel locale="zh-CN" port={{ status, submit }} writable onChanged={() => {}} />);
+  const read = () => container.querySelector<HTMLButtonElement>('button[aria-label="读取 DNS 记录 Porkbun"]')!;
+  const input = () => container.querySelector<HTMLInputElement>("input")!;
+  try {
+    await act(async () => render());
+    expect(container.textContent).toContain("Porkbun DNS 记录读取尚未通过资格认证，暂不可用。");
+    // The shared domain field stays usable for the qualified inventory's delegation read.
+    expect(input().disabled).toBe(false);
+    expect(read().disabled).toBe(true);
+    await act(async () => [...container.querySelectorAll("button")].find((node) => node.textContent === "刷新状态")!.click());
+    expect(input().disabled).toBe(false);
+    expect(read().disabled).toBe(true);
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+      setter.call(input(), " Example.COM ");
+      input().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => read().click());
+    expect(submit).toHaveBeenCalledExactlyOnceWith({ schemaVersion: 1, action: "observe-dns", connectionId, domain: "example.com" });
+    expect(container.querySelector('[role="status"]')?.textContent).toContain("可能由其他 nameserver 应答");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("reads delegation only under the inventory's qualification and reports its own outcome", async () => {
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const connectionId = "4fe4d4c0-f7dc-42bd-81dd-4d3e12dd2953";
+  const unqualified: PorkbunRegistrarStatus = {
+    schemaVersion: 1, observeQualified: false, observeEntitled: true, dnsObserve: { qualified: false, entitled: true },
+    capturable: true, laneState: "ready", lastOperation: null,
+    connections: [{ connectionId, state: "active", scanPending: false,
+      lastScan: { observed: 1, imported: 1, skipped: 0, completedAt: "2026-11-24T00:00:00Z" } }],
+  };
+  const qualified: PorkbunRegistrarStatus = { ...unqualified, observeQualified: true };
+  const done: PorkbunRegistrarStatus = { ...qualified, lastOperation: { kind: "porkbun_delegation_observe", outcome: "confirmed" } };
+  const status = vi.fn<() => Promise<PorkbunRegistrarStatus>>().mockResolvedValueOnce(unqualified)
+    .mockResolvedValueOnce(qualified).mockResolvedValue(done);
+  const submit = vi.fn().mockResolvedValue(undefined);
+  const render = () => root.render(<PorkbunRegistrarPanel locale="zh-CN" port={{ status, submit }} writable onChanged={() => {}} />);
+  const read = () => container.querySelector<HTMLButtonElement>('button[aria-label="读取委派 Porkbun"]')!;
+  const input = () => container.querySelector<HTMLInputElement>("input")!;
+  try {
+    await act(async () => render());
+    expect(input().disabled).toBe(true);
+    expect(read().disabled).toBe(true);
+    await act(async () => [...container.querySelectorAll("button")].find((node) => node.textContent === "刷新状态")!.click());
+    expect(read().disabled).toBe(true);
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+      setter.call(input(), " Example.COM ");
+      input().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => read().click());
+    expect(submit).toHaveBeenCalledExactlyOnceWith({ schemaVersion: 1, action: "observe-delegation", connectionId, domain: "example.com" });
+    expect(container.querySelector('[role="status"]')?.textContent).toContain("已保存注册局登记的 nameserver");
   } finally {
     await act(async () => root.unmount());
     container.remove();
@@ -283,6 +400,53 @@ it("opens Sedo's Native connection flow and retains the saved scan after scope i
     expect(button("刷新 Sedo 库存").disabled).toBe(true);
     expect(button("连接 Sedo").disabled).toBe(true);
     expect(button("断开连接").disabled).toBe(false);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("offers the Spaceship connect when only the SellerHub role is entitled", async () => {
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const status: SpaceshipRegistrarStatus = {
+    schemaVersion: 1, laneState: "ready", observeEntitled: false, connectAvailable: true, observeQualified: true,
+    capturable: true, lastOperation: null, connections: [],
+  };
+  const port = { status: vi.fn(async () => status), submit: vi.fn(async () => undefined) };
+  const connect = () => [...container.querySelectorAll("button")].find((node) => node.textContent === "连接 Spaceship")!;
+  try {
+    await act(async () => root.render(<SpaceshipRegistrarPanel locale="zh-CN" port={port} writable onChanged={() => {}} />));
+    expect(connect().disabled).toBe(false);
+    port.status.mockResolvedValue({ ...status, connectAvailable: false });
+    await act(async () => root.render(<SpaceshipRegistrarPanel locale="zh-CN" port={{ ...port }} writable onChanged={() => {}} />));
+    expect(connect().disabled).toBe(true);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
+
+it("re-reads the SellerHub card when the shared Spaceship connection changes elsewhere", async () => {
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  const connectionId = "4fe4d4c0-f7dc-42bd-81dd-4d3e12dd2953";
+  const empty: SellerHubStatus = {
+    schemaVersion: 1, observeQualified: true, observeEntitled: true, capturable: true,
+    laneState: "ready", connections: [], lastOperation: null,
+  };
+  const connected: SellerHubStatus = {
+    ...empty,
+    connections: [{ connectionId, state: "active", scanPending: false,
+      lastScan: { observed: 157, imported: 1, skipped: 0, completedAt: "2026-11-25T16:03:00Z" } }],
+  };
+  const port = { status: vi.fn<() => Promise<SellerHubStatus>>().mockResolvedValueOnce(empty).mockResolvedValue(connected), submit: vi.fn() };
+  const render = (revision: number) => root.render(<SellerHubPanel locale="zh-CN" port={port} writable onChanged={() => {}} revision={revision} />);
+  try {
+    await act(async () => render(0));
+    expect(container.textContent).not.toContain("读取 157 个");
+    await act(async () => render(1));
+    expect(container.textContent).toContain("读取 157 个，新增 1 个，跳过 0 个。");
   } finally {
     await act(async () => root.unmount());
     container.remove();

@@ -1,9 +1,11 @@
 import {
   sellerHubDnsVerificationApprovalAuditPayloadSchema, sellerHubDnsVerificationAuditPayloadSchema, sellerHubDnsVerificationClaimPayloadSchema,
+  sellerHubDelistApprovalAuditPayloadSchema, sellerHubDelistAuditPayloadSchema, sellerHubDelistClaimPayloadSchema,
 } from "@gooddealer/protocol/execution-events";
 import { createHash, verify } from "node:crypto";
 import {
   atomStandardDelistApprovalAuditPayloadSchema, atomStandardDelistAuditPayloadSchema, atomStandardDelistClaimPayloadSchema,
+  atomStandardListingApprovalAuditPayloadSchema, atomStandardListingAuditPayloadSchema, atomStandardListingClaimPayloadSchema,
   sellerHubCreateListingApprovalAuditPayloadSchema, sellerHubCreateListingAuditPayloadSchema, sellerHubCreateListingClaimPayloadSchema,
   sellerHubBinPriceApprovalAuditPayloadSchema, sellerHubBinPriceAuditPayloadSchema, sellerHubBinPriceClaimPayloadSchema,
   afternicListingPlanApprovalAuditPayloadSchema, afternicListingPlanClaimAuditPayloadSchema,
@@ -166,8 +168,11 @@ export class PostgresDeviceAuditEvidenceService {
     const sellerHub = sellerHubBinPriceAuditPayloadSchema.safeParse(event.payloadRedacted);
     const creation = sellerHubCreateListingAuditPayloadSchema.safeParse(event.payloadRedacted);
     const dns = sellerHubDnsVerificationAuditPayloadSchema.safeParse(event.payloadRedacted);
-    const seller = creation.success ? creation : sellerHub;
-    const atom = atomStandardDelistAuditPayloadSchema.safeParse(event.payloadRedacted);
+    const delist = sellerHubDelistAuditPayloadSchema.safeParse(event.payloadRedacted);
+    const seller = creation.success ? creation : delist.success ? delist : sellerHub;
+    const atomDelist = atomStandardDelistAuditPayloadSchema.safeParse(event.payloadRedacted);
+    const atomListing = atomStandardListingAuditPayloadSchema.safeParse(event.payloadRedacted);
+    const atom = atomListing.success ? atomListing : atomDelist;
     const requiredCapability = dns.success
       ? dns.data.stage === "reconciled" ? "cloudflare:dns:observe" : "cloudflare:dns:write"
       : atom.success
@@ -231,8 +236,12 @@ export class PostgresDeviceAuditEvidenceService {
     const marketplace = dns.success ? dns : atom.success ? atom : seller;
     if (marketplace.success) {
       const p = marketplace.data;
-      const claim = dns.success ? sellerHubDnsVerificationClaimPayloadSchema : atom.success ? atomStandardDelistClaimPayloadSchema : creation.success ? sellerHubCreateListingClaimPayloadSchema : sellerHubBinPriceClaimPayloadSchema;
-      const approval = dns.success ? sellerHubDnsVerificationApprovalAuditPayloadSchema : atom.success ? atomStandardDelistApprovalAuditPayloadSchema : creation.success ? sellerHubCreateListingApprovalAuditPayloadSchema : sellerHubBinPriceApprovalAuditPayloadSchema;
+      const claim = dns.success ? sellerHubDnsVerificationClaimPayloadSchema
+        : atomListing.success ? atomStandardListingClaimPayloadSchema : atom.success ? atomStandardDelistClaimPayloadSchema
+        : creation.success ? sellerHubCreateListingClaimPayloadSchema : delist.success ? sellerHubDelistClaimPayloadSchema : sellerHubBinPriceClaimPayloadSchema;
+      const approval = dns.success ? sellerHubDnsVerificationApprovalAuditPayloadSchema
+        : atomListing.success ? atomStandardListingApprovalAuditPayloadSchema : atom.success ? atomStandardDelistApprovalAuditPayloadSchema
+        : creation.success ? sellerHubCreateListingApprovalAuditPayloadSchema : delist.success ? sellerHubDelistApprovalAuditPayloadSchema : sellerHubBinPriceApprovalAuditPayloadSchema;
       if (p.stage === "approved") return verdict(null);
       if (p.stage === "reconciled") {
         if (p.originalActiveLeaseEpoch > event.activeLeaseEpoch) return verdict("authorization");

@@ -205,7 +205,10 @@ impl SpaceshipClient {
         domain: &str,
         guard: &mut SpaceshipGuard<'_>,
     ) -> Result<Option<SpaceshipSellerHubListing>, SpaceshipError> {
-        match self.observe_sellerhub_listing(credential, domain, guard).await {
+        match self
+            .observe_sellerhub_listing(credential, domain, guard)
+            .await
+        {
             Ok(listing) => Ok(Some(listing)),
             Err(SpaceshipError::ProtocolRejected) => {
                 let listings = self.scan_sellerhub_listings(credential, guard).await?;

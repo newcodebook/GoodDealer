@@ -29,6 +29,8 @@ import { PostgresDeviceSwitchRequestResolution } from "../../src/modules/devices
 import { PostgresExecutionEvidenceAuthority } from "../../src/modules/devices/execution-evidence-authority";
 import { PostgresDeviceAuditEvidenceReader, PostgresDeviceAuditEvidenceService } from "../../src/modules/audit/index";
 import { PostgresExecutionFactEvidenceReader, PostgresExecutionFactEvidenceService } from "../../src/modules/execution-ledger/index";
+import { encodeAtomStandardListingItemApprovalEnvelope, encodeAtomStandardListingItemApprovalSignatureTranscript,
+  encodeAtomStandardListingLocalDispatchKeyDigestInput } from "@gooddealer/protocol/execution-events";
 import { encodeAtomStandardDelistItemApprovalEnvelope, encodeAtomStandardDelistItemApprovalSignatureTranscript,
   encodeAtomStandardDelistLocalDispatchKeyDigestInput } from "@gooddealer/protocol/execution-events";
 import {
@@ -506,17 +508,17 @@ describe("PostgreSQL execution context historical evidence", () => {
     expect(await contextService().issue(request(78),active)).toBeNull();
     expect((await ownerPool.query("SELECT count(*)::int AS count FROM device_execution_contexts")).rows).toEqual([{count:1}]);
   });
-  async function executionFixture(nonce=50, action:"remove"|"create"|"update"|"plan-create"|"plan-update"|"ownership"|"ownership-linked-create"|"ownership-linked-update"|"sellerhub"|"sellerhub-create"|"sellerhub-dns"|"atom"="remove", deviceId:"device-a"|"device-b"="device-a"){
+  async function executionFixture(nonce=50, action:"remove"|"create"|"update"|"plan-create"|"plan-update"|"ownership"|"ownership-linked-create"|"ownership-linked-update"|"sellerhub"|"sellerhub-create"|"sellerhub-dns"|"atom"|"atom-listing"="remove", deviceId:"device-a"|"device-b"="device-a"){
     const deviceSigningKey=deviceId==="device-a"?deviceKeyPair:otherDeviceKeyPair;
-    const ownership=action.startsWith("ownership");const plan=action.startsWith("plan-");const dns=action==="sellerhub-dns";const creation=action==="sellerhub-create";const sellerHub=creation||action==="sellerhub";const atom=action==="atom";
-    const approvalTranscript=dns?encodeSellerHubDnsVerificationItemApprovalSignatureTranscript:atom?encodeAtomStandardDelistItemApprovalSignatureTranscript:sellerHub?creation?encodeSellerHubCreateListingItemApprovalSignatureTranscript:encodeSellerHubBinPriceItemApprovalSignatureTranscript:ownership?encodeAfternicOwnershipReviewItemApprovalSignatureTranscript:plan?encodeAfternicListingPlanItemApprovalSignatureTranscript:action==="remove"?encodeAfternicDelistItemApprovalSignatureTranscript:encodeAfternicListingWriteItemApprovalSignatureTranscript;
-    const approvalEnvelope=dns?encodeSellerHubDnsVerificationItemApprovalEnvelope:atom?encodeAtomStandardDelistItemApprovalEnvelope:sellerHub?creation?encodeSellerHubCreateListingItemApprovalEnvelope:encodeSellerHubBinPriceItemApprovalEnvelope:ownership?encodeAfternicOwnershipReviewItemApprovalEnvelope:plan?encodeAfternicListingPlanItemApprovalEnvelope:action==="remove"?encodeAfternicDelistItemApprovalEnvelope:encodeAfternicListingWriteItemApprovalEnvelope;
+    const ownership=action.startsWith("ownership");const plan=action.startsWith("plan-");const dns=action==="sellerhub-dns";const creation=action==="sellerhub-create";const sellerHub=creation||action==="sellerhub";const atomListing=action==="atom-listing";const atom=action==="atom"||atomListing;
+    const approvalTranscript=dns?encodeSellerHubDnsVerificationItemApprovalSignatureTranscript:atomListing?encodeAtomStandardListingItemApprovalSignatureTranscript:atom?encodeAtomStandardDelistItemApprovalSignatureTranscript:sellerHub?creation?encodeSellerHubCreateListingItemApprovalSignatureTranscript:encodeSellerHubBinPriceItemApprovalSignatureTranscript:ownership?encodeAfternicOwnershipReviewItemApprovalSignatureTranscript:plan?encodeAfternicListingPlanItemApprovalSignatureTranscript:action==="remove"?encodeAfternicDelistItemApprovalSignatureTranscript:encodeAfternicListingWriteItemApprovalSignatureTranscript;
+    const approvalEnvelope=dns?encodeSellerHubDnsVerificationItemApprovalEnvelope:atomListing?encodeAtomStandardListingItemApprovalEnvelope:atom?encodeAtomStandardDelistItemApprovalEnvelope:sellerHub?creation?encodeSellerHubCreateListingItemApprovalEnvelope:encodeSellerHubBinPriceItemApprovalEnvelope:ownership?encodeAfternicOwnershipReviewItemApprovalEnvelope:plan?encodeAfternicListingPlanItemApprovalEnvelope:action==="remove"?encodeAfternicDelistItemApprovalEnvelope:encodeAfternicListingWriteItemApprovalEnvelope;
     const approvalJson=dns||atom||sellerHub?(value:unknown)=>new TextEncoder().encode(JSON.stringify(value)):ownership?encodeAfternicOwnershipReviewItemApprovalJson:plan?encodeAfternicListingPlanItemApprovalJson:action==="remove"?encodeAfternicDelistItemApprovalJson:encodeAfternicListingWriteItemApprovalJson;
     if(nonce===50&&deviceId==="device-a")await applyEntitlementState("active",dns?"evidence-dns":atom?"evidence-atom":sellerHub?"evidence-sellerhub":"evidence-afternic",2,
       dns?["cloudflare:dns:observe","cloudflare:dns:write"]:atom?["atom:marketplace:observe","atom:marketplace:write"]:sellerHub?["spaceship:marketplace:observe","spaceship:marketplace:write"]:["afternic:marketplace:observe","afternic:marketplace:write"]);
     const principal=deviceId==="device-a"?await desktopGrantPrincipal():(await loginStandbyDevice()).principal;const response=await contextService().issue(request(nonce),principal);
     if(response===null)throw new Error("context refused");const c=response.context;
-    const marketFixture = dns ? "sellerhub-dns-verification" : atom ? "atom-standard-delist" : creation ? "sellerhub-create-listing" : "sellerhub-bin-price";
+    const marketFixture = dns ? "sellerhub-dns-verification" : atomListing ? "atom-standard-listing" : atom ? "atom-standard-delist" : creation ? "sellerhub-create-listing" : "sellerhub-bin-price";
     const v = dns || atom || sellerHub ? {
       ...JSON.parse(readFileSync(new URL(`../../../../packages/protocol/test-vectors/${marketFixture}/dispatch.json`,import.meta.url),"utf8")),
       ...JSON.parse(readFileSync(new URL(`../../../../packages/protocol/test-vectors/${marketFixture}/approval.json`,import.meta.url),"utf8")),
@@ -548,7 +550,7 @@ describe("PostgreSQL execution context historical evidence", () => {
     const approvalAudit=audit({...v.approvalAudit,...auditBase,occurredAt:boundary(1000)});
     const claimAudit=audit({...v.claimAudit,...auditBase,occurredAt:boundary(2000),previousHash:approvalAudit.eventHash,payloadRedacted:{...v.claimAudit.payloadRedacted,approvalEnvelopeDigest:approvalDigest}});
     const {accountId:_account,...factBase}=base;
-    const fact=executionFactIngestRequestSchema.parse({schemaVersion:1,fact:{...v.fact,...factBase,authorizationHash:c.authorizationGrantDigest,idempotencyKeyHash:hash((dns?encodeSellerHubDnsVerificationLocalDispatchKeyDigestInput:atom?encodeAtomStandardDelistLocalDispatchKeyDigestInput:sellerHub?creation?encodeSellerHubCreateListingLocalDispatchKeyDigestInput:encodeSellerHubBinPriceLocalDispatchKeyDigestInput:encodeAfternicLocalDispatchKeyDigestInput)({schemaVersion:1,operationId:approval.operationId,operationItemId:approval.operationItemId,attemptNo:1,localOperationKey:approval.planId})),occurredAt:boundary(2000),requestStartBoundary:boundary(2000),executionAuthorizationEvidence:{...v.fact.executionAuthorizationEvidence,signingKeyId:c.signingKeyId,signingKeyVersion:c.signingKeyVersion,credentialEpoch:c.credentialEpoch,approvedOperationDigest:approvalDigest,approvedOperationEnvelope:Buffer.from(approvalJson(approval)).toString("base64url")},auditEventHash:claimAudit.eventHash,payloadRedacted:{...v.fact.payloadRedacted,approvalEnvelopeDigest:approvalDigest}}}).fact;
+    const fact=executionFactIngestRequestSchema.parse({schemaVersion:1,fact:{...v.fact,...factBase,authorizationHash:c.authorizationGrantDigest,idempotencyKeyHash:hash((dns?encodeSellerHubDnsVerificationLocalDispatchKeyDigestInput:atomListing?encodeAtomStandardListingLocalDispatchKeyDigestInput:atom?encodeAtomStandardDelistLocalDispatchKeyDigestInput:sellerHub?creation?encodeSellerHubCreateListingLocalDispatchKeyDigestInput:encodeSellerHubBinPriceLocalDispatchKeyDigestInput:encodeAfternicLocalDispatchKeyDigestInput)({schemaVersion:1,operationId:approval.operationId,operationItemId:approval.operationItemId,attemptNo:1,localOperationKey:approval.planId})),occurredAt:boundary(2000),requestStartBoundary:boundary(2000),executionAuthorizationEvidence:{...v.fact.executionAuthorizationEvidence,signingKeyId:c.signingKeyId,signingKeyVersion:c.signingKeyVersion,credentialEpoch:c.credentialEpoch,approvedOperationDigest:approvalDigest,approvedOperationEnvelope:Buffer.from(approvalJson(approval)).toString("base64url")},auditEventHash:claimAudit.eventHash,payloadRedacted:{...v.fact.payloadRedacted,approvalEnvelopeDigest:approvalDigest}}}).fact;
     const signFact=(draft:typeof fact)=>({...draft,deviceSignature:sign(null,encodeExecutionFactSignatureTranscript(draft),deviceSigningKey.privateKey).toString("base64url")});
     const authority=new PostgresExecutionEvidenceAuthority(identityTransactions,new PostgresDefaultWorkspaceTenantResolver(identityTransactions));
     const contexts=new PostgresHistoricalExecutionContext();
@@ -610,6 +612,40 @@ describe("PostgreSQL execution context historical evidence", () => {
           originalExecutionFactId:first.fact.executionFactId,originalExecutionFactDigest:hash(encodeDrainStreamEnvelope("execution_fact",first.fact)),
           originalSourceDeviceId:first.fact.sourceDeviceId,originalActiveLeaseEpoch:first.fact.activeLeaseEpoch,outcome:"matched",reason:null}});
       expect(event.activeLeaseEpoch).toBeGreaterThan(first.fact.activeLeaseEpoch);
+      const missing=current.audit({...event,payloadRedacted:{...event.payloadRedacted,originalSourceDeviceId:"another-device"}});
+      await expect(current.audits.ingest({schemaVersion:1,event:missing},current.principal))
+        .resolves.toMatchObject({outcome:"pending",code:"ORIGINAL_FACT_MISSING"});
+      await expect(current.audits.ingest({schemaVersion:1,event},current.principal))
+        .resolves.toMatchObject({outcome:"accepted"});
+      await expect(current.facts.ingest({schemaVersion:1,fact:current.fact},current.principal))
+        .resolves.toMatchObject({outcome:"quarantined",receipt:{reason:"authorization"}});
+      expect((await ownerPool.query("SELECT count(*)::int AS count FROM execution_fact_drain_records")).rows).toEqual([{count:1}]);
+    });
+  });
+  describe("Atom Standard listing evidence",()=>{
+    it("accepts a signed claim once and a new device's exact prior-source reconciliation under observe authority",async()=>{
+      const first=await executionFixture(50,"atom-listing");
+      await expect(first.facts.ingest({schemaVersion:1,fact:first.fact},first.principal))
+        .resolves.toMatchObject({outcome:"pending",code:"APPROVAL_AUDIT_MISSING"});
+      for(const event of [first.approvalAudit,first.claimAudit])
+        await expect(first.audits.ingest({schemaVersion:1,event},first.principal)).resolves.toMatchObject({outcome:"accepted"});
+      const accepted=await first.facts.ingest({schemaVersion:1,fact:first.fact},first.principal);
+      expect(accepted).toMatchObject({outcome:"accepted"});
+      await expect(first.facts.ingest({schemaVersion:1,fact:first.fact},first.principal)).resolves.toEqual(accepted);
+      await releaseHeldLease();
+      await applyEntitlementState("active","evidence-atom-listing-observe",3,["atom:marketplace:observe"]);
+      const current=await executionFixture(51,"atom-listing","device-b");
+      const event=current.audit({...current.approvalAudit, occurredAt:current.claimAudit.occurredAt,
+        monotonicDeltaMs:current.claimAudit.monotonicDeltaMs, actorKind:"device_service",eventType:"runtime_security_lifecycle",
+        authorizationSource:"runtime_security_context",targetType:"atom_standard_listing_attempt",targetRef:first.fact.attemptId,
+        payloadRedacted:{schemaVersion:1,provider:"atom",action:"add_standard",stage:"reconciled",
+          operationId:first.fact.operationId,operationItemId:first.fact.operationItemId,attemptId:first.fact.attemptId,
+          originalExecutionFactId:first.fact.executionFactId,originalExecutionFactDigest:hash(encodeDrainStreamEnvelope("execution_fact",first.fact)),
+          originalSourceDeviceId:first.fact.sourceDeviceId,originalActiveLeaseEpoch:first.fact.activeLeaseEpoch,outcome:"verification_pending",reason:"ownership_verifying"}});
+      expect(event.activeLeaseEpoch).toBeGreaterThan(first.fact.activeLeaseEpoch);
+      // An Atom listing reconciliation cannot borrow the delist or SellerHub outcomes.
+      expect(()=>current.audit({...event,payloadRedacted:{...event.payloadRedacted,outcome:"matched",reason:null}})).toThrow();
+      expect(()=>current.audit({...event,payloadRedacted:{...event.payloadRedacted,outcome:"published",reason:null}})).toThrow();
       const missing=current.audit({...event,payloadRedacted:{...event.payloadRedacted,originalSourceDeviceId:"another-device"}});
       await expect(current.audits.ingest({schemaVersion:1,event:missing},current.principal))
         .resolves.toMatchObject({outcome:"pending",code:"ORIGINAL_FACT_MISSING"});
@@ -1659,7 +1695,7 @@ describe("PostgreSQL Desktop OAuth and refresh persistence", () => {
     const first = await service.issue({ schemaVersion: 5 }, principal);
     expect(first).toMatchObject({ role: "active", grant: { schemaVersion: 4,
       commercialAuthority: { schemaVersion: 2, capabilities: ["cloudflare:dns:observe"] } } });
-    const capabilities = ["afternic:marketplace:observe", "afternic:marketplace:write", "aliyun:registrar:observe", "atom:marketplace:observe", "cloudflare:dns:observe", "cloudflare:registrar:observe", "godaddy:registrar:observe", "sedo:marketplace:observe", "spaceship:marketplace:observe", "spaceship:marketplace:write", "spaceship:registrar:observe"];
+    const capabilities = ["afternic:marketplace:observe", "afternic:marketplace:write", "aliyun:registrar:observe", "atom:marketplace:observe", "cloudflare:dns:observe", "cloudflare:registrar:observe", "godaddy:registrar:observe", "porkbun:dns:observe", "porkbun:registrar:observe", "sedo:marketplace:observe", "spaceship:marketplace:observe", "spaceship:marketplace:write", "spaceship:registrar:observe"];
     await applyEntitlementState("active", "features-expanded", 2, capabilities);
     const expanded = await service.issue({ schemaVersion: 5 }, principal);
     expect(expanded).toMatchObject({ role: "active", grant: { commercialAuthority: {

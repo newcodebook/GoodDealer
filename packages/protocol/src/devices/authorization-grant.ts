@@ -26,6 +26,8 @@ export const DESKTOP_COMMERCIAL_CAPABILITIES = [
   "cloudflare:dns:write",
   "cloudflare:registrar:observe",
   "godaddy:registrar:observe",
+  "porkbun:dns:observe",
+  "porkbun:registrar:observe",
   "sedo:marketplace:observe",
   "spaceship:marketplace:observe",
   "spaceship:marketplace:write",

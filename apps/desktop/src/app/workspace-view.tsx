@@ -1,4 +1,4 @@
-import { historyEntryLimit, parseAssetLibraryQuery, projectManualTaskInbox, type ManualTasksRead, projectBatchOperationList, projectOperationHistory, type HistoryRead, projectConnectionSettings, projectDnsHealthViewModel, projectRenewalDeskViewModel, projectSalesDeskViewModel, type RenewalsRead, type AssetLibraryViewModel, type ConnectionSettingsViewModel, type SettingsStorageIntegrity, type StorageRepairKind, type CanonicalDomainName, type ConflictResolutionChoice, type DomainDetailViewModel, type SettingsConnection } from "@gooddealer/client-core";
+import { historyEntryLimit, parseAssetLibraryQuery, projectManualTaskInbox, type ManualTasksRead, projectBatchOperationList, projectOperationHistory, type HistoryRead, projectConnectionSettings, projectDnsHealthViewModel, projectRenewalDeskViewModel, projectSalesDeskViewModel, type RenewalsRead, type AssetLibraryViewModel, type ConnectionSettingsViewModel, type SettingsStorageIntegrity, type StorageRepairKind, type CanonicalDomainName, type ConflictResolutionChoice, type DomainDetailViewModel, type SettingsConnection, type SettingsConnectionRole } from "@gooddealer/client-core";
 import { getCapabilityCopy, getPresentationCopy, type Locale } from "@gooddealer/i18n";
 import { AlertTriangleIcon, Banner, Button, CoinsIcon, GlobeIcon, HistoryIcon, InboxIcon, ListChecksIcon, SettingsIcon, ShieldIcon } from "@gooddealer/ui";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -11,7 +11,7 @@ import { AfternicDelistPanel, AfternicListingWritePanel, AtomStandardDelistPanel
 import { ManualTaskInbox } from "../features/operations/manual-tasks";
 import { OperationHistory } from "../features/operations/operation-history";
 import { RenewalDesk, type RenewalListView } from "../features/registration";
-import { AfternicPanel, CloudflareRegistrarAccountPanel, CloudflareRegistrarPanel, CloudflareRetirementPanel, SpaceshipRegistrarPanel, SellerHubPanel, AliyunRegistrarPanel, GoDaddyRegistrarPanel, AtomMarketplacePanel, SedoMarketplacePanel, cloudflareNoticeCopyKey, readCloudflareNotice } from "../features/connections";
+import { AfternicPanel, CloudflareRegistrarAccountPanel, CloudflareRegistrarPanel, CloudflareRetirementPanel, SpaceshipRegistrarPanel, SellerHubPanel, AliyunRegistrarPanel, GoDaddyRegistrarPanel, PorkbunRegistrarPanel, AtomMarketplacePanel, SedoMarketplacePanel, cloudflareNoticeCopyKey, readCloudflareNotice } from "../features/connections";
 import { DeviceDirectoryPanel, SettingsPanel } from "../features/settings";
 import { ConflictCenter } from "../features/sync/conflict-center";
 import { createAppRoute, type AppRoute, type AppRouteId } from "./app-route";
@@ -275,14 +275,21 @@ function SettingsRoute({ locale, ports, revisionBase, writable, standby, onRepai
     // The Cloudflare reason comes from its own Host status; an unreadable status says only that.
     Promise.all([ports.settings.loadSettings(), readCloudflareNotice(ports.cloudflare)])
       .then(([read, cloudflare]) => {
-        const summary = (connection: SettingsConnection) => {
+        // Each row is chosen by the role it is listed under; a connection with no role has no capability.
+        const summary = (connection: SettingsConnection, role: SettingsConnectionRole | null) => {
+          if (role === null) return copy.undeclaredRoleSummary;
+          // The registrar account line says the connection needs no Zone, so it is shown only for a
+          // registrar-only connection; a Zone connection that also reads its registrar keeps the Zone notice.
           if (connection.providerKind === "cloudflare" && connection.roles.length === 1 && connection.roles[0]?.role === "registrar") return copy.cloudflareRegistrarAccountHelp;
           if (connection.providerKind === "cloudflare") return copy[cloudflareNoticeCopyKey[cloudflare.notice]];
           if (connection.providerKind === "spaceship") {
-            return connection.roles.some(({ role }) => role === "marketplace") ? copy.sellerHubHelp : copy.spaceshipRegistrarHelp;
+            if (role === "marketplace") return copy.sellerHubHelp;
+            if (role === "registrar") return copy.spaceshipRegistrarHelp;
+            return copy.capabilityPendingSummary;
           }
           if (connection.providerKind === "aliyun") return copy.aliyunRegistrarHelp;
           if (connection.providerKind === "godaddy") return copy.godaddyRegistrarHelp;
+          if (connection.providerKind === "porkbun") return copy.porkbunRegistrarHelp;
           if (connection.providerKind === "atom") return copy.atomMarketplaceHelp;
           if (connection.providerKind === "sedo") return copy.sedoMarketplaceHelp;
           return copy.capabilityPendingSummary;
@@ -311,13 +318,14 @@ function SettingsRoute({ locale, ports, revisionBase, writable, standby, onRepai
         {onOpenBackup === undefined ? null : <Button variant="secondary" onClick={onOpenBackup}>{getCapabilityCopy(locale, "recovery").portableTitle}</Button>}
         <AfternicPanel locale={locale} port={ports.afternic} readOnly={!writable} onChanged={() => setAttempt((current) => current + 1)} />
         <CloudflareRegistrarPanel locale={locale} port={ports.cloudflare} writable={writable} onChanged={() => setAttempt((current) => current + 1)} />
-        {ports.cloudflareRegistrarAccount === undefined ? null : <CloudflareRegistrarAccountPanel locale={locale} port={ports.cloudflareRegistrarAccount} writable={writable} onChanged={() => setAttempt((current) => current + 1)} />}
-        {ports.spaceship === undefined ? null : <SpaceshipRegistrarPanel locale={locale} port={ports.spaceship} writable={writable} onChanged={() => setAttempt((current) => current + 1)} />}
-        {ports.sellerhub === undefined ? null : <SellerHubPanel locale={locale} port={ports.sellerhub} writable={writable} onChanged={() => setAttempt((current) => current + 1)} />}
-        {ports.aliyun === undefined ? null : <AliyunRegistrarPanel locale={locale} port={ports.aliyun} writable={writable} onChanged={() => setAttempt((current) => current + 1)} />}
-        {ports.godaddy === undefined ? null : <GoDaddyRegistrarPanel locale={locale} port={ports.godaddy} writable={writable} onChanged={() => setAttempt((current) => current + 1)} />}
-        {ports.atom === undefined ? null : <AtomMarketplacePanel locale={locale} port={ports.atom} writable={writable} onChanged={() => setAttempt((current) => current + 1)} />}
-        {ports.sedo === undefined ? null : <SedoMarketplacePanel locale={locale} port={ports.sedo} writable={writable} onChanged={() => setAttempt((current) => current + 1)} />}
+        {ports.cloudflareRegistrarAccount === undefined ? null : <CloudflareRegistrarAccountPanel locale={locale} revision={attempt} port={ports.cloudflareRegistrarAccount} writable={writable} onChanged={() => setAttempt((current) => current + 1)} />}
+        {ports.spaceship === undefined ? null : <SpaceshipRegistrarPanel locale={locale} revision={attempt} port={ports.spaceship} writable={writable} onChanged={() => setAttempt((current) => current + 1)} />}
+        {ports.sellerhub === undefined ? null : <SellerHubPanel locale={locale} revision={attempt} port={ports.sellerhub} writable={writable} onChanged={() => setAttempt((current) => current + 1)} />}
+        {ports.aliyun === undefined ? null : <AliyunRegistrarPanel locale={locale} revision={attempt} port={ports.aliyun} writable={writable} onChanged={() => setAttempt((current) => current + 1)} />}
+        {ports.godaddy === undefined ? null : <GoDaddyRegistrarPanel locale={locale} revision={attempt} port={ports.godaddy} writable={writable} onChanged={() => setAttempt((current) => current + 1)} />}
+        {ports.porkbun === undefined ? null : <PorkbunRegistrarPanel locale={locale} revision={attempt} port={ports.porkbun} writable={writable} onChanged={() => setAttempt((current) => current + 1)} />}
+        {ports.atom === undefined ? null : <AtomMarketplacePanel locale={locale} revision={attempt} port={ports.atom} writable={writable} onChanged={() => setAttempt((current) => current + 1)} />}
+        {ports.sedo === undefined ? null : <SedoMarketplacePanel locale={locale} revision={attempt} port={ports.sedo} writable={writable} onChanged={() => setAttempt((current) => current + 1)} />}
         {writable ? <CloudflareRetirementPanel locale={locale} port={ports.cloudflare} onChanged={() => setAttempt((current) => current + 1)} /> : null}
       </>}
       devices={null}

@@ -120,7 +120,7 @@ Desktop 正常 Query 仍读取本地 SQLCipher。
 - [x] DNS 页引导文案与真实能力对齐（移除未接入的 TXT 所有权与修复流程描述） https://github.com/newcodebook/GoodDealer/pull/53
 - [x] DNS 健康路由补 generation 过期与重试路径测试 https://github.com/newcodebook/GoodDealer/pull/53
 - [x] DNS 页区分 Zone 分配的 nameserver 与注册商委派，并展示 DNSSEC 状态 https://github.com/newcodebook/GoodDealer/pull/53
-- [ ] 设置页逐角色展示能力可用性与原因；未声明角色的连接不得被隐藏（随阶段 5 角色模型）（待实现；复用现有角色目录，随平台客户切片补齐）
+- [x] 设置页逐角色展示能力可用性与原因；未声明角色的连接不得被隐藏（随阶段 5 角色模型）（Host 逐角色报告 `unavailable`/`qualification_pending`；连接在其声明的每个角色组各列一行，说明按该行角色选择；未声明角色的连接列在末尾“未声明角色”组，不提供任何操作，view-model 拒绝该组的可用操作与错放的类别；该组沿用 `brand/ui_kits/desktop` 设置页角色分组的同一面板形式，设计稿本身没有此组；当前没有已认证角色，可执行状态随首个能力资格扩展设置合同） https://github.com/newcodebook/GoodDealer/pull/53
 - [x] 连接标签长度限制在写入与各读取之间对齐：统一为 1–120 个 UTF-16 单元、拒绝 Cc/Cf 字符，写入与设置、DNS 健康、人工任务读取共用同一规则（此前写入 512 字节、设置读取 120 字节；开发库中超出新规则的已存标签会使这些读取失败关闭） https://github.com/newcodebook/GoodDealer/pull/53
 - [x] 设置读取补 65 条上限、未知 Provider 与已删除连接排除的 Rust 负向测试 https://github.com/newcodebook/GoodDealer/pull/53
 - [x] 设置读取（Rust 与 Zod）接受 ADR-0027 的 8 个平台，须在首个非 Cloudflare 连接写入之前完成（当前非 Cloudflare 连接会使整个设置读取失败关闭）（8 个平台均列出、每个角色仍不可用；清单外平台使读取失败关闭；非 Cloudflare 的接入方式为未知，不臆测） https://github.com/newcodebook/GoodDealer/pull/53
@@ -184,10 +184,10 @@ Desktop 正常 Query 仍读取本地 SQLCipher。
 - [ ] 人工任务对账：打开平台、标记完成与重新检查后由 Host 重新观察平台状态完成对账（随对应能力资格认证；认证前保持不可用）（随首个平台客户旅程实施）
 - [x] 人工任务等待时间改用 `manual_action_required` 结果的观察时间，而非尝试开始时间（每项取最新尝试最早的 `manual_action_required` 结果观察时间，结果尚未记录时退回尝试开始时间；任务按其中最早者排序） https://github.com/newcodebook/GoodDealer/pull/53
 - [x] 人工任务读取每任务域名样本收窄（当前每任务最多 10,000 个，单窗口载荷过大）（Host 只发送收件箱显示的前 3 个域名（字节序），`domainCount` 仍精确；读取与视图合同共用 `manualTaskDomainSampleLimit` 并拒绝其他样本大小，Desktop 测试固定它与 Host 的 `DOMAIN_LIMIT` 相等；等待起点不早于尝试开始） https://github.com/newcodebook/GoodDealer/pull/53
-- [ ] 打包的 Tauri 构件在真实 Host 与种子数据上逐页可达，并与 `brand/ui_kits/desktop` 逐屏对照，并记录各 WebView 的 NumberFormat v3 探测结果与超大金额的显示（当前只有源码与打包依赖图层面的证据）（暂停：待决事项——工作区页面只有在真实账号经浏览器 PKCE 登录、取得商业授权与 Active Lease 后才可达，登录须由用户本人输入凭据；三种 WebView 分别只在 macOS（WKWebView）、Windows（WebView2）与 Linux（WebKitGTK）上存在，当前执行环境只有 Linux 且不能操作原生窗口。影响：阶段 2 验收“每个设计页面在真实构件中可达”与阶段 4 的真实构件证据都依赖此项。可选方案：①用户在三种系统的打包构件上登录，按页面清单逐屏截图并运行内置 NumberFormat 探测，由执行方对照 kit 记录偏差并修复；②在 Linux 上经用户批准安装 `tauri-driver` 与 WebKitWebDriver 做 WebKitGTK 的自动逐屏对照（登录仍由用户完成），macOS 与 Windows 仍按①；③先只取 Linux 证据，macOS/Windows 推迟到阶段 11 的最终候选。推荐②+①：Linux 部分可重复，其余两种系统一次人工对照）
+- [ ] 打包的 Tauri 构件在真实 Host 与种子数据上逐页可达，并与 `brand/ui_kits/desktop` 逐屏对照，并记录各 WebView 的 NumberFormat v3 探测结果与超大金额的显示（当前只有源码与打包依赖图层面的证据）（暂停：待决事项——工作区页面只有在真实账号经浏览器 PKCE 登录、取得商业授权与 Active Lease 后才可达，登录须由用户本人输入凭据；三种 WebView 分别只在 macOS（WKWebView）、Windows（WebView2）与 Linux（WebKitGTK）上存在，当前执行环境只有 Linux 且不能操作原生窗口。影响：阶段 2 验收“每个设计页面在真实构件中可达”与阶段 4 的真实构件证据都依赖此项。可选方案：①用户在三种系统的打包构件上登录，按页面清单逐屏截图并运行内置 NumberFormat 探测，由执行方对照 kit 记录偏差并修复；②在 Linux 上经用户批准安装 `tauri-driver` 与 WebKitWebDriver 做 WebKitGTK 的自动逐屏对照（登录仍由用户完成），macOS 与 Windows 仍按①；③先只取 Linux 证据，macOS/Windows 推迟到阶段 11 的最终候选。推荐②+①：Linux 部分可重复，其余两种系统一次人工对照。2026-11-24 用户决定：功能验证阶段不做实机验收，基础功能完成后统一做 Windows/macOS 与第二台设备的跨平台验收，本项随之推迟到该统一验收）
 - [x] 历史与人工任务等显示文本的长度口径在 Rust 与 Zod 之间对齐（核实：Zod 4 的 `max` 按码点计数，与 Rust 字符数一致，无需改动；需要 UTF-16 上限的 Zod 校验须显式比较 `length`） https://github.com/newcodebook/GoodDealer/pull/53
 - [x] `client-core` 的 `dnsProviderSummarySchema` 平台集合与 ADR-0027 的 8 个平台对齐或退役（已对齐：`providerKind` 改用唯一的 `launchPlatformKindSchema`，移除 `registrar_dns`/`custom`；注册商自带 DNS 即该注册商平台；补每个首发平台接受与旧值拒绝测试） https://github.com/newcodebook/GoodDealer/pull/53
-- [ ] Host 按平台报告支持的角色后，把 DNS 读取契约（`dnsProviderSummarySchema` 与 `dns-health.ts` 的 Zone 绑定）的 `providerKind` 收窄为支持 DNS 的平台（当前 Afternic、Atom 等纯市场平台也被接受为 Zone 托管方）（待核对当前角色目录并收窄具名合同）
+- [ ] Host 按平台报告支持的角色后，把 DNS 读取契约（`dnsProviderSummarySchema` 与 `dns-health.ts` 的 Zone 绑定）的 `providerKind` 收窄为支持 DNS 的平台（当前 Afternic、Atom 等纯市场平台也被接受为 Zone 托管方）（依赖平台事实：2026-11-24 核对，能力 manifest 中除 Cloudflare 与 Porkbun 外所有平台的 `zone.observe`/`dns.*` 均为 `platform_facts_pending`，即尚未核实平台是否提供 DNS，不能据此排除任何平台；2026-11-24 起 Porkbun 的 `zone.observe`/`dns.*` 已核实为 `implementation_pending`（官方提供 DNS），其中 `dns.records.observe` 已在源码组合、为 `qualification_pending`，GoDaddy 的 DNS 记录端点已记入 API 核查，但 manifest 中仍为 `platform_facts_pending`，待 GoDaddy 全部能力核对后一并更新；随各平台阶段写入“平台不提供”的 manifest 原因后收窄，在此之前 Host 写入路径只建立 Cloudflare Zone 绑定与 Porkbun 的 `unverified` Zone 绑定；DNS 健康的观察来源已收窄为 Cloudflare 与 Porkbun）
 - [x] Provider 绑定写入时强制绑定平台与连接平台一致（当前只在 DNS 健康读取时拒绝，单行坏数据会让整页不可读）（已完成：存储完整性迁移在写入时拒绝平台不一致的绑定，并禁止已绑定连接改变平台；业务写入路径本就只接受 Cloudflare 连接） https://github.com/newcodebook/GoodDealer/pull/53
 - [x] DNS 健康 Rust 测试覆盖“非 Cloudflare 绑定 + 既有 Cloudflare 观察”同时存在的情况 https://github.com/newcodebook/GoodDealer/pull/53
 - [x] Standby DNS 读取组合前改写 `readOnlyNotice`（当前暗示修复与重新验证在 Active 中可用）（改为说明 Standby 不做修改，且 DNS 修复与所有权重新验证尚未在任何设备上取得资格；en-US/zh-CN 与测试同步） https://github.com/newcodebook/GoodDealer/pull/53
@@ -195,9 +195,10 @@ Desktop 正常 Query 仍读取本地 SQLCipher。
 - [x] Host 路由读取的重试接线测试：重试按钮已测试会调用 `retry`；`useHostRouteRead` 由 `attempt` 驱动重新读取仍缺 hook 级测试（需要渲染环境）（同一测试：首读失败后点击“重新读取”，从同一页起点重新读取） https://github.com/newcodebook/GoodDealer/pull/53
 - [x] DNS 页 DNSSEC 各状态与 en-US 渲染测试（当前只覆盖 zh-CN 的“未知”）（四种状态 en-US 与 zh-CN 均有渲染测试；已观察的 Zone 读取契约必带状态，未观察的行不显示 DNSSEC 标签并有测试） https://github.com/newcodebook/GoodDealer/pull/53
 - [x] `read_cloudflare_connection` 返回的连接标签改用统一标签规则（当前 Host 不校验，适配器允许 256 个单元且只拒绝 C0/DEL；随 `features/connections` 进入生产导航）（Host 读取对标签应用与其他读取相同的 `valid_connection_label`，不经创建路径写入的违规标签让读取失败关闭；适配器的状态、创建回执与创建输入都改用 client-core 的 `connectionLabelSchema`（至多 120 个 UTF-16 单元，拒绝控制与格式字符），违规输入在 IPC 之前拒绝；Host 与适配器测试覆盖零宽字符、控制字符与超长标签） — https://github.com/newcodebook/GoodDealer/pull/53
-- [ ] 注册商委派观察接入后，与 Zone 分配的 nameserver 比对得出委派状态与 NS 异常计数（随注册商能力）（随资产来源平台的注册商观察接入；不限定 Cloudflare）
+- [ ] 注册商委派观察接入后，与 Zone 分配的 nameserver 比对得出委派状态与 NS 异常计数（随注册商能力）（随资产来源平台的注册商观察接入；不限定 Cloudflare）（Porkbun 已在源码组合：[Task Frame](PORKBUN_REGISTRAR_DELEGATION_OBSERVE_TASK_FRAME.md)，Native 只读 `getNs`、迁移 `202611240003` 的只追加委派观察、DNS 健康的委派状态与全工作区 NS 异常计数、设置页“读取委派”入口（1987403，https://github.com/newcodebook/GoodDealer/pull/53）。余项：`registrar.domain.observe` 资格与真实账户验收；其他注册商的委派读取随各自平台阶段）
 - [x] 设置“关于”报告让其他读取失败关闭或变慢的存储坏行计数：非法到期日期（资产库与续费）、非法注册商名称的可用观察（续费变慢，显示时失败）、DNS 绑定或观察无效的资产、无效挂牌观察（销售）、时间非规范的 Outbox 行（历史）；每项计数复用对应读取的校验谓词，设置读取本身不因坏行失败；修复尚不可用并如实说明 https://github.com/newcodebook/GoodDealer/pull/53
 - [x] 设置读取每次全量运行完整性计数（含销售挂牌合并查询，10 万资产约 0.5–2 s）：改为复用销售按数据代缓存或仅在打开“关于”时计数，并纳入 10 万基准计时（同一数据代已有合并成功的销售台面时不再扫描挂牌，提交落在读取期间则不用缓存重读；10 万基准：2 市场冷读 0.72 s、缓存后 0.22 s，8 市场冷读 2.1 s、缓存后 0.23 s；8 市场写入后首次读取与销售首次合并同属下一项的预算问题） https://github.com/newcodebook/GoodDealer/pull/53
+- [ ] DNS Zone 绑定接替与按委派归属（[ADR-0033](../adr/0033-multi-provider-dns-evidence.md)）（暂停：待用户决定是否接受 ADR-0033，它修订 ADR-0027 的 DNS 单资源唯一性。影响：资产已有某平台 Zone 绑定后，DNS 迁到另一平台时只能显示冲突、无法改绑；其余 DNS 组合按现行规则推进，不受影响。可选方案：（A）接受决策 1 与 2，按委派观察、绑定接替、界面确认的顺序实施（推荐）；（B）不支持接替；（C）只按委派判定归属、不支持接替。）
 
 ### 3. Cloudflare 路径稳定
 
@@ -249,48 +250,61 @@ Desktop 正常 Query 仍读取本地 SQLCipher。
 按 [落地策略](../IMPLEMENTATION_STRATEGY.md) 的实际依赖推进具体能力；旧框架工作证据见 [阶段 5 框架 Task Frame](PHASE5_FRAMEWORK_PLAN.md)。资产归集与 Afternic 不等待完整 Cloudflare 写能力或阶段 4 汇合验收；资格限制真实执行声明，不替代本地实现。
 
 - [x] 平台连接与角色模型（registrar、dns、marketplace、acquisition）（框架项，2026-11-16 起先行，见 [Task Frame](PHASE5_FRAMEWORK_PLAN.md)。F1：平台连接 = 平台 + 角色集合（`local_provider_connections.provider_kind` 与 `capabilities_json`），Host 设置读取接受四种角色、对其他角色或重复角色失败关闭、每个角色在资格认证前不可用；client-core 角色取自协议 `domainProviderRoleSchema`，设置界面始终列出四种角色。按 manifest 与凭据实际权限派生角色须平台事实，随第 6–10 阶段各平台交付） https://github.com/newcodebook/GoodDealer/pull/53
-- [ ] binding 增加 `listing` 资源类型（框架项，2026-11-16 起先行，见 [Task Frame](PHASE5_FRAMEWORK_PLAN.md)）
-- [ ] 每平台私有 Service 骨架和能力 manifest，以及资格登记（框架项，2026-11-16 起先行，见 [Task Frame](PHASE5_FRAMEWORK_PLAN.md)。F1 已交付能力目录版本 2 与 manifest 骨架：8 个平台 × 全部目录能力逐项不可执行并写明原因，无可执行状态；资格登记 `capability_qualification.rs` 已存在且为空。F3 待完成：`secure-host-core` 平台 Service 准入骨架，资格登记按 manifest 能力标识校验）
-- [ ] 跨平台所有权验证的本地操作计划（框架项，2026-11-16 起先行，见 [Task Frame](PHASE5_FRAMEWORK_PLAN.md)）
-- [ ] 对账任务模型（框架项，2026-11-16 起先行，见 [Task Frame](PHASE5_FRAMEWORK_PLAN.md)）
-- [ ] 逐笔资金确认组件（含出价）（框架项，2026-11-16 起先行，见 [Task Frame](PHASE5_FRAMEWORK_PLAN.md)）
-- [ ] 负向测试：越权、跨租户、伪造 grant/bid、角色串用凭据、批量部分失败（框架项，2026-11-16 起先行，见 [Task Frame](PHASE5_FRAMEWORK_PLAN.md)）
+- [x] binding 增加 `listing` 资源类型（框架项，2026-11-16 起先行，见 [Task Frame](PHASE5_FRAMEWORK_PLAN.md)。本分支已由 b5bcee2 交付（PR #53）：迁移 `listing_provider_binding.sql` 把 `resource_kind` 扩为 `zone`/`registration`/`listing`，Listing 以市场连接身份进入唯一键、在用行唯一且历史解除行保留，Zone 与注册绑定保持单例；`migrations/listing_binding_tests.rs` 覆盖前向迁移、连接身份隔离与重建失败回滚；Afternic 下架与 Atom 库存已使用。2026-11-24 核对后补勾） https://github.com/newcodebook/GoodDealer/pull/53
+- [x] 每平台私有 Service 骨架和能力 manifest（2026-11-24 用户决定预建骨架，ADR-0027“平台 Service 骨架”。`secure-host-core` 的 `provider_services` 为十二个首发平台各建一个私有 Service 模块，镜像协议能力目录与 manifest，唯一准入入口先按连接声明的角色拒绝、再按 manifest 拒绝，`ProviderAdmission` 无值因而不可能放行；协议测试 `domain-provider-host-mirror.test.ts` 固定目录、平台顺序与每个 Service 的已实现清单。既有平台 transport 仍由各自资格或受控验收开关管控，尚未经此准入；骨架不计为平台交付。未合并旧的 F2–F7 分支，其 8 平台版本已被取代） https://github.com/newcodebook/GoodDealer/pull/53
+- [ ] 资格登记按 manifest 能力标识校验，并让首个取得资格的能力同时经 Service 准入与资格登记放行（F3 余项；随第一个取得资格的能力实施）
+- [ ] 跨平台所有权验证的本地操作计划（框架项，2026-11-16 起先行，见 [Task Frame](PHASE5_FRAMEWORK_PLAN.md)）（暂停：待决事项——同一切片的 8 平台版本已在旁支 `refs/heads/claude/dreamy-ishizaka-049aae`（F4 b90a58d、F5 c8ec982、F6 8984b6c、F7 e8b945f）实现，但按用户指示不合并该分支；本分支尚无对应模型。影响：在首个需要跨平台所有权验证、对账任务或逐笔资金确认的能力（如 Porkbun 续费 `dryRun` 资格、Closeout 购买、Atom 出价）之前不阻塞；之后这些能力无法进入可执行实现。可选方案：（A）由执行方把旁支 F4–F7 按十二平台目录改写后在本分支重新提交，经独立评估（推荐，模型与平台无关的部分可复用，避免重复设计）；（B）在本分支从头重写；（C）推迟到首个需要它的能力时随该能力实现。）
+- [ ] 对账任务模型（框架项，2026-11-16 起先行，见 [Task Frame](PHASE5_FRAMEWORK_PLAN.md)）（暂停：同上一项，旁支 F4–F7 的处理待用户决定）推迟到首个需要它的能力时随该能力实现。）
+- [ ] 逐笔资金确认组件（含出价）（框架项，2026-11-16 起先行，见 [Task Frame](PHASE5_FRAMEWORK_PLAN.md)）（暂停：同上一项，旁支 F4–F7 的处理待用户决定）推迟到首个需要它的能力时随该能力实现。）
+- [ ] 负向测试：越权、跨租户、伪造 grant/bid、角色串用凭据、批量部分失败（框架项，2026-11-16 起先行，见 [Task Frame](PHASE5_FRAMEWORK_PLAN.md)）（暂停：同上一项，旁支 F4–F7 的处理待用户决定）推迟到首个需要它的能力时随该能力实现。）
 - [ ] Cloudflare Registrar 能力（账户级只读归集已接入原生设置和持久资产库；专用账户连接、真实资格、续费与其他写能力继续实施）
-- [ ] 第一个写入 `domain_assets.expires_on` 的注册商观察必须写入注册局到期时刻的 UTC 日期，不能用本地日期或注册商显示日期（到期窗口按 UTC 日计算的前提；当前只有测试种子写入该列），并补写入侧测试（待实现；按当前策略的能力依赖推进）
+- [x] 第一个写入 `domain_assets.expires_on` 的注册商观察必须写入注册局到期时刻的 UTC 日期，不能用本地日期或注册商显示日期（到期窗口按 UTC 日计算的前提；当前只有测试种子写入该列），并补写入侧测试（2026-11-24 核对：到期日现由注册商观察 `registrar_observations.expires_on` 写入并经读取事实投影，`domain_assets.expires_on` 在生产路径中只会被置空（恢复、重置），写入具体日期的只有测试种子与修复。五个已接入的注册商都按 UTC 取日期：Cloudflare 只接受 `Z` 时间戳并取其日期，阿里云按 epoch 毫秒换算 UTC，GoDaddy 与 Spaceship 把带偏移的时间换算到 UTC，Porkbun 官方 `listAll` 说明“日期均为 UTC”并只接受该形态。各 Native 解析器已有跨午夜的写入侧测试，偏移时间不会落到本地日期） https://github.com/newcodebook/GoodDealer/pull/53
 - [ ] Cloudflare DNS 写入与 DNSSEC（待实现；按当前策略的能力依赖推进）
 - [ ] Cloudflare 监控（待实现；按当前策略的能力依赖推进）
-- [ ] 核对 Cloudflare 平台事实并更新快照（待实现；按当前策略的能力依赖推进）
+- [x] 核对 Cloudflare 平台事实并更新快照（2026-11-25 读取官方 OpenAPI 4.0.0 与 Registrar API beta 指南，记入 [API 核查](../PROVIDER_API_REVIEW.md)「Cloudflare 能力映射」行与 ADR-0027 最小权限快照；manifest 逐项写明原因：注册、自动续费、转入、DNS 写入与 DNSSEC、可用性与报价、监控与到账对账为 `implementation_pending`；续费、赎回、转出/授权码、锁、联系人、隐私、nameserver、glue、全部市场能力、竞拍、预订与购买为 `official_api_absent`。指南与 OpenAPI 对转入是否可用说法冲突，实施转入前须重新核对；OpenAPI 列出的 `registrar-sandbox` 用途未由文档说明，不作为免费沙箱依据）（5dee11c）https://github.com/newcodebook/GoodDealer/pull/53
 
 ### 6. Porkbun
 
-- [ ] 核对官方文档并更新平台事实快照（待实现；按当前策略的能力依赖推进）
-- [ ] 能力清单映射到四种角色（待实现；按当前策略的能力依赖推进）
-- [ ] 私有 Service、合同与负向测试（待实现；按当前策略的能力依赖推进）
+- [x] 核对官方文档并更新平台事实快照（2026-11-24 读取官方 OpenAPI v3.112，记入 [API 核查](../PROVIDER_API_REVIEW.md) Porkbun Registrar 行；[Task Frame](PORKBUN_REGISTRAR_INVENTORY_TASK_FRAME.md)） https://github.com/newcodebook/GoodDealer/pull/53
+- [x] 能力清单映射到四种角色（2026-11-24 按官方 v3.112 逐项核对：`registrar.domain.observe` 为 `qualification_pending`；注册、续费、转入、自动续费、联系人、nameserver、glue、DNS 记录与 DNSSEC、可用性查询、Closeout 购买与到账对账等为 `implementation_pending`；赎回、转出/授权码、锁、隐私开关、自有 Listing/销售/所有权验证、竞拍、预订及其监控为 `official_api_absent`，按 ADR-0027 列入私有适配器清单；manifest 新增这两种原因）https://github.com/newcodebook/GoodDealer/pull/53
+- [ ] 私有 Service、合同与负向测试（账户归集已在源码组合：Native 只读 `/domain/listAll`、成对凭据 custody 与三系统掩码输入、Host 库存迁移 `202611240001`、`porkbun:registrar:observe` 授权能力、Tauri 命令与 ProviderLane、设置页面板。余项：资格登记与真实账户验收，以及续费等其他能力；DNS 记录读取见下方单列项；注册局委派读取见阶段 2 委派项）
 - [ ] 逐项能力资格证据（使用沙箱或 `dryRun`）（待实现；按当前策略的能力依赖推进）
 - [ ] 证明框架核心模型未改动（待实现；按当前策略的能力依赖推进）
+- [ ] Porkbun DNS 记录读取（`dns.records.observe`）：[Task Frame](PORKBUN_DNS_RECORDS_OBSERVE_TASK_FRAME.md)；Native 只读 `GET /dns/retrieve/{domain}` 与严格解析已完成（5880f0f）。已按 ADR-0027 现行规则在源码组合：追加迁移 `202611240002` 把 Porkbun 连接角色扩为 dns+registrar 并新增只追加的读取回执；只为该连接最近一次归集中、尚无 Zone 绑定的资产建立 `unverified` 绑定，已有其他平台 Zone 绑定（含已解除）、已有 Cloudflare 观测或首次读取即被告知由其他 nameserver 应答时失败关闭；DNS 健康按绑定连接选取观察并标注来源；证据只留本地；`porkbun:dns:observe` 授权能力与向量；设置页 Porkbun 面板的读取入口在资格认证前显示为不可用（84016b7，https://github.com/newcodebook/GoodDealer/pull/53）。余项：资格登记与真实账户验收（见 Task Frame“真实层”）。改绑另待 [ADR-0033（Proposed）](../adr/0033-multi-provider-dns-evidence.md)
 
 ### 7. Spaceship（含 SellerHub）
 
-- [ ] 核对官方文档并更新平台事实快照（待实现；按当前策略的能力依赖推进）
-- [ ] 能力清单映射到四种角色（待实现；按当前策略的能力依赖推进）
+- [x] 核对官方文档并更新平台事实快照（2026-11-24 读取 [docs.spaceship.dev](https://docs.spaceship.dev/) 内嵌的官方 OpenAPI 1.0.0，各操作 `x-scopes` 记入 ADR-0027 最小权限快照，端点记入 [API 核查](../PROVIDER_API_REVIEW.md)「Spaceship 能力映射」行）（e93b92a）https://github.com/newcodebook/GoodDealer/pull/53
+- [x] 能力清单映射到四种角色（2026-11-24 逐项核对：注册商全部能力（含赎回、转出/授权码、锁、隐私、glue）、DNS 记录与 Zone 观察、SellerHub 上架/验证/已售报表/监控、可用性与价格、SafePay 托管购买与到账对账为 `implementation_pending`；DNSSEC、销售授权码交付、竞拍、预订及其监控为 `official_api_absent`。核对时发现 SellerHub 挂牌读取与一口价变更已在源码实现但 manifest 未计入，现补为 `qualification_pending` 并同步 Host Service 镜像；固定价上架已实现而下架未实现，`marketplace.listing.manage` 保持 `implementation_pending`）（e93b92a）https://github.com/newcodebook/GoodDealer/pull/53
 - [ ] 私有 Service、合同与负向测试（凭据 scope 和资格按角色隔离）（待实现；按当前策略的能力依赖推进）
 - [ ] 逐项能力资格证据（待实现；按当前策略的能力依赖推进）
 
 ### 8. Dynadot、Namecheap
 
-- [ ] Dynadot：核对事实、列出能力清单、实现 Service 与测试（HMAC 密钥只在 Host custody）、取得资格证据（待实现；按当前策略的能力依赖推进）
-- [ ] Namecheap：核对事实、列出能力清单、实现 Service 与测试（IP 白名单不满足时失败关闭并说明如何修复）、取得资格证据（待实现；按当前策略的能力依赖推进）
+- [ ] Dynadot：核对事实、列出能力清单、实现 Service 与测试（HMAC 密钥只在 Host custody）、取得资格证据（2026-11-24 已读取官方 V1 文档并记入 [API 核查](../PROVIDER_API_REVIEW.md)。暂停：`DOMAIN_LIST` 的 schema 与官方示例在字段命名、`locked` 类型上互相矛盾，时间单位与分页终止条件未写明，无法写出失败关闭的严格解析。影响：Dynadot 资产归集无法实现。可选方案：（a）用户在 Dynadot API 设置页生成沙箱密钥并填入 `local.env`，以沙箱真实响应确定 wire 形态（推荐，免费、不动真实资金）；（b）改用 V2 Beta，但官方声明其可能无通知变更；（c）按示例猜测字段，违反只依官方事实的约束，不采用。）
+- [ ] Namecheap：核对事实、列出能力清单、实现 Service 与测试（IP 白名单不满足时失败关闭并说明如何修复）、取得资格证据（暂停：2026-11-24 官方 API 文档 `namecheap.com/support/api/` 对自动化读取返回 403 与 Cloudflare 人机验证页，平台事实无法核实；不绕过人机验证。影响：Namecheap 资产归集无法开始。可选方案：（a）用户在应用内浏览器窗格打开该文档页并完成验证，之后由同一窗格读取（推荐）；（b）用户提供官方文档的离线副本及其来源；（c）凭记忆或社区代码实现，违反约束，不采用。）
 
-### 9. GoDaddy、Afternic
+### 9. GoDaddy、Afternic、Sedo
 
 - [ ] GoDaddy：官方 v3 账户归集已实现，真实生产账户与双系统实机待验收，其他能力按当前策略实施
-- [ ] Afternic：核对事实、列出能力清单，实现 Portfolio API 的 Listing 与改价，取得资格证据（待实现；按当前策略的能力依赖推进）
+- [ ] Afternic：核对事实、列出能力清单，实现 Portfolio API 的 Listing 与改价，取得资格证据（2026-11-25 已核对官方 Portfolio API 参考与指南并写入 manifest：挂牌读取/管理/改价、销售记录、销售授权码交付与监控为 `implementation_pending`；注册商、DNS、购买侧能力与所有权验证（验证记录获取与触发只在网站）为 `official_api_absent`；官方 key 无 scope，已记入 ADR-0027 快照，见 [API 核查](../PROVIDER_API_REVIEW.md)「Afternic 能力映射」行（1eefae3，https://github.com/newcodebook/GoodDealer/pull/53）。余项：Listing 与改价作为 Service 实现、资格证据）
+- [ ] GoDaddy DNS 记录读取（`dns.records.observe`）：[Task Frame](GODADDY_DNS_RECORDS_OBSERVE_TASK_FRAME.md)；Native 只读客户端与严格分页解析已完成（9f9e124）。暂停：GoDaddy PAT 按 scope 授权，官方只列出 `domains.domain:read` 与写 scope `domains.dns:update`，未写明 `GET /zones/{zone}/dns-records` 需要哪个 scope，也没有只读 DNS scope（2026-11-24 [官方认证说明](https://developer.godaddy.com/docs/api-users/auth#pat-scopes)）。影响：无法判断只读 DNS 能否在最小权限下实现，组合需要把现有 GoDaddy 连接的角色从 registrar 扩为 dns+registrar，依据不足。可选方案：（a）用户用只勾选 `domains.domain:read` 的 PAT 先做一次账户归集（同时核实该 scope 覆盖 `GET /domain-names`），再对一个受控域名调用一次 DNS 读取（Linux 受控验收，`local.env` 的 `GODADDY_*`），成功即按同一连接扩展 DNS 角色并组合（推荐）；（b）若只有 `domains.dns:update` 可读，按“平台不提供最小权限授权”把 GoDaddy `dns.records.observe` 降级；（c）不验证直接要求用户授予写 scope，违反最小权限，不采用。
+- [x] Sedo：（2026-11-25 核对台账发现：ADR-0027 首发平台中 Sedo、易名、阿里云、22.cn 在台账中没有任务，按 ROADMAP 阶段 9–10 追加到本阶段）核对官方文档、更新平台事实快照并把能力清单映射到四种角色（2026-11-25 读取官方 Basic API v1，记入 [API 核查](../PROVIDER_API_REVIEW.md)「Sedo 能力映射」行与 ADR-0027 快照；Listing 管理、改价、监控、在售检索与标价观察为 `implementation_pending`；注册商、DNS、销售记录、销售授权码交付、所有权验证、出价、购买、预订与到账对账为 `official_api_absent`）（8f4edf1）https://github.com/newcodebook/GoodDealer/pull/53
+- [ ] Sedo：私有 Service、合同与负向测试（四项凭据只在 Host custody）、逐项能力资格证据（账户归集已在源码组合；余项按能力依赖推进）
+- [ ] Sedo：核实 `DomainInsert` 同时把域名放入 parking 的副作用，并在上架确认中说明（ROADMAP 阶段 9）
 
-### 10. Atom（含 AtomRegistrar）
+### 10. Atom（含 AtomRegistrar）、易名、阿里云、22.cn
 
-- [ ] 核对官方文档和准入门槛，更新平台事实快照（待实现；按当前策略的能力依赖推进）
+- [x] 核对官方文档和准入门槛，更新平台事实快照（2026-11-25 读取 Seller/Partnership 与 AtomRegistrar 两份官方 OpenAPI 1.0.0 及准入说明，记入 ADR-0027 快照与 [API 核查](../PROVIDER_API_REVIEW.md)「Atom 能力映射」行；manifest 逐项写明原因：注册商、DNS、Listing 管理/改价/销售/验证/监控、Partnership 检索与购买、到账对账为 `implementation_pending`；赎回、转出/授权码、glue、卖家交付销售授权码、竞拍、预订及其监控为 `official_api_absent`。准入为 Limited Beta 逐项审批，未获批前保持不可执行）（288c439）https://github.com/newcodebook/GoodDealer/pull/53
 - [ ] Listing、逐笔确认的出价、AtomRegistrar 的 Service 与负向测试（query-string token 不进入日志、错误或 URL 记录）（待实现；按当前策略的能力依赖推进）
 - [ ] 逐项能力资格证据，或者带原因标记为不可执行（待实现；按当前策略的能力依赖推进）
+- [ ] Atom Standard 整批上架（[Task Frame](ATOM_LISTING_CREATE_TASK_FRAME.md)；2026-11-24 已核对 `add-domain`/`domain-details`/`verify-dns` 官方合同。已完成第一部分：协议执行证据 `add_standard`、测试向量与 Cloud 审计/执行台账迁移 `202611240001`/`202611240002` 的准入。Host 设备签名已接入同一用途。Native `add-domain` 发送（固定 Standard、整数美元价格、仅文档回执）与写后整数售价读取已完成。剩余：本地计划/认领/结果（与 Codex 的 SellerHub DNS 分支 `202611200015` 重建同一本地批准表和四个共享触发器，待其合入后在其之上实施，避免两份整体重建互相覆盖）、Tauri 命令与批量页、文档与审查；补一条直接调用 Cloud 准入函数的 Postgres 负向测试，证明 `add_standard` 拒绝借用的 `matched`/`published` 结果（当前只由协议解析拦截）。协调：Codex 的 SellerHub DNS 验证分支 `202611200007`/`0008` 与本迁移整体替换同一 Cloud 准入函数，后合并的一方须把对方的用途并入自己的函数体）
+- [ ] Atom Standard 所有权验证（`verify-dns` 触发与 TXT 发布；依赖上架切片与 Cloudflare DNS 写入资格）
+- [x] 能力 manifest 计入已实现的 Atom 写能力（2026-11-24 核对 Spaceship 时发现：Host 已有 `atom:marketplace:write` 资格项与 Atom Standard 下架路径，但 manifest 的 Atom 只计入 `marketplace.listing.observe`；随 Atom 阶段核对官方事实时按实际覆盖范围更新 manifest 与 Host Service 镜像，部分实现的能力不计为已实现；2026-11-25 核对后无需改动：已实现的写只有 Standard 下架与尚未组合的 Standard 上架发送，Listing 管理仍不完整、改价未实现，因此 Atom 只计入 `marketplace.listing.observe`，理由写入 manifest 注释）（288c439）https://github.com/newcodebook/GoodDealer/pull/53
+- [ ] 易名：（2026-11-25 核对台账发现：ADR-0027 首发平台中 Sedo、易名、阿里云、22.cn 在台账中没有任务，按 ROADMAP 阶段 9–10 追加到本阶段）核对官方文档、更新平台事实快照并把能力清单映射到四种角色
+- [x] 阿里云：核对官方文档、更新平台事实快照并把能力清单映射到四种角色（域名与交易两组 API）（2026-11-25 读取 OpenAPI 门户的 Domain 2018-01-29/2018-02-08 与 Alidns 2015-01-09 官方元数据，记入 [API 核查](../PROVIDER_API_REVIEW.md)「阿里云能力映射」行与 ADR-0027 快照；注册商全部能力、DNS、检索与报价、一口价购买、预定删除域名、到账对账与监控为 `implementation_pending`，卖家市场全部能力与出价为 `official_api_absent`；严选在售清单与下单共用 RAM 动作 `domain:FixPrice`，不用于只读检索）（9809d89）https://github.com/newcodebook/GoodDealer/pull/53
+- [ ] 22.cn：核对官方文档、更新平台事实快照并把能力清单映射到四种角色
+- [ ] 易名、阿里云、22.cn：私有 Service、合同与负向测试、逐项能力资格证据（按能力依赖推进）
 
 ### 11. 1.0 资格与发行
 
@@ -305,7 +319,7 @@ Desktop 正常 Query 仍读取本地 SQLCipher。
 
 - [x] live PostgreSQL 并发/RLS、容量、崩溃恢复、长时间运行（CI 运行 https://github.com/newcodebook/GoodDealer/actions/runs/43413659224 ，PostgreSQL 18.6，提交 caba50a，范围仅 workspace mutation ingest 路径：16 个租户共用同一工作区 id 并发写入 760 条、8 个连接，约 262 条/s，p50/p95/p99 约 57/73/111 ms；8 个租户 600 s 混合负载 47,134 次写入、11,782 次与新写入并发的已提交项重试、每 2 s 一次共 176 次不变量检查，无违例；同一项并发重复提交只应用一次；`fsync`、`synchronous_commit`、`full_page_writes` 均为 on 时 3 次写入中 SIGKILL 容器，已确认的写入无一丢失，每租户至多 1 项已提交未确认，已提交前缀一致，重提交恰为每个已提交项 1 次重复，12 个租户都续写到 1,000 项；六张负载表强制 RLS、应用角色非属主且无 BYPASSRLS，应用角色看不到其他租户的行。不构成：完整 RLS 资格（逐策略审计、全部写路径 WITH CHECK、其他表）、操作系统崩溃或断电下的持久性、超过 10 分钟的稳定性（vacuum/膨胀、XID 年龄、内存上限）、容量 SLO 或生产规格、Gate 关闭；本机 18.4 结果只是诊断） https://github.com/newcodebook/GoodDealer/pull/53
 - [x] 把 `desktop_local_host/source.rs` 的快照临时目录改为仅属主可访问（启用生产备份的前提）（`private_snapshot_directory` 在 Unix 上以 `0700` 创建，创建后对目录本身（不跟随 symlink）校验属主为当前有效用户且组与其他用户无任何权限，不符即 `StorageRejected`；macOS 与 Linux 都走 Unix 分支；Windows 沿用系统临时目录（位于用户配置目录下，默认仅该用户可访问，未另加 ACL 校验）；生产代码中唯一的临时目录创建点；负向测试覆盖 0750/0705/0770/0777 与 symlink） https://github.com/newcodebook/GoodDealer/pull/53
-
+- [ ] 定位并修复间歇失败的 `desktop_local_host::standby_tests::normal_handoff_inbox_final_fence_rolls_back_and_later_active_epoch_refreezes_old_evidence`（2026-11-25 发现：PR #53 提交 88e82be 的 native `macos-15-arm64` 任务中，该测试第 365 行激活 epoch 3 的 Active 授权时返回 `AuthorityRejected`；测试自 2026-11-19 未变，该提交只改文档与 manifest，同一工作流在上一提交 bacec97 通过，本机 Linux 连续 6 次通过。需查明非确定性来源（时间戳、并发或交接栅栏状态），修复后在 macOS CI 上重复验证）
 ## 2026-11-18 对谈后的实施增量
 
 - [x] 十二平台 Rust/TypeScript 读取合同、展示名称与不可执行 manifest 同步；销售聚合支持全部十二平台。

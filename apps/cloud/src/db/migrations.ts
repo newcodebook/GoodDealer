@@ -2,6 +2,8 @@ import { auditSellerHubDnsVerificationEvidenceMigration } from "../modules/audit
 import { executionSellerHubDnsVerificationEvidenceMigration } from "../modules/execution-ledger/migrations/202611200008-execution-sellerhub-dns-verification-evidence";
 import { auditSellerHubDelistEvidenceMigration } from "../modules/audit/migrations/202611240001-audit-sellerhub-delist-evidence";
 import { executionSellerHubDelistEvidenceMigration } from "../modules/execution-ledger/migrations/202611240002-execution-sellerhub-delist-evidence";
+import { auditAtomStandardListingEvidenceMigration } from "../modules/audit/migrations/202611250001-audit-atom-standard-listing-evidence";
+import { executionAtomStandardListingEvidenceMigration } from "../modules/execution-ledger/migrations/202611250002-execution-atom-standard-listing-evidence";
 import { executionSellerHubCreateListingEvidenceMigration } from "../modules/execution-ledger/migrations/202611200006-execution-sellerhub-create-listing-evidence";
 import { auditSellerHubCreateListingEvidenceMigration } from "../modules/audit/migrations/202611200005-audit-sellerhub-create-listing-evidence";
 import { auditAtomStandardDelistEvidenceMigration } from "../modules/audit/migrations/202611200003-audit-atom-standard-delist-evidence";
@@ -172,6 +174,8 @@ export const cloudMigrations: readonly CloudMigration[] = [
   executionSellerHubDnsVerificationEvidenceMigration,
   auditSellerHubDelistEvidenceMigration,
   executionSellerHubDelistEvidenceMigration,
+  auditAtomStandardListingEvidenceMigration,
+  executionAtomStandardListingEvidenceMigration,
 ];
 
 // Validate ordering and checksums when the catalog is imported, before any database access.

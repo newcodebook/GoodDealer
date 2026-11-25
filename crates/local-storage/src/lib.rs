@@ -155,6 +155,7 @@ pub use active_workspace::batch_operations::{
 };
 pub use active_workspace::business::CloudflareDnsRecordWrite;
 pub use active_workspace::business::DomainAssetMutationReceipt;
+pub use active_workspace::business::SpaceshipRoles;
 pub(crate) use active_workspace::business::{
     BusinessDatabase, BusinessDatabaseError, ClaimedCloudflareDnsProjection, ClaimedSyncMutation,
     CloudflareCredentialEnvelopeKind, CloudflareCredentialOperationKind,
@@ -178,20 +179,22 @@ pub use active_workspace::business::{
     DesktopAtomStandardDelistStatusRequest, DesktopCloudflareRegistrarAccountState,
     DesktopCloudflareRegistrarAccountSummary, DesktopCloudflareRegistrarScanReceipt,
     DesktopCloudflareRegistrationFact, DesktopCloudflareRegistrationStanding,
-    DesktopGoDaddyConnectionState, DesktopGoDaddyConnectionSummary, DesktopRegistrarScanReceipt,
-    DesktopRegistrationFact, DesktopRegistrationStanding, DesktopSedoConnectionState,
-    DesktopSedoCurrency, DesktopSedoMarketplaceConnectionSummary,
-    DesktopSedoMarketplaceListingFact, DesktopSedoMarketplaceScanReceipt,
-    DesktopSellerHubBinApproval, DesktopSellerHubBinApproveRequest, DesktopSellerHubBinPlan,
-    DesktopSellerHubBinPlanItem, DesktopSellerHubBinPlanSummary, DesktopSellerHubBinPreviewRequest,
+    DesktopGoDaddyConnectionState, DesktopGoDaddyConnectionSummary, DesktopPorkbunConnectionState,
+    DesktopPorkbunConnectionSummary, DesktopPorkbunDelegationReceipt, DesktopPorkbunDnsReceipt,
+    DesktopPorkbunDnsRecord, DesktopRegistrarScanReceipt, DesktopRegistrationFact,
+    DesktopRegistrationStanding, DesktopSedoConnectionState, DesktopSedoCurrency,
+    DesktopSedoMarketplaceConnectionSummary, DesktopSedoMarketplaceListingFact,
+    DesktopSedoMarketplaceScanReceipt, DesktopSellerHubBinApproval,
+    DesktopSellerHubBinApproveRequest, DesktopSellerHubBinPlan, DesktopSellerHubBinPlanItem,
+    DesktopSellerHubBinPlanSummary, DesktopSellerHubBinPreviewRequest,
     DesktopSellerHubBinStatusRequest, DesktopSellerHubBinTarget, DesktopSellerHubConnectionSummary,
     DesktopSellerHubCreateApproval, DesktopSellerHubCreateApproveRequest,
     DesktopSellerHubCreateDetail, DesktopSellerHubCreatePlanSummary, DesktopSellerHubCreatePreview,
     DesktopSellerHubCreatePreviewRequest, DesktopSellerHubCreateStatusRequest,
     DesktopSellerHubDelistApproveRequest, DesktopSellerHubDelistPreview,
     DesktopSellerHubDelistPreviewRequest, DesktopSellerHubDelistStatus,
-    DesktopSellerHubDelistStatusRequest, DesktopSellerHubListingObservation,
-    DesktopSellerHubListingFact, DesktopSellerHubListingState, DesktopSellerHubScanReceipt,
+    DesktopSellerHubDelistStatusRequest, DesktopSellerHubListingFact,
+    DesktopSellerHubListingObservation, DesktopSellerHubListingState, DesktopSellerHubScanReceipt,
     DesktopSpaceshipConnectionState, DesktopSpaceshipConnectionSummary, SellerHubCreateReadback,
 };
 #[cfg(all(test, unix))]
@@ -231,9 +234,15 @@ pub use desktop_local_host::cloudflare_registrar_account::{
 pub use desktop_local_host::godaddy_registrar::{
     DesktopGoDaddyConnection, DesktopGoDaddyRegistrarStatus,
 };
+pub use desktop_local_host::porkbun_delegation::DesktopPorkbunDelegationRead;
+pub use desktop_local_host::porkbun_dns::DesktopPorkbunDnsRead;
+pub use desktop_local_host::porkbun_registrar::{
+    DesktopPorkbunConnection, DesktopPorkbunRegistrarStatus,
+};
 pub use desktop_local_host::sedo_marketplace::{
     DesktopSedoConnection, DesktopSedoMarketplaceStatus,
 };
+pub use desktop_local_host::spaceship_account::DesktopSpaceshipAccount;
 pub use desktop_local_host::spaceship_registrar::{
     DesktopSpaceshipConnection, DesktopSpaceshipRegistrarStatus,
 };

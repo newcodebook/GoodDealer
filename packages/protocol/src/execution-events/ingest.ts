@@ -1,3 +1,5 @@
+import { atomStandardListingAuditPayloadSchema, atomStandardListingClaimPayloadSchema } from "./atom-standard-listing-evidence";
+import { sellerHubDelistAuditPayloadSchema, sellerHubDelistClaimPayloadSchema } from "./sellerhub-delist-evidence";
 import {
   sellerHubDnsVerificationAuditPayloadSchema,
   sellerHubDnsVerificationClaimPayloadSchema,
@@ -110,6 +112,8 @@ export const executionFactIngestRequestSchema = z
       if (
         fact.eventType !== (fact.payloadRedacted.action === "remove_standard" ? "atom_standard_delist_dispatch_claimed"
           : fact.payloadRedacted.action === "publish_verification_txt" ? "sellerhub_dns_verification_dispatch_claimed"
+          : fact.payloadRedacted.action === "add_standard" ? "atom_standard_listing_dispatch_claimed"
+          : fact.payloadRedacted.action === "remove_listing" ? "sellerhub_delist_dispatch_claimed"
           : fact.payloadRedacted.action === "create_listing" ? "sellerhub_create_listing_dispatch_claimed"
           : fact.payloadRedacted.action === "set_bin_price" ? "sellerhub_bin_price_dispatch_claimed"
           : fact.payloadRedacted.action === "remove" ? "afternic_delist_dispatch_claimed"
@@ -120,7 +124,7 @@ export const executionFactIngestRequestSchema = z
         fact.signatureTranscriptVersion !== 1 ||
         !signature.safeParse(fact.deviceSignature).success ||
         !digest.safeParse(fact.trustedTimeAnchorId).success ||
-        !z.union([afternicDelistClaimPayloadSchema,afternicListingWriteClaimPayloadSchema,afternicListingPlanClaimPayloadSchema,afternicOwnershipReviewClaimPayloadSchema,sellerHubBinPriceClaimPayloadSchema, sellerHubCreateListingClaimPayloadSchema, sellerHubDnsVerificationClaimPayloadSchema, atomStandardDelistClaimPayloadSchema]).safeParse(fact.payloadRedacted).success
+        !z.union([afternicDelistClaimPayloadSchema,afternicListingWriteClaimPayloadSchema,afternicListingPlanClaimPayloadSchema,afternicOwnershipReviewClaimPayloadSchema,sellerHubBinPriceClaimPayloadSchema, sellerHubCreateListingClaimPayloadSchema, sellerHubDnsVerificationClaimPayloadSchema, atomStandardDelistClaimPayloadSchema, atomStandardListingClaimPayloadSchema, sellerHubDelistClaimPayloadSchema]).safeParse(fact.payloadRedacted).success
       )
         ctx.addIssue({ code: "custom", message: "unsupported execution evidence" });
     }),
@@ -139,7 +143,7 @@ export const deviceAuditIngestRequestSchema = z
           afternicListingWriteApprovalAuditPayloadSchema,afternicListingWriteClaimAuditPayloadSchema,afternicListingWriteReconciledAuditPayloadSchema,afternicListingWritePreflightRefusedAuditPayloadSchema, afternicListingPlanApprovalAuditPayloadSchema, afternicListingPlanClaimAuditPayloadSchema, afternicListingPlanReconciledAuditPayloadSchema,
   afternicListingPlanPreflightRefusedAuditPayloadSchema, afternicOwnershipReviewClaimAuditPayloadSchema,
   afternicOwnershipReviewReconciledAuditPayloadSchema, afternicOwnershipReviewPreflightRefusedAuditPayloadSchema,
-  afternicOwnershipReviewPreflightSatisfiedAuditPayloadSchema, sellerHubBinPriceAuditPayloadSchema, sellerHubCreateListingAuditPayloadSchema, sellerHubDnsVerificationAuditPayloadSchema, atomStandardDelistAuditPayloadSchema,
+  afternicOwnershipReviewPreflightSatisfiedAuditPayloadSchema, sellerHubBinPriceAuditPayloadSchema, sellerHubCreateListingAuditPayloadSchema, sellerHubDnsVerificationAuditPayloadSchema, atomStandardDelistAuditPayloadSchema, atomStandardListingAuditPayloadSchema, sellerHubDelistAuditPayloadSchema,
         ])
         .safeParse(event.payloadRedacted);
       if (
@@ -153,12 +157,15 @@ export const deviceAuditIngestRequestSchema = z
       )
         ctx.addIssue({ code: "custom", message: "unsupported workspace execution audit" });
       if (payload.success && (payload.data.action === "set_bin_price"
-        || payload.data.action === "remove_standard" || payload.data.action === "create_listing" || payload.data.action === "publish_verification_txt")) {
+        || payload.data.action === "remove_standard" || payload.data.action === "create_listing" || payload.data.action === "publish_verification_txt"
+        || payload.data.action === "add_standard" || payload.data.action === "remove_listing")) {
         const p = payload.data;
         const approval = p.stage === "approved";
         const dispatch = p.stage === "dispatch_claimed";
         const targetFamily = p.action === "remove_standard" ? "atom_standard_delist"
           : p.action === "publish_verification_txt" ? "sellerhub_dns_verification"
+          : p.action === "add_standard" ? "atom_standard_listing"
+          : p.action === "remove_listing" ? "sellerhub_delist"
           : p.action === "set_bin_price" ? "sellerhub_bin_price" : "sellerhub_create_listing";
         const target = `${targetFamily}_${approval ? "approval" : "attempt"}`;
         if (event.targetType !== target
@@ -175,6 +182,7 @@ export const deviceAuditIngestRequestSchema = z
         "sellerhub_create_listing_approval", "sellerhub_create_listing_attempt",
         "sellerhub_dns_verification_approval", "sellerhub_dns_verification_attempt",
         "atom_standard_delist_approval", "atom_standard_delist_attempt",
+        "atom_standard_listing_approval", "atom_standard_listing_attempt",
       ].includes(event.targetType)) {
         ctx.addIssue({ code: "custom", message: "marketplace audit requires its bound payload" });
       }

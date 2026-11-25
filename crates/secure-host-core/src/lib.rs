@@ -46,7 +46,15 @@ mod linux_credential_capture;
 mod local_workspace_binding;
 #[cfg(target_os = "macos")]
 mod macos_pair_capture;
+mod porkbun;
 mod provider_credential_slot;
+// ADR-0027 per-platform Service skeleton. Crate-private: nothing outside the crate reaches a
+// Service, and it admits nothing until a capability gains an executable manifest state.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "no capability is admitted through a Service yet")
+)]
+mod provider_services;
 #[cfg(target_os = "linux")]
 mod secret_service_custody;
 mod sedo;
@@ -65,10 +73,17 @@ pub use atom::{
 };
 
 pub use godaddy::{
-    GoDaddyCapture, GoDaddyCredential, GoDaddyCredentialPlan, GoDaddyError, GoDaddyGuard,
-    GoDaddyRegistrarClient, GoDaddyRegistration, GoDaddyRegistrationStanding,
-    load_godaddy_credential_guarded, publish_godaddy_credential_guarded,
-    purge_godaddy_credential_guarded,
+    GoDaddyCapture, GoDaddyCredential, GoDaddyCredentialPlan, GoDaddyDnsClient, GoDaddyDnsRecord,
+    GoDaddyDnsRecordType, GoDaddyDnsZone, GoDaddyError, GoDaddyGuard, GoDaddyRegistrarClient,
+    GoDaddyRegistration, GoDaddyRegistrationStanding, load_godaddy_credential_guarded,
+    publish_godaddy_credential_guarded, purge_godaddy_credential_guarded,
+};
+
+pub use porkbun::{
+    PorkbunCapture, PorkbunCredential, PorkbunCredentialPlan, PorkbunDelegation, PorkbunDnsClient,
+    PorkbunDnsRecord, PorkbunDnsRecordType, PorkbunDnsZone, PorkbunError, PorkbunGuard,
+    PorkbunRegistrarClient, PorkbunRegistration, load_porkbun_credential_guarded,
+    publish_porkbun_credential_guarded, purge_porkbun_credential_guarded,
 };
 
 pub use sedo::{

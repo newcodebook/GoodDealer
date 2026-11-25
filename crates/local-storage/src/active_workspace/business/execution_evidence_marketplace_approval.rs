@@ -500,9 +500,7 @@ pub(in crate::active_workspace::business) fn record_reconciliation(
         ReconciliationOutcome::Matched => match purpose {
             ApprovalPurpose::SellerHubBinPrice
             | ApprovalPurpose::SellerHubDnsVerification
-            | ApprovalPurpose::SellerHubDelist => {
-                ("matched", None)
-            }
+            | ApprovalPurpose::SellerHubDelist => ("matched", None),
             ApprovalPurpose::SellerHubCreateListing => ("published", None),
             ApprovalPurpose::AtomStandardDelist => return Err(rejected()),
         },

@@ -5,6 +5,9 @@ import {
 } from "@gooddealer/protocol/execution-events";
 import { createHash, verify } from "node:crypto";
 import {
+  decodeAtomStandardListingItemApprovalJson, encodeAtomStandardListingItemApprovalEnvelope,
+  encodeAtomStandardListingItemApprovalSignatureTranscript, encodeAtomStandardListingLocalDispatchKeyDigestInput,
+  atomStandardListingClaimPayloadSchema, atomStandardListingApprovalAuditPayloadSchema, atomStandardListingClaimAuditPayloadSchema,
   decodeAtomStandardDelistItemApprovalJson, encodeAtomStandardDelistItemApprovalEnvelope,
   encodeAtomStandardDelistItemApprovalSignatureTranscript, encodeAtomStandardDelistLocalDispatchKeyDigestInput,
   atomStandardDelistClaimPayloadSchema, atomStandardDelistApprovalAuditPayloadSchema, atomStandardDelistClaimAuditPayloadSchema,
@@ -14,6 +17,9 @@ import {
   decodeSellerHubBinPriceItemApprovalJson, encodeSellerHubBinPriceItemApprovalEnvelope,
   encodeSellerHubBinPriceItemApprovalSignatureTranscript, encodeSellerHubBinPriceLocalDispatchKeyDigestInput,
   sellerHubBinPriceClaimPayloadSchema, sellerHubBinPriceApprovalAuditPayloadSchema, sellerHubBinPriceClaimAuditPayloadSchema,
+  decodeSellerHubDelistItemApprovalJson, encodeSellerHubDelistItemApprovalEnvelope,
+  encodeSellerHubDelistItemApprovalSignatureTranscript, encodeSellerHubDelistLocalDispatchKeyDigestInput,
+  sellerHubDelistClaimPayloadSchema, sellerHubDelistApprovalAuditPayloadSchema, sellerHubDelistClaimAuditPayloadSchema,
   afternicListingPlanClaimPayloadSchema, afternicListingPlanClaimAuditPayloadSchema, afternicListingPlanApprovalAuditPayloadSchema,
   afternicOwnershipReviewClaimPayloadSchema, afternicOwnershipReviewClaimAuditPayloadSchema,
   decodeAfternicListingPlanItemApprovalJson, encodeAfternicListingPlanItemApprovalEnvelope, encodeAfternicListingPlanItemApprovalSignatureTranscript,
@@ -137,7 +143,9 @@ export class PostgresExecutionFactEvidenceService {
     const creation = sellerHubCreateListingClaimPayloadSchema.safeParse(fact.payloadRedacted);
     const dns = sellerHubDnsVerificationClaimPayloadSchema.safeParse(fact.payloadRedacted);
     const atom = atomStandardDelistClaimPayloadSchema.safeParse(fact.payloadRedacted);
-    const requiredCapability = dns.success ? "cloudflare:dns:write" : atom.success ? "atom:marketplace:write" : (sellerHub.success || creation.success) ? "spaceship:marketplace:write" : "afternic:marketplace:write";
+    const listing = atomStandardListingClaimPayloadSchema.safeParse(fact.payloadRedacted);
+    const delist = sellerHubDelistClaimPayloadSchema.safeParse(fact.payloadRedacted);
+    const requiredCapability = dns.success ? "cloudflare:dns:write" : (atom.success || listing.success) ? "atom:marketplace:write" : (sellerHub.success || creation.success || delist.success) ? "spaceship:marketplace:write" : "afternic:marketplace:write";
     const context = await this.contexts.read(source.transaction, {
       requiredCapability,
       workspaceId: fact.workspaceId,
@@ -185,18 +193,18 @@ export class PostgresExecutionFactEvidenceService {
     const planPayload = afternicListingPlanClaimPayloadSchema.safeParse(fact.payloadRedacted);
     const writePayload = afternicListingWriteClaimPayloadSchema.safeParse(fact.payloadRedacted);
     const isPlan = ownershipPayload.success || planPayload.success;
-    const payload = dns.success ? dns.data : atom.success ? atom.data : creation.success ? creation.data : sellerHub.success ? sellerHub.data : ownershipPayload.success ? ownershipPayload.data : planPayload.success ? planPayload.data
+    const payload = dns.success ? dns.data : listing.success ? listing.data : atom.success ? atom.data : creation.success ? creation.data : delist.success ? delist.data : sellerHub.success ? sellerHub.data : ownershipPayload.success ? ownershipPayload.data : planPayload.success ? planPayload.data
       : writePayload.success ? writePayload.data : afternicDelistClaimPayloadSchema.parse(fact.payloadRedacted);
-    const encodeApproval = dns.success ? encodeSellerHubDnsVerificationItemApprovalEnvelope : atom.success ? encodeAtomStandardDelistItemApprovalEnvelope : creation.success ? encodeSellerHubCreateListingItemApprovalEnvelope : sellerHub.success ? encodeSellerHubBinPriceItemApprovalEnvelope : ownershipPayload.success ? encodeAfternicOwnershipReviewItemApprovalEnvelope
+    const encodeApproval = dns.success ? encodeSellerHubDnsVerificationItemApprovalEnvelope : listing.success ? encodeAtomStandardListingItemApprovalEnvelope : atom.success ? encodeAtomStandardDelistItemApprovalEnvelope : creation.success ? encodeSellerHubCreateListingItemApprovalEnvelope : delist.success ? encodeSellerHubDelistItemApprovalEnvelope : sellerHub.success ? encodeSellerHubBinPriceItemApprovalEnvelope : ownershipPayload.success ? encodeAfternicOwnershipReviewItemApprovalEnvelope
       : planPayload.success ? encodeAfternicListingPlanItemApprovalEnvelope
         : writePayload.success ? encodeAfternicListingWriteItemApprovalEnvelope : encodeAfternicDelistItemApprovalEnvelope;
-    const encodeApprovalSignature = dns.success ? encodeSellerHubDnsVerificationItemApprovalSignatureTranscript : atom.success ? encodeAtomStandardDelistItemApprovalSignatureTranscript : creation.success ? encodeSellerHubCreateListingItemApprovalSignatureTranscript : sellerHub.success ? encodeSellerHubBinPriceItemApprovalSignatureTranscript : ownershipPayload.success ? encodeAfternicOwnershipReviewItemApprovalSignatureTranscript
+    const encodeApprovalSignature = dns.success ? encodeSellerHubDnsVerificationItemApprovalSignatureTranscript : listing.success ? encodeAtomStandardListingItemApprovalSignatureTranscript : atom.success ? encodeAtomStandardDelistItemApprovalSignatureTranscript : creation.success ? encodeSellerHubCreateListingItemApprovalSignatureTranscript : delist.success ? encodeSellerHubDelistItemApprovalSignatureTranscript : sellerHub.success ? encodeSellerHubBinPriceItemApprovalSignatureTranscript : ownershipPayload.success ? encodeAfternicOwnershipReviewItemApprovalSignatureTranscript
       : planPayload.success ? encodeAfternicListingPlanItemApprovalSignatureTranscript
         : writePayload.success ? encodeAfternicListingWriteItemApprovalSignatureTranscript : encodeAfternicDelistItemApprovalSignatureTranscript;
-    const decodeApproval = dns.success ? decodeSellerHubDnsVerificationItemApprovalJson : atom.success ? decodeAtomStandardDelistItemApprovalJson : creation.success ? decodeSellerHubCreateListingItemApprovalJson : sellerHub.success ? decodeSellerHubBinPriceItemApprovalJson : ownershipPayload.success ? decodeAfternicOwnershipReviewItemApprovalJson
+    const decodeApproval = dns.success ? decodeSellerHubDnsVerificationItemApprovalJson : listing.success ? decodeAtomStandardListingItemApprovalJson : atom.success ? decodeAtomStandardDelistItemApprovalJson : creation.success ? decodeSellerHubCreateListingItemApprovalJson : delist.success ? decodeSellerHubDelistItemApprovalJson : sellerHub.success ? decodeSellerHubBinPriceItemApprovalJson : ownershipPayload.success ? decodeAfternicOwnershipReviewItemApprovalJson
       : planPayload.success ? decodeAfternicListingPlanItemApprovalJson
         : writePayload.success ? decodeAfternicListingWriteItemApprovalJson : decodeAfternicDelistItemApprovalJson;
-    const dispatchKey = dns.success ? encodeSellerHubDnsVerificationLocalDispatchKeyDigestInput : atom.success ? encodeAtomStandardDelistLocalDispatchKeyDigestInput : creation.success ? encodeSellerHubCreateListingLocalDispatchKeyDigestInput : sellerHub.success ? encodeSellerHubBinPriceLocalDispatchKeyDigestInput : encodeAfternicLocalDispatchKeyDigestInput;
+    const dispatchKey = dns.success ? encodeSellerHubDnsVerificationLocalDispatchKeyDigestInput : listing.success ? encodeAtomStandardListingLocalDispatchKeyDigestInput : atom.success ? encodeAtomStandardDelistLocalDispatchKeyDigestInput : creation.success ? encodeSellerHubCreateListingLocalDispatchKeyDigestInput : delist.success ? encodeSellerHubDelistLocalDispatchKeyDigestInput : sellerHub.success ? encodeSellerHubBinPriceLocalDispatchKeyDigestInput : encodeAfternicLocalDispatchKeyDigestInput;
     let approval;
     try {
       approval = decodeApproval(
@@ -266,7 +274,7 @@ export class PostgresExecutionFactEvidenceService {
       return verdict("authorization");
     const approvedAudit = await this.audits.approval(source.transaction, fact, fact.approvedOperationId);
     if (approvedAudit === null) return verdict(null, "APPROVAL_AUDIT_MISSING");
-    const batchResult = dns.success ? sellerHubDnsVerificationApprovalAuditPayloadSchema.safeParse(approvedAudit.payloadRedacted) : atom.success ? atomStandardDelistApprovalAuditPayloadSchema.safeParse(approvedAudit.payloadRedacted) : creation.success ? sellerHubCreateListingApprovalAuditPayloadSchema.safeParse(approvedAudit.payloadRedacted) : sellerHub.success ? sellerHubBinPriceApprovalAuditPayloadSchema.safeParse(approvedAudit.payloadRedacted) : isPlan ? afternicListingPlanApprovalAuditPayloadSchema.safeParse(approvedAudit.payloadRedacted) : writePayload.success ? afternicListingWriteApprovalAuditPayloadSchema.safeParse(approvedAudit.payloadRedacted) : afternicDelistApprovalAuditPayloadSchema.safeParse(approvedAudit.payloadRedacted);
+    const batchResult = dns.success ? sellerHubDnsVerificationApprovalAuditPayloadSchema.safeParse(approvedAudit.payloadRedacted) : listing.success ? atomStandardListingApprovalAuditPayloadSchema.safeParse(approvedAudit.payloadRedacted) : atom.success ? atomStandardDelistApprovalAuditPayloadSchema.safeParse(approvedAudit.payloadRedacted) : creation.success ? sellerHubCreateListingApprovalAuditPayloadSchema.safeParse(approvedAudit.payloadRedacted) : delist.success ? sellerHubDelistApprovalAuditPayloadSchema.safeParse(approvedAudit.payloadRedacted) : sellerHub.success ? sellerHubBinPriceApprovalAuditPayloadSchema.safeParse(approvedAudit.payloadRedacted) : isPlan ? afternicListingPlanApprovalAuditPayloadSchema.safeParse(approvedAudit.payloadRedacted) : writePayload.success ? afternicListingWriteApprovalAuditPayloadSchema.safeParse(approvedAudit.payloadRedacted) : afternicDelistApprovalAuditPayloadSchema.safeParse(approvedAudit.payloadRedacted);
     if (!batchResult.success) return verdict("authorization");
     const batch = batchResult.data;
     if (
@@ -286,11 +294,11 @@ export class PostgresExecutionFactEvidenceService {
     )
       return verdict("authorization");
     if (ownershipPayload.success && await this.audits.itemSatisfied(source.transaction, fact, fact.operationId, fact.operationItemId)) return verdict("authorization");
-    if ((dns.success || sellerHub.success || creation.success || atom.success) && await this.audits.itemRefused(source.transaction, fact, fact.operationId, fact.operationItemId))
+    if ((dns.success || sellerHub.success || creation.success || delist.success || atom.success || listing.success) && await this.audits.itemRefused(source.transaction, fact, fact.operationId, fact.operationItemId))
       return verdict("authorization");
     const audit = await this.audits.event(source.transaction, fact, fact.auditEventRef);
     if (audit === null) return verdict(null, "PAIRED_AUDIT_MISSING");
-    const paired = dns.success ? sellerHubDnsVerificationClaimAuditPayloadSchema.safeParse(audit.payloadRedacted) : atom.success ? atomStandardDelistClaimAuditPayloadSchema.safeParse(audit.payloadRedacted) : creation.success ? sellerHubCreateListingClaimAuditPayloadSchema.safeParse(audit.payloadRedacted) : sellerHub.success ? sellerHubBinPriceClaimAuditPayloadSchema.safeParse(audit.payloadRedacted) : ownershipPayload.success ? afternicOwnershipReviewClaimAuditPayloadSchema.safeParse(audit.payloadRedacted)
+    const paired = dns.success ? sellerHubDnsVerificationClaimAuditPayloadSchema.safeParse(audit.payloadRedacted) : listing.success ? atomStandardListingClaimAuditPayloadSchema.safeParse(audit.payloadRedacted) : atom.success ? atomStandardDelistClaimAuditPayloadSchema.safeParse(audit.payloadRedacted) : creation.success ? sellerHubCreateListingClaimAuditPayloadSchema.safeParse(audit.payloadRedacted) : delist.success ? sellerHubDelistClaimAuditPayloadSchema.safeParse(audit.payloadRedacted) : sellerHub.success ? sellerHubBinPriceClaimAuditPayloadSchema.safeParse(audit.payloadRedacted) : ownershipPayload.success ? afternicOwnershipReviewClaimAuditPayloadSchema.safeParse(audit.payloadRedacted)
       : planPayload.success ? afternicListingPlanClaimAuditPayloadSchema.safeParse(audit.payloadRedacted) : writePayload.success ? afternicListingWriteClaimAuditPayloadSchema.safeParse(audit.payloadRedacted) : afternicDelistClaimAuditPayloadSchema.safeParse(audit.payloadRedacted);
     if (!paired.success) return verdict("authorization");
     const p = paired.data;

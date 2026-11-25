@@ -5,6 +5,18 @@ import {
   sellerHubDnsVerificationReconciledAuditPayloadSchema,
 } from "./sellerhub-dns-verification-evidence";
 import {
+  atomStandardListingApprovalAuditPayloadSchema,
+  atomStandardListingClaimAuditPayloadSchema,
+  atomStandardListingPreflightRefusedAuditPayloadSchema,
+  atomStandardListingReconciledAuditPayloadSchema,
+} from "./atom-standard-listing-evidence";
+import {
+  sellerHubDelistApprovalAuditPayloadSchema,
+  sellerHubDelistClaimAuditPayloadSchema,
+  sellerHubDelistPreflightRefusedAuditPayloadSchema,
+  sellerHubDelistReconciledAuditPayloadSchema,
+} from "./sellerhub-delist-evidence";
+import {
   sellerHubCreateListingApprovalAuditPayloadSchema,
   sellerHubCreateListingClaimAuditPayloadSchema,
   sellerHubCreateListingPreflightRefusedAuditPayloadSchema,
@@ -145,5 +157,9 @@ export const workspaceDeviceAuditIngestSchema = z.object({
   afternicOwnershipReviewPreflightSatisfiedAuditPayloadSchema, sellerHubBinPriceApprovalAuditPayloadSchema, sellerHubBinPriceClaimAuditPayloadSchema, sellerHubBinPricePreflightRefusedAuditPayloadSchema, sellerHubBinPriceReconciledAuditPayloadSchema, atomStandardDelistApprovalAuditPayloadSchema, atomStandardDelistClaimAuditPayloadSchema, atomStandardDelistPreflightRefusedAuditPayloadSchema, atomStandardDelistReconciledAuditPayloadSchema,
   sellerHubDnsVerificationApprovalAuditPayloadSchema, sellerHubCreateListingApprovalAuditPayloadSchema, sellerHubDnsVerificationClaimAuditPayloadSchema, sellerHubCreateListingClaimAuditPayloadSchema,
   sellerHubDnsVerificationPreflightRefusedAuditPayloadSchema, sellerHubCreateListingPreflightRefusedAuditPayloadSchema, sellerHubDnsVerificationReconciledAuditPayloadSchema, sellerHubCreateListingReconciledAuditPayloadSchema,
+  atomStandardListingApprovalAuditPayloadSchema, atomStandardListingClaimAuditPayloadSchema,
+  atomStandardListingPreflightRefusedAuditPayloadSchema, atomStandardListingReconciledAuditPayloadSchema,
+  sellerHubDelistApprovalAuditPayloadSchema, sellerHubDelistClaimAuditPayloadSchema,
+  sellerHubDelistPreflightRefusedAuditPayloadSchema, sellerHubDelistReconciledAuditPayloadSchema,
  ]),
 }).strict().superRefine(enforceAuthorizationSource);

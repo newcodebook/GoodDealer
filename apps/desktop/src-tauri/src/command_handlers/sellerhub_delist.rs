@@ -1,9 +1,9 @@
 //! Customer command surface for one exact `SellerHub` removal batch.
 use crate::{native_cloud_runtime::NativeCloudCoordinator, provider_ipc::decode_provider_request};
 use gooddealer_local_storage::{
-    DesktopSellerHubDelistApproveRequest, DesktopSellerHubDelistPreview,
+    DesktopLocalHost, DesktopSellerHubDelistApproveRequest, DesktopSellerHubDelistPreview,
     DesktopSellerHubDelistPreviewRequest, DesktopSellerHubDelistStatus,
-    DesktopSellerHubDelistStatusRequest, DesktopLocalHost,
+    DesktopSellerHubDelistStatusRequest,
 };
 use std::sync::Arc;
 use tauri::State;
@@ -73,12 +73,11 @@ pub(crate) async fn sellerhub_delist_status(
     let request: DesktopSellerHubDelistStatusRequest =
         decode_provider_request(&request, 512).map_err(|_| REJECTED)?;
     let host = Arc::clone(host.inner());
-    let mut status = tauri::async_runtime::spawn_blocking(move || {
-        host.read_sellerhub_delist_status(&request)
-    })
-    .await
-    .map_err(|_| REJECTED)?
-    .map_err(|_| REJECTED)?;
+    let mut status =
+        tauri::async_runtime::spawn_blocking(move || host.read_sellerhub_delist_status(&request))
+            .await
+            .map_err(|_| REJECTED)?
+            .map_err(|_| REJECTED)?;
     status.execution_available &= cloud.sellerhub_delist_execution_available();
     Ok(status)
 }

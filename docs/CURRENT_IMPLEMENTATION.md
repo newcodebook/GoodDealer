@@ -12,12 +12,12 @@
 | --- | --- | --- | --- |
 | Cloudflare | 官方 Zone/DNS 读取及 Registrar 账户库存 | 单 Zone 连接与维护；设置页账户扫描在确认受理前入库，原子归集并在重开后从首面续读。资产详情和续费台读取完整扫描中的有效注册资料。可以从有效 Zone 读取其账户，或在设置直接连接 Registrar 账户；两条路径均须独立 Registrar 授权与资格 | 未取得 |
 | Afternic | 官方库存/GET/Create/Update/Remove/Relist | 设置连接、完整市场库存归集、持久整批上架/改价/下架及重开只读对账已组合。源码支持批次内或独立的 `OWNERSHIP_REVIEW` 官方复核。Linux debug 受控范围只包括库存与 `wecin.com` 的三项 Listing 变更 | Linux 受控真实库存读取通过，挂牌写入与目标平台资格待验收 |
-| Spaceship | 官方 Registrar 账户列表、SellerHub 账户列表、精确 GET/PATCH/POST/DELETE | 设置页提供独立的注册域名和 SellerHub 连接。两者在 Native 预检完整账户后才托管凭据，刷新入库后受理，同一设备和 Lease 可重开续读。SellerHub 归集同时写入资产和销售观察，断开撤销本地执行并清理凭据。「批量操作」已组合 SellerHub 一口价预览、一次确认、本机后台 PATCH、精确读取对账与重开续查。固定价上架及待验证项的 Cloudflare TXT 预览、批准和重开对账已接通。SellerHub 下架现已使用独立计划、签名批准、单项认领、DELETE 后精确 GET、未知结果恢复和客户状态入口。 | Registrar 及 SellerHub 读写分别待真实卖家账户与实机资格 |
+| Spaceship | 官方 Registrar 账户列表、SellerHub 账户列表、精确 GET/PATCH/POST/DELETE | 设置页只有一个 Spaceship 连接：一次录入 API Key 和 Secret，Native 用同一密钥分别预检注册域名和 SellerHub 完整账户，返回 403 的角色不纳入，其余角色组成连接（`capabilities_json` 固定为 `["registrar"]`、`["marketplace"]` 或二者），凭据只托管一份。各角色保留自己的扫描请求与回执，刷新入库后受理，同一设备和 Lease 可重开续读；断开撤销并清理整个连接（迁移 `202611250001`）。SellerHub 归集同时写入资产和销售观察，断开撤销本地执行并清理凭据。「批量操作」已组合 SellerHub 一口价预览、一次确认、本机后台 PATCH、精确读取对账与重开续查。固定价上架及待验证项的 Cloudflare TXT 预览、批准和重开对账已接通。SellerHub 下架使用独立计划、签名批准、单项认领、DELETE 后精确 GET、未知结果恢复和客户状态入口 | Registrar 及 SellerHub 读写分别待真实卖家账户与实机资格 |
 | Atom | 官方 Seller API 库存、精确详情和 Standard 下架 | 设置可原子归集库存、持久刷新并在重开后续读。批量页已组合 Standard 下架预览、一次签名确认、持久单次发送和重开只读对账。当前精确读取只支持确认挂牌存在，批量页保留未核实结果。上架、DNS 与私有验证继续开发 | 匿名认证错误已取证。需要获准的卖家账号及受控 Standard 挂牌，核对认证下架和账户内缺席。目标系统与发行资格待验收 |
 | Namecheap | 未实现实际 Service | 未实现 | 未取得 |
 | Dynadot | 未实现实际 Service | 未实现 | 未取得 |
 | GoDaddy | 官方 Domains v3 账户列表，Native PAT 与受限游标 | 设置中预检完整库存后托管、原子导入、持久刷新和重开续读；注册资料供资产及续费读取 | OTE 匿名 401 已核实；生产真实账户待验收 |
-| Porkbun | 未实现实际 Service | 未实现 | 未取得 |
+| Porkbun | 官方 v3 `/domain/listAll` 只读客户端（Native 成对密钥、请求头认证、按域名排序的偏移分页） | 设置页以 Native 掩码对话框录入 API key 与 Secret API key，预检完整库存后托管、原子导入、持久刷新和重开续读；注册资料供资产及续费读取。非 `ACTIVE` 状态的域名会使整次导入被拒绝，待真实账户确认状态词汇 | 未取得 |
 | Sedo | 官方 Basic `DomainListExtended` | 设置已组合 Native 录入、账户库存归集、持久刷新与断开。同一设备和 Lease 可重开续读。Listing 写入和自动验证继续开发 | 匿名 XML 认证错误已取证，认证分页和目标系统资格待验收 |
 | 易名 | 未实现实际 Service | 账户归集及上下架未实现 | 未取得 |
 | 阿里云 | 官方 `QueryDomainList`，ACS3 签名 | 中国站账户通过 Native 预检全量库存后托管凭据并原子导入。刷新受理前提交，重开使用同一连接、设备和 Lease 续读。本地断开可清理凭据。卖家上下架和所有权验证待实现 | 未取得 |
@@ -25,7 +25,7 @@
 
 六个资产来源中，Cloudflare、Spaceship、阿里云和 GoDaddy 已组合账户级归集。四者仍待真实账户验收。Cloudflare 已组合设置中的独立 Registrar 账户连接与原有 Zone 衍生读取。独立入口会在受限 Native 窗口接收 Account ID 与用户 API Token，完整分页预检后发布凭据并在同事务保存资产、注册资料和回执。显式刷新持久绑定当前设备与 Lease，重开从首面续读。旧 Lease 的准备行可断开清理，需要新流程时重新连接。已组合 Linux GTK、Windows Win32 与 macOS 固定录入后端；受控授权、真实账户和目标系统资格仍待取得。Spaceship 的 Registrar 连接先用 Native 候选凭据预检全量库存，精确确认托管后才发布资产。追加迁移 `202611200006`，设置刷新受理前保存工作区、连接 incarnation、设备与 Lease。重开用同一请求从首面续读，完成时原子消费请求并保存观察、资产、Outbox 和回执。旧版待扫描位可通过显式刷新重新准入。仍需具名开发验收范围和真实 `domains:read` 账户。Afternic 的归集对象为市场库存。Linux 受控验收使用 Native 托管的真实 Afternic 凭据，读入 188 个库存域名并新增 188 个本地资产，重开复读仍为 188 个且新增 0。真实 Listing 写入待验收。Afternic 官方复核已进入源码组合，资格清单未开放。`OWNERSHIP_UNVERIFIED` 的私有会话、DNS 与自动验证闭环仍在实施。[所有权复核工作包](phase0/AFTERNIC_OWNERSHIP_REVIEW_TASK_FRAME.md)
 
-GoDaddy 按官方 Domains v3 读取 PAT 所属账户。追加迁移 `202611200008`，在刷新回执前记录当前工作区、连接 incarnation、设备和 Lease，并由同一 SQLCipher 事务发布注册观察、资产、Outbox 和回执。完整扫描缺席时，历史资料在资产与续费台中降为未知。断开先撤销使用权，再按固定系统槽清理。未取得实际账户验收或发行资格。
+GoDaddy 按官方 Domains v3 读取 PAT 所属账户。追加迁移 `202611200008`，在刷新回执前记录当前工作区、连接 incarnation、设备和 Lease，并由同一 SQLCipher 事务发布注册观察、资产、Outbox 和回执。完整扫描缺席时，历史资料在资产与续费台中降为未知。断开先撤销使用权，再按固定系统槽清理。未取得实际账户验收或发行资格。GoDaddy DNS 记录读取已有 Native 只读客户端（`listDNSRecords` 严格分页解析），尚未组合进协议、本地证据和界面，生产入口不可达。Porkbun DNS 记录读取（`GET /dns/retrieve/{domain}`，只需密钥的 `read` 权限）已在源码组合：追加迁移 `202611240002` 把 Porkbun 连接角色扩为 dns+registrar 并保存只追加的读取回执；读取只接受该连接最近一次归集中的域名，记录写入本地 DNS 证据，并为尚无 Zone 绑定的资产建立 `unverified` 的 Porkbun 绑定（已有其他平台绑定或 Cloudflare 观测，或 Porkbun 表示由其他 nameserver 应答而尚无绑定时，失败关闭，改绑待 ADR-0033）；DNS 健康按绑定连接选取观察并标注来源 Porkbun，因没有 Zone 状态与委派核对而始终显示为需关注；证据不上传 Cloud。入口在设置页 Porkbun 面板，资格认证前显示为不可用并说明原因。未取得资格与真实账户验收。注册局委派读取（`GET /domain/getNs/{domain}`，只需 `read`）也已在源码组合：追加迁移 `202611240003` 保存只追加的委派观察（规范主机名、排序去重的集合），准入同 DNS 读取但只要求账户归集的资格与授权，不改变任何 Zone 绑定；DNS 健康按最近一次委派与该行显示的 Zone 观察的 nameserver 集合比对，得出正常、不一致、未解析或未知，页头 NS 异常为全工作区不一致与未解析的资产数。Porkbun Zone 观察不含 nameserver，其委派状态保持未知。入口为设置页 Porkbun 面板的“读取委派”，未取得资格与真实账户验收。Porkbun 连接说明引导用户使用 Read-only 密钥。
 
 Atom 的设置库存同时核对无筛选与 `type=standard` 的两个完整响应。追加迁移 `202611200009` 将正向证据关联到同次库存、Listing 绑定与资产代次。设置可区分零命中及未获核对结果。会话或设备权威不再有效时整次拒绝提交；Standard 分支不可用或观察被隔离时，基础库存保留。此报告只说明保存扫描时的市场类别。
 
@@ -109,6 +109,7 @@ Native 在发领取前通过原 publication 锁持久化安装资格与 journal 
 
 ## Provider
 
+- 十二个首发平台在 `secure-host-core` 的 `provider_services` 各有一个私有 Service 骨架（ADR-0027“平台 Service 骨架”），镜像协议能力 manifest；唯一准入入口目前拒绝一切能力。Dynadot、易名、Namecheap、22.cn 只有骨架，没有 Native transport；Porkbun 的 Service 指向 Native 只读库存与 DNS 记录读取 transport。骨架不是平台交付。
 - Cloudflare Zone/DNS 只读 Service 位于 Secure Host 私有实现，包括固定来源 HTTPS、
   Native 凭据录入和 custody、观察、撤销和被拒凭据清除。Renderer 不接收 Token。
 - 接入向导已组合连接创建/激活，设置已组合连接维护；单独主动观察的完整客户入口仍需交付。

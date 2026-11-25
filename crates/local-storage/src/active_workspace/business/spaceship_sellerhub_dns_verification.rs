@@ -1271,8 +1271,8 @@ pub(super) fn cancel_after_listing_verified(
 mod tests {
     use super::*;
     use crate::{
-        DesktopSellerHubCreateApproveRequest, DesktopSellerHubCreateStatusRequest, LocalDatabaseKey,
-        SellerHubCreateReadback,
+        DesktopSellerHubCreateApproveRequest, DesktopSellerHubCreateStatusRequest,
+        LocalDatabaseKey, SellerHubCreateReadback,
         active_workspace::business::spaceship_sellerhub::{
             DesktopSellerHubListingFact, DesktopSellerHubListingState, SellerHubInventoryCommit,
         },
@@ -1552,7 +1552,11 @@ mod tests {
             ),
             Err(MutationStale)
         ));
-        assert!(db.next_sellerhub_create_work(true, &context).unwrap().is_none());
+        assert!(
+            db.next_sellerhub_create_work(true, &context)
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[test]

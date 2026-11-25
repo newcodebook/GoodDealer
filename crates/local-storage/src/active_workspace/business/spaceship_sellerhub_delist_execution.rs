@@ -1,15 +1,14 @@
 //! A single durable claim for an Atom Standard listing. A claimed item can only be observed.
 use super::{
-    ACTION, ApprovalPurpose, BusinessDatabase, BusinessDatabaseError, Connection, EvidenceSigner,
-    ExecutionEvidenceContext, FrozenListing, KIND, OptionalExtension, Result, TransactionBehavior,
-    freeze_listing, marketplace_approval, next_sequence, params, read_plan, request_digest,
-    require_no_barrier, storage,
-    DesktopSellerHubListingRead,
+    ACTION, ApprovalPurpose, BusinessDatabase, BusinessDatabaseError, Connection,
+    DesktopSellerHubListingRead, EvidenceSigner, ExecutionEvidenceContext, FrozenListing, KIND,
+    OptionalExtension, Result, TransactionBehavior, freeze_listing, marketplace_approval,
+    next_sequence, params, read_plan, request_digest, require_no_barrier, storage,
 };
 use crate::{
     DesktopSellerHubListingObservation, DesktopSellerHubListingState,
-    active_workspace::business::spaceship_sellerhub::listing_binding_digest,
     active_workspace::business::execution_evidence::sql,
+    active_workspace::business::spaceship_sellerhub::listing_binding_digest,
 };
 use marketplace_approval::ReconciliationOutcome;
 
@@ -56,7 +55,10 @@ impl SellerHubDelistWorkSeed {
         &self.target.connection_id
     }
 
-    pub(crate) fn matches_preflight(&self, observation: &DesktopSellerHubListingObservation) -> bool {
+    pub(crate) fn matches_preflight(
+        &self,
+        observation: &DesktopSellerHubListingObservation,
+    ) -> bool {
         observation.domain == self.target.domain
             && matches!(observation.state, DesktopSellerHubListingState::OnSale)
             && listing_binding_digest(
@@ -308,8 +310,7 @@ impl BusinessDatabase {
             work.stage,
             work.retry_after.as_deref(),
         )?;
-        let removed = work.claimed()
-            && matches!(read, DesktopSellerHubListingRead::Absent { .. });
+        let removed = work.claimed() && matches!(read, DesktopSellerHubListingRead::Absent { .. });
         if work.claimed() {
             if !connection_is_current(&tx, workspace, &work.target)? {
                 return Err(STALE);
@@ -320,7 +321,9 @@ impl BusinessDatabase {
                     record_unverified_observation(&tx, work, Some(observed), at, context, signer)?;
                 }
                 DesktopSellerHubListingRead::Absent { domain } => {
-                    if domain != work.domain() { return Err(STALE); }
+                    if domain != work.domain() {
+                        return Err(STALE);
+                    }
                     record_absent_observation(&tx, work, at, context, signer)?;
                 }
                 DesktopSellerHubListingRead::Failed => {
@@ -334,11 +337,15 @@ impl BusinessDatabase {
         } else {
             match read {
                 DesktopSellerHubListingRead::Present(observed) => {
-                    if work.matches_preflight(observed) { return Err(STALE); }
+                    if work.matches_preflight(observed) {
+                        return Err(STALE);
+                    }
                     refuse(&tx, work, "provider_state_blocked", at, context, signer)?;
                 }
                 DesktopSellerHubListingRead::Absent { domain } => {
-                    if domain != work.domain() { return Err(STALE); }
+                    if domain != work.domain() {
+                        return Err(STALE);
+                    }
                     refuse(&tx, work, "provider_state_blocked", at, context, signer)?;
                 }
                 DesktopSellerHubListingRead::Failed => {
@@ -418,8 +425,17 @@ fn record_absent_observation(
          SELECT ?1,?2,?3,?4,1,coalesce(max(result_version),0)+1,'succeeded',
                 json_object('schemaVersion',1,'auditEventId',?5,'reason',NULL),?6,?7
          FROM operation_results WHERE workspace_id=?1 AND operation_id=?2 AND item_id=?4",
-        params![context.workspace_id,work.operation_id,work.plan_id,work.target.item_id,audit_id,audit_hash,at],
-    ).map_err(storage)?;
+        params![
+            context.workspace_id,
+            work.operation_id,
+            work.plan_id,
+            work.target.item_id,
+            audit_id,
+            audit_hash,
+            at
+        ],
+    )
+    .map_err(storage)?;
     Ok(())
 }
 
@@ -429,29 +445,37 @@ fn finish_absent_plan(
     work: &SellerHubDelistWorkSeed,
     at: &str,
 ) -> Result<()> {
-    let next_phase: Option<String> = tx.query_row(
-        "SELECT CASE WHEN sum(status IN ('queued','running','waiting_remote'))!=0 THEN NULL
+    let next_phase: Option<String> = tx
+        .query_row(
+            "SELECT CASE WHEN sum(status IN ('queued','running','waiting_remote'))!=0 THEN NULL
           WHEN sum(status='failed_final')!=0 THEN 'partially_failed' ELSE 'completed' END
          FROM operation_attempts WHERE workspace_id=?1 AND operation_id=?2",
-        params![workspace, work.operation_id],
-        |row| row.get(0),
-    ).map_err(storage)?;
-    let Some(phase) = next_phase else { return Ok(()); };
-    let sequence: i64 = tx.query_row(
-        "SELECT local_commit_sequence FROM active_workspace_metadata WHERE singleton=1",
-        [],
-        |row| row.get(0),
-    ).map_err(storage)?;
+            params![workspace, work.operation_id],
+            |row| row.get(0),
+        )
+        .map_err(storage)?;
+    let Some(phase) = next_phase else {
+        return Ok(());
+    };
+    let sequence: i64 = tx
+        .query_row(
+            "SELECT local_commit_sequence FROM active_workspace_metadata WHERE singleton=1",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(storage)?;
     tx.execute(
         "UPDATE operations SET phase=?3,completed_at=?4,local_commit_sequence=?5
          WHERE workspace_id=?1 AND operation_id=?2",
         params![workspace, work.operation_id, phase, at, sequence],
-    ).map_err(storage)?;
+    )
+    .map_err(storage)?;
     tx.execute(
         "UPDATE operation_plans SET phase='completed',local_commit_sequence=?3
          WHERE workspace_id=?1 AND plan_id=?2",
         params![workspace, work.plan_id, sequence],
-    ).map_err(storage)?;
+    )
+    .map_err(storage)?;
     Ok(())
 }
 

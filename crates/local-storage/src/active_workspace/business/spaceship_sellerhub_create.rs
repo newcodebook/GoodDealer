@@ -217,7 +217,7 @@ fn current_scan(tx: &Connection, workspace: &str, connection: &str) -> Result<Sc
            AND c.revoked_at IS NULL AND c.lifecycle_status='active' AND c.validation_status='valid'
            AND c.credential_use_state='active'
            AND c.connection_incarnation_id=s.incarnation_id AND c.provider_kind='spaceship'
-           AND json(c.capabilities_json)='[\"marketplace\"]'
+           AND json(c.capabilities_json) IN ('[\"marketplace\"]','[\"marketplace\",\"registrar\"]')
          ORDER BY r.rowid DESC LIMIT 1",
         params![workspace, connection],
         |row| {
@@ -287,11 +287,7 @@ fn scope_hash(
     Ok(hex_digest(&scope))
 }
 
-fn verified_cloudflare_zone_exists(
-    db: &Connection,
-    workspace: &str,
-    domain: &str,
-) -> Result<bool> {
+fn verified_cloudflare_zone_exists(db: &Connection, workspace: &str, domain: &str) -> Result<bool> {
     db.query_row(
         "SELECT EXISTS(
            SELECT 1 FROM domain_asset_provider_bindings b
@@ -644,8 +640,10 @@ impl BusinessDatabase {
             return Ok((recent, None));
         };
         let plan = read_plan(db, workspace, id)?;
-        let phase = if matches!(plan.phase.as_str(), "awaiting_approval" | "awaiting_dns_scope")
-            && plan.expires_at.as_str() <= at
+        let phase = if matches!(
+            plan.phase.as_str(),
+            "awaiting_approval" | "awaiting_dns_scope"
+        ) && plan.expires_at.as_str() <= at
         {
             "expired".to_owned()
         } else {
@@ -669,7 +667,13 @@ impl BusinessDatabase {
                 .as_ref()
                 .map(|(status, reason)| (status.as_str(), reason.as_deref()))
             {
-                None if matches!(plan.phase.as_str(), "awaiting_approval" | "awaiting_dns_scope") => "planned",
+                None if matches!(
+                    plan.phase.as_str(),
+                    "awaiting_approval" | "awaiting_dns_scope"
+                ) =>
+                {
+                    "planned"
+                }
                 Some(("queued", _)) => "queued",
                 Some(("running", _)) => "reconciling",
                 Some(("waiting_remote", Some("ownership_verifying"))) => "ownership_pending",
@@ -789,7 +793,9 @@ impl BusinessDatabase {
                     && plan
                         .frozen
                         .iter()
-                        .map(|item| verified_cloudflare_zone_exists(&tx, workspace, &item.terms.domain))
+                        .map(|item| {
+                            verified_cloudflare_zone_exists(&tx, workspace, &item.terms.domain)
+                        })
                         .collect::<Result<Vec<_>>>()?
                         .into_iter()
                         .all(|present| present);

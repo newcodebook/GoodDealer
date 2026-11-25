@@ -1,13 +1,16 @@
 //! Host admission for preview, confirmation and Native claims on `SellerHub` listings.
 use super::{DesktopSellerHubConnection, RuntimeRestriction, database_error, now, require_observe};
 use crate::{
-    BusinessDatabaseError, DesktopSellerHubListingObservation,
+    BusinessDatabaseError, DesktopLocalHost, DesktopLocalHostError, DesktopNativeCloudAdmission,
     DesktopSellerHubDelistApproveRequest, DesktopSellerHubDelistPreview,
     DesktopSellerHubDelistPreviewRequest, DesktopSellerHubDelistStatus,
-    DesktopSellerHubDelistStatusRequest, DesktopLocalHost, DesktopLocalHostError,
-    DesktopNativeCloudAdmission, DesktopSpaceshipConnectionState,
+    DesktopSellerHubDelistStatusRequest, DesktopSellerHubListingObservation,
+    DesktopSpaceshipConnectionState,
     active_workspace::{
-        business::{DesktopSellerHubListingRead, SellerHubConnectionSeed, SellerHubDelistWorkSeed, BusinessDatabase},
+        business::{
+            BusinessDatabase, DesktopSellerHubListingRead, SellerHubConnectionSeed,
+            SellerHubDelistWorkSeed,
+        },
         capability_qualification::{
             SPACESHIP_MARKETPLACE_OBSERVE as OBSERVE, SPACESHIP_MARKETPLACE_WRITE as WRITE,
             capability_qualified,
@@ -252,7 +255,9 @@ impl DesktopLocalHost {
             return Err(DesktopLocalHostError::AuthorityRejected);
         }
         let read = if absent {
-            DesktopSellerHubListingRead::Absent { domain: work.domain().to_owned() }
+            DesktopSellerHubListingRead::Absent {
+                domain: work.domain().to_owned(),
+            }
         } else if let Some(observation) = observation {
             DesktopSellerHubListingRead::Present(observation.clone())
         } else {
@@ -360,11 +365,13 @@ impl DesktopLocalHost {
                 }
                 let context = self.execution_evidence_context(run)?;
                 business
-                .database_for_backup_mut()
+                    .database_for_backup_mut()
                     .settle_sellerhub_delist_listing_observation(
                         &work.seed,
                         &if absent {
-                            DesktopSellerHubListingRead::Absent { domain: work.domain().to_owned() }
+                            DesktopSellerHubListingRead::Absent {
+                                domain: work.domain().to_owned(),
+                            }
                         } else if let Some(observation) = observation {
                             DesktopSellerHubListingRead::Present(observation.clone())
                         } else {

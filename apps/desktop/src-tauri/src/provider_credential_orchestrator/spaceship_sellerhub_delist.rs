@@ -1,7 +1,7 @@
 //! Native `SellerHub` delisting with an exact read, one durable claim, and post-write readback.
 use super::{
-    Arc, ProviderCredentialError, Result, Run, Slot, SpaceshipClient, SpaceshipError,
-    host_error, load_spaceship_credential_guarded, native_error,
+    Arc, ProviderCredentialError, Result, Run, Slot, SpaceshipClient, SpaceshipError, host_error,
+    load_spaceship_credential_guarded, native_error,
 };
 use gooddealer_local_storage::{
     DesktopSellerHubDelistClaim, DesktopSellerHubDelistWork, DesktopSellerHubListingObservation,
@@ -13,9 +13,8 @@ impl Run {
     pub(crate) async fn sellerhub_delist_step(self: &Arc<Self>) -> Result<bool> {
         let run = Arc::clone(self);
         let next = tauri::async_runtime::spawn_blocking(move || {
-            let work = run.commit(|host| {
-                host.next_sellerhub_delist_work(host.begin_native_cloud_run()?)
-            })?;
+            let work =
+                run.commit(|host| host.next_sellerhub_delist_work(host.begin_native_cloud_run()?))?;
             Ok::<_, ProviderCredentialError>(work.map(|work| {
                 let credential = if work.can_observe() {
                     load_spaceship_credential_guarded(&Slot(work.connection()), &mut || {
@@ -56,14 +55,22 @@ impl Run {
         let run = Arc::clone(self);
         let claim = tauri::async_runtime::spawn_blocking(move || {
             if work.is_reconciliation() {
-                run.commit(|host| host.settle_sellerhub_delist(&work, observation.as_ref(), absent))?;
+                run.commit(|host| {
+                    host.settle_sellerhub_delist(&work, observation.as_ref(), absent)
+                })?;
                 return Ok(None);
             }
-            let _power = run.power.hold_write_epoch(run.epoch)
+            let _power = run
+                .power
+                .hold_write_epoch(run.epoch)
                 .map_err(|_| ProviderCredentialError::Host)?;
-            run.cancel.commit(|| {
-                run.host.commit_sellerhub_delist_preflight(work, observation.as_ref(), absent)
-            }).ok_or(ProviderCredentialError::Host)?.map_err(host_error)
+            run.cancel
+                .commit(|| {
+                    run.host
+                        .commit_sellerhub_delist_preflight(work, observation.as_ref(), absent)
+                })
+                .ok_or(ProviderCredentialError::Host)?
+                .map_err(host_error)
         })
         .await
         .map_err(|_| ProviderCredentialError::Unavailable)??;
@@ -83,7 +90,8 @@ impl Run {
         work: &DesktopSellerHubDelistWork,
     ) -> std::result::Result<(), SpaceshipError> {
         drop(self.hold_power()?);
-        self.host.recheck_sellerhub_delist_read(work)
+        self.host
+            .recheck_sellerhub_delist_read(work)
             .map_err(|_| SpaceshipError::AuthorityStale)?;
         drop(self.hold_power()?);
         Ok(())
@@ -93,12 +101,23 @@ impl Run {
         &self,
         claim: &DesktopSellerHubDelistClaim,
     ) -> std::result::Result<(), SpaceshipError> {
-        drop(self.power.hold_write_epoch(self.epoch).map_err(|_| SpaceshipError::AuthorityStale)?);
-        self.cancel.commit(|| self.host.recheck_sellerhub_delist_dispatch(claim))
+        drop(
+            self.power
+                .hold_write_epoch(self.epoch)
+                .map_err(|_| SpaceshipError::AuthorityStale)?,
+        );
+        self.cancel
+            .commit(|| self.host.recheck_sellerhub_delist_dispatch(claim))
             .ok_or(SpaceshipError::AuthorityStale)?
             .map_err(|_| SpaceshipError::AuthorityStale)?;
-        drop(self.power.hold_write_epoch(self.epoch).map_err(|_| SpaceshipError::AuthorityStale)?);
-        if self.cancel.is_cancelled() { return Err(SpaceshipError::AuthorityStale); }
+        drop(
+            self.power
+                .hold_write_epoch(self.epoch)
+                .map_err(|_| SpaceshipError::AuthorityStale)?,
+        );
+        if self.cancel.is_cancelled() {
+            return Err(SpaceshipError::AuthorityStale);
+        }
         Ok(())
     }
 }
@@ -108,14 +127,30 @@ fn sellerhub_observation(row: SpaceshipSellerHubListing) -> DesktopSellerHubList
         domain: row.domain,
         resource_digest: row.resource_digest,
         state: match row.status {
-            gooddealer_secure_host_core::SpaceshipSellerHubStatus::Failed => DesktopSellerHubListingState::Failed,
-            gooddealer_secure_host_core::SpaceshipSellerHubStatus::Verifying => DesktopSellerHubListingState::Verifying,
-            gooddealer_secure_host_core::SpaceshipSellerHubStatus::OnSale => DesktopSellerHubListingState::OnSale,
-            gooddealer_secure_host_core::SpaceshipSellerHubStatus::OnSaleStopped => DesktopSellerHubListingState::OnSaleStopped,
-            gooddealer_secure_host_core::SpaceshipSellerHubStatus::SaleProcessing => DesktopSellerHubListingState::SaleProcessing,
-            gooddealer_secure_host_core::SpaceshipSellerHubStatus::PrivateSale => DesktopSellerHubListingState::PrivateSale,
-            gooddealer_secure_host_core::SpaceshipSellerHubStatus::LeaseActive => DesktopSellerHubListingState::LeaseActive,
-            gooddealer_secure_host_core::SpaceshipSellerHubStatus::Sold => DesktopSellerHubListingState::Sold,
+            gooddealer_secure_host_core::SpaceshipSellerHubStatus::Failed => {
+                DesktopSellerHubListingState::Failed
+            }
+            gooddealer_secure_host_core::SpaceshipSellerHubStatus::Verifying => {
+                DesktopSellerHubListingState::Verifying
+            }
+            gooddealer_secure_host_core::SpaceshipSellerHubStatus::OnSale => {
+                DesktopSellerHubListingState::OnSale
+            }
+            gooddealer_secure_host_core::SpaceshipSellerHubStatus::OnSaleStopped => {
+                DesktopSellerHubListingState::OnSaleStopped
+            }
+            gooddealer_secure_host_core::SpaceshipSellerHubStatus::SaleProcessing => {
+                DesktopSellerHubListingState::SaleProcessing
+            }
+            gooddealer_secure_host_core::SpaceshipSellerHubStatus::PrivateSale => {
+                DesktopSellerHubListingState::PrivateSale
+            }
+            gooddealer_secure_host_core::SpaceshipSellerHubStatus::LeaseActive => {
+                DesktopSellerHubListingState::LeaseActive
+            }
+            gooddealer_secure_host_core::SpaceshipSellerHubStatus::Sold => {
+                DesktopSellerHubListingState::Sold
+            }
         },
     }
 }

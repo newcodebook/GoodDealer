@@ -18,6 +18,7 @@ const SELLERHUB_BIN_APPROVAL: &str = "GOODDEALER-SELLERHUB-BIN-PRICE-ITEM-APPROV
 const SELLERHUB_BIN_APPROVAL_ENVELOPE: &str =
     "GOODDEALER-SELLERHUB-BIN-PRICE-ITEM-APPROVAL-ENVELOPE-V1";
 const SELLERHUB_BIN_DISPATCH_KEY: &str = "GOODDEALER-SELLERHUB-BIN-PRICE-LOCAL-DISPATCH-KEY-V1";
+const SELLERHUB_DELIST_DISPATCH_KEY: &str = "GOODDEALER-SELLERHUB-DELIST-LOCAL-DISPATCH-KEY-V1";
 const SELLERHUB_CREATE_APPROVAL: &str = "GOODDEALER-SELLERHUB-CREATE-LISTING-ITEM-APPROVAL-V1";
 const SELLERHUB_CREATE_APPROVAL_TYPE: &str = "gd.sellerhub-create-listing-item-approval.v1";
 const SELLERHUB_CREATE_APPROVAL_ENVELOPE: &str =
@@ -40,6 +41,12 @@ const ATOM_STANDARD_DELIST_APPROVAL_ENVELOPE: &str =
     "GOODDEALER-ATOM-STANDARD-DELIST-ITEM-APPROVAL-ENVELOPE-V1";
 const ATOM_STANDARD_DELIST_DISPATCH_KEY: &str =
     "GOODDEALER-ATOM-STANDARD-DELIST-LOCAL-DISPATCH-KEY-V1";
+const ATOM_STANDARD_LISTING_APPROVAL: &str = "GOODDEALER-ATOM-STANDARD-LISTING-ITEM-APPROVAL-V1";
+const ATOM_STANDARD_LISTING_APPROVAL_TYPE: &str = "gd.atom-standard-listing-item-approval.v1";
+const ATOM_STANDARD_LISTING_APPROVAL_ENVELOPE: &str =
+    "GOODDEALER-ATOM-STANDARD-LISTING-ITEM-APPROVAL-ENVELOPE-V1";
+const ATOM_STANDARD_LISTING_DISPATCH_KEY: &str =
+    "GOODDEALER-ATOM-STANDARD-LISTING-LOCAL-DISPATCH-KEY-V1";
 const PLAN_APPROVAL: &str = "GOODDEALER-AFTERNIC-LISTING-PLAN-ITEM-APPROVAL-V2";
 const OWNERSHIP_APPROVAL: &str = "GOODDEALER-AFTERNIC-OWNERSHIP-REVIEW-ITEM-APPROVAL-V1";
 const PLAN_APPROVAL_ENVELOPE: &str = "GOODDEALER-AFTERNIC-LISTING-PLAN-ITEM-APPROVAL-ENVELOPE-V2";
@@ -143,6 +150,22 @@ impl DesktopDeviceIdentity {
         let object = decode(transcript, SELLERHUB_DELIST_APPROVAL)
             .ok_or(DesktopDeviceIdentityError::SigningRejected)?;
         if !sellerhub_delist_approval(&object) || !self.owns(&object) {
+            return Err(DesktopDeviceIdentityError::SigningRejected);
+        }
+        self.sign_validated(transcript)
+    }
+
+    /// Signs a device-bound approval for one Atom Standard listing creation.
+    ///
+    /// # Errors
+    /// Rejects a different purpose, invalid claims, or a different device or key.
+    pub fn sign_atom_standard_listing_approval_transcript(
+        &self,
+        transcript: &[u8],
+    ) -> Result<[u8; 64], DesktopDeviceIdentityError> {
+        let object = decode(transcript, ATOM_STANDARD_LISTING_APPROVAL)
+            .ok_or(DesktopDeviceIdentityError::SigningRejected)?;
+        if !atom_standard_listing_approval(&object) || !self.owns(&object) {
             return Err(DesktopDeviceIdentityError::SigningRejected);
         }
         self.sign_validated(transcript)
@@ -439,6 +462,8 @@ fn approval_domain(object: &Object) -> &'static str {
         SELLERHUB_DELIST_APPROVAL
     } else if literal(object, "typ", ATOM_STANDARD_DELIST_APPROVAL_TYPE) {
         ATOM_STANDARD_DELIST_APPROVAL
+    } else if literal(object, "typ", ATOM_STANDARD_LISTING_APPROVAL_TYPE) {
+        ATOM_STANDARD_LISTING_APPROVAL
     } else if literal(object, "typ", "gd.afternic-listing-plan-item-approval.v2") {
         PLAN_APPROVAL
     } else if literal(
@@ -464,6 +489,8 @@ fn envelope_domain(object: &Object) -> &'static str {
         SELLERHUB_DELIST_APPROVAL_ENVELOPE
     } else if literal(object, "typ", ATOM_STANDARD_DELIST_APPROVAL_TYPE) {
         ATOM_STANDARD_DELIST_APPROVAL_ENVELOPE
+    } else if literal(object, "typ", ATOM_STANDARD_LISTING_APPROVAL_TYPE) {
+        ATOM_STANDARD_LISTING_APPROVAL_ENVELOPE
     } else if literal(object, "typ", "gd.afternic-listing-plan-item-approval.v2") {
         PLAN_APPROVAL_ENVELOPE
     } else if literal(
@@ -525,6 +552,13 @@ fn atom_standard_delist_approval(object: &Object) -> bool {
     approval_claims(object)
         && literal(object, "typ", ATOM_STANDARD_DELIST_APPROVAL_TYPE)
         && literal(object, "action", "remove_standard")
+        && literal(object, "capability", "atom:marketplace:write")
+}
+
+fn atom_standard_listing_approval(object: &Object) -> bool {
+    approval_claims(object)
+        && literal(object, "typ", ATOM_STANDARD_LISTING_APPROVAL_TYPE)
+        && literal(object, "action", "add_standard")
         && literal(object, "capability", "atom:marketplace:write")
 }
 
@@ -708,12 +742,36 @@ fn sellerhub_bin_price_audit(object: &Object, event: &Object) -> bool {
     )
 }
 
+fn sellerhub_delist_payload(object: &Object) -> bool {
+    number(object, "schemaVersion") == Some(1)
+        && literal(object, "provider", "spaceship")
+        && literal(object, "action", "remove_listing")
+}
+
+/// A delist is reconciled exactly like a price change: the exact GET either proves the listing
+/// is gone (`matched`), still shows it (`different`), or could not be read.
+fn sellerhub_delist_audit(object: &Object, event: &Object) -> bool {
+    if !sellerhub_delist_payload(object) {
+        return false;
+    }
+    if literal(object, "stage", "approved") {
+        return single_attempt_approval_audit(object, event, "sellerhub_delist_approval");
+    }
+    single_attempt_audit(
+        object,
+        event,
+        "sellerhub_delist_attempt",
+        ReconciliationPurpose::SellerHubPrice,
+    )
+}
+
 #[derive(Clone, Copy)]
 enum ReconciliationPurpose {
     SellerHubPrice,
     SellerHubCreation,
     SellerHubDns,
     AtomRemoval,
+    AtomListing,
 }
 
 fn reconciliation_outcome_is_valid(object: &Object, purpose: ReconciliationPurpose) -> bool {
@@ -730,6 +788,18 @@ fn reconciliation_outcome_is_valid(object: &Object, purpose: ReconciliationPurpo
             outcome.zip(reason),
             Some(("different", "postcondition_pending") | ("read_failed", "read_failed"))
         ),
+        ReconciliationPurpose::AtomListing => {
+            (outcome == Some("listed") && null_reason)
+                || matches!(
+                    outcome.zip(reason),
+                    Some(
+                        ("verification_pending", "ownership_verifying")
+                            | ("terms_unconfirmed", "postcondition_pending")
+                            | ("state_blocked", "not_on_sale")
+                            | ("read_failed", "read_failed")
+                    )
+                )
+        }
         ReconciliationPurpose::SellerHubCreation => {
             (outcome == Some("published") && null_reason)
                 || matches!(
@@ -862,6 +932,32 @@ fn atom_standard_delist_audit(object: &Object, event: &Object) -> bool {
     )
 }
 
+fn atom_standard_listing_audit(object: &Object, event: &Object) -> bool {
+    if !atom_standard_listing_payload(object) {
+        return false;
+    }
+    if literal(object, "stage", "approved") {
+        return single_attempt_approval_audit(object, event, "atom_standard_listing_approval");
+    }
+    single_attempt_audit(
+        object,
+        event,
+        "atom_standard_listing_attempt",
+        ReconciliationPurpose::AtomListing,
+    )
+}
+
+fn atom_standard_listing_payload(object: &Object) -> bool {
+    number(object, "schemaVersion") == Some(1)
+        && literal(object, "provider", "atom")
+        && literal(object, "action", "add_standard")
+}
+
+fn atom_standard_listing_fact(payload: &Object, event: &Object) -> bool {
+    atom_standard_listing_payload(payload)
+        && single_attempt_fact(payload, event, "atom_standard_listing_dispatch_claimed")
+}
+
 fn atom_standard_delist_payload(object: &Object) -> bool {
     number(object, "schemaVersion") == Some(1)
         && literal(object, "provider", "atom")
@@ -884,6 +980,11 @@ fn single_attempt_approval_audit(object: &Object, event: &Object, target: &str) 
 fn sellerhub_bin_price_fact(payload: &Object, event: &Object) -> bool {
     sellerhub_bin_price_payload(payload)
         && single_attempt_fact(payload, event, "sellerhub_bin_price_dispatch_claimed")
+}
+
+fn sellerhub_delist_fact(payload: &Object, event: &Object) -> bool {
+    sellerhub_delist_payload(payload)
+        && single_attempt_fact(payload, event, "sellerhub_delist_dispatch_claimed")
 }
 
 fn sellerhub_create_listing_fact(payload: &Object, event: &Object) -> bool {
@@ -1122,9 +1223,11 @@ fn audit(object: &Object) -> bool {
                 audit_payload(p, object)
                     || plan_audit_payload(p, object)
                     || sellerhub_bin_price_audit(p, object)
+                    || sellerhub_delist_audit(p, object)
                     || sellerhub_create_listing_audit(p, object)
                     || sellerhub_dns_audit(p, object)
                     || atom_standard_delist_audit(p, object)
+                    || atom_standard_listing_audit(p, object)
             })
     {
         return false;
@@ -1194,10 +1297,6 @@ fn fact_payload(payload: &Object, object: &Object) -> bool {
         || !all(payload, "requestDigest approvalEnvelopeDigest", digest))
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "verifies the claim and its separately signed approval as one boundary"
-)]
 fn fact(object: &Object, key: &[u8; 32]) -> bool {
     if !keys(
         object,
@@ -1227,9 +1326,11 @@ fn fact(object: &Object, key: &[u8; 32]) -> bool {
     if !fact_payload(payload, object)
         && !plan_fact_payload(payload, object)
         && !sellerhub_bin_price_fact(payload, object)
+        && !sellerhub_delist_fact(payload, object)
         && !sellerhub_create_listing_fact(payload, object)
         && !sellerhub_dns_fact(payload, object)
         && !atom_standard_delist_fact(payload, object)
+        && !atom_standard_listing_fact(payload, object)
     {
         return false;
     }
@@ -1277,17 +1378,7 @@ fn fact(object: &Object, key: &[u8; 32]) -> bool {
     }
     let dispatch_key = json!({"schemaVersion":1,"operationId":object["operationId"],
         "operationItemId":object["operationItemId"],"attemptNo":1,"localOperationKey":approved["planId"]});
-    let dispatch_domain = if sellerhub_bin_price_payload(payload) {
-        SELLERHUB_BIN_DISPATCH_KEY
-    } else if sellerhub_create_listing_payload(payload) {
-        SELLERHUB_CREATE_DISPATCH_KEY
-    } else if sellerhub_dns_payload(payload) {
-        SELLERHUB_DNS_DISPATCH_KEY
-    } else if atom_standard_delist_payload(payload) {
-        ATOM_STANDARD_DELIST_DISPATCH_KEY
-    } else {
-        "GOODDEALER-AFTERNIC-LOCAL-DISPATCH-KEY-V1"
-    };
+    let dispatch_domain = dispatch_key_domain(payload);
     if text(object, "idempotencyKeyHash")
         != Some(hash(dispatch_domain, dispatch_key.as_object().unwrap()).as_str())
         || text(&approved, "approvedAt") > text(object, "requestStartBoundary")
@@ -1301,6 +1392,25 @@ fn fact(object: &Object, key: &[u8; 32]) -> bool {
     let digest = hash(envelope_domain(&approved), &approved);
     text(evidence, "approvedOperationDigest") == Some(digest.as_str())
         && text(payload, "approvalEnvelopeDigest") == Some(digest.as_str())
+}
+
+/// The local dispatch-key domain of a claimed purpose; each purpose hashes its key separately.
+fn dispatch_key_domain(payload: &Object) -> &'static str {
+    if sellerhub_bin_price_payload(payload) {
+        SELLERHUB_BIN_DISPATCH_KEY
+    } else if sellerhub_delist_payload(payload) {
+        SELLERHUB_DELIST_DISPATCH_KEY
+    } else if sellerhub_create_listing_payload(payload) {
+        SELLERHUB_CREATE_DISPATCH_KEY
+    } else if sellerhub_dns_payload(payload) {
+        SELLERHUB_DNS_DISPATCH_KEY
+    } else if atom_standard_delist_payload(payload) {
+        ATOM_STANDARD_DELIST_DISPATCH_KEY
+    } else if atom_standard_listing_payload(payload) {
+        ATOM_STANDARD_LISTING_DISPATCH_KEY
+    } else {
+        "GOODDEALER-AFTERNIC-LOCAL-DISPATCH-KEY-V1"
+    }
 }
 
 fn verified_approval(evidence: &Object, key: &[u8; 32]) -> Option<(Object, [u8; 64])> {
@@ -1318,9 +1428,11 @@ fn verified_approval(evidence: &Object, key: &[u8; 32]) -> Option<(Object, [u8; 
         .and_then(|v| v.as_str().and_then(base64::<64>))?;
     if !(approval(&approved)
         || sellerhub_bin_price_approval(&approved)
+        || sellerhub_delist_approval(&approved)
         || sellerhub_create_listing_approval(&approved)
         || sellerhub_dns_approval(&approved)
         || atom_standard_delist_approval(&approved)
+        || atom_standard_listing_approval(&approved)
         || plan_item_approval(&approved, false)
         || plan_item_approval(&approved, true))
         || UnparsedPublicKey::new(&ED25519, key)
@@ -1517,6 +1629,155 @@ mod tests {
                 ))
                 .is_err()
         );
+    }
+
+    #[test]
+    fn atom_standard_listing_signs_its_claim_but_rejects_other_purposes_and_borrowed_outcomes() {
+        let device = identity();
+        let item: Value = serde_json::from_str(include_str!(
+            "../../../../packages/protocol/test-vectors/atom-standard-listing/approval.json"
+        ))
+        .unwrap();
+        let mut claims = item["approval"].as_object().unwrap().clone();
+        let signature = claims.remove("deviceSignature").unwrap();
+        let item_bytes = transcript(ATOM_STANDARD_LISTING_APPROVAL, &claims);
+        assert_eq!(
+            URL_SAFE_NO_PAD.encode(
+                device
+                    .sign_atom_standard_listing_approval_transcript(&item_bytes)
+                    .unwrap()
+            ),
+            signature
+        );
+        assert!(
+            device
+                .sign_atom_standard_delist_approval_transcript(&item_bytes)
+                .is_err()
+        );
+        assert!(
+            device
+                .sign_sellerhub_create_listing_approval_transcript(&item_bytes)
+                .is_err()
+        );
+        for (field, value) in [
+            ("action", json!("remove_standard")),
+            ("action", json!("add_premium")),
+            ("typ", json!(ATOM_STANDARD_DELIST_APPROVAL_TYPE)),
+            ("capability", json!("spaceship:marketplace:write")),
+            ("sourceDeviceId", json!("another-device")),
+            ("priceMicroUsd", json!(1_000_000)),
+        ] {
+            let mut altered = claims.clone();
+            altered.insert(field.to_owned(), value);
+            assert!(
+                device
+                    .sign_atom_standard_listing_approval_transcript(&transcript(
+                        ATOM_STANDARD_LISTING_APPROVAL,
+                        &altered
+                    ))
+                    .is_err(),
+                "{field}"
+            );
+        }
+        let wire: Value = serde_json::from_str(include_str!(
+            "../../../../packages/protocol/test-vectors/atom-standard-listing/dispatch.json"
+        ))
+        .unwrap();
+        let mut fact = wire["fact"].as_object().unwrap().clone();
+        let signature = fact.remove("deviceSignature").unwrap();
+        assert_eq!(
+            URL_SAFE_NO_PAD.encode(
+                device
+                    .sign_execution_fact_transcript(&transcript(FACT, &fact))
+                    .unwrap()
+            ),
+            signature
+        );
+        for key in [
+            "approveAudit",
+            "claimAudit",
+            "preflightAudit",
+            "reconciledAudit",
+        ] {
+            let mut audit = wire[key].as_object().unwrap().clone();
+            let signature = audit.remove("deviceSignature").unwrap();
+            assert_eq!(
+                URL_SAFE_NO_PAD.encode(
+                    device
+                        .sign_device_audit_event_transcript(&transcript(AUDIT, &audit))
+                        .unwrap()
+                ),
+                signature,
+                "{key}"
+            );
+        }
+        // A listing reconciliation cannot borrow the delist or SellerHub success outcomes.
+        for (outcome, reason) in [
+            ("matched", Value::Null),
+            ("published", Value::Null),
+            ("different", json!("postcondition_pending")),
+            ("ownership_pending", json!("ownership_verifying")),
+        ] {
+            let mut audit = wire["reconciledAudit"].as_object().unwrap().clone();
+            audit.remove("deviceSignature");
+            let payload = audit.get_mut("payloadRedacted").unwrap();
+            payload["outcome"] = json!(outcome);
+            payload["reason"] = reason;
+            rehash(&mut audit);
+            assert!(
+                device
+                    .sign_device_audit_event_transcript(&transcript(AUDIT, &audit))
+                    .is_err(),
+                "{outcome}"
+            );
+        }
+    }
+
+    #[test]
+    fn sellerhub_delist_audits_sign_only_under_their_own_target_family() {
+        // The delist shares the price change's closed audit shape; only the action and target
+        // family differ, so the bin-price vectors re-labelled as a delist exercise its admission.
+        let device = identity();
+        let vector: Value = serde_json::from_str(include_str!(
+            "../../../../packages/protocol/test-vectors/sellerhub-bin-price/dispatch.json"
+        ))
+        .unwrap();
+        for name in [
+            "approveAudit",
+            "claimAudit",
+            "preflightAudit",
+            "reconciledAudit",
+        ] {
+            let mut event = vector[name].as_object().unwrap().clone();
+            event.remove("deviceSignature");
+            event.get_mut("payloadRedacted").unwrap()["action"] = json!("remove_listing");
+            rehash(&mut event);
+            assert!(
+                device
+                    .sign_device_audit_event_transcript(&transcript(AUDIT, &event))
+                    .is_err(),
+                "{name} kept the bin-price target family"
+            );
+            let target = text(&event, "targetType")
+                .unwrap()
+                .replace("sellerhub_bin_price_", "sellerhub_delist_");
+            event.insert("targetType".into(), json!(target));
+            rehash(&mut event);
+            assert!(
+                device
+                    .sign_device_audit_event_transcript(&transcript(AUDIT, &event))
+                    .is_ok(),
+                "{name}"
+            );
+            event.get_mut("payloadRedacted").unwrap()["provider"] = json!("atom");
+            rehash(&mut event);
+            assert!(
+                device
+                    .sign_device_audit_event_transcript(&transcript(AUDIT, &event))
+                    .is_err(),
+                "{name} accepted another provider"
+            );
+        }
     }
 
     #[test]

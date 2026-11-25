@@ -22,6 +22,9 @@ pub(crate) mod forced_takeover;
 pub(crate) mod godaddy_registrar;
 mod native_backup;
 mod normal_handoff;
+pub(crate) mod porkbun_delegation;
+pub(crate) mod porkbun_dns;
+pub(crate) mod porkbun_registrar;
 mod portable_backup;
 mod provider;
 mod recovery;
@@ -32,6 +35,7 @@ pub(crate) mod sedo_marketplace;
     reason = "backup projection accessors await production native composition"
 )]
 mod source;
+pub(crate) mod spaceship_account;
 pub(crate) mod spaceship_registrar;
 pub(crate) mod spaceship_sellerhub;
 #[cfg(all(test, unix))]

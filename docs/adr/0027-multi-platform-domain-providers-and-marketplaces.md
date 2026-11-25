@@ -96,6 +96,10 @@ DNS 只合并需要的验证记录，不全量覆盖用户记录；完成验证�
 
 首次真实取证使用具名、有限期限的开发验收范围；不能因为生产资格尚未取得而永远拒绝取证，也不能把开发取证开关当作生产资格。验收构建必须显式选择非默认编译特性，只允许已授权的系统和实际debug profile；release及其他profile在构建时拒绝。生产资格登记与DTO中的资格事实保持不变。
 
+开发资格（2026-11-25 用户决定）：开发阶段不再为每个平台单独申请具名验收范围。非默认编译特性 `development-qualification` 只能用于 debug profile，release 及其他 profile 在构建时拒绝。启用后，Host 把所有格式完整的 `platform:role:capability` 视为已资格化，DTO 里的资格字段也如实显示为可执行，可用 `pnpm --filter @gooddealer/desktop tauri:dev` 启动。真实 Grant、Lease、商业权限、Native 录入与 custody、ProviderLane、确认与对账照常生效，只放开资格登记这一层。生产资格登记表不变，单元测试保持关闭的登记表；用该特性取得的结果只是开发证据，不能写入登记表，也不能当作生产资格。
+
+Spaceship 单连接（2026-11-25 用户决定）：Spaceship 的 Registrar 与 SellerHub 使用同一 API 密钥，因此只建立一个 Spaceship 连接。连接时用该密钥分别预检各个已资格化且已授权的角色，平台返回 403 的角色不纳入，连接声明的角色集在之后保持不变；要增加角色，需要断开后重新连接。各角色仍分别受能力资格、Grant 权限和扫描回执约束，凭据只托管一份，撤销与清理覆盖整个连接。
+
 local-storage在唯一业务事务内固定验收run与当前GoodDealer账户、工作区、设备、Lease epoch、唯一连接及其incarnation/generation/public proof。范围固定Provider、受控域名、动作和截止；重开只恢复原绑定，不自动换连接、凭据或授权代次。截止来自验签执行上下文的连续时间，不能靠系统时间回拨延长。完整库存只读限于同一受控凭据账户，写入逐项验证域名与动作。
 
 取证仍使用真实Grant、Lease、商业权限、Native录入/custody、原ProviderLane、持久预览批准和最后提交栅栏。休眠、取消、撤销、代次与范围变化都关闭准入；未知结果保留并只读对账，不因此重新发送。撤销与清理仍可减少秘密持有，不能删除run来重新授予范围。Host仅返回脱敏范围说明，Renderer不能输入或授予验收权威；不增加秘密桥、任意代理或假签名。
@@ -144,6 +148,39 @@ Provider 页面回跳只构成不可信的 reconciliation hint，不能作为成
   不引入第三方 IP 查询服务。
 - **最小权限**：支持 scope 的平台（Spaceship、Cloudflare）只请求 manifest 中已实现能力所需的 scope；
   连接校验发现 scope 不足时按能力降级，而不是整条连接失败。
+  GoDaddy PAT 同样按 scope 授权（2026-11-24 核对 [官方认证说明](https://developer.godaddy.com/docs/api-users/auth#pat-scopes)：
+  `domains.domain:read` 为域名读取，`domains.dns:update` 为 DNS 记录增删改，写 scope 同时满足同一资源的读取，选择
+  “Domains & DNS”整包即勾选全部 Domains scope，可缩减为子集；官方未给出端点与 scope 的对应，也没有只读 DNS scope）。账户归集预期的
+  最小 scope 是 `domains.domain:read`（官方描述未明列域名列表，待受控账户核实）；DNS 记录读取所需的 scope 未核实前，不扩展 GoDaddy 连接的角色。
+  Porkbun API 密钥同样按权限授权（2026-11-24 核对[官方 OpenAPI v3.112](https://porkbun.com/api/json/v3/spec) 说明与各操作的
+  `x-porkbun-scope`）：`read` 只读且总是包含，另有 `dns`、`domains`、`purchase`、`funding` 等权限，设置页提供“Read-only”预设；
+  密钥还可限定允许的域名（范围外 403 `DOMAIN_NOT_ALLOWED`），权限不足为 403 `INSUFFICIENT_SCOPE`。`/domain/listAll` 与
+  `/dns/retrieve/{domain}` 都只需要 `read`，因此账户归集与 DNS 读取共用一把 Read-only 密钥。注册局委派 `GET /domain/getNs/{domain}`
+  同样只需 `read`（2026-11-24 重新下载同一 v3.112 规范核对，SHA-256 未变）；官方说明它实时读自注册局、nameserver 为无序集合，
+  响应 `{status, ns[]}`，声明 200、400、429。
+  Spaceship API 密钥按 scope 授权（2026-11-24 核对 [docs.spaceship.dev](https://docs.spaceship.dev/) 内嵌的官方 OpenAPI 1.0.0
+  各操作的 `x-scopes`）：`domains:read`（列表、详情、可用性与价格）、`domains:write`（自动续费、联系人、nameserver、隐私、glue）、
+  `domains:billing`（注册、续费、赎回、转入）、`domains:transfer`（授权码、转移锁、转移详情）、`dnsrecords:read`/`write`、
+  `contacts:read`/`write`、`sellerhub:read`/`write`（挂牌、已售报表、验证记录、Checkout link、SafePay）与 `asyncoperations:read`。
+  资金操作返回 202 并需异步结果对账；读、写与资金各有独立 scope，因此可按角色和能力分别签发凭据。
+  Cloudflare API 令牌按权限组授权（2026-11-25 核对[官方 OpenAPI 4.0.0](https://github.com/cloudflare/api-schemas) 的
+  `x-api-token-group` 与 [Registrar API 指南](https://developers.cloudflare.com/registrar/registrar-api/)）：Zone 读取为 `Zone Read`，
+  DNS 记录与 DNSSEC 读取为 `DNS Read`、写入为 `DNS Write`；Registrar 端点在 OpenAPI 中未声明权限组，指南只要求 Registrar 写权限；
+  规范的权限组清单另有 `Registrar Domains Read`/`Registrar Domains Admin`（及 Sandbox 对应项），读取注册清单所需的最小权限须在受控账户上核实。Registrar API 为 beta：续费、转移与联系人更新写明尚未提供，注册计费且不可退款。
+  Afternic Portfolio API 只有账户级 key/secret（2026-11-25 核对[官方认证说明](https://api.afternic.com/docs/portfolio-api/guides/authentication/)：
+  每个账户至多 2 把，`Authorization: sso-key`），没有 scope，读写挂牌与提交销售授权码共用同一凭据。按本节规则（只对支持 scope
+  的平台要求最小 scope）不据此降级，这是 GoodDealer 的取舍：凭据只在 Host custody，写能力逐项资格认证并单独确认。
+  Atom 各 API（Seller、Partnership、AtomRegistrar）均为 Limited Beta，须分别申请批准（2026-11-25 核对[准入说明](https://www.atom.com/help/article/atom-seller-api-access)，
+  2026-11-24 更新：卖家至少 500 个 Listing 才进入审查，Registrar API 须至少 100 个 AtomRegistrar 域名和/或为活跃卖家）。Seller/Partnership
+  以查询参数 `api_token` 与 `user_id` 认证，Registrar 以 Bearer token 认证，[官方文档](https://apidocs.atom.com/introduction)未提供 scope。
+  query-string token 不得进入日志、错误或 URL 记录。准入能否取得属于真实资格，未获批前相应能力保持不可执行。
+  Sedo Basic API 以 `partnerid` 与 `signkey` 认证，卖家函数另需账户用户名与密码（2026-11-25 核对[官方 Basic API v1](https://api.sedo.com/apidocs/v1/Basic/)，
+  密码至多 16 字符），没有 scope；文档未说明该密码是否就是账户登录密码（待受控账户核实）。四项凭据只在 Host custody，任何读写都不得把它们写入请求日志或错误。
+  阿里云以 RAM 按 API 授权（2026-11-25 核对 [OpenAPI 门户元数据](https://api.aliyun.com/meta/v1/products/Domain/versions/2018-01-29/api-docs.json)
+  的 `ramActions`）：注册商读取（`domain:QueryCommonInfo`）、续费（按域名资源的 `domain:CreateOrderRenew`）与 Alidns 读写各有独立动作，
+  可按角色签发最小权限凭据。例外：交易 API 的严选在售清单、状态与价格查询和下单共用 `domain:FixPrice`，国际一口价的清单、检查与下单
+  共用 `domain:IntlFixPrice`，能读报价的凭据同时能下单；`CheckDomain` 只查询能否注册。因此 GoodDealer 的取舍是：一口价报价观察
+  与购买一样逐笔确认，或只观察注册可用性。
 - **Linux**：Provider 秘密按 [ADR-0025](0025-linux-secret-service-custody.md) 的具名条目准入。固定 Native GTK 窗口只捕获已列明用途的字段，条目存入 Secret Service。新增 Provider 与备份条目须分别明确威胁接受。Linux 开发验收与 Windows/macOS 完整目标及实机资格分别记录。
 
 Cloudflare 观察的 401/403 统一表示凭据被拒绝，不据此区分失效与权限不足；429、408、425 与服务端错误
@@ -159,9 +196,31 @@ Cloudflare 观察的 401/403 统一表示凭据被拒绝，不据此区分失效
 受保护资源隔离，不得获得本地特权接口。用户 CSV 导入不在范围；平台批量 job
 使用 CSV wire 时只在对应 Service 内生成解析。
 
+## 平台 Service 骨架（2026-11-24 修订）
+
+用户于 2026-11-24 改变此前“不预铺空 Service、由第二个平台真实需求确定复用面”的做法：十二个首发平台
+**预先建立各自的 `secure-host-core` 私有 Service 骨架**，让后续能力按平台在固定位置落地，而不是每个
+平台第一次接入时临时决定结构。骨架的边界：
+
+- 骨架位于 `secure-host-core` 的 `provider_services`：每个平台一个私有模块，持有逐能力 manifest 并经唯一的
+  准入入口按连接声明的角色和 manifest 拒绝；未核实的能力一律为 unavailable，并写明原因
+  （`platform_facts_pending`、`qualification_pending`）。HTTPS origin、凭据形态与错误分类在该平台事实
+  核实后写入同一模块或其 Native transport，不凭推测预填。
+- 骨架不含可执行的 Provider 请求路径；能力只有在 [API 核查](../PROVIDER_API_REVIEW.md) 写入平台事实、
+  实现并逐项取得资格（ADR-0024）后才变为可用。UI 对骨架能力显示不可用及原因。
+- 不因此引入通用 Provider 代理、通用 HTTP IPC、工作流或规则引擎；共用机制仍只限上文所列。
+- 骨架、空 manifest 与模块测试不计为平台交付或资格，进度记录仍按真实客户旅程和真实账号验收区分。
+- 临时例外（2026-11-24）：骨架准入入口在可构造准入值之前不能放行任何能力，因此已实现的平台 Native transport
+  （Cloudflare、Spaceship、阿里云、GoDaddy、Porkbun、Atom、Sedo、Afternic）仍由 Desktop 直接组合，执行门是 Host
+  资格登记（ADR-0024）与授权能力，而不是骨架入口；这些能力在 manifest 中保持 `qualification_pending`。在骨架准入
+  可构造之前新增的 transport 沿用同一方式，并须同步 manifest 与 `IMPLEMENTED`。移除条件：使准入值可构造的那次变更
+  必须把上述全部直接组合迁到 `admit_provider_capability` 之后。
+
 ## 验收与证据
 
 十二平台的 manifest 必须与实际 Service 对齐；真实受控资产须覆盖用户六个资产来源与七个市场旅程，
 只有不可执行清单不能证明交付。整批一次确认、部分失败可见，重启、休眠、限流与提交后断网先对账再续作。
 平台事实、账号准入与当前接口调查见 [API 核查](../PROVIDER_API_REVIEW.md)；源码与已取得资格见
 [当前实现](../CURRENT_IMPLEMENTATION.md)。接口存在、社区样例和模块测试都不能替代真实能力验收。
+功能开发阶段以 Linux 源码与受控真实账户验证为主；Windows/macOS 实机与第二台设备的跨平台验收在基础功能
+完成后统一进行（2026-11-24 用户决定），届时仍须分别记录两系统结果，不以 Tauri 跨平台推定资格。

@@ -55,7 +55,6 @@ pub(crate) enum ProviderOperation {
     SpaceshipRevoke {
         connection_id: String,
     },
-    SellerHubConnect,
     SellerHubRefresh {
         connection_id: String,
     },
@@ -75,6 +74,23 @@ pub(crate) enum ProviderOperation {
     },
     GoDaddyRevoke {
         connection_id: String,
+    },
+    PorkbunConnect,
+    PorkbunRefresh {
+        connection_id: String,
+    },
+    PorkbunRevoke {
+        connection_id: String,
+    },
+    /// One read-only Zone record read through an inventory connection's key pair.
+    PorkbunDnsObserve {
+        connection_id: String,
+        entity_id: String,
+    },
+    /// One read-only registry nameserver read through an inventory connection's key pair.
+    PorkbunDelegationObserve {
+        connection_id: String,
+        entity_id: String,
     },
     AtomConnect,
     AtomRefresh {
@@ -163,9 +179,10 @@ impl ProviderOperation {
             Self::AtomStandardDelistStep => "atom:standard-delist",
             Self::SellerHubDelistStep => "spaceship:sellerhub-delist",
             Self::AfternicConnect { .. } => "afternic:new-connection",
-            Self::SpaceshipConnect | Self::SellerHubConnect => "spaceship:new-connection",
+            Self::SpaceshipConnect => "spaceship:new-connection",
             Self::AliyunConnect => "aliyun:new-connection",
             Self::GoDaddyConnect => "godaddy:new-connection",
+            Self::PorkbunConnect => "porkbun:new-connection",
             Self::AtomConnect => "atom:new-connection",
             Self::SedoConnect => "sedo:new-connection",
             Self::CloudflareRegistrarAccountConnect => "cloudflare-registrar:new-connection",
@@ -177,12 +194,14 @@ impl ProviderOperation {
             | Self::SellerHubRefresh { connection_id }
             | Self::AliyunRefresh { connection_id }
             | Self::GoDaddyRefresh { connection_id }
+            | Self::PorkbunRefresh { connection_id }
             | Self::AtomRefresh { connection_id }
             | Self::SedoRefresh { connection_id }
             | Self::SpaceshipRevoke { connection_id }
             | Self::SellerHubRevoke { connection_id }
             | Self::AliyunRevoke { connection_id }
             | Self::GoDaddyRevoke { connection_id }
+            | Self::PorkbunRevoke { connection_id }
             | Self::AtomRevoke { connection_id }
             | Self::SedoRevoke { connection_id }
             | Self::CloudflareRegistrarRefresh { connection_id }
@@ -190,6 +209,8 @@ impl ProviderOperation {
             | Self::CloudflareRegistrarAccountRevoke { connection_id }
             | Self::Revoke { connection_id }
             | Self::Purge { connection_id, .. }
+            | Self::PorkbunDnsObserve { connection_id, .. }
+            | Self::PorkbunDelegationObserve { connection_id, .. }
             | Self::Observe { connection_id, .. } => connection_id,
         }
     }
@@ -242,6 +263,7 @@ pub(crate) struct ProviderRecoveryOutcome {
     pub(crate) sellerhub: ProviderRecovery,
     pub(crate) aliyun: ProviderRecovery,
     pub(crate) godaddy: ProviderRecovery,
+    pub(crate) porkbun: ProviderRecovery,
     pub(crate) atom: ProviderRecovery,
     pub(crate) sedo: ProviderRecovery,
 }
@@ -265,7 +287,6 @@ impl ProviderRecoveryOutcome {
             ProviderOperation::SellerHubBinStep
             | ProviderOperation::SellerHubCreateStep
             | ProviderOperation::SellerHubDelistStep
-            | ProviderOperation::SellerHubConnect
             | ProviderOperation::SellerHubRefresh { .. }
             | ProviderOperation::SellerHubRevoke { .. } => self.sellerhub,
             ProviderOperation::AliyunConnect
@@ -274,6 +295,11 @@ impl ProviderRecoveryOutcome {
             ProviderOperation::GoDaddyConnect
             | ProviderOperation::GoDaddyRefresh { .. }
             | ProviderOperation::GoDaddyRevoke { .. } => self.godaddy,
+            ProviderOperation::PorkbunConnect
+            | ProviderOperation::PorkbunRefresh { .. }
+            | ProviderOperation::PorkbunRevoke { .. }
+            | ProviderOperation::PorkbunDnsObserve { .. }
+            | ProviderOperation::PorkbunDelegationObserve { .. } => self.porkbun,
             ProviderOperation::AtomStandardDelistStep
             | ProviderOperation::AtomConnect
             | ProviderOperation::AtomRefresh { .. }
@@ -298,6 +324,7 @@ impl From<bool> for ProviderRecoveryOutcome {
             sellerhub: recovery,
             aliyun: recovery,
             godaddy: recovery,
+            porkbun: recovery,
             atom: recovery,
             sedo: recovery,
         }
@@ -349,6 +376,7 @@ impl ProviderAdmissionState {
                         | ProviderOperation::SellerHubRevoke { .. }
                         | ProviderOperation::AliyunRevoke { .. }
                         | ProviderOperation::GoDaddyRevoke { .. }
+                        | ProviderOperation::PorkbunRevoke { .. }
                         | ProviderOperation::CloudflareRegistrarAccountRevoke { .. }
                         | ProviderOperation::SedoRevoke { .. }
                         | ProviderOperation::AtomRevoke { .. }
@@ -360,6 +388,8 @@ impl ProviderAdmissionState {
             return if matches!(
                 operation,
                 ProviderOperation::Observe { .. }
+                    | ProviderOperation::PorkbunDnsObserve { .. }
+                    | ProviderOperation::PorkbunDelegationObserve { .. }
                     | ProviderOperation::CloudflareRegistrarRefresh { .. }
                     | ProviderOperation::CloudflareRegistrarAccountRefresh { .. }
                     | ProviderOperation::AfternicRefresh { .. }
@@ -382,9 +412,9 @@ impl ProviderAdmissionState {
             ProviderOperation::Activate { .. }
             | ProviderOperation::AfternicConnect { .. }
             | ProviderOperation::SpaceshipConnect
-            | ProviderOperation::SellerHubConnect
             | ProviderOperation::AliyunConnect
             | ProviderOperation::GoDaddyConnect
+            | ProviderOperation::PorkbunConnect
             | ProviderOperation::CloudflareRegistrarAccountConnect
             | ProviderOperation::SedoConnect
             | ProviderOperation::AtomConnect => {
@@ -397,12 +427,15 @@ impl ProviderAdmissionState {
                 rate.last_activation = Some(now);
             }
             ProviderOperation::Observe { .. }
+            | ProviderOperation::PorkbunDnsObserve { .. }
+            | ProviderOperation::PorkbunDelegationObserve { .. }
             | ProviderOperation::CloudflareRegistrarRefresh { .. }
             | ProviderOperation::CloudflareRegistrarAccountRefresh { .. }
             | ProviderOperation::SpaceshipRefresh { .. }
             | ProviderOperation::SellerHubRefresh { .. }
             | ProviderOperation::AliyunRefresh { .. }
             | ProviderOperation::GoDaddyRefresh { .. }
+            | ProviderOperation::PorkbunRefresh { .. }
             | ProviderOperation::SedoRefresh { .. }
             | ProviderOperation::AtomRefresh { .. }
             | ProviderOperation::AfternicRefresh { .. } => {
@@ -437,6 +470,7 @@ impl ProviderAdmissionState {
             | ProviderOperation::SellerHubRevoke { .. }
             | ProviderOperation::AliyunRevoke { .. }
             | ProviderOperation::GoDaddyRevoke { .. }
+            | ProviderOperation::PorkbunRevoke { .. }
             | ProviderOperation::CloudflareRegistrarAccountRevoke { .. }
             | ProviderOperation::SedoRevoke { .. }
             | ProviderOperation::AtomRevoke { .. }
@@ -500,6 +534,9 @@ impl ProviderLaneHandle {
     }
     pub(crate) fn godaddy_status(&self) -> ProviderStatus {
         self.status_for(|state| state.recovery.godaddy)
+    }
+    pub(crate) fn porkbun_status(&self) -> ProviderStatus {
+        self.status_for(|state| state.recovery.porkbun)
     }
     pub(crate) fn atom_status(&self) -> ProviderStatus {
         self.status_for(|state| state.recovery.atom)
@@ -623,6 +660,18 @@ impl ProviderLaneHandle {
     ) -> ProviderSubmission {
         self.submit_at_after(
             &ProviderOperation::GoDaddyRefresh { connection_id },
+            Instant::now(),
+            persist,
+        )
+    }
+
+    pub(crate) fn submit_porkbun_refresh_after(
+        &self,
+        connection_id: String,
+        persist: impl FnOnce() -> bool,
+    ) -> ProviderSubmission {
+        self.submit_at_after(
+            &ProviderOperation::PorkbunRefresh { connection_id },
             Instant::now(),
             persist,
         )
@@ -804,6 +853,7 @@ impl ProviderLane {
                                 | ProviderOperation::SellerHubRevoke { .. }
                                 | ProviderOperation::AliyunRevoke { .. }
                                 | ProviderOperation::GoDaddyRevoke { .. }
+                                | ProviderOperation::PorkbunRevoke { .. }
                                 | ProviderOperation::CloudflareRegistrarAccountRevoke { .. }
                                 | ProviderOperation::SedoRevoke { .. }
                                 | ProviderOperation::AtomRevoke { .. }
@@ -1067,6 +1117,36 @@ mod tests {
         );
     }
 
+    #[test]
+    fn porkbun_refresh_reserves_the_lane_and_persists_before_acknowledgement() {
+        let (handle, mut lane) = ProviderLane::new();
+        lane.finish_recovery(Some(0), true);
+        assert_eq!(
+            handle.submit_porkbun_refresh_after("rejected".into(), || false),
+            ProviderSubmission::Unavailable,
+        );
+        assert!(lane.commands.try_recv().is_err());
+        assert_eq!(
+            handle.submit_porkbun_refresh_after("current".into(), || {
+                assert!(lane.commands.try_recv().is_err());
+                true
+            }),
+            ProviderSubmission::Accepted,
+        );
+        assert_eq!(
+            handle.submit_porkbun_refresh_after("current".into(), || {
+                panic!("must not persist an overlapping request")
+            }),
+            ProviderSubmission::Busy,
+        );
+        assert_eq!(
+            lane.commands.try_recv().unwrap(),
+            ProviderOperation::PorkbunRefresh {
+                connection_id: "current".into()
+            }
+        );
+    }
+
     #[tokio::test]
     async fn background_steps_share_the_slot_yield_to_commands_and_continue_without_idle_delay() {
         let monitor = gooddealer_secure_host_core::NativePowerMonitor::start();
@@ -1149,6 +1229,7 @@ mod tests {
                 sellerhub: true.into(),
                 aliyun: true.into(),
                 godaddy: true.into(),
+                porkbun: true.into(),
                 cloudflare_registrar_account: true.into(),
                 atom: true.into(),
                 sedo: true.into(),
@@ -1174,6 +1255,7 @@ mod tests {
                 sellerhub: true.into(),
                 aliyun: true.into(),
                 godaddy: true.into(),
+                porkbun: true.into(),
                 cloudflare_registrar_account: true.into(),
                 atom: true.into(),
                 sedo: true.into(),
@@ -1216,6 +1298,7 @@ mod tests {
                 sellerhub: true.into(),
                 aliyun: false.into(),
                 godaddy: false.into(),
+                porkbun: false.into(),
                 cloudflare_registrar_account: true.into(),
                 atom: false.into(),
                 sedo: false.into(),
