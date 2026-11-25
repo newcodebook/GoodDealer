@@ -204,3 +204,32 @@ it("uses the same batch DNS entry for multiple waiting listings", async () => {
   expect(container.textContent).toContain("example.test");
   expect(container.textContent).toContain("second.test");
 });
+
+it("offers a fresh batch preview after an expired DNS scope", async () => {
+  const ports = fixture("executing");
+  const dnsPort: SellerHubDnsPort = {
+    status: vi.fn(async () => ({
+      schemaVersion: 1 as const,
+      canPrepare: true,
+      progress: {
+        plan: {
+          schemaVersion: 1 as const,
+          parentPlanId: planId,
+          planId: "bb000000-0000-4000-8000-000000000003",
+          planHash,
+          domain: "example.test",
+          dnsConnectionLabel: "Cloudflare",
+          expiresAt: "2026-11-20T01:15:00Z",
+          owners: ["_ownership.example.test"],
+        },
+        phase: "expired" as const,
+        records: [{ owner: "_ownership.example.test", state: "failed_final" as const, reason: "verification_option_changed" as const }],
+      },
+    })),
+    preview: vi.fn(),
+    approve: vi.fn(),
+  };
+  await mount(ports, false, dnsPort);
+  await preview();
+  expect([...container.querySelectorAll("button")].some(button => button.textContent === "Preview DNS verification")).toBe(true);
+});

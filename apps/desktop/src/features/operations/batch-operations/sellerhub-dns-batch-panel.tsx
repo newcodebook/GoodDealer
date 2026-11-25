@@ -20,6 +20,14 @@ function previewStatus(preview: SellerHubDnsPreview): SellerHubDnsStatus {
   };
 }
 
+function requiresPreview(view: DomainView): boolean {
+  const progress = view.status.progress;
+  if (progress === null) return true;
+  if (progress.phase === "expired") return true;
+  return progress.phase === "completed"
+    && progress.records.some(record => record.state !== "succeeded");
+}
+
 export function SellerHubDnsBatchPanel({ locale, port, parentPlanId, domains, readOnly }: {
   readonly locale: Locale;
   readonly port: SellerHubDnsPort;
@@ -68,15 +76,17 @@ export function SellerHubDnsBatchPanel({ locale, port, parentPlanId, domains, re
     return () => { active = false; clearTimeout(timer); };
   }, [parentPlanId, port, refresh, requestedDomains.join("\u0000")]);
 
-  const allPrepared = views.length === requestedDomains.length
-    && views.every(view => view.status.canPrepare);
-  const pendingDomains = views.filter(view => view.status.progress === null);
+  const pendingDomains = views.filter(requiresPreview);
+  const pendingReady = pendingDomains.length > 0
+    && pendingDomains.every(view => view.status.canPrepare);
   const awaitingApproval = views.filter(view => view.status.progress?.phase === "awaiting_approval");
   const allHaveProgress = views.length === requestedDomains.length
     && views.every(view => view.status.progress !== null);
   const needsPreparation = pendingDomains.length > 0;
-  const canPreview = !readOnly && allPrepared && pendingDomains.length > 0;
-  const canApprove = !readOnly && allPrepared && allHaveProgress && awaitingApproval.length > 0;
+  const awaitingApprovalReady = awaitingApproval.length > 0
+    && awaitingApproval.every(view => view.status.canPrepare);
+  const canPreview = !readOnly && pendingReady;
+  const canApprove = !readOnly && allHaveProgress && awaitingApprovalReady;
 
   const preview = async () => {
     if (running.current || !canPreview) return;
@@ -136,7 +146,7 @@ export function SellerHubDnsBatchPanel({ locale, port, parentPlanId, domains, re
     : busy ? copy.sellerHubDnsWorking
     : views.some(view => view.status.progress?.phase === "paused") ? copy.sellerHubDnsPaused
     : views.some(view => view.status.progress?.phase === "expired") ? copy.sellerHubBinExpired
-    : !allPrepared && needsPreparation && views.length === requestedDomains.length ? copy.sellerHubDnsUnavailable
+    : !pendingReady && needsPreparation && views.length === requestedDomains.length ? copy.sellerHubDnsUnavailable
     : null;
 
   return <section aria-labelledby={`${id}-heading`}>
