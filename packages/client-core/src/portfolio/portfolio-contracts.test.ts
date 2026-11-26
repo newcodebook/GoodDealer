@@ -194,10 +194,40 @@ describe("portfolio presentation contracts", () => {
       state: asset.lifecycleStatus === "sold" ? "sold" : "normal",
       asset: { ...row(1), acquiredOn: null, portfolioId: null, acquisitionCost: null, autoRenew: null, registrarLock: null, note: null, ...asset },
       conflictFields: [],
+      marketListings: [],
     }).success;
     expect(detail({ expiring: true })).toBe(true);
     expect(detail({ expiring: true, lifecycleStatus: "sold" })).toBe(false);
     expect(detail({ expiring: true, expiresOn: null })).toBe(false);
+  });
+
+  it("admits each market's own listing only when it matches the merged listing", () => {
+    const listing = { marketplaces: ["afternic", "spaceship"], listingStatus: "active", askingPrice: null };
+    const market = (marketplace: string, connectionId = `${marketplace}-1`, extra: object = {}) => ({
+      marketplace, connectionId, listingStatus: "active", askingPrice: { currency: "USD", amount: "1000" }, actions: ["change_price"], ...extra,
+    });
+    const parses = (marketListings: unknown[], merged: unknown = listing) => domainDetailViewModelSchema.safeParse({
+      schemaVersion: 3, kind: "domain_detail", readGeneration: 1, freshness: freshness("active_local"), state: "normal",
+      asset: { ...row(1), listing: merged, acquiredOn: null, portfolioId: null, acquisitionCost: null, autoRenew: null, registrarLock: null, note: null },
+      conflictFields: [], marketListings,
+    }).success;
+    expect(parses([market("afternic"), market("spaceship")])).toBe(true);
+    // Two connections on one market are two rows, in connection order.
+    expect(parses([market("afternic", "a"), market("afternic", "b"), market("spaceship")])).toBe(true);
+    expect(parses([market("afternic", "b"), market("afternic", "a"), market("spaceship")])).toBe(false);
+    // A market missing from either side, a duplicate, or out of order fails closed.
+    expect(parses([market("afternic")])).toBe(false);
+    expect(parses([market("afternic"), market("atom"), market("spaceship")])).toBe(false);
+    expect(parses([market("spaceship"), market("afternic")])).toBe(false);
+    expect(parses([market("afternic"), market("afternic"), market("spaceship")])).toBe(false);
+    expect(parses([], null)).toBe(true);
+    expect(parses([market("afternic")], null)).toBe(false);
+    // Actions only on an active listing, each once; unknown markets, actions and identifiers fail.
+    expect(parses([market("afternic", "afternic-1", { listingStatus: "unknown" }), market("spaceship")])).toBe(false);
+    expect(parses([market("afternic", "afternic-1", { actions: ["change_price", "change_price"] }), market("spaceship")])).toBe(false);
+    expect(parses([market("afternic", "afternic-1", { actions: ["relist"] }), market("spaceship")])).toBe(false);
+    expect(parses([market("afternic", "bad id"), market("spaceship")])).toBe(false);
+    expect(parses([market("afternic", "afternic-1", { extra: true }), market("spaceship")])).toBe(false);
   });
 
   it.each(["normal", "conflict", "sold"] as const)("supports DomainDetail %s state", (state) => {
@@ -220,6 +250,7 @@ describe("portfolio presentation contracts", () => {
       state,
       asset,
       conflictFields: state === "conflict" ? ["targetPrice"] : [],
+      marketListings: [],
     }).success).toBe(true);
   });
 
@@ -233,6 +264,7 @@ describe("portfolio presentation contracts", () => {
       state: "normal",
       asset: { ...row(1), portfolioId: null, acquiredOn: null, acquisitionCost: null, autoRenew: false, registrarLock: true, note: null },
       conflictFields: [],
+      marketListings: [],
     };
     const port = new ValidatingPortfolioPresentationPort({
       loadAssetLibrary: async () => structuredClone(validLibrary),

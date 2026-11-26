@@ -2460,3 +2460,76 @@ fn settings_skips_the_listing_scan_only_while_a_sales_desk_vouches_for_this_gene
     }
     assert_eq!(listing_scans(&database), (1, 1));
 }
+
+#[test]
+fn domain_detail_shows_each_market_price_beside_the_merge() {
+    // Two markets list the domain at different prices: the merge has no single price, and detail
+    // keeps each market's own price and the connection that observed it.
+    let database = sales_database(&[
+        (
+            "alpha.test",
+            "afternic",
+            "active",
+            Some("USD"),
+            Some("1000"),
+            "2026-08-01T00:00:00Z",
+        ),
+        (
+            "alpha.test",
+            "spaceship",
+            "active",
+            Some("USD"),
+            Some("1200"),
+            "2026-08-01T00:00:00Z",
+        ),
+        (
+            "bravo.test",
+            "atom",
+            "active",
+            Some("USD"),
+            Some("5"),
+            "2026-08-01T00:00:00Z",
+        ),
+    ]);
+    let detail = database.read_domain_detail("alpha.test").unwrap();
+    let listing = detail.asset.listing.as_ref().unwrap();
+    assert_eq!(listing.marketplaces, ["afternic", "spaceship"]);
+    assert_eq!(listing.asking_price, None);
+    let markets: Vec<_> = detail
+        .market_listings
+        .iter()
+        .map(|market| {
+            (
+                market.marketplace.as_str(),
+                market.connection_id.as_str(),
+                market.listing_status.as_str(),
+                market
+                    .asking_price
+                    .as_ref()
+                    .map(|price| price.amount.as_str()),
+            )
+        })
+        .collect();
+    assert_eq!(
+        markets,
+        [
+            ("afternic", "market-1", "active", Some("1000")),
+            ("spaceship", "market-1", "active", Some("1200")),
+        ]
+    );
+    // The database read admits no write; only the Host authority fills actions.
+    assert!(
+        detail
+            .market_listings
+            .iter()
+            .all(|market| market.actions.is_empty())
+    );
+    // An unlisted domain has no market rows.
+    assert!(
+        database
+            .read_domain_detail("charlie.test")
+            .unwrap()
+            .market_listings
+            .is_empty()
+    );
+}

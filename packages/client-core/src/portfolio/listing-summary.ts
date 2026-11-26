@@ -19,3 +19,25 @@ export const listingSummarySchema = z.object({
 });
 
 export type ListingSummary = z.infer<typeof listingSummarySchema>;
+
+/** A listing write the Host admits now on one market's own listing (ADR-0034). */
+export const marketListingActionSchema = z.enum(["change_price", "delist_listing"]);
+
+/**
+ * One market's own listing of a domain, read by domain detail beside the merged summary so each
+ * market's price stays visible when the markets disagree. `connectionId` is the account whose
+ * observation this is; a write previews against exactly that connection.
+ */
+export const marketListingSchema = z.object({
+  marketplace: launchPlatformKindSchema,
+  connectionId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/u),
+  listingStatus: z.enum(["draft", "active", "reserved", "sold", "suspended", "unknown"]),
+  askingPrice: commerceMoneySchema.nullable(),
+  actions: z.array(marketListingActionSchema).max(marketListingActionSchema.options.length).readonly(),
+}).strict().refine((row) => new Set(row.actions).size === row.actions.length
+  && (row.actions.length === 0 || row.listingStatus === "active"), {
+  path: ["actions"], message: "actions must be unique and only on an active listing",
+});
+
+export type MarketListing = z.infer<typeof marketListingSchema>;
+export type MarketListingAction = z.infer<typeof marketListingActionSchema>;

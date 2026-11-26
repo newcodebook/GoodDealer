@@ -187,6 +187,14 @@ export function mockDomainDetail(record: MockAssetRecord, readOnlyReason: "stand
       portfolioId: row.tags.find((tag) => tag.startsWith("portfolio")) ?? null,
     },
     conflictFields: conflict ? ["BIN", "Listing"] : [],
+    // Each listed market at the merged state and price; mock connections are per market.
+    marketListings: (row.listing?.marketplaces ?? []).map((marketplace) => ({
+      marketplace,
+      connectionId: `mock-${marketplace}`,
+      listingStatus: row.listing?.listingStatus === "conflict" ? "unknown" : row.listing?.listingStatus ?? "unknown",
+      askingPrice: row.listing?.askingPrice ?? null,
+      actions: [],
+    })),
   });
 }
 

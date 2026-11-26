@@ -42,6 +42,7 @@ function detail(domain: string, readGeneration: number): DomainDetailViewModel {
     state: "normal",
     asset: { id: domain, domain, tags: [], registrar: null, lifecycleStatus: "active", syncStatus: "clean", targetPrice: null, expiresOn: null, expiring: false, assetVersion: 1, registeredOn: null, listing: null, portfolioId: null, acquiredOn: null, acquisitionCost: null, autoRenew: null, registrarLock: null, note: null },
     conflictFields: [],
+    marketListings: [],
   };
 }
 

@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { canonicalDomainNameSchema } from "./domain-name";
-import { listingSummarySchema } from "./listing-summary";
+import { listingSummarySchema, marketListingSchema } from "./listing-summary";
 export const portfolioFreshnessSchema = z
   .object({
     source: z.enum(["active_local", "standby_cloud"]),
@@ -132,9 +132,18 @@ export const domainDetailViewModelSchema = z
       portfolioId: z.string().min(1).max(128).nullable(),
     }).strict(),
     conflictFields: z.array(safeTextSchema(128).min(1)).max(64).readonly(),
+    /** Each market's own listing; `asset.listing` is their merge. */
+    marketListings: z.array(marketListingSchema).max(64).readonly(),
   })
   .strict()
   .superRefine((view, context) => {
+    const merged = view.asset.listing?.marketplaces ?? [];
+    const keys = view.marketListings.map((row) => `${row.marketplace}\u0000${row.connectionId}`);
+    if (keys.some((key, index) => index > 0 && keys[index - 1]! >= key)
+      || merged.length !== new Set(view.marketListings.map((row) => row.marketplace)).size
+      || view.marketListings.some((row) => !merged.includes(row.marketplace))) {
+      context.addIssue({ code: "custom", path: ["marketListings"], message: "market listings must be ordered, unique and match the merged listing" });
+    }
     if ((view.state === "conflict") !== (view.conflictFields.length > 0)) {
       context.addIssue({ code: "custom", path: ["conflictFields"], message: "conflict fields must match detail state" });
     }

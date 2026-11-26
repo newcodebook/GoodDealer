@@ -1,4 +1,4 @@
-import { amountSign, launchPlatformNames, subtractAmounts, type DomainDetailViewModel, type ListingSummary } from "@gooddealer/client-core";
+import { amountSign, launchPlatformNames, subtractAmounts, type DomainDetailViewModel, type MarketListing } from "@gooddealer/client-core";
 import { formatNumber, getPresentationCopy, type Locale } from "@gooddealer/i18n";
 import {
   Badge,
@@ -24,6 +24,7 @@ import { useState } from "react";
 import { assetRowStatus, parseTargetPriceInput } from "../asset-library/asset-library-contract";
 import { AssetStatusBadge, formatAssetAmount, formatAssetMoney } from "../asset-presentation";
 import type { DomainDetailPresentation, DomainDetailSections, DomainDnsRecord, DomainListing } from "./domain-detail-contract";
+import { repriceKey, type RepriceScope } from "./listing-reprice";
 import "./domain-detail.css";
 
 export interface DomainDetailProps {
@@ -32,6 +33,8 @@ export interface DomainDetailProps {
   readonly sections?: DomainDetailSections;
   readonly onBack: () => void;
   readonly onTargetPriceCommit?: (amount: string) => void;
+  /** Opens the listing price change for every market (`all`) or one market's `repriceKey`. */
+  readonly onRepriceListing?: (scope: RepriceScope) => void;
   readonly onAutoRenewChange?: (enabled: boolean) => void;
   readonly onTransferLockChange?: (locked: boolean) => void;
   readonly onList?: () => void;
@@ -51,6 +54,7 @@ export function DomainDetail({
   sections = {},
   onBack,
   onTargetPriceCommit,
+  onRepriceListing,
   onAutoRenewChange,
   onTransferLockChange,
   onList,
@@ -82,13 +86,14 @@ export function DomainDetail({
   const view: DomainDetailViewModel = presentation.data;
   const { asset } = view;
   const canEdit = view.freshness.canEdit;
-  // Production listings come from the Host's merged listing (ADR-0034), the same one the sales desk
-  // reads; the design host may still supply a richer section.
-  const listings = sections.listings ?? hostListings(asset.listing);
+  // Production listings are each market's own listing from the Host (ADR-0034), so a price the
+  // markets disagree on still shows per market; the design host may still supply a richer section.
+  const listings = sections.listings ?? marketRows(view.marketListings);
   const status = assetRowStatus(asset, listings === undefined ? undefined : { dnsProvider: null, platforms: listings.map((listing) => listing.platform) });
   const listed = status !== "unlisted" && status !== "sold";
   // A sold asset has no price left to manage; its listing history stays visible read-only.
   const canEditPrice = canEdit && status !== "sold" && onTargetPriceCommit !== undefined;
+  const canReprice = canEdit && onRepriceListing !== undefined && listings.some((listing) => listing.canReprice === true);
   const expiringSoon = asset.expiring;
   const money = (amount: string, currency: string) => formatAssetMoney(locale, amount, currency);
   const gain = asset.targetPrice !== null && asset.acquisitionCost !== null && asset.targetPrice.currency === asset.acquisitionCost.currency
@@ -235,8 +240,8 @@ export function DomainDetail({
               <Panel
                 flush
                 title={copy.salesListings}
-                {...(listed && canEditPrice ? {
-                  actions: <Button size="sm" variant="ghost" onClick={openPriceDialog}>{copy.reprice}</Button>,
+                {...(canReprice ? {
+                  actions: <Button size="sm" variant="ghost" onClick={() => onRepriceListing?.("all")}>{copy.repriceAllAction}</Button>,
                 } : {})}
               >
                 {listings.length === 0 ? (
@@ -248,12 +253,17 @@ export function DomainDetail({
                   <Table<DomainListing>
                     {...shellTableLabels(locale)}
                     density="compact"
-                    rowKey="platform"
+                    rowKey={(row, index) => row.marketKey ?? `${row.platform}:${index}`}
                     columns={[
                       { key: "platform", label: copy.platform },
                       { key: "status", label: copy.status, render: listingBadge },
                       { key: "price", label: copy.price, numeric: true, render: (row) => <Money amount={row.price === null ? null : formatAssetAmount(locale, row.price.amount)} /> },
-                      { key: "updatedLabel", label: copy.updated, numeric: true, muted: true },
+                      ...(canReprice ? [{
+                        key: "reprice", label: copy.repriceColumn, numeric: true,
+                        render: (row: DomainListing) => row.canReprice === true && row.marketKey !== undefined
+                          ? <Button size="sm" variant="ghost" onClick={() => onRepriceListing?.(row.marketKey!)}>{copy.reprice}</Button>
+                          : null,
+                      }] : [{ key: "updatedLabel", label: copy.updated, numeric: true, muted: true }]),
                     ]}
                     rows={listings}
                   />
@@ -349,11 +359,16 @@ export function DomainDetail({
   );
 }
 
-/** One row per market of the Host's merged listing; the merged state and agreed price apply to each. */
-function hostListings(listing: ListingSummary | null): readonly DomainListing[] {
-  if (listing === null) return [];
-  const status: DomainListing["status"] = listing.listingStatus === "active" ? "active"
-    : listing.listingStatus === "sold" ? "sold"
-      : listing.listingStatus === "draft" ? "pending" : "unconfirmed";
-  return listing.marketplaces.map((kind) => ({ platform: launchPlatformNames[kind], status, price: listing.askingPrice, updatedLabel: "—" }));
+/** One row per market listing the domain, each with its own state and price from the Host. */
+function marketRows(markets: readonly MarketListing[]): readonly DomainListing[] {
+  return markets.map((market) => ({
+    platform: launchPlatformNames[market.marketplace],
+    status: market.listingStatus === "active" ? "active"
+      : market.listingStatus === "sold" ? "sold"
+        : market.listingStatus === "draft" ? "pending" : "unconfirmed",
+    price: market.askingPrice,
+    updatedLabel: "—",
+    marketKey: repriceKey(market),
+    canReprice: market.actions.includes("change_price"),
+  }));
 }

@@ -4,7 +4,7 @@ import { AlertTriangleIcon, Banner, Button, CoinsIcon, GlobeIcon, HistoryIcon, I
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { DesktopShell, type DesktopShellStatus, type ShellNavigationSection, type ShellWindowFrame } from "../app-shell";
-import { AssetLibrary, DomainDetail, type AssetLibraryPresentation, type DomainDetailPresentation } from "../features/portfolio";
+import { AssetLibrary, DomainDetail, ListingRepriceDialog, type AssetLibraryPresentation, type DomainDetailPresentation, type RepriceScope } from "../features/portfolio";
 import { DnsVerification } from "../features/dns";
 import { SalesDesk } from "../features/marketplace";
 import { AfternicDelistPanel, AfternicListingWritePanel, AtomStandardDelistPanel, BatchList, listingActionPrefill, SellerHubBinPricePanel, SellerHubCreatePanel, SellerHubDelistPanel, type ListingActionPrefill } from "../features/operations/batch-operations";
@@ -70,6 +70,8 @@ export function WorkspaceView({ locale, presentation, ports, windowFrame, onPubl
   const [actionFailed, setActionFailed] = useState(false);
   // Set only by a sales-desk row action; rail navigation opens the batch page without one.
   const [prefill, setPrefill] = useState<ListingActionPrefill | null>(null);
+  // A sales row's price change opens that domain's detail with the price editor on its market.
+  const [detailReprice, setDetailReprice] = useState<{ readonly domainId: string; readonly marketplace: string } | null>(null);
   const pendingConflicts = publication.conflicts.conflicts.filter((item) => item.status === "pending").length;
 
   const navigation = useMemo((): readonly ShellNavigationSection[] => {
@@ -151,6 +153,8 @@ export function WorkspaceView({ locale, presentation, ports, windowFrame, onPubl
               writable={readOnly === null}
               onBack={() => setRoute(createAppRoute("portfolio.list"))}
               onOpenConflicts={surface.availableRouteIds.includes("sync.conflicts") ? () => setRoute(createAppRoute("sync.conflicts")) : undefined}
+              repriceMarketplace={detailReprice?.domainId === current.domainId ? detailReprice.marketplace : null}
+              onRepriceOpened={() => setDetailReprice(null)}
               onPublication={onPublication}
               onFailure={reportFailure}
             />
@@ -171,6 +175,12 @@ export function WorkspaceView({ locale, presentation, ports, windowFrame, onPubl
               readGeneration={publication.status.readGeneration}
               onStale={onRefresh}
               onListingAction={readOnly !== null || !surface.availableRouteIds.includes("operations.batch") ? undefined : (listing, entry) => {
+                // One domain's price is changed from its detail, for one market or all of them.
+                if (entry.action === "change_price") {
+                  setDetailReprice({ domainId: listing.domain, marketplace: entry.marketplace });
+                  setRoute({ id: "portfolio.detail", domainId: listing.domain });
+                  return;
+                }
                 const next = listingActionPrefill(listing, entry, (prefill?.seq ?? 0) + 1);
                 if (next === null) return;
                 setPrefill(next);
@@ -718,8 +728,11 @@ function AssetLibraryRoute({ locale, ports, initial, readGeneration, writable, o
   );
 }
 
-function DomainDetailRoute({ locale, ports, entityId, readGeneration, writable, onBack, onOpenConflicts, onPublication, onFailure }: {
+function DomainDetailRoute({ locale, ports, entityId, readGeneration, writable, onBack, onOpenConflicts, repriceMarketplace, onRepriceOpened, onPublication, onFailure }: {
   readonly locale: Locale;
+  /** A market whose price editor opens once the detail has loaded; null opens none. */
+  readonly repriceMarketplace: string | null;
+  readonly onRepriceOpened: () => void;
   readonly ports: AuthoritativeWorkspacePorts;
   readonly entityId: string;
   readonly readGeneration: number;
@@ -732,6 +745,9 @@ function DomainDetailRoute({ locale, ports, entityId, readGeneration, writable, 
   const reader = useRef(createPortfolioReadController(ports.portfolio)).current;
   const mutations = useRef(createPortfolioMutationController(ports.business)).current;
   const [presentation, setPresentation] = useState<DomainDetailPresentation>({ state: "loading" });
+  const [reprice, setReprice] = useState<RepriceScope | null>(null);
+  // A settled price change rereads the detail even when the Host generation has not moved yet.
+  const [reloads, setReloads] = useState(0);
 
   // Mounted before the read effect so a StrictMode remount never leaves the reader fenced.
   useEffect(() => {
@@ -746,9 +762,15 @@ function DomainDetailRoute({ locale, ports, entityId, readGeneration, writable, 
       (value) => setPresentation({ state: "ready", data: value }),
       (error) => setPresentation(presentDomainDetailReadError(error)),
     );
-  }, [reader, entityId, readGeneration]);
+  }, [reader, entityId, readGeneration, reloads]);
 
   const detail: DomainDetailViewModel | null = presentation.state === "ready" ? presentation.data : null;
+  useEffect(() => {
+    if (repriceMarketplace === null || detail === null) return;
+    const market = detail.marketListings.find((row) => row.marketplace === repriceMarketplace && row.actions.includes("change_price"));
+    if (writable && market !== undefined) setReprice(`${market.marketplace}:${market.connectionId}`);
+    onRepriceOpened();
+  }, [repriceMarketplace, detail, writable, onRepriceOpened]);
   // An edit restates every editable field, so it is offered only when the detail carries the
   // current currency; it never guesses one for an unpriced asset.
   const commitTargetPrice = writable && detail !== null && detail.asset.targetPrice !== null
@@ -774,13 +796,30 @@ function DomainDetailRoute({ locale, ports, entityId, readGeneration, writable, 
     : undefined;
 
   return (
+    <>
+    {reprice !== null && detail !== null && writable ? (
+      <ListingRepriceDialog
+        locale={locale}
+        domain={detail.asset.domain}
+        markets={detail.marketListings}
+        scope={reprice}
+        ports={{ sellerhubBinPrice: ports.sellerhubBinPrice, afternicListingWrite: ports.afternicListingWrite }}
+        onClose={() => setReprice(null)}
+        onSettled={() => {
+          setReloads((value) => value + 1);
+          void readAuthoritativeWorkspacePublication(ports).then(onPublication, onFailure);
+        }}
+      />
+    ) : null}
     <DomainDetail
       locale={locale}
       presentation={presentation}
       onBack={onBack}
       {...(commitTargetPrice === undefined ? {} : { onTargetPriceCommit: commitTargetPrice })}
       {...(onOpenConflicts === undefined ? {} : { onOpenConflicts })}
+      {...(writable ? { onRepriceListing: setReprice } : {})}
     />
+    </>
   );
 }
 

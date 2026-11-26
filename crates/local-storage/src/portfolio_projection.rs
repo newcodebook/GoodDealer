@@ -127,6 +127,8 @@ pub struct DomainDetailReadSnapshot {
     pub state: String,
     pub asset: DomainDetailAsset,
     pub conflict_fields: Vec<String>,
+    /// Each market's own listing of the asset; `asset.listing` is their merge.
+    pub market_listings: Vec<crate::active_workspace::sales::MarketListingView>,
 }
 
 impl Display for PortfolioReadError {

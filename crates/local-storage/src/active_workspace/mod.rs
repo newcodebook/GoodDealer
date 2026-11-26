@@ -206,11 +206,8 @@ mod portfolio_connection {
         ) -> Result<DomainDetailReadSnapshot, PortfolioReadError> {
             let mut snapshot = portfolio::ActivePortfolioReader::new(&self.connection)
                 .read_domain_detail(workspace_id, entity_id)?;
-            snapshot.asset.listing =
-                super::sales::ActiveSalesReader::new(&self.connection, &self.sales_cache)
-                    .summaries(workspace_id, [snapshot.asset.id.as_str()])?
-                    .pop()
-                    .flatten();
+            (snapshot.asset.listing, snapshot.market_listings) =
+                super::sales::domain_listing(&self.connection, workspace_id, &snapshot.asset.id)?;
             Ok(snapshot)
         }
 

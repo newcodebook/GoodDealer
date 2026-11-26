@@ -203,9 +203,20 @@ impl DesktopLocalHost {
         &self,
         request: DesktopDomainDetailReadRequest,
     ) -> Result<crate::DomainDetailReadSnapshot, DesktopLocalHostError> {
-        self.with_authorized_business(false, |runtime, _, _, restriction| {
+        self.with_authorized_business(false, |runtime, authority, _, restriction| {
             let mut snapshot = runtime.read_domain_detail(&request.entity_id)?;
             apply_read_restriction(&mut snapshot.freshness, restriction);
+            // The sales desk's admission (ADR-0034), so detail never offers a write sales refuses.
+            let admitted = |capability: &str| {
+                restriction == RuntimeRestriction::Active
+                    && crate::active_workspace::capability_qualification::capability_qualified(
+                        capability,
+                    )
+                    && authority.capabilities.iter().any(|cap| cap == capability)
+            };
+            for market in &mut snapshot.market_listings {
+                crate::active_workspace::sales::admit_market_actions(market, admitted);
+            }
             Ok(snapshot)
         })
     }

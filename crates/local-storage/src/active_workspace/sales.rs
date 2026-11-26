@@ -32,10 +32,23 @@ const CONFIRMED_LISTINGS: &str = "SELECT m.entity_id, m.marketplace_kind, m.list
         EXISTS (SELECT 1 FROM storage_repair_receipts x
                 WHERE x.workspace_id = m.workspace_id AND x.repair_kind = 'listing_observation'
                   AND x.row_key = m.listing_observation_id),
-        m.binding_valid, m.binding_fresh
+        m.binding_valid, m.binding_fresh, m.observation_connection_id
      FROM marketplace_listing_observations_read_facts m
      WHERE m.workspace_id = ?1 AND m.connection_rank = 1
      ORDER BY m.entity_id, m.marketplace_kind, m.observation_connection_id";
+
+/// `CONFIRMED_LISTINGS` for one domain. `entity_id` partitions the view's window, so SQLite pushes
+/// the filter below it and the read touches only that domain's observations.
+const DOMAIN_CONFIRMED_LISTINGS: &str = "SELECT m.entity_id, m.marketplace_kind, m.listing_status,
+        m.asking_price_currency, m.asking_price_amount, m.observation_availability,
+        m.evidence_status, m.listing_observation_id,
+        EXISTS (SELECT 1 FROM storage_repair_receipts x
+                WHERE x.workspace_id = m.workspace_id AND x.repair_kind = 'listing_observation'
+                  AND x.row_key = m.listing_observation_id),
+        m.binding_valid, m.binding_fresh, m.observation_connection_id
+     FROM marketplace_listing_observations_read_facts m
+     WHERE m.workspace_id = ?1 AND m.entity_id = ?2 AND m.connection_rank = 1
+     ORDER BY m.marketplace_kind, m.observation_connection_id";
 
 /// Deleted assets keep their observations until purged; only an archived asset can be deleted, so
 /// the lifecycle index finds them without a table scan.
@@ -44,10 +57,14 @@ const DELETED_ASSETS: &str = "SELECT entity_id FROM domain_assets
 
 /// Visits the selected fact from every connection. Quarantining the selected row never falls back
 /// to older evidence; an explicit unlisted fact removes only that connection from the sales desk.
+///
+/// `entity_id` narrows the scan to one domain. The visit also receives the observing connection,
+/// kept apart from `RawListing` because repair receipts digest that tuple's stored columns.
 fn for_each_latest(
     connection: &Connection,
     workspace_id: &str,
-    mut visit: impl FnMut(&str, rusqlite::Result<RawListing>) -> Result<(), PortfolioReadError>,
+    entity_id: Option<&str>,
+    mut visit: impl FnMut(&str, &str, rusqlite::Result<RawListing>) -> Result<(), PortfolioReadError>,
 ) -> Result<(), PortfolioReadError> {
     let deleted = connection
         .prepare(DELETED_ASSETS)
@@ -57,11 +74,17 @@ fn for_each_latest(
         .collect::<rusqlite::Result<HashSet<String>>>()
         .map_err(|_| PortfolioReadError::StorageRejected)?;
     let mut statement = connection
-        .prepare(CONFIRMED_LISTINGS)
+        .prepare(if entity_id.is_some() {
+            DOMAIN_CONFIRMED_LISTINGS
+        } else {
+            CONFIRMED_LISTINGS
+        })
         .map_err(|_| PortfolioReadError::SchemaRejected)?;
-    let mut rows = statement
-        .query(params![workspace_id])
-        .map_err(|_| PortfolioReadError::ProjectionRejected)?;
+    let mut rows = match entity_id {
+        Some(entity_id) => statement.query(params![workspace_id, entity_id]),
+        None => statement.query(params![workspace_id]),
+    }
+    .map_err(|_| PortfolioReadError::ProjectionRejected)?;
     while let Some(row) = rows
         .next()
         .map_err(|_| PortfolioReadError::StorageRejected)?
@@ -73,7 +96,7 @@ fn for_each_latest(
             Ok(key) => key,
             // A key of the wrong type belongs to no group; the visit rejects it.
             Err(error) => {
-                visit("", Err(error))?;
+                visit("", "", Err(error))?;
                 continue;
             }
         };
@@ -102,8 +125,11 @@ fn for_each_latest(
                 row.get(9)?,
             ))
         })();
+        let observing_connection: String = row
+            .get(11)
+            .map_err(|_| PortfolioReadError::StorageRejected)?;
         if !matches!(&listing, Ok((_, _, status, _, _, _, _, true, true)) if status == "unlisted") {
-            visit(&observation_id, listing)?;
+            visit(&observation_id, &observing_connection, listing)?;
         }
     }
     Ok(())
@@ -166,6 +192,21 @@ pub struct ListingSummary {
     pub listing_status: String,
     /// The price every market agrees on; `None` when it is unobserved or the markets differ.
     pub asking_price: Option<SalesMoney>,
+}
+
+/// One market's own listing of a domain, shown by domain detail beside the merged summary so the
+/// person sees, and can change, each market's price (ADR-0034). The connection is the one whose
+/// observation this is, so a write previews against exactly that account.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct MarketListingView {
+    pub marketplace: String,
+    pub connection_id: String,
+    /// The market's stored status, `unknown` while its evidence is unconfirmed.
+    pub listing_status: String,
+    pub asking_price: Option<SalesMoney>,
+    /// Actions the Host admits now on this market's listing; filled from Host authority.
+    pub actions: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
@@ -513,7 +554,7 @@ fn merge_desk(
 ) -> Result<MergedDesk, PortfolioReadError> {
     let mut desk = SalesDesk::new();
     let mut domain: Option<(String, Vec<MarketListing>)> = None;
-    for_each_latest(transaction, requested_workspace_id, |_, raw| {
+    for_each_latest(transaction, requested_workspace_id, None, |_, _, raw| {
         let raw = raw.map_err(|_| PortfolioReadError::ProjectionRejected)?;
         let (entity_id, market) = project_listing(raw)?;
         match &mut domain {
@@ -538,6 +579,47 @@ fn merge_desk(
     })
 }
 
+/// One domain's listing: each market's own row, in market then connection order, and their merge.
+///
+/// Both come from one scan of the same view under the same validation as the desk (a bad row fails
+/// the read closed rather than being skipped), merged by the desk's own `merge`, so detail's summary
+/// is the sales row's and always agrees with its market rows without rebuilding the whole desk.
+pub(crate) fn domain_listing(
+    connection: &Connection,
+    workspace_id: &str,
+    entity_id: &str,
+) -> Result<(Option<ListingSummary>, Vec<MarketListingView>), PortfolioReadError> {
+    let transaction = connection
+        .unchecked_transaction()
+        .map_err(|_| PortfolioReadError::StorageRejected)?;
+    validate_workspace(&transaction, workspace_id)?;
+    let mut markets = Vec::new();
+    let mut views = Vec::new();
+    for_each_latest(
+        &transaction,
+        workspace_id,
+        Some(entity_id),
+        |_, connection_id, raw| {
+            let raw = raw.map_err(|_| PortfolioReadError::ProjectionRejected)?;
+            let (_, market) = project_listing(raw)?;
+            views.push(MarketListingView {
+                marketplace: LAUNCH_PLATFORMS[usize::from(market.market)].to_owned(),
+                connection_id: connection_id.to_owned(),
+                listing_status: market.status.as_str().to_owned(),
+                asking_price: market.price.as_ref().map(Price::money),
+                actions: Vec::new(),
+            });
+            markets.push(market);
+            Ok(())
+        },
+    )?;
+    transaction
+        .commit()
+        .map_err(|_| PortfolioReadError::StorageRejected)?;
+    let summary = (!markets.is_empty()).then(|| merge(entity_id.into(), &markets).summary());
+    Ok((summary, views))
+}
+
 /// How many of the listings the desk merges fail validation. Any one fails the sales read closed;
 /// settings diagnostics report the count so the cause is visible.
 pub(super) fn rejected_listings(
@@ -545,7 +627,7 @@ pub(super) fn rejected_listings(
     workspace_id: &str,
 ) -> Result<u32, PortfolioReadError> {
     let mut rejected = 0_u32;
-    for_each_latest(connection, workspace_id, |_, raw| {
+    for_each_latest(connection, workspace_id, None, |_, _, raw| {
         if super::unreadable_row(raw, project_listing)? {
             rejected = rejected.saturating_add(1);
         }
@@ -561,7 +643,7 @@ pub(super) fn rejected_listing_ids(
     workspace_id: &str,
 ) -> Result<Vec<(String, String)>, PortfolioReadError> {
     let mut rejected = Vec::new();
-    for_each_latest(connection, workspace_id, |observation_id, raw| {
+    for_each_latest(connection, workspace_id, None, |observation_id, _, raw| {
         let shown = format!("{raw:?}");
         if super::unreadable_row(raw, project_listing)? {
             if observation_id.is_empty() {
@@ -811,6 +893,23 @@ pub(crate) fn admit_listing_actions(row: &mut SalesListingRow, admitted: impl Fn
     }
 }
 
+/// Fills one market's actions by the same table and admission as a sales row, judged on that
+/// market's own status: only an active listing there takes a write.
+pub(crate) fn admit_market_actions(view: &mut MarketListingView, admitted: impl Fn(&str) -> bool) {
+    view.actions.clear();
+    if view.listing_status != "active" {
+        return;
+    }
+    if let Some((_, capability, actions)) = LISTING_WRITES
+        .iter()
+        .find(|(market, _, _)| *market == view.marketplace)
+        && admitted(capability)
+    {
+        view.actions
+            .extend(actions.iter().map(|action| (*action).to_owned()));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{ListingSummary, SalesListingAction, SalesListingRow, admit_listing_actions};
@@ -864,6 +963,33 @@ mod tests {
     }
     use super::{ListingStatus, MarketListing, SalesDesk, SalesMoney, merge, money};
     use crate::active_workspace::launch_platforms::LAUNCH_PLATFORMS;
+
+    #[test]
+    fn market_actions_follow_that_market_status_and_admitted_writes() {
+        let view = |marketplace: &str, status: &str| super::MarketListingView {
+            marketplace: marketplace.to_owned(),
+            connection_id: "connection".to_owned(),
+            listing_status: status.to_owned(),
+            asking_price: None,
+            actions: vec!["stale".to_owned()],
+        };
+        let mut spaceship = view("spaceship", "active");
+        super::admit_market_actions(&mut spaceship, |_| true);
+        assert_eq!(spaceship.actions, ["change_price", "delist_listing"]);
+        let mut atom = view("atom", "active");
+        super::admit_market_actions(&mut atom, |_| true);
+        assert_eq!(atom.actions, ["delist_listing"]);
+        // Not admitted, not active there, or a market with no write: nothing to act on.
+        let mut refused = view("afternic", "active");
+        super::admit_market_actions(&mut refused, |_| false);
+        assert!(refused.actions.is_empty());
+        let mut unknown = view("afternic", "unknown");
+        super::admit_market_actions(&mut unknown, |_| true);
+        assert!(unknown.actions.is_empty());
+        let mut sedo = view("sedo", "active");
+        super::admit_market_actions(&mut sedo, |_| true);
+        assert!(sedo.actions.is_empty());
+    }
 
     fn market(kind: &str, status: &str, price: Option<(&str, &str)>) -> MarketListing {
         MarketListing {

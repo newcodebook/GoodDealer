@@ -350,6 +350,8 @@ impl<'a> ActivePortfolioReader<'a> {
             state: state.to_owned(),
             asset: detail,
             conflict_fields,
+            // Filled from the listing observations by the caller, beside `asset.listing`.
+            market_listings: Vec::new(),
         };
         drop(conflicts);
         transaction

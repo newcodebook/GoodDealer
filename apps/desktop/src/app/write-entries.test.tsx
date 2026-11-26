@@ -70,6 +70,7 @@ function ports(cloudflare: () => Promise<CloudflareConnectionStatus> = async () 
       acquiredOn: null, acquisitionCost: null, autoRenew: null, registrarLock: null, note: null, portfolioId: null,
     },
     conflictFields: ["BIN"],
+    marketListings: [],
   });
   const observation = { providerKind: "cloudflare", observedAt: "2026-09-20T00:00:00Z", availability: "available", evidenceStatus: "confirmed", zoneLabel: "vault.io", zoneStatus: "active", authoritativeNameservers: ["ada.ns.cloudflare.com"], dnssecStatus: "unknown", recordCounts: { a: 1, aaaa: 0, cname: 0, txt: 0, other: 0 } };
   return {

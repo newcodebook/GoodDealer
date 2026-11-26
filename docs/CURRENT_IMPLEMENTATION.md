@@ -74,8 +74,10 @@ Native 在发领取前通过原 publication 锁持久化安装资格与 journal 
   读取同一份 Host 事实。追加迁移 `202611250005` 重建 `registrar_inventory_read_facts`，带出所有当前
   注册观察一致的注册日；资产行与详情的挂牌摘要取自销售台同一合并结果（`MergedDesk`）。销售行携带
   Host 判定的操作（运行限制、资格、Grant 与平台支持均满足，且仅 `active` 合并状态）：Spaceship 改价/下架、
-  Afternic 改价/下架、Atom 下架。点击后进入批量操作页对应面板并预填域名（Spaceship 改价预填当前 USD 价），
-  照常预览、一次确认、本机执行与对账；行内不新增写入路径。
+  Afternic 改价/下架、Atom 下架。下架进入批量操作页对应面板并预填域名；改价打开该域名详情的改价窗口。
+  域名详情另读每个市场自己的挂牌（`marketListings`：市场、观察连接、状态、价格、Host 判定的操作），
+  市场价格不一致时仍逐行显示；改价可"所有平台同价"或只改某一平台，按各平台已有计划流程预览、一次确认、
+  本机执行并回读核实（Afternic 只收整数美元），不新增写入路径。
 - Cloud 迁移 `202611260001` 增加 Grant 修订账本（[ADR-0020](adr/0020-commercial-entitlement-and-local-access.md)）：
   能力目录随发布扩大时，同一 Licensing revision 签发的 Grant 也会换到新的 revision 与 digest，
   Native 授权地板因此不会把它当作同号篡改而锁定客户端。

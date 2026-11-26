@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { DomainDetail, type DomainDetailProps } from "./index";
 
-function detail(overrides: { readonly state?: "normal" | "conflict" | "sold"; readonly readOnly?: boolean; readonly expiring?: boolean; readonly registeredOn?: string; readonly listing?: unknown } = {}): DomainDetailViewModel {
+function detail(overrides: { readonly state?: "normal" | "conflict" | "sold"; readonly readOnly?: boolean; readonly expiring?: boolean; readonly registeredOn?: string; readonly listing?: unknown; readonly marketListings?: unknown } = {}): DomainDetailViewModel {
   const state = overrides.state ?? "normal";
   return parseDomainDetailViewModel({
     schemaVersion: 3,
@@ -28,6 +28,7 @@ function detail(overrides: { readonly state?: "normal" | "conflict" | "sold"; re
       autoRenew: true, registrarLock: true, note: null, portfolioId: null,
     },
     conflictFields: state === "conflict" ? ["BIN"] : [],
+    marketListings: overrides.marketListings ?? [],
   });
 }
 
@@ -57,6 +58,10 @@ describe("Domain detail presentation", () => {
     const html = render({ presentation: { state: "ready", data: detail({
       registeredOn: "2019-04-02",
       listing: { marketplaces: ["afternic", "spaceship"], listingStatus: "active", askingPrice: { currency: "USD", amount: "45000" } },
+      marketListings: [
+        { marketplace: "afternic", connectionId: "afternic-1", listingStatus: "active", askingPrice: { currency: "USD", amount: "45000" }, actions: [] },
+        { marketplace: "spaceship", connectionId: "spaceship-1", listingStatus: "active", askingPrice: { currency: "USD", amount: "45000" }, actions: [] },
+      ],
     }) } });
 
     expect(html).toContain("2019-04-02");
@@ -67,9 +72,31 @@ describe("Domain detail presentation", () => {
     // Markets that disagree are shown as unconfirmed, never as listed.
     const conflict = render({ presentation: { state: "ready", data: detail({
       listing: { marketplaces: ["afternic", "spaceship"], listingStatus: "conflict", askingPrice: null },
+      marketListings: [
+        { marketplace: "afternic", connectionId: "afternic-1", listingStatus: "unknown", askingPrice: null, actions: [] },
+        { marketplace: "spaceship", connectionId: "spaceship-1", listingStatus: "unknown", askingPrice: null, actions: [] },
+      ],
     }) } });
     expect(conflict).toContain("待确认");
     expect(conflict).not.toContain(">在售<");
+  });
+
+  it("shows each market's own price when the markets disagree and offers reprice only where admitted", () => {
+    const data = detail({
+      listing: { marketplaces: ["afternic", "spaceship"], listingStatus: "active", askingPrice: null },
+      marketListings: [
+        { marketplace: "afternic", connectionId: "afternic-1", listingStatus: "active", askingPrice: { currency: "USD", amount: "1000" }, actions: [] },
+        { marketplace: "spaceship", connectionId: "spaceship-1", listingStatus: "active", askingPrice: { currency: "USD", amount: "1200" }, actions: ["change_price", "delist_listing"] },
+      ],
+    });
+    const html = render({ presentation: { state: "ready", data }, onRepriceListing: () => undefined });
+    expect(html).toContain("1,000");
+    expect(html).toContain("1,200");
+    expect(html).toContain("统一改价");
+    // One per-row action: only Spaceship admits a price change here.
+    expect(html.match(/>改价</gu)?.length).toBe(1);
+    // A read-only view or a route without the editor offers no listing price change.
+    expect(render({ presentation: { state: "ready", data } })).not.toContain("统一改价");
   });
 
   it("shows an empty listing panel from the Host and hides DNS, ownership, and history until supplied", () => {

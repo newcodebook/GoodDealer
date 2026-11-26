@@ -30,3 +30,29 @@
 .domain-detail-price-row { display: flex; align-items: center; gap: var(--space-3); }
 .domain-detail-price-row .gd-field { width: 160px; }
 @media (max-width: 1080px) { .domain-detail-grid { grid-template-columns: minmax(0, 1fr); } }
+
+.domain-detail-reprice-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.domain-detail-reprice-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.domain-detail-reprice-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.domain-detail-reprice-table th,
+.domain-detail-reprice-table td {
+  padding: 6px 4px;
+  text-align: left;
+  border-bottom: 1px solid var(--border-default);
+}
