@@ -58,6 +58,14 @@ Native 授权地板保存已验签的能力集合。相同商业 revision 或相
 新 revision 与新 digest 可以增加或撤销权限。旧地板记录只保留其当时明确授予的 Cloudflare singleton，
 不能推断新增权限；所有 epoch、签发时间和最后本机 Active epoch 的未知语义保持不变。
 
+Grant 中的商业 revision 与 digest 由 Cloud 的 Grant 修订账本给出，而不是直接取自 Licensing。
+Grant 的能力是权益与当前发布的能力目录的交集，所以新版本认出新能力时，同一 Licensing revision
+可能产生不同的能力集合。账本（`device_grant_commercial_revisions`，仅 owner 可读写）为每个账户
+记录最近一次签发所用的 Licensing revision、快照 digest 与能力集合；三者任一变化时 Grant revision
+严格递增，账本首次建立时从 Licensing revision + 1 开始，以越过旧版本可能已签发的同号 Grant。
+Grant 的 digest 取对应 Grant revision 的快照，因此新 revision 必然带新 digest，Native 地板规则不变。
+Licensing revision 低于账本记录时视为过期并拒绝签发。Licensing 状态与续费作业不受影响。
+
 ## 商业计划、退款与 Provider
 
 首发提供同一功能权益的一档产品：USD 9.80 月付订阅、USD 98 年付订阅，以及 USD 498 的 10 年

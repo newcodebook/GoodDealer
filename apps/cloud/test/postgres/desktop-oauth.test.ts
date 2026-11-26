@@ -1689,22 +1689,43 @@ describe("PostgreSQL Desktop OAuth and refresh persistence", () => {
     await expect(ownerPool.query("UPDATE identity_account_security_states SET account_security_epoch=1 WHERE account_id='oauth-account'")).rejects.toMatchObject({code:"42501"});
   });
 
+  it("keeps the Grant revision ledger owner-only and moves it when this release's catalog changes the terms", async () => {
+    await expect(appPool.query("SELECT * FROM device_grant_commercial_revisions")).rejects.toMatchObject({ code: "42501" });
+    // Without the devices_account transaction capability the owner routine refuses the caller.
+    await expect(appPool.query("SELECT public.device_grant_commercial_revision(1,$1,ARRAY[]::text[])", ["0".repeat(64)]))
+      .rejects.toMatchObject({ code: "42501" });
+    const principal = await desktopGrantPrincipal();
+    const service = authorizationService();
+    await expect(service.issue({ schemaVersion: 5 }, principal)).resolves.toMatchObject({ grant: { commercialAuthority: {
+      entitlementRevision: 2 } } });
+    // Simulate a Grant recorded by an older release whose catalog lacked a capability.
+    await ownerPool.query("UPDATE device_grant_commercial_revisions SET capabilities=ARRAY[]::text[] WHERE account_id='oauth-account'");
+    const widened = await service.issue({ schemaVersion: 5 }, principal);
+    expect(widened).toMatchObject({ grant: { commercialAuthority: { entitlementRevision: 3, capabilities: ["cloudflare:dns:observe"] } } });
+    // A licensing revision behind the recorded one is stale; no Grant is issued from it.
+    await ownerPool.query("UPDATE device_grant_commercial_revisions SET authority_revision=authority_revision+5,grant_revision=grant_revision+5 WHERE account_id='oauth-account'");
+    await expect(service.issue({ schemaVersion: 5 }, principal)).resolves.toBeNull();
+  });
+
   it("derives Provider capabilities from current Licensing revisions without upgrading old rights", async () => {
     const principal = await desktopGrantPrincipal();
     const service = authorizationService();
     const first = await service.issue({ schemaVersion: 5 }, principal);
+    // The Grant revision ledger starts one above licensing revision 1 and stays put for equal terms.
     expect(first).toMatchObject({ role: "active", grant: { schemaVersion: 4,
-      commercialAuthority: { schemaVersion: 2, capabilities: ["cloudflare:dns:observe"] } } });
+      commercialAuthority: { schemaVersion: 2, entitlementRevision: 2, capabilities: ["cloudflare:dns:observe"] } } });
+    await expect(service.issue({ schemaVersion: 5 }, principal)).resolves.toMatchObject({ grant: { commercialAuthority: {
+      entitlementRevision: 2, capabilities: ["cloudflare:dns:observe"] } } });
     const capabilities = ["afternic:marketplace:observe", "afternic:marketplace:write", "aliyun:registrar:observe", "atom:marketplace:observe", "cloudflare:dns:observe", "cloudflare:registrar:observe", "godaddy:registrar:observe", "porkbun:dns:observe", "porkbun:registrar:observe", "sedo:marketplace:observe", "spaceship:marketplace:observe", "spaceship:marketplace:write", "spaceship:registrar:observe"];
     await applyEntitlementState("active", "features-expanded", 2, capabilities);
     const expanded = await service.issue({ schemaVersion: 5 }, principal);
     expect(expanded).toMatchObject({ role: "active", grant: { commercialAuthority: {
-      entitlementRevision: 2, capabilities,
+      entitlementRevision: 3, capabilities,
     } } });
     await applyEntitlementState("active", "features-removed", 3, ["feature:portfolio"]);
     const local = await service.issue({ schemaVersion: 5 }, principal);
     expect(local).toMatchObject({ role: "active", grant: { commercialAuthority: {
-      entitlementRevision: 3, capabilities: [],
+      entitlementRevision: 4, capabilities: [],
     } } });
     if (expanded?.role !== "active" || local?.role !== "active") throw new Error("expected Active Grants");
     expect(local.grant.commercialAuthority.entitlementProjectionDigest)

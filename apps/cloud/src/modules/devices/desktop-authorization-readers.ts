@@ -10,6 +10,7 @@ import {
 import type { AccountTransaction } from "../../db/index";
 import type { PublicPrincipal } from "../../entrypoints/ports/public-session";
 import type { ActiveDeviceLeaseVerifier } from "./active-device-lease-verifier";
+import { grantCommercialTerms } from "./authorization-grant-issuer";
 
 export function isPostgresAuthorizationFailure(error: unknown): boolean {
   return typeof error === "object" && error !== null && "code" in error && error.code === "42501";
@@ -32,6 +33,25 @@ export function authorizesGrant({ snapshot, trustedNow }: CommercialAuthority): 
       ),
     ).success
   );
+}
+
+/**
+ * Resolves the Grant revision for the locked snapshot's commercial terms from the owner-only
+ * ledger. The ledger moves to a new revision whenever those terms change, including when this
+ * release's capability catalog changes what the same entitlement yields.
+ */
+export async function resolveGrantRevision(
+  transaction: AccountTransaction,
+  snapshot: AuthoritativeEntitlementSnapshot,
+): Promise<number | null> {
+  const terms = grantCommercialTerms(snapshot);
+  const result = await transaction.query<{ revision: string | number }>(
+    "SELECT public.device_grant_commercial_revision($1::bigint,$2::text,$3::text[]) AS revision",
+    [snapshot.sourceRevision, terms.snapshotDigest, [...terms.capabilities]],
+  );
+  if (result.rows.length !== 1) return null;
+  const revision = Number(result.rows[0]?.revision);
+  return Number.isSafeInteger(revision) && revision >= snapshot.sourceRevision ? revision : null;
 }
 
 export async function readCurrentCommercialAuthority(

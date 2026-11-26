@@ -23,6 +23,7 @@ import {
   grantAuthorityStillCurrent,
   isPostgresAuthorizationFailure,
   readCurrentCommercialAuthority,
+  resolveGrantRevision,
   readCurrentIdentity,
   readCurrentLease,
 } from "./desktop-authorization-readers";
@@ -67,12 +68,15 @@ export class PostgresDesktopExecutionContextService implements DesktopExecutionC
           const commercial = await readCurrentCommercialAuthority(transaction);
           if (lease === null || leaseEvidence === null || commercial === null || !authorizesGrant(commercial))
             return null;
+          const grantRevision = await resolveGrantRevision(transaction, commercial.snapshot);
+          if (grantRevision === null) return null;
           const issued = await this.grantIssuer.issue({
             accountId: principal.accountId,
             deviceId: identity.deviceId,
             workspaceId: scope.workspaceId,
             activeDeviceLease: lease,
             authoritativeEntitlementSnapshot: commercial.snapshot,
+            grantRevision,
             trustedNow: commercial.trustedNow,
           });
           if (!issued.issued) return null;

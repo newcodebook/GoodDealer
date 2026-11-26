@@ -274,7 +274,7 @@ pnpm --silent --filter @gooddealer/cloud desktop-registry
 | `502` / 连接拒绝 | 检查 Cloud systemd 状态、journal 脱敏摘要、`127.0.0.1:3100` 和 PostgreSQL health。 | 不把 Cloud 改为 `0.0.0.0`。 |
 | Cloud 重启循环 | 先检查锁定 Node 路径、release 中 `apps/cloud/node_modules/tsx`、独立 migrator 最近结果和 OpenBao seal 状态。 | 不打印 EnvironmentFile、把 Owner URL 放回 runtime unit 或跳过 migration。 |
 | Transit 签名失败 | 检查 OpenBao active/unsealed、AppRole SecretID 是否过期、开发 CA 和固定 key version。 | 不使用 root token 运行 Cloud，不关闭 TLS 校验。 |
-| Desktop token 换取成功但 Grant 被拒 | 核验当前角色、设备与账户 epoch、Active Lease、有效商业期限及五用途 signer；v4 的 Provider 能力是 entitlement 与目录的交集，空能力也可形成 local-only Active Grant，不能把缺少 Cloudflare 能力当作登录失败的通用原因。Standby 使用独立只读 Grant。 | 只读权益状态与能力投影；不手改 licensing 表、不伪造 Lease 或强行扩大能力。 |
+| Desktop token 换取成功但 Grant 被拒 | 核验当前角色、设备与账户 epoch、Active Lease、有效商业期限及五用途 signer；v4 的 Provider 能力是 entitlement 与目录的交集，空能力也可形成 local-only Active Grant，目录变化须经 Grant 修订账本换新 revision/digest，否则 Native 地板拒收并锁定，不能把缺少 Cloudflare 能力当作登录失败的通用原因。Standby 使用独立只读 Grant。 | 只读权益状态与能力投影；不手改 licensing 表、不伪造 Lease 或强行扩大能力。 |
 | Desktop 登录第二段 authorize 返回 403、没有 Lease 行 | Lease 签名失败只表现为拒绝。先只读确认 OpenBao `sys/seal-status` 为 unsealed（VPS 重启后保持 sealed，须按 OpenBao 运行手册手动 unseal）、AppRole 用 `authority-approle.json` 能登录（SecretID 7 天到期）、授权所需各用途的 Transit key 能按固定版本签名。Active 还要求有效权益；合格的 Standby 登录不要求权益或新 Lease。 | 不打印 SecretID、token 或签名；不用 root token 运行 Cloud。 |
 | TLS/Cloudflare 错误 | 检查源站证书有效期、`nginx -t`、Certbot renewal 和域名 server block。 | 不修改 Cloudflare SSL 模式或 DNS，除非用户另行授权。 |
 | migration 数量/摘要漂移 | 对比 `apps/cloud/src/db/migrations.ts` 和数据库 ledger，停止发布。 | 不编辑 ledger、不强行标记 migration 已应用。 |

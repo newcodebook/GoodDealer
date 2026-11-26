@@ -76,6 +76,9 @@ Native 在发领取前通过原 publication 锁持久化安装资格与 journal 
   Host 判定的操作（运行限制、资格、Grant 与平台支持均满足，且仅 `active` 合并状态）：Spaceship 改价/下架、
   Afternic 改价/下架、Atom 下架。点击后进入批量操作页对应面板并预填域名（Spaceship 改价预填当前 USD 价），
   照常预览、一次确认、本机执行与对账；行内不新增写入路径。
+- Cloud 迁移 `202611260001` 增加 Grant 修订账本（[ADR-0020](adr/0020-commercial-entitlement-and-local-access.md)）：
+  能力目录随发布扩大时，同一 Licensing revision 签发的 Grant 也会换到新的 revision 与 digest，
+  Native 授权地板因此不会把它当作同号篡改而锁定客户端。
 - 资产手动创建、编辑、删除和按同步代次约束的重新添加走本地 SQLCipher；业务状态与 Outbox
   在同一事务提交。设置已组合存储行修复及 Cloudflare 被拒凭据的撤销/清除维护入口，均由 Host
   重新验证授权、代次和请求，不由 UI 自行裁决。

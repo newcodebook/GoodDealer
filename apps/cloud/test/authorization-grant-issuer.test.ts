@@ -1,3 +1,4 @@
+import { grantCommercialTerms } from "../src/modules/devices/authorization-grant-issuer";
 import { generateKeyPairSync, sign } from "node:crypto";
 
 import {
@@ -57,7 +58,7 @@ describe("Desktop authorization Grant issuer", () => {
       deviceId: "device-a",
       workspaceId: "workspace-a",
       activeDeviceLease: lease,
-      authoritativeEntitlementSnapshot: commercialSnapshot,
+      authoritativeEntitlementSnapshot: commercialSnapshot, grantRevision: 3,
       trustedNow: "2026-08-30T00:00:00Z",
     });
     expect(result).toMatchObject({
@@ -65,6 +66,25 @@ describe("Desktop authorization Grant issuer", () => {
       grant: { workspace: { workspaceId: "workspace-a" }, activeDeviceLease: { jti: "lease-a" } },
     });
     expect(result.issued && result.receiptDigest).toMatch(/^[0-9a-f]{64}$/u);
+  });
+
+  it("carries the ledger's Grant revision and a digest bound to it", async () => {
+    const issuer = new DesktopAuthorizationGrantIssuer(new FixedGrantSigner(false));
+    const base = {
+      accountId: "account-a", deviceId: "device-a", workspaceId: "workspace-a", activeDeviceLease: lease,
+      authoritativeEntitlementSnapshot: commercialSnapshot, trustedNow: "2026-08-30T00:00:00Z",
+    };
+    const first = await issuer.issue({ ...base, grantRevision: 3 });
+    const second = await issuer.issue({ ...base, grantRevision: 4 });
+    if (!first.issued || !second.issued) throw new Error("expected Grants");
+    expect(first.grant.commercialAuthority.entitlementRevision).toBe(3);
+    expect(second.grant.commercialAuthority.entitlementRevision).toBe(4);
+    // A new revision for the same snapshot never reuses a digest a Desktop floor already holds.
+    expect(second.grant.commercialAuthority.entitlementProjectionDigest)
+      .not.toBe(first.grant.commercialAuthority.entitlementProjectionDigest);
+    expect(grantCommercialTerms({ ...commercialSnapshot, featureEntitlements: [...commercialSnapshot.featureEntitlements] }).capabilities).toEqual(first.grant.commercialAuthority.capabilities);
+    await expect(issuer.issue({ ...base, grantRevision: 1 })).rejects.toThrow(TypeError);
+    await expect(issuer.issue({ ...base, grantRevision: 2.5 })).rejects.toThrow(TypeError);
   });
 
   it("fails closed for disabled signing, subject mismatch, and signer claim substitution", async () => {
@@ -75,7 +95,7 @@ describe("Desktop authorization Grant issuer", () => {
       deviceId: "device-a",
       workspaceId: "workspace-a",
       activeDeviceLease: lease,
-      authoritativeEntitlementSnapshot: commercialSnapshot,
+      authoritativeEntitlementSnapshot: commercialSnapshot, grantRevision: 3,
       trustedNow: "2026-08-30T00:00:00Z",
     }))
       .resolves.toEqual({ issued: false, code: "GRANT_SIGNING_DISABLED" });
@@ -84,7 +104,7 @@ describe("Desktop authorization Grant issuer", () => {
       deviceId: "other-device",
       workspaceId: "workspace-a",
       activeDeviceLease: lease,
-      authoritativeEntitlementSnapshot: commercialSnapshot,
+      authoritativeEntitlementSnapshot: commercialSnapshot, grantRevision: 3,
       trustedNow: "2026-08-30T00:00:00Z",
     })).rejects.toThrow(/does not match/u);
     await expect(new DesktopAuthorizationGrantIssuer(new FixedGrantSigner(true)).issue({
@@ -92,7 +112,7 @@ describe("Desktop authorization Grant issuer", () => {
       deviceId: "device-a",
       workspaceId: "workspace-a",
       activeDeviceLease: lease,
-      authoritativeEntitlementSnapshot: commercialSnapshot,
+      authoritativeEntitlementSnapshot: commercialSnapshot, grantRevision: 3,
       trustedNow: "2026-08-30T00:00:00Z",
     })).rejects.toThrow(/invalid authority/u);
   });
@@ -107,7 +127,7 @@ describe("Desktop authorization Grant issuer", () => {
       deviceId: "device-a",
       workspaceId: "workspace-a",
       activeDeviceLease: lease,
-      authoritativeEntitlementSnapshot: { ...commercialSnapshot, ...override },
+      authoritativeEntitlementSnapshot: { ...commercialSnapshot, ...override }, grantRevision: 3,
       trustedNow: "2026-08-30T00:00:00Z",
     })).rejects.toThrow(/commercial authority/u);
     expect(signer.calls).toBe(0);
@@ -135,7 +155,7 @@ describe("Desktop authorization Grant issuer", () => {
   ])("signs only the exact supported feature intersection %#", async (features, expected) => {
     const result = await new DesktopAuthorizationGrantIssuer(new FixedGrantSigner(false)).issue({
       accountId: "account-a", deviceId: "device-a", workspaceId: "workspace-a", activeDeviceLease: lease,
-      authoritativeEntitlementSnapshot: { ...commercialSnapshot, featureEntitlements: features },
+      authoritativeEntitlementSnapshot: { ...commercialSnapshot, featureEntitlements: features }, grantRevision: 3,
       trustedNow: "2026-08-30T00:00:00Z",
     });
     expect(result).toMatchObject({ issued: true, grant: { schemaVersion: 4, typ: "gd.desktop-authorization-grant.v4",
@@ -149,7 +169,7 @@ describe("Desktop authorization Grant issuer", () => {
     const signer = new FixedGrantSigner(false);
     await expect(new DesktopAuthorizationGrantIssuer(signer).issue({
       accountId: "account-a", deviceId: "device-a", workspaceId: "workspace-a", activeDeviceLease: lease,
-      authoritativeEntitlementSnapshot: { ...commercialSnapshot, featureEntitlements: [write, unrelatedObservation] },
+      authoritativeEntitlementSnapshot: { ...commercialSnapshot, featureEntitlements: [write, unrelatedObservation] }, grantRevision: 3,
       trustedNow: "2026-08-30T00:00:00Z",
     })).rejects.toThrow(/require observation/u);
     expect(signer.calls).toBe(0);
@@ -158,7 +178,7 @@ describe("Desktop authorization Grant issuer", () => {
   it("rejects a correctly signed but substituted capability set", async () => {
     await expect(new DesktopAuthorizationGrantIssuer(new FixedGrantSigner(false, true)).issue({
       accountId: "account-a", deviceId: "device-a", workspaceId: "workspace-a", activeDeviceLease: lease,
-      authoritativeEntitlementSnapshot: commercialSnapshot, trustedNow: "2026-08-30T00:00:00Z",
+      authoritativeEntitlementSnapshot: commercialSnapshot, grantRevision: 3, trustedNow: "2026-08-30T00:00:00Z",
     })).rejects.toThrow(/invalid authority/u);
   });
 });

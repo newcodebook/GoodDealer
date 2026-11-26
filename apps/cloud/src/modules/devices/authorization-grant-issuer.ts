@@ -48,6 +48,24 @@ export class DenyingDesktopAuthorizationGrantSigner implements DesktopAuthorizat
   }
 }
 
+/**
+ * The commercial terms a Grant would carry for one locked snapshot: the release's capability
+ * catalog intersected with the snapshot's entitlements, and the snapshot's own digest. The Grant
+ * revision ledger (`device_grant_commercial_revision`) keys on both, so a release that changes
+ * the intersection moves the Grant to a new revision instead of widening an issued one.
+ */
+export function grantCommercialTerms(snapshot: AuthoritativeEntitlementSnapshot): {
+  readonly capabilities: DesktopAuthorizationGrant["commercialAuthority"]["capabilities"];
+  readonly snapshotDigest: string;
+} {
+  const parsed = authoritativeEntitlementSnapshotSchema.parse(snapshot);
+  return {
+    capabilities: desktopCommercialCapabilitiesSchema.parse(DESKTOP_COMMERCIAL_CAPABILITIES
+      .filter((capability) => parsed.featureEntitlements.includes(capability))),
+    snapshotDigest: authoritativeEntitlementSnapshotDigest(parsed, sha256),
+  };
+}
+
 export type DesktopAuthorizationGrantIssueResult =
   | { readonly issued: false; readonly code: "GRANT_SIGNING_DISABLED" }
   | { readonly issued: true; readonly grant: DesktopAuthorizationGrant; readonly receiptDigest: string; readonly verificationKey: KeyObject };
@@ -65,6 +83,8 @@ export class DesktopAuthorizationGrantIssuer {
     readonly workspaceId: string;
     readonly activeDeviceLease: unknown;
     readonly authoritativeEntitlementSnapshot: unknown;
+    /** From the Grant revision ledger for exactly these commercial terms. */
+    readonly grantRevision: number;
     readonly trustedNow: string;
   }): Promise<DesktopAuthorizationGrantIssueResult> {
     const accountId = identifier.parse(input.accountId);
@@ -85,10 +105,14 @@ export class DesktopAuthorizationGrantIssuer {
     ) {
       throw new TypeError("commercial authority is inactive or expired");
     }
-    const capabilities = desktopCommercialCapabilitiesSchema.parse(DESKTOP_COMMERCIAL_CAPABILITIES
-      .filter((capability) => snapshot.featureEntitlements.includes(capability)));
+    if (!Number.isSafeInteger(input.grantRevision) || input.grantRevision < snapshot.sourceRevision) {
+      throw new TypeError("Grant revision must not precede the entitlement revision");
+    }
+    const { capabilities } = grantCommercialTerms(snapshot);
+    // The digest commits to the snapshot as published at this Grant revision, so two Grants that
+    // differ in capabilities never share a revision or a digest.
     const entitlementProjectionDigest = authoritativeEntitlementSnapshotDigest(
-      snapshot,
+      { ...snapshot, sourceRevision: input.grantRevision },
       sha256,
     );
     const claims: UnsignedDesktopAuthorizationGrant = {
@@ -103,7 +127,7 @@ export class DesktopAuthorizationGrantIssuer {
       scopes: ["workspace:mutate", "workspace:read"],
       commercialAuthority: {
         schemaVersion: 2,
-        entitlementRevision: snapshot.sourceRevision,
+        entitlementRevision: input.grantRevision,
         entitlementProjectionDigest,
         state: "active",
         commercialExpiresAt: snapshot.commercialExpiresAt,

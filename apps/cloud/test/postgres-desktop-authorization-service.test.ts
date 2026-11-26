@@ -123,6 +123,7 @@ describe("PostgreSQL Desktop authorization application service", () => {
         workspace: { workspaceId: "workspace-a", kind: "personal_default" },
         activeDeviceLease: { accountId: "account-a", deviceId: "device-a" },
         scopes: ["workspace:mutate", "workspace:read"],
+        commercialAuthority: { entitlementRevision: 3 },
       },
     });
     expect(signer.calls).toBe(1);
@@ -270,6 +271,11 @@ function serviceFor(
           if (text.includes("SELECT 1 FROM workspace_account_bindings") || text.includes("SELECT 1 FROM device_bindings") || text.includes("set_config")) return rows([{}]);
           if (text.includes("AS allocation_valid")) return rows([{ device_id: "device-a", lease_epoch: "7", live: true, allocation_valid: true }]);
           if (text.includes("status = 'pending'")) return rows([]);
+          // The owner ledger issues a Grant revision above the licensing revision (2) for these terms.
+          if (text.includes("device_grant_commercial_revision")) {
+            expect(values?.[0]).toBe(2);
+            return rows([{ revision: "3" }]);
+          }
           return query(text, values);
         }) as AccountTransaction["query"] });
       },

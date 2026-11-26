@@ -19,7 +19,7 @@ import { DesktopStandbyGrantIssuer } from "./standby-grant-issuer";
 import { DesktopAuthorizationGrantIssuer } from "./authorization-grant-issuer";
 import type { ActiveDeviceLeaseVerifier } from "./active-device-lease-verifier";
 
-import { isPostgresAuthorizationFailure, authorizesGrant, readCurrentCommercialAuthority, readCurrentIdentity, readCurrentLease, grantAuthorityStillCurrent, canonicalSecond } from "./desktop-authorization-readers";
+import { isPostgresAuthorizationFailure, authorizesGrant, readCurrentCommercialAuthority, readCurrentIdentity, resolveGrantRevision, readCurrentLease, grantAuthorityStillCurrent, canonicalSecond } from "./desktop-authorization-readers";
 
 type AccountTransactions = Pick<IdentityCapabilityTransactionRunner, "withAccountCredential">;
 
@@ -77,12 +77,15 @@ implements DesktopAuthorizationApplicationPort {
       // The locked snapshot may authorize local business without any Provider capability. A
       // malformed dependency (write without observation) is denied before reaching the signer.
       if (commercial === null || !authorizesGrant(commercial)) return null;
+      const grantRevision = await resolveGrantRevision(transaction, commercial.snapshot);
+      if (grantRevision === null) return null;
       const result = await this.issuer.issue({
         accountId: principal.accountId,
         deviceId: identity.deviceId,
         workspaceId: scope.workspaceId,
         activeDeviceLease: lease,
         authoritativeEntitlementSnapshot: commercial.snapshot,
+        grantRevision,
         trustedNow: commercial.trustedNow,
       });
       if (!result.issued) return null;
