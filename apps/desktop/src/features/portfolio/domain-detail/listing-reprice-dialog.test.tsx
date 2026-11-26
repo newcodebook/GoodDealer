@@ -55,10 +55,15 @@ it("previews only the markets whose price changes, approves once and rereads det
       ports={{ sellerhubBinPrice, afternicListingWrite }} onClose={vi.fn()} onSettled={onSettled} />,
   ));
   const input = container.ownerDocument.querySelector<HTMLInputElement>("input")!;
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "1201");
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-  });
+  input.focus();
+  // Typing re-renders the dialog with a fresh close handler; focus must stay in the price field.
+  for (const typed of ["1", "12", "120", "1201"]) {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, typed);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(container.ownerDocument.activeElement).toBe(input);
+  }
   await act(async () => button("Preview").click());
 
   // Afternic is already at $1,201, so only Spaceship gets a plan; nothing is approved yet.
