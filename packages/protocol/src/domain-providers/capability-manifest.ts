@@ -324,6 +324,46 @@ const checkedFacts: Readonly<Partial<Record<LaunchPlatformKind, CheckedFacts>>> 
     "acquisition.arrival.reconcile": "implementation_pending",
     "acquisition.monitor": "implementation_pending",
   },
+  // eName (易名), checked 2026-11-25. Its document page (https://www.ename.net/page/docs) lists only
+  // application forms, and its help center (https://help.ename.cn/faq/faqlist?faqName=API) mentions
+  // APIs only in the SSL agreement and the idle-domain agreement, under which eName itself may push
+  // listings to partner platforms. No user-facing API contract is published, so every capability is
+  // on the ADR-0027 private-adapter list.
+  ename: {
+    "registrar.domain.observe": "official_api_absent",
+    "registrar.register": "official_api_absent",
+    "registrar.renew": "official_api_absent",
+    "registrar.restore": "official_api_absent",
+    "registrar.transfer.in": "official_api_absent",
+    "registrar.transfer.out": "official_api_absent",
+    "registrar.auth-code.request": "official_api_absent",
+    "registrar.lock.manage": "official_api_absent",
+    "registrar.auto-renew.manage": "official_api_absent",
+    "registrar.contact.manage": "official_api_absent",
+    "registrar.privacy.manage": "official_api_absent",
+    "nameservers.manage": "official_api_absent",
+    "registrar.glue.manage": "official_api_absent",
+    "registrar.monitor": "official_api_absent",
+    "zone.observe": "official_api_absent",
+    "dns.records.observe": "official_api_absent",
+    "dns.records.manage": "official_api_absent",
+    "dnssec.manage": "official_api_absent",
+    "dns.monitor": "official_api_absent",
+    "marketplace.listing.observe": "official_api_absent",
+    "marketplace.listing.manage": "official_api_absent",
+    "marketplace.price.manage": "official_api_absent",
+    "marketplace.sales.observe": "official_api_absent",
+    "marketplace.sale.auth-code.deliver": "official_api_absent",
+    "marketplace.ownership.verify": "official_api_absent",
+    "marketplace.monitor": "official_api_absent",
+    "acquisition.search": "official_api_absent",
+    "acquisition.offer.observe": "official_api_absent",
+    "acquisition.bid": "official_api_absent",
+    "acquisition.backorder": "official_api_absent",
+    "acquisition.purchase": "official_api_absent",
+    "acquisition.arrival.reconcile": "official_api_absent",
+    "acquisition.monitor": "official_api_absent",
+  },
   // Spaceship External API OpenAPI 1.0.0 embedded in https://docs.spaceship.dev/, checked
   // 2026-11-24. Spaceship has no separate Zone resource: hosted DNS is per domain, so Zone
   // observation reads the domain's nameservers and record list. DNSSEC has no endpoint. A

@@ -126,6 +126,10 @@ describe("domain Provider coverage and financial confirmation", () => {
       "marketplace.listing.observe", "marketplace.listing.manage", "marketplace.price.manage", "marketplace.sales.observe",
       "marketplace.sale.auth-code.deliver", "marketplace.ownership.verify", "marketplace.monitor", "acquisition.bid",
     ]);
+    const ename = domainProviderCapabilityManifest.filter(({ platform }) => platform === "ename");
+    // eName publishes no user API, so every capability waits for a private adapter.
+    expect(ename.length).toBeGreaterThan(0);
+    expect(ename.filter(({ reason }) => reason !== "official_api_absent")).toEqual([]);
     // Fixed-price creation alone does not make listing management implemented: delisting is missing.
     expect(domainProviderManifestEntry("spaceship", "marketplace.listing.manage")?.reason).toBe("implementation_pending");
     // The record read reports no Zone status or nameservers, so Zone observation is not implemented.

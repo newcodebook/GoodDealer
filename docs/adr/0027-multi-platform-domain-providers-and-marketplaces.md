@@ -181,6 +181,8 @@ Provider 页面回跳只构成不可信的 reconciliation hint，不能作为成
   可按角色签发最小权限凭据。例外：交易 API 的严选在售清单、状态与价格查询和下单共用 `domain:FixPrice`，国际一口价的清单、检查与下单
   共用 `domain:IntlFixPrice`，能读报价的凭据同时能下单；`CheckDomain` 只查询能否注册。因此 GoodDealer 的取舍是：一口价报价观察
   与购买一样逐笔确认，或只观察注册可用性。
+  易名没有公开的用户 API（2026-11-25 核对[文档下载](https://www.ename.net/page/docs)与[帮助中心](https://help.ename.cn/faq/faqlist?faqName=API)），
+  因此没有可按角色签发的最小权限凭据；其全部能力进入私有适配器清单，私有会话凭据同样只在 Host custody。
 - **Linux**：Provider 秘密按 [ADR-0025](0025-linux-secret-service-custody.md) 的具名条目准入。固定 Native GTK 窗口只捕获已列明用途的字段，条目存入 Secret Service。新增 Provider 与备份条目须分别明确威胁接受。Linux 开发验收与 Windows/macOS 完整目标及实机资格分别记录。
 
 Cloudflare 观察的 401/403 统一表示凭据被拒绝，不据此区分失效与权限不足；429、408、425 与服务端错误
