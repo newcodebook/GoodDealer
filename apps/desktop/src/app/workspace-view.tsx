@@ -669,7 +669,7 @@ function AssetLibraryRoute({ locale, ports, initial, readGeneration, writable, o
 }) {
   const controller = useRef(createPortfolioReadController(ports.portfolio)).current;
   const mutations = useRef(createPortfolioMutationController(ports.business)).current;
-  useEffect(() => () => mutations.unmount(), [mutations]);
+  useEffect(() => { mutations.mount(); return () => mutations.unmount(); }, [mutations]);
   // An added domain republishes the workspace at the receipt's generation, as an edit does.
   const addDomain = async (domain: CanonicalDomainName) => {
     const result = await addDomainAsset(ports.business, mutations, domain, readGeneration);
@@ -683,13 +683,13 @@ function AssetLibraryRoute({ locale, ports, initial, readGeneration, writable, o
   const [selectedIds, setSelectedIds] = useState<readonly string[]>([]);
   const current = presentation.state === "ready" ? presentation.data : null;
 
+  useEffect(() => { controller.mount(); return () => controller.unmount(); }, [controller]);
   // A newer Host generation replaces the first window; any in-flight read for the old one is dropped.
   useEffect(() => {
     controller.acceptHostGeneration(initial.readGeneration);
     setQuery("");
     setPresentation(presentAssetLibraryRead(initial));
   }, [controller, initial]);
-  useEffect(() => () => controller.unmount(), [controller]);
 
   const load = (startIndex: number, size: number, nextQuery: string) => {
     let normalized: string;
@@ -733,6 +733,12 @@ function DomainDetailRoute({ locale, ports, entityId, readGeneration, writable, 
   const mutations = useRef(createPortfolioMutationController(ports.business)).current;
   const [presentation, setPresentation] = useState<DomainDetailPresentation>({ state: "loading" });
 
+  // Mounted before the read effect so a StrictMode remount never leaves the reader fenced.
+  useEffect(() => {
+    reader.mount();
+    mutations.mount();
+    return () => { reader.unmount(); mutations.unmount(); };
+  }, [reader, mutations]);
   useEffect(() => {
     reader.acceptHostGeneration(readGeneration);
     void reader.loadDomainDetail(
@@ -741,7 +747,6 @@ function DomainDetailRoute({ locale, ports, entityId, readGeneration, writable, 
       (error) => setPresentation(presentDomainDetailReadError(error)),
     );
   }, [reader, entityId, readGeneration]);
-  useEffect(() => () => { reader.unmount(); mutations.unmount(); }, [reader, mutations]);
 
   const detail: DomainDetailViewModel | null = presentation.state === "ready" ? presentation.data : null;
   // An edit restates every editable field, so it is offered only when the detail carries the

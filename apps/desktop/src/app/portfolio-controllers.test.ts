@@ -77,6 +77,26 @@ describe("Desktop portfolio read and mutation fences", () => {
     expect(accepted).toEqual(["beta"]);
   });
 
+  it("accepts a detail read after a StrictMode unmount and remount of the same controller", async () => {
+    const pending = deferred<DomainDetailViewModel>();
+    const port = { loadAssetLibrary: vi.fn(), loadDomainDetail: vi.fn()
+      .mockImplementationOnce(async () => pending.promise)
+      .mockImplementationOnce(async () => detail("alpha.test", 1)) };
+    const controller = createPortfolioReadController(port);
+    const accepted = vi.fn();
+    controller.mount();
+    controller.acceptHostGeneration(1);
+    const firstRun = controller.loadDomainDetail("alpha.test", accepted, vi.fn());
+    controller.unmount();
+    controller.mount();
+    controller.acceptHostGeneration(1);
+    await controller.loadDomainDetail("alpha.test", accepted, vi.fn());
+    // The read begun before the simulated unmount stays fenced; only the remounted one lands.
+    pending.resolve(detail("alpha.test", 1));
+    await firstRun;
+    expect(accepted).toHaveBeenCalledTimes(1);
+  });
+
   it("accepts only the newest query/window response", async () => {
     const first = deferred<AssetLibraryViewModel>();
     const second = deferred<AssetLibraryViewModel>();

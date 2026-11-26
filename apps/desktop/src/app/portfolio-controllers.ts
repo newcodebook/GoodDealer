@@ -32,6 +32,10 @@ export function createPortfolioReadCoordinator() {
       return true;
     },
     invalidate() { generation += 1; },
+    // React StrictMode (and any remount of the same ref) runs cleanup then setup again on one
+    // controller, so mounting must be reversible; requests begun before the unmount stay fenced
+    // because unmount advanced the generation.
+    mount() { mounted = true; },
     unmount() { mounted = false; generation += 1; },
   };
 }
@@ -49,6 +53,7 @@ export interface PortfolioReadController {
     reject: (error: unknown) => void,
   ): Promise<void>;
   invalidate(): void;
+  mount(): void;
   unmount(): void;
 }
 
@@ -70,6 +75,7 @@ export interface PortfolioMutationController {
     reject: (error: unknown) => void,
   ): Promise<void>;
   invalidate(): void;
+  mount(): void;
   unmount(): void;
 }
 
@@ -100,6 +106,7 @@ export function createPortfolioMutationController(port: LocalBusinessPort): Port
       }
     },
     invalidate() { generation += 1; },
+    mount() { mounted = true; },
     unmount() { mounted = false; generation += 1; },
   };
 }
@@ -135,6 +142,7 @@ export function createPortfolioReadController(port: ValidatedPortfolioPresentati
       reject,
     ),
     invalidate: () => coordinator.invalidate(),
+    mount: () => coordinator.mount(),
     unmount: () => coordinator.unmount(),
   };
 }

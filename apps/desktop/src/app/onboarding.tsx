@@ -179,7 +179,7 @@ export function Onboarding({ locale, windowFrame, lease, publication, ports, onP
   const [adding, setAdding] = useState(false);
   const [added, setAdded] = useState(0);
   const mutations = useRef(createPortfolioMutationController(ports.business)).current;
-  useEffect(() => () => mutations.unmount(), [mutations]);
+  useEffect(() => { mutations.mount(); return () => mutations.unmount(); }, [mutations]);
 
   const settingsCopy = getPresentationCopy(locale, "settings");
   const [cloudflare, setCloudflare] = useState<CloudflareRead | null>(null);
