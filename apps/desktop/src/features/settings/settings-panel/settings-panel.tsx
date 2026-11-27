@@ -51,7 +51,9 @@ export interface SettingsPanelProps {
   readonly onConnectionAction?: (connection: ConnectionSettingsItemViewModel, action: ConnectionSettingsAction) => void;
   readonly onAddConnection?: () => void;
   readonly onRunOnboarding?: () => void;
+  readonly connectionsHub?: ReactNode;
   readonly connectionMaintenance?: ReactNode;
+  readonly dataBackup?: ReactNode;
   /** Null while the Host has no device projection; the section says so instead of inventing one. */
   readonly devices: DeviceRuntimeView | null;
   readonly deviceManagement?: ReactNode;
@@ -88,7 +90,9 @@ export function SettingsPanel({
   onConnectionAction,
   onAddConnection,
   onRunOnboarding,
+  connectionsHub,
   connectionMaintenance,
+  dataBackup,
   devices,
   deviceManagement,
   onHandoff,
@@ -139,23 +143,36 @@ export function SettingsPanel({
       </nav>
       <div className="settings-content">
         <div className="settings-column">
-          {section === "connections" ? (
-            <ConnectionsSection locale={locale} view={connections} {...(onConnectionAction === undefined ? {} : { onAction: onConnectionAction })} />
-          ) : null}
-          {section === "connections" ? (
-            <div className="settings-notes">
-              <span className="gd-t-meta">{connections.surface === "standby" ? copy.connectionReadOnlyNotice : copy.platformCredentialNotice}</span>
-              {connections.surface === "active" && (onAddConnection !== undefined || onRunOnboarding !== undefined) ? (
-                <div className="settings-row">
-                  {onAddConnection === undefined ? null : <Button size="sm" variant="primary" onClick={onAddConnection}>{copy.addAccountConnection}</Button>}
-                  {onRunOnboarding === undefined ? null : <Button size="sm" onClick={onRunOnboarding}>{copy.rerunOnboarding}</Button>}
-                  {onRunOnboarding === undefined ? null : <span className="gd-t-meta">{copy.onboardingScope}</span>}
+          {section === "connections" && connectionsHub !== undefined ? (
+            <>
+              {connectionsHub}
+              {connections.surface === "active" && onRunOnboarding !== undefined ? (
+                <div className="settings-notes">
+                  <div className="settings-row">
+                    <Button size="sm" onClick={onRunOnboarding}>{copy.rerunOnboarding}</Button>
+                    <span className="gd-t-meta">{copy.onboardingScope}</span>
+                  </div>
                 </div>
               ) : null}
-            </div>
+              {connectionMaintenance}
+            </>
           ) : null}
-
-          {section === "connections" ? connectionMaintenance : null}
+          {section === "connections" && connectionsHub === undefined ? (
+            <>
+              <ConnectionsSection locale={locale} view={connections} {...(onConnectionAction === undefined ? {} : { onAction: onConnectionAction })} />
+              <div className="settings-notes">
+                <span className="gd-t-meta">{connections.surface === "standby" ? copy.connectionReadOnlyNotice : copy.platformCredentialNotice}</span>
+                {connections.surface === "active" && (onAddConnection !== undefined || onRunOnboarding !== undefined) ? (
+                  <div className="settings-row">
+                    {onAddConnection === undefined ? null : <Button size="sm" variant="primary" onClick={onAddConnection}>{copy.addAccountConnection}</Button>}
+                    {onRunOnboarding === undefined ? null : <Button size="sm" onClick={onRunOnboarding}>{copy.rerunOnboarding}</Button>}
+                    {onRunOnboarding === undefined ? null : <span className="gd-t-meta">{copy.onboardingScope}</span>}
+                  </div>
+                ) : null}
+              </div>
+              {connectionMaintenance}
+            </>
+          ) : null}
 
           {section === "devices" ? deviceManagement : null}
           {section === "devices" && deviceManagement === undefined && devices === null ? (
@@ -277,6 +294,7 @@ export function SettingsPanel({
               {repair.failed ? <Banner tone="danger" title={copy.storageRepairFailed} /> : null}
             </Panel>
           ) : null}
+          {section === "about" ? dataBackup : null}
         </div>
       </div>
 

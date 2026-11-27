@@ -44,5 +44,7 @@
 ## 当前组合
 
 `@gooddealer/ui`、`@gooddealer/i18n` 和 Desktop 视觉夹具（`apps/desktop/visual-fixtures`）可用于设计验证。
-Desktop 生产入口已按 `brand/` 组合启动、Host 不可用、浏览器登录与锁定页，以及资产库、域名详情（目标价编辑）
-和冲突中心；平台连接、销售与获取、DNS、批量、续费、历史、人工任务与设置仍只存在于视觉夹具，等待 Host 投影。
+Desktop 生产入口已按 `brand/` 组合启动、Host 不可用、浏览器登录与锁定页，以及资产库、域名详情（含单/跨市场改价）、
+销售台（含 Host 判定的行内操作）、DNS 与验证（含 Porkbun 按域名 DNS/委派只读核对）、批量操作（Afternic/SellerHub/Atom）、
+人工任务、操作历史、续费台、冲突中心、统一平台连接中心（[ConnectionsHub](../apps/desktop/src/features/connections/connections-hub.tsx)）、
+多平台首次引导与设置；平台与能力在未通过 ADR-0027 生产资格前仍只作为不可执行或受控调试路径存在，由 Host 统一裁决。

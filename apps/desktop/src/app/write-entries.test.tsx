@@ -304,4 +304,52 @@ describe("write entries follow the presentation gate", () => {
       act(() => root.render(<></>));
     }
   });
+
+  it("places portable backup under Settings -> About and Porkbun DNS tools under DNS & verification when writable", async () => {
+    const onOpenBackup = vi.fn();
+    const cid = "11111111-1111-4111-8111-111111111111";
+    const porkbun = {
+      status: vi.fn(async () => ({
+        schemaVersion: 1 as const,
+        observeQualified: true,
+        observeEntitled: true,
+        dnsObserve: { qualified: true, entitled: true },
+        capturable: true,
+        laneState: "ready" as const,
+        connections: [{
+          connectionId: cid,
+          state: "active" as const,
+          scanPending: false,
+          lastScan: { observed: 1, imported: 1, skipped: 0, completedAt: "2026-11-26T00:00:00Z" },
+        }],
+        lastOperation: null,
+      })),
+      submit: vi.fn(async () => undefined),
+    };
+    const workspacePorts = { ...ports(), porkbun };
+    const pub: AuthoritativeWorkspacePublication = {
+      status: { schemaVersion: 2, state: "active", capabilities: ["local:read", "workspace:mutate"], readGeneration: generation } as BusinessStatus,
+      portfolio, conflicts, sync,
+    };
+    const presentation = adjudicateDesktopPresentation(false, pub, "authenticated");
+    if (presentation.view !== "workspace") throw new Error("expected workspace");
+
+    await act(async () => {
+      root.render(
+        <WorkspaceView locale="en-US" presentation={presentation} ports={workspacePorts} windowFrame={{ platform: "linux", framed: false }}
+          onPublication={vi.fn()} onRefresh={vi.fn()} onLocaleChange={vi.fn()} onOpenBackup={onOpenBackup} />,
+      );
+    });
+    await clickButton("Settings");
+    for (let i = 0; i < 3; i += 1) await act(async () => { await Promise.resolve(); });
+    expect(buttons().includes("Portable business backup")).toBe(false);
+    await clickButton("About");
+    expect(buttons().includes("Portable business backup")).toBe(true);
+    await clickButton("Portable business backup");
+    expect(onOpenBackup).toHaveBeenCalledOnce();
+
+    await clickButton("DNS & verification");
+    for (let i = 0; i < 3; i += 1) await act(async () => { await Promise.resolve(); });
+    expect(container.textContent).toContain("Porkbun per-domain DNS & delegation");
+  });
 });

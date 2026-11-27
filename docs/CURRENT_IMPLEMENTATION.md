@@ -70,6 +70,14 @@ Native 在发领取前通过原 publication 锁持久化安装资格与 journal 
 - [生产根组件](../apps/desktop/src/app.tsx)组合启动、登录、锁定、首次接入引导和工作区。
   [工作区入口](../apps/desktop/src/app/workspace-view.tsx)组合资产库、详情、续费、销售、DNS、
   批量任务、人工任务、历史、冲突和设置；存在页面不意味着它展示的每项 Provider 操作已经可执行。
+- [ADR-0035](adr/0035-unified-provider-connections-hub-and-onboarding.md)：设置「平台连接」已整合为
+  [ConnectionsHub](../apps/desktop/src/features/connections/connections-hub.tsx)（已连接账户卡片 + 由协议 manifest 与 Host 准入驱动的 12 首发平台目录），替代原有的只读分组视图与 11 张散落维护面板：
+  - Spaceship 的注册域名与 SellerHub 在设置中合并为同一张连接卡片，分别展示两个角色状态与刷新入口，并支持缺失权限角色标识；
+  - Cloudflare 的 DNS Zone、衍生 Registrar、独立 Registrar 账户与被拒清理入口收口至同一平台模型；
+  - 新增四步连接准备弹窗（推荐最小 scope 一键复制、平台接入前置与 Cloudflare 模式切换 / Afternic 别名校验、Native 录入等待进度、结构化结果回执）及连接断开二次确认弹窗；
+  - Linux GTK 与 Windows Win32 原生录入窗口超时由 120 秒放宽至 300 秒、增加本地托管说明，并将 Sedo 四字段合并为单窗录入（macOS 仍保留两步 AppleScript 对话框）；
+  - 独立加密备份（GDBK v2）入口从设置连接区迁入「关于」分区；Porkbun 单域名 DNS 记录与注册局委派读取工具从设置连接行迁入「DNS 与验证」页（[PorkbunDnsTools](../apps/desktop/src/features/dns/dns-verification/porkbun-dns-tools.tsx)）；
+  - 首次接入引导（[onboarding.tsx](../apps/desktop/src/app/onboarding.tsx)）已扩展为按角色列出 Host 提供的全部已组合平台并支持通过准备弹窗完成连接和同步刷新工作区快照；未取得 ADR-0027 生产资格的能力仍严格保持不可执行。
 - [ADR-0034](adr/0034-unified-domain-read-model-and-host-listing-actions.md)：资产库、域名详情与销售台
   读取同一份 Host 事实。追加迁移 `202611250005` 重建 `registrar_inventory_read_facts`，带出所有当前
   注册观察一致的注册日；资产行与详情的挂牌摘要取自销售台同一合并结果（`MergedDesk`）。销售行携带

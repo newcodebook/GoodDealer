@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import type { AssetLibraryViewModel, LocalDomainAssetMutationReceipt, SyncSnapshotViewModel } from "@gooddealer/client-core";
+import type { AssetLibraryViewModel, LocalDomainAssetMutationReceipt, SpaceshipRegistrarStatus, SyncSnapshotViewModel } from "@gooddealer/client-core";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -349,5 +349,86 @@ describe("first-run onboarding", () => {
     await click("跳过接入");
     expect(onFinish).toHaveBeenCalledOnce();
     expect(createDomainAsset).not.toHaveBeenCalled();
+  });
+
+  it("shows additional qualified providers grouped by role, opens ConnectPrepareDialog, and refreshes publication", async () => {
+    const { ports } = host();
+    const spaceshipReady: SpaceshipRegistrarStatus = {
+      schemaVersion: 1,
+      observeQualified: true,
+      observeEntitled: true,
+      connectAvailable: true,
+      capturable: true,
+      laneState: "ready",
+      connections: [],
+      lastOperation: null,
+    };
+    const spaceshipConnected: SpaceshipRegistrarStatus = {
+      ...spaceshipReady,
+      connections: [{
+        connectionId: "11111111-1111-4111-8111-111111111111",
+        state: "active",
+        scanPending: false,
+        lastScan: { observed: 3, imported: 3, skipped: 0, completedAt: "2026-11-26T00:00:00Z" },
+      }],
+      lastOperation: { kind: "spaceship_connect", outcome: "confirmed" },
+    };
+    const spStatus = vi.fn<() => Promise<SpaceshipRegistrarStatus>>(async () => spaceshipReady);
+    const spSubmit = vi.fn(async () => undefined);
+    const loadAssetLibrary = vi.mocked(ports.portfolio.loadAssetLibrary);
+    loadAssetLibrary.mockResolvedValue(portfolio(1, 3));
+
+    const multiPorts: AuthoritativeWorkspacePorts = {
+      ...ports,
+      spaceship: { status: spStatus, submit: spSubmit },
+      afternic: {
+        status: vi.fn(async () => ({
+          schemaVersion: 1 as const,
+          connections: [],
+          observeQualified: false,
+          controlledAcceptance: null,
+          capturable: true,
+          observeEntitled: false,
+          laneState: "ready" as const,
+          lastOperation: null,
+        })),
+        connect: vi.fn(),
+        refresh: vi.fn(),
+        revoke: vi.fn(),
+      },
+    };
+    let current = publication(1);
+    const onPublication = vi.fn((next: AuthoritativeWorkspacePublication) => { current = next; rerender(); });
+    const rerender = () => act(() => root.render(
+      <Onboarding locale="zh-CN" windowFrame={frame} lease={lease} publication={current} ports={multiPorts} onPublication={onPublication} onFinish={vi.fn()} />,
+    ));
+    rerender();
+
+    await click("开始接入");
+    await click("继续");
+    await settle();
+
+    const spCard = [...document.body.querySelectorAll("button")].find((b) => b.textContent?.includes("Spaceship"));
+    const afCard = [...document.body.querySelectorAll("button")].find((b) => b.textContent?.includes("Afternic"));
+    expect(spCard?.disabled).toBe(false);
+    expect(afCard?.disabled).toBe(true);
+
+    spStatus.mockResolvedValue(spaceshipConnected);
+    await act(async () => { spCard!.click(); await Promise.resolve(); });
+    expect(document.body.textContent).toContain("准备连接 Spaceship");
+    expect(document.body.textContent).toContain("domains:read");
+
+    await click("打开安全录入窗口");
+    await settle();
+
+    expect(spSubmit).toHaveBeenCalledWith({ schemaVersion: 1, action: "connect" });
+    expect(document.body.textContent).toContain("连接已完成");
+    await click("完成");
+    await settle();
+
+    expect(onPublication).toHaveBeenCalled();
+    expect(current.portfolio?.totalRows).toBe(3);
+    await click("继续 · 已连接 1");
+    expect(document.body.textContent).toContain("已连接平台账户 · 当前工作区共 3 个域名");
   });
 });

@@ -1,0 +1,38 @@
+.conn-hub { display: flex; flex-direction: column; gap: 14px; }
+.conn-hub-list { display: flex; flex-direction: column; gap: 10px; }
+.conn-hub-card { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border: 1px solid var(--gd-line); border-radius: var(--radius-md); background: var(--gd-panel); }
+.conn-hub-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.conn-hub-card-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); color: var(--text-1); }
+.conn-hub-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.conn-hub-roles { display: flex; flex-direction: column; gap: 8px; padding-top: 8px; border-top: 1px solid var(--gd-line); }
+.conn-hub-role-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.conn-hub-role-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); color: var(--text-2); font-size: var(--text-xs); }
+.conn-hub-time { color: var(--text-3); font-family: var(--font-mono); font-size: var(--text-2xs); }
+.conn-hub-filters { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.conn-hub-filter { height: 28px; padding: 0 11px; border: 1px solid var(--gd-line); border-radius: var(--radius-sm); background: transparent; color: var(--text-2); cursor: pointer; font: inherit; font-size: var(--text-xs); }
+.conn-hub-filter:hover { color: var(--text-1); border-color: var(--gd-line-strong); }
+.conn-hub-filter--active { border-color: var(--gd-gold); background: var(--gd-panel-raised); color: var(--text-1); }
+.conn-hub-grid { display: grid; gap: 10px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 720px) { .conn-hub-grid { grid-template-columns: minmax(0, 1fr); } }
+.conn-hub-platform { display: flex; flex-direction: column; justify-content: space-between; gap: 10px; padding: 12px 14px; border: 1px solid var(--gd-line); border-radius: var(--radius-md); background: var(--gd-panel); }
+.conn-hub-platform--muted { opacity: 0.78; }
+.conn-hub-platform-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.conn-hub-platform-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+.conn-hub-platform-caveat { margin: 8px 0 0; }
+.conn-hub-platform-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding-top: 8px; border-top: 1px solid var(--gd-line); }
+.conn-hub-atom-details { margin-top: 4px; color: var(--text-2); font-size: var(--text-xs); }
+.conn-hub-atom-details ul { margin: 6px 0 0; padding-left: 18px; }
+
+.conn-prep { display: flex; flex-direction: column; gap: var(--space-3); }
+.conn-prep--center { align-items: center; text-align: center; padding: 12px 4px; }
+.conn-prep-roles { display: flex; flex-wrap: wrap; gap: 6px; }
+.conn-prep-block { display: flex; flex-direction: column; gap: 6px; }
+.conn-prep-modes { display: grid; gap: 8px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.conn-prep-mode { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border: 1px solid var(--gd-line); border-radius: var(--radius-md); background: transparent; color: var(--text-1); cursor: pointer; font: inherit; text-align: left; }
+.conn-prep-mode--active { border-color: var(--gd-gold); background: var(--gd-panel-raised); }
+.conn-prep-scopes { display: flex; flex-direction: column; gap: 6px; }
+.conn-prep-scope { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: 6px 10px; border: 1px solid var(--gd-line); border-radius: var(--radius-sm); background: var(--gd-panel); }
+.conn-prep-scope-code { color: var(--text-1); font-family: var(--font-mono); font-size: var(--text-xs); }
+.conn-prep-trust { display: flex; align-items: flex-start; gap: 8px; padding: 9px 11px; border: 1px solid var(--gd-line); border-radius: var(--radius-sm); background: var(--gd-panel); color: var(--text-2); }
+.conn-prep-error { margin: 0; color: var(--gd-danger); font-size: var(--text-xs); }
+.conn-prep-spinner { color: var(--gd-gold); }

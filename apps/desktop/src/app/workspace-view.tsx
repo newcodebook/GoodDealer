@@ -1,17 +1,17 @@
 import { historyEntryLimit, parseAssetLibraryQuery, projectManualTaskInbox, type ManualTasksRead, projectBatchOperationList, projectOperationHistory, type HistoryRead, projectConnectionSettings, projectDnsHealthViewModel, projectRenewalDeskViewModel, projectSalesDeskViewModel, type RenewalsRead, type AssetLibraryViewModel, type ConnectionSettingsViewModel, type SettingsStorageIntegrity, type StorageRepairKind, type CanonicalDomainName, type ConflictResolutionChoice, type DomainDetailViewModel, type SettingsConnection, type SettingsConnectionRole, type ListingRowActionView, type ListingView } from "@gooddealer/client-core";
 import { getCapabilityCopy, getPresentationCopy, type Locale } from "@gooddealer/i18n";
-import { AlertTriangleIcon, Banner, Button, CoinsIcon, GlobeIcon, HistoryIcon, InboxIcon, ListChecksIcon, SettingsIcon, ShieldIcon } from "@gooddealer/ui";
+import { AlertTriangleIcon, Banner, Button, CoinsIcon, GlobeIcon, HistoryIcon, InboxIcon, ListChecksIcon, Panel, SettingsIcon, ShieldIcon } from "@gooddealer/ui";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { DesktopShell, type DesktopShellStatus, type ShellNavigationSection, type ShellWindowFrame } from "../app-shell";
 import { AssetLibrary, DomainDetail, ListingRepriceDialog, type AssetLibraryPresentation, type DomainDetailPresentation, type RepriceScope } from "../features/portfolio";
-import { DnsVerification } from "../features/dns";
+import { DnsVerification, PorkbunDnsTools } from "../features/dns";
 import { SalesDesk } from "../features/marketplace";
 import { AfternicDelistPanel, AfternicListingWritePanel, AtomStandardDelistPanel, BatchList, listingActionPrefill, SellerHubBinPricePanel, SellerHubCreatePanel, SellerHubDelistPanel, type ListingActionPrefill } from "../features/operations/batch-operations";
 import { ManualTaskInbox } from "../features/operations/manual-tasks";
 import { OperationHistory } from "../features/operations/operation-history";
 import { RenewalDesk, type RenewalListView } from "../features/registration";
-import { AfternicPanel, CloudflareRegistrarAccountPanel, CloudflareRegistrarPanel, CloudflareRetirementPanel, SpaceshipRegistrarPanel, SellerHubPanel, AliyunRegistrarPanel, GoDaddyRegistrarPanel, PorkbunRegistrarPanel, AtomMarketplacePanel, SedoMarketplacePanel, cloudflareNoticeCopyKey, readCloudflareNotice } from "../features/connections";
+import { ConnectionsHub, cloudflareNoticeCopyKey, readCloudflareNotice } from "../features/connections";
 import { DeviceDirectoryPanel, SettingsPanel } from "../features/settings";
 import { ConflictCenter } from "../features/sync/conflict-center";
 import { createAppRoute, type AppRoute, type AppRouteId } from "./app-route";
@@ -333,20 +333,36 @@ function SettingsRoute({ locale, ports, revisionBase, writable, standby, onRepai
       locale={locale}
       initialSection="connections"
       connections={state.connections}
-      connectionMaintenance={<>
-        {onOpenBackup === undefined ? null : <Button variant="secondary" onClick={onOpenBackup}>{getCapabilityCopy(locale, "recovery").portableTitle}</Button>}
-        <AfternicPanel locale={locale} port={ports.afternic} readOnly={!writable} onChanged={() => setAttempt((current) => current + 1)} />
-        <CloudflareRegistrarPanel locale={locale} port={ports.cloudflare} writable={writable} onChanged={() => setAttempt((current) => current + 1)} />
-        {ports.cloudflareRegistrarAccount === undefined ? null : <CloudflareRegistrarAccountPanel locale={locale} revision={attempt} port={ports.cloudflareRegistrarAccount} writable={writable} onChanged={() => setAttempt((current) => current + 1)} />}
-        {ports.spaceship === undefined ? null : <SpaceshipRegistrarPanel locale={locale} revision={attempt} port={ports.spaceship} writable={writable} onChanged={() => setAttempt((current) => current + 1)} />}
-        {ports.sellerhub === undefined ? null : <SellerHubPanel locale={locale} revision={attempt} port={ports.sellerhub} writable={writable} onChanged={() => setAttempt((current) => current + 1)} />}
-        {ports.aliyun === undefined ? null : <AliyunRegistrarPanel locale={locale} revision={attempt} port={ports.aliyun} writable={writable} onChanged={() => setAttempt((current) => current + 1)} />}
-        {ports.godaddy === undefined ? null : <GoDaddyRegistrarPanel locale={locale} revision={attempt} port={ports.godaddy} writable={writable} onChanged={() => setAttempt((current) => current + 1)} />}
-        {ports.porkbun === undefined ? null : <PorkbunRegistrarPanel locale={locale} revision={attempt} port={ports.porkbun} writable={writable} onChanged={() => setAttempt((current) => current + 1)} />}
-        {ports.atom === undefined ? null : <AtomMarketplacePanel locale={locale} revision={attempt} port={ports.atom} writable={writable} onChanged={() => setAttempt((current) => current + 1)} />}
-        {ports.sedo === undefined ? null : <SedoMarketplacePanel locale={locale} revision={attempt} port={ports.sedo} writable={writable} onChanged={() => setAttempt((current) => current + 1)} />}
-        {writable ? <CloudflareRetirementPanel locale={locale} port={ports.cloudflare} onChanged={() => setAttempt((current) => current + 1)} /> : null}
-      </>}
+      connectionsHub={(
+        <ConnectionsHub
+          locale={locale}
+          writable={writable}
+          revision={attempt}
+          ports={{
+            cloudflare: ports.cloudflare,
+            afternic: ports.afternic,
+            ...(ports.cloudflareRegistrarAccount === undefined ? {} : { cloudflareRegistrarAccount: ports.cloudflareRegistrarAccount }),
+            ...(ports.spaceship === undefined ? {} : { spaceship: ports.spaceship }),
+            ...(ports.sellerhub === undefined ? {} : { sellerhub: ports.sellerhub }),
+            ...(ports.aliyun === undefined ? {} : { aliyun: ports.aliyun }),
+            ...(ports.godaddy === undefined ? {} : { godaddy: ports.godaddy }),
+            ...(ports.porkbun === undefined ? {} : { porkbun: ports.porkbun }),
+            ...(ports.atom === undefined ? {} : { atom: ports.atom }),
+            ...(ports.sedo === undefined ? {} : { sedo: ports.sedo }),
+          }}
+          onChanged={() => { setAttempt((current) => current + 1); onRepaired(); }}
+        />
+      )}
+      {...(onOpenBackup === undefined ? {} : {
+        dataBackup: (
+          <Panel title={copy.localBackupTitle}>
+            <p className="gd-t-meta">{copy.localBackupHelp}</p>
+            <div className="settings-row">
+              <Button variant="secondary" onClick={onOpenBackup}>{getCapabilityCopy(locale, "recovery").portableTitle}</Button>
+            </div>
+          </Panel>
+        ),
+      })}
       devices={null}
       {...(ports.devices === undefined ? {} : { deviceManagement: <DeviceDirectoryPanel locale={locale} port={ports.devices} readOnly={standby} {...(ports.deviceSwitch === undefined ? {} : { switchPort: ports.deviceSwitch })} {...(ports.targetBootstrap === undefined ? {} : { bootstrapPort: ports.targetBootstrap })} {...(ports.targetInstallation === undefined ? {} : { installationPort: ports.targetInstallation })} {...(ports.forcedTakeover === undefined ? {} : { forcedTakeoverPort: ports.forcedTakeover })} /> })}
       license="unavailable"
@@ -651,16 +667,21 @@ function DnsHealthRoute({ locale, ports, readGeneration, writable, onStale, onPu
   if (shown !== undefined) {
     const view = query === null ? { ...shown, rows: [], page: { startIndex: 0, size: page.size, totalItems: 0 } } : shown;
     return withReadFailure(state, copy, retry, (
-      <DnsVerification
-        locale={locale}
-        view={view}
-        busy={state.kind === "loading"}
-        query={text}
-        onQueryChange={(next) => { setText(next); setPage({ startIndex: 0, size: page.size }); }}
-        onPageChange={(startIndex, size) => changeHostPage(state, page, { startIndex, size }, setPage, retry)}
-        bindingId={bindingId}
-        {...(bindZone === undefined ? {} : { onBindZone: bindZone })}
-      />
+      <div className="dns-route">
+        <DnsVerification
+          locale={locale}
+          view={view}
+          busy={state.kind === "loading"}
+          query={text}
+          onQueryChange={(next) => { setText(next); setPage({ startIndex: 0, size: page.size }); }}
+          onPageChange={(startIndex, size) => changeHostPage(state, page, { startIndex, size }, setPage, retry)}
+          bindingId={bindingId}
+          {...(bindZone === undefined ? {} : { onBindZone: bindZone })}
+        />
+        {ports.porkbun !== undefined && writable ? (
+          <PorkbunDnsTools locale={locale} port={ports.porkbun} writable={writable} onObserved={onStale} />
+        ) : null}
+      </div>
     ));
   }
   return <HostRouteStatus state={state} copy={copy} onRetry={retry} />;
