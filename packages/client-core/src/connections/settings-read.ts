@@ -25,7 +25,7 @@ const settingsConnectionSchema = z.object({
   validationStatus: z.enum(["unknown", "valid", "invalid", "insufficient_scope", "unreachable"]),
   credentialUseState: z.enum(["inactive", "active", "transition_pending", "revocation_pending", "remediation_required", "revoked"]),
   lastValidatedAt: z.iso.datetime().nullable(),
-  roles: z.array(settingsConnectionRoleSchema).max(3).readonly(),
+  roles: z.array(settingsConnectionRoleSchema).max(4).readonly(),
 }).strict().superRefine((connection, context) => {
   const roles = connection.roles.map((item) => item.role);
   if (new Set(roles).size !== roles.length) {
@@ -117,9 +117,20 @@ export function settingsConnectionHealth(connection: SettingsConnection): Provid
   return connection.validationStatus === "valid" ? "healthy" : "retained_unverified";
 }
 
+const officialApiPlatforms: ReadonlySet<SettingsConnection["providerKind"]> = new Set([
+  "cloudflare",
+  "afternic",
+  "spaceship",
+  "aliyun",
+  "godaddy",
+  "porkbun",
+  "atom",
+  "sedo",
+]);
+
 /** Authentication methods displayed in the grouped settings read. */
 function providerMethod(kind: SettingsConnection["providerKind"]): "api" | null {
-  return kind === "cloudflare" || kind === "atom" ? "api" : null;
+  return officialApiPlatforms.has(kind) ? "api" : null;
 }
 
 /**

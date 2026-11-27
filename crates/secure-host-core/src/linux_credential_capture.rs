@@ -16,7 +16,9 @@ use zeroize::Zeroizing;
 
 const POLL: Duration = Duration::from_millis(50);
 const START_TIMEOUT: Duration = Duration::from_secs(3);
-const INPUT_TIMEOUT: Duration = Duration::from_secs(120);
+const INPUT_TIMEOUT: Duration = Duration::from_secs(300);
+const LOCAL_CUSTODY_NOTE: &str =
+    "Stored only in your local system keychain. Never sent to GoodDealer Cloud.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Purpose {
@@ -26,8 +28,7 @@ pub(super) enum Purpose {
     Spaceship,
     Aliyun,
     Atom,
-    SedoIdentity,
-    SedoAccess,
+    Sedo,
     GoDaddy,
     Porkbun,
 }
@@ -40,8 +41,7 @@ impl Purpose {
             Self::Spaceship => "GoodDealer — Connect Spaceship",
             Self::Aliyun => "GoodDealer — Connect Alibaba Cloud",
             Self::Atom => "GoodDealer — Connect Atom",
-            Self::SedoIdentity => "GoodDealer — Sedo account",
-            Self::SedoAccess => "GoodDealer — Sedo API credentials",
+            Self::Sedo => "GoodDealer — Connect Sedo",
             Self::GoDaddy => "GoodDealer — Connect GoDaddy Registrar",
             Self::Porkbun => "GoodDealer — Connect Porkbun",
         }
@@ -140,6 +140,8 @@ fn wait_for_capture(
 struct Form {
     key: gtk::Entry,
     secret: gtk::Entry,
+    third: Option<gtk::Entry>,
+    fourth: Option<gtk::Entry>,
     sender: SyncSender<Event>,
     cancelled: Arc<AtomicBool>,
     completed: Cell<bool>,
@@ -148,6 +150,12 @@ impl Form {
     fn finish(&self, result: Result<Zeroizing<Vec<u8>>, CaptureError>) {
         self.key.set_text("");
         self.secret.set_text("");
+        if let Some(third) = &self.third {
+            third.set_text("");
+        }
+        if let Some(fourth) = &self.fourth {
+            fourth.set_text("");
+        }
         if !self.completed.replace(true) {
             let result = if self.cancelled.load(Ordering::SeqCst) {
                 Err(CaptureError::Cancelled)
@@ -172,66 +180,94 @@ fn entry(masked: bool, maximum: i32) -> gtk::Entry {
     entry
 }
 
+fn attach_row(grid: &gtk::Grid, row: i32, label_text: &str, entry: &gtk::Entry) {
+    let label = gtk::Label::new(Some(label_text));
+    label.set_use_underline(true);
+    label.set_mnemonic_widget(Some(entry));
+    label.set_halign(gtk::Align::Start);
+    grid.attach(&label, 0, row, 1, 1);
+    grid.attach(entry, 1, row, 1, 1);
+}
+
 fn capture_controls(purpose: Purpose, form: &Form) -> (gtk::Grid, gtk::Button, gtk::Button) {
     let grid = gtk::Grid::new();
     grid.set_row_spacing(12);
     grid.set_column_spacing(12);
-    let (first_label, second_label, submit_label) = match purpose {
-        Purpose::Afternic => (
-            "Afternic API _key",
-            "Afternic API _secret",
-            "Connect Afternic",
-        ),
-        Purpose::Cloudflare => (
-            "Cloudflare _Zone ID",
-            "Cloudflare API _token",
-            "Connect Cloudflare",
-        ),
-        Purpose::CloudflareRegistrar => (
-            "Cloudflare _Account ID",
-            "Cloudflare user API _token",
-            "Connect Cloudflare Registrar",
-        ),
-        Purpose::Spaceship => (
-            "Spaceship API _key",
-            "Spaceship API _secret",
-            "Connect Spaceship",
-        ),
-        Purpose::Aliyun => (
-            "Alibaba Cloud AccessKey _ID",
-            "Alibaba Cloud AccessKey _secret",
-            "Connect Alibaba Cloud",
-        ),
-        Purpose::Atom => (
-            "Atom seller _user ID",
-            "Atom Seller API _token",
-            "Connect Atom",
-        ),
-        Purpose::SedoIdentity => ("Sedo _partner ID", "Sedo _username", "Continue"),
-        Purpose::SedoAccess => ("Sedo _sign key", "Sedo _password", "Connect Sedo"),
-        Purpose::GoDaddy => ("", "GoDaddy Personal Access _Token", "Connect GoDaddy"),
-        Purpose::Porkbun => (
-            "Porkbun API _key",
-            "Porkbun _Secret API key",
-            "Connect Porkbun",
-        ),
+    let (cancel, connect, note_row) = if purpose == Purpose::Sedo {
+        attach_row(&grid, 0, "Sedo _partner ID", &form.key);
+        attach_row(&grid, 1, "Sedo _username", &form.secret);
+        attach_row(
+            &grid,
+            2,
+            "Sedo _sign key",
+            form.third.as_ref().expect("sedo sign key entry"),
+        );
+        attach_row(
+            &grid,
+            3,
+            "Sedo _password",
+            form.fourth.as_ref().expect("sedo password entry"),
+        );
+        let cancel = gtk::Button::with_label("Cancel");
+        let connect = gtk::Button::with_label("Connect Sedo");
+        grid.attach(&cancel, 0, 4, 1, 1);
+        grid.attach(&connect, 1, 4, 1, 1);
+        (cancel, connect, 5)
+    } else {
+        let (first_label, second_label, submit_label) = match purpose {
+            Purpose::Afternic => (
+                "Afternic API _key",
+                "Afternic API _secret",
+                "Connect Afternic",
+            ),
+            Purpose::Cloudflare => (
+                "Cloudflare _Zone ID",
+                "Cloudflare API _token",
+                "Connect Cloudflare",
+            ),
+            Purpose::CloudflareRegistrar => (
+                "Cloudflare _Account ID",
+                "Cloudflare user API _token",
+                "Connect Cloudflare Registrar",
+            ),
+            Purpose::Spaceship => (
+                "Spaceship API _key",
+                "Spaceship API _secret",
+                "Connect Spaceship",
+            ),
+            Purpose::Aliyun => (
+                "Alibaba Cloud AccessKey _ID",
+                "Alibaba Cloud AccessKey _secret",
+                "Connect Alibaba Cloud",
+            ),
+            Purpose::Atom => (
+                "Atom seller _user ID",
+                "Atom Seller API _token",
+                "Connect Atom",
+            ),
+            Purpose::GoDaddy => ("", "GoDaddy Personal Access _Token", "Connect GoDaddy"),
+            Purpose::Porkbun => (
+                "Porkbun API _key",
+                "Porkbun _Secret API key",
+                "Connect Porkbun",
+            ),
+            Purpose::Sedo => unreachable!("handled above"),
+        };
+        if !first_label.is_empty() {
+            attach_row(&grid, 0, first_label, &form.key);
+        }
+        attach_row(&grid, 1, second_label, &form.secret);
+        let cancel = gtk::Button::with_label("Cancel");
+        let connect = gtk::Button::with_label(submit_label);
+        grid.attach(&cancel, 0, 2, 1, 1);
+        grid.attach(&connect, 1, 2, 1, 1);
+        (cancel, connect, 3)
     };
-    if !first_label.is_empty() {
-        let key_label = gtk::Label::new(Some(first_label));
-        key_label.set_use_underline(true);
-        key_label.set_mnemonic_widget(Some(&form.key));
-        grid.attach(&key_label, 0, 0, 1, 1);
-        grid.attach(&form.key, 1, 0, 1, 1);
-    }
-    let secret_label = gtk::Label::new(Some(second_label));
-    secret_label.set_use_underline(true);
-    secret_label.set_mnemonic_widget(Some(&form.secret));
-    grid.attach(&secret_label, 0, 1, 1, 1);
-    grid.attach(&form.secret, 1, 1, 1, 1);
-    let cancel = gtk::Button::with_label("Cancel");
-    let connect = gtk::Button::with_label(submit_label);
-    grid.attach(&cancel, 0, 2, 1, 1);
-    grid.attach(&connect, 1, 2, 1, 1);
+    let note = gtk::Label::new(Some(LOCAL_CUSTODY_NOTE));
+    note.set_line_wrap(true);
+    note.set_halign(gtk::Align::Start);
+    note.set_max_width_chars(46);
+    grid.attach(&note, 0, note_row, 2, 1);
     (grid, cancel, connect)
 }
 
@@ -260,6 +296,8 @@ fn open_capture(purpose: Purpose, sender: SyncSender<Event>, cancelled: Arc<Atom
             },
         ),
         secret: entry(true, second_field_limit(purpose)),
+        third: (purpose == Purpose::Sedo).then(|| entry(true, 512)),
+        fourth: (purpose == Purpose::Sedo).then(|| entry(true, 512)),
         sender,
         cancelled,
         completed: Cell::new(false),
@@ -281,6 +319,14 @@ fn open_capture(purpose: Purpose, sender: SyncSender<Event>, cancelled: Arc<Atom
         }
         let secret = Zeroizing::new(submitted.secret.text().as_bytes().to_vec());
         bytes.extend_from_slice(&secret);
+        if let (Some(third), Some(fourth)) = (&submitted.third, &submitted.fourth) {
+            bytes.push(b'\n');
+            let third_bytes = Zeroizing::new(third.text().as_bytes().to_vec());
+            bytes.extend_from_slice(&third_bytes);
+            bytes.push(b'\n');
+            let fourth_bytes = Zeroizing::new(fourth.text().as_bytes().to_vec());
+            bytes.extend_from_slice(&fourth_bytes);
+        }
         submitted.finish(Ok(bytes));
         if let Some(window) = weak.upgrade() {
             window.close();
@@ -356,6 +402,7 @@ mod tests {
 
     #[test]
     fn input_timeout_and_native_window_close_remain_distinct() {
+        assert_eq!(INPUT_TIMEOUT, Duration::from_secs(300));
         let (sender, receiver) = mpsc::sync_channel(2);
         assert!(sender.send(Event::Opened).is_ok());
         assert_eq!(
@@ -420,11 +467,70 @@ mod tests {
         Invalid,
     }
 
+    fn fill_native_inputs(
+        grid: &gtk::Grid,
+        purpose: Purpose,
+        case: NativeCase,
+        key: Option<&gtk::Entry>,
+        secret: &gtk::Entry,
+    ) -> Vec<gtk::Entry> {
+        let mut entries = Vec::new();
+        if let Some(key) = key {
+            entries.push(key.clone());
+        }
+        entries.push(secret.clone());
+        if purpose == Purpose::Sedo {
+            let third = grid
+                .child_at(1, 2)
+                .and_then(|child| child.downcast::<gtk::Entry>().ok())
+                .expect("sedo sign key entry");
+            let fourth = grid
+                .child_at(1, 3)
+                .and_then(|child| child.downcast::<gtk::Entry>().ok())
+                .expect("sedo password entry");
+            assert!(!gtk::prelude::EntryExt::is_visible(&third));
+            assert!(!gtk::prelude::EntryExt::is_visible(&fourth));
+            key.expect("sedo partner entry").set_text("1234");
+            secret.set_text("native-canary-seller");
+            third.set_text("native-canary-key");
+            fourth.set_text(if matches!(case, NativeCase::Invalid) {
+                "too-long-password-over-16"
+            } else {
+                "canary-pass"
+            });
+            entries.push(third);
+            entries.push(fourth);
+        } else {
+            let (first, second) = match purpose {
+                Purpose::Aliyun => ("NativeCanaryAccessKeyId", "native_canary_secret_1234"),
+                Purpose::Atom => ("123", "native_canary_token_1234"),
+                Purpose::GoDaddy => ("", "native_canary_token_1234"),
+                Purpose::Afternic | Purpose::Spaceship | Purpose::Porkbun => {
+                    ("native_canary_key_1234", "native_canary_secret_1234")
+                }
+                Purpose::Cloudflare | Purpose::CloudflareRegistrar => (
+                    "0123456789abcdef0123456789abcdef",
+                    "native_canary_token_1234",
+                ),
+                Purpose::Sedo => unreachable!("handled above"),
+            };
+            if let Some(key) = key {
+                key.set_text(first);
+            }
+            secret.set_text(if matches!(case, NativeCase::Invalid) {
+                "invalid secret with spaces"
+            } else {
+                second
+            });
+        }
+        entries
+    }
+
     fn perform_native_input(
         purpose: Purpose,
         case: NativeCase,
         revoked: &AtomicBool,
-    ) -> Option<(Option<gtk::Entry>, gtk::Entry)> {
+    ) -> Option<Vec<gtk::Entry>> {
         for widget in gtk::Window::list_toplevels() {
             let Ok(window) = widget.downcast::<gtk::Window>() else {
                 continue;
@@ -482,33 +588,13 @@ mod tests {
                     }
                 );
             }
-            let (first, second) = match purpose {
-                Purpose::Aliyun => ("NativeCanaryAccessKeyId", "native_canary_secret_1234"),
-                Purpose::Atom => ("123", "native_canary_token_1234"),
-                Purpose::SedoIdentity => ("1234", "native-canary-seller"),
-                Purpose::SedoAccess => ("native-canary-key", "canary-pass"),
-                Purpose::GoDaddy => ("", "native_canary_token_1234"),
-                Purpose::Afternic | Purpose::Spaceship | Purpose::Porkbun => {
-                    ("native_canary_key_1234", "native_canary_secret_1234")
-                }
-                Purpose::Cloudflare | Purpose::CloudflareRegistrar => (
-                    "0123456789abcdef0123456789abcdef",
-                    "native_canary_token_1234",
-                ),
-            };
-            if let Some(key) = &key {
-                key.set_text(first);
-            }
-            secret.set_text(if matches!(case, NativeCase::Invalid) {
-                "invalid secret with spaces"
-            } else {
-                second
-            });
+            let entries = fill_native_inputs(&grid, purpose, case, key.as_ref(), &secret);
 
+            let button_row = if purpose == Purpose::Sedo { 4 } else { 2 };
             match case {
                 NativeCase::Submit | NativeCase::Invalid => {
                     let button = grid
-                        .child_at(1, 2)
+                        .child_at(1, button_row)
                         .and_then(|child| child.downcast::<gtk::Button>().ok())
                         .expect("fixed submit button");
                     button.emit_clicked();
@@ -516,7 +602,7 @@ mod tests {
                 NativeCase::Cancel => window.close(),
                 NativeCase::Revoke => revoked.store(true, Ordering::SeqCst),
             }
-            return Some((key, secret));
+            return Some(entries);
         }
         None
     }
@@ -627,6 +713,23 @@ mod tests {
         }
     }
 
+    fn run_sedo_case(worker_revoked: &AtomicBool, case: NativeCase) -> bool {
+        use crate::{SedoCapture, SedoError};
+        let result = SedoCapture::capture_guarded(&mut || {
+            if worker_revoked.load(Ordering::SeqCst) {
+                Err(SedoError::AuthorityStale)
+            } else {
+                Ok(())
+            }
+        });
+        match case {
+            NativeCase::Submit => result.is_ok(),
+            NativeCase::Cancel => matches!(result, Err(SedoError::CaptureCancelled)),
+            NativeCase::Revoke => matches!(result, Err(SedoError::AuthorityStale)),
+            NativeCase::Invalid => matches!(result, Err(SedoError::InputRejected)),
+        }
+    }
+
     #[expect(
         clippy::too_many_lines,
         reason = "the GTK canary verifies one complete Native input lifecycle"
@@ -644,23 +747,7 @@ mod tests {
                 Purpose::Atom => run_atom_case(&worker_revoked, case),
                 Purpose::GoDaddy => run_godaddy_case(&worker_revoked, case),
                 Purpose::Porkbun => run_porkbun_case(&worker_revoked, case),
-                Purpose::SedoIdentity | Purpose::SedoAccess => {
-                    let result = capture(purpose, &mut || !worker_revoked.load(Ordering::SeqCst));
-                    match case {
-                        NativeCase::Submit => result.is_ok_and(|bytes| {
-                            bytes.as_slice()
-                                == match purpose {
-                                    Purpose::SedoIdentity => &b"1234\nnative-canary-seller"[..],
-                                    _ => &b"native-canary-key\ncanary-pass"[..],
-                                }
-                        }),
-                        NativeCase::Cancel => matches!(result, Err(CaptureError::Cancelled)),
-                        NativeCase::Revoke => matches!(result, Err(CaptureError::AuthorityStale)),
-                        NativeCase::Invalid => {
-                            result.is_ok_and(|bytes| bytes.ends_with(b"invalid secret with spaces"))
-                        }
-                    }
-                }
+                Purpose::Sedo => run_sedo_case(&worker_revoked, case),
 
                 Purpose::Afternic => {
                     use crate::afternic_provider::AfternicError;
@@ -722,7 +809,7 @@ mod tests {
         let inspected_result = Rc::clone(&inspected);
         let accepted_result = Rc::clone(&accepted);
         let started = Instant::now();
-        let mut entries: Option<(Option<gtk::Entry>, gtk::Entry)> = None;
+        let mut entries: Option<Vec<gtk::Entry>> = None;
         glib::timeout_add_local(Duration::from_millis(10), move || {
             if entries.is_none() {
                 entries = perform_native_input(purpose, case, &revoked);
@@ -733,9 +820,9 @@ mod tests {
             // Revocation returns on the worker before the next GTK clearing tick. Inspect
             // the retained real entries only after that tick has actually cleared them.
             if accepted_result.get()
-                && entries.as_ref().is_some_and(|(key, secret)| {
-                    key.as_ref().is_none_or(|key| key.text().is_empty()) && secret.text().is_empty()
-                })
+                && entries
+                    .as_ref()
+                    .is_some_and(|list| list.iter().all(|entry| entry.text().is_empty()))
             {
                 inspected_result.set(true);
                 exit_loop.quit();
@@ -769,8 +856,7 @@ mod tests {
             Purpose::Spaceship,
             Purpose::Aliyun,
             Purpose::Atom,
-            Purpose::SedoIdentity,
-            Purpose::SedoAccess,
+            Purpose::Sedo,
             Purpose::GoDaddy,
             Purpose::Porkbun,
         ] {

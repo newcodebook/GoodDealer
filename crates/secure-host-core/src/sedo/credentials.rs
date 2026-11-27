@@ -204,14 +204,25 @@ impl SedoCapture {
     /// Refuses stale authority, invalid or cancelled input, and unavailable Native capture.
     pub fn capture_guarded(guard: &mut SedoGuard<'_>) -> Result<SedoCredential, SedoError> {
         guard()?;
-        #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         {
             #[cfg(target_os = "linux")]
             use crate::linux_credential_capture::{CaptureError, Purpose, capture};
-            #[cfg(target_os = "macos")]
-            use crate::macos_pair_capture::{CaptureError, Purpose, capture};
             #[cfg(target_os = "windows")]
             use crate::windows_credential_capture::{CaptureError, Purpose, capture};
+
+            let result = capture(Purpose::Sedo, &mut || guard().is_ok());
+            guard()?;
+            let bytes = result.map_err(|error| match error {
+                CaptureError::Unavailable => SedoError::CustodyUnavailable,
+                CaptureError::Cancelled | CaptureError::Timeout => SedoError::CaptureCancelled,
+                CaptureError::AuthorityStale => SedoError::AuthorityStale,
+            })?;
+            parse_single_capture(&bytes)
+        }
+        #[cfg(target_os = "macos")]
+        {
+            use crate::macos_pair_capture::{CaptureError, Purpose, capture};
 
             let mut read_pair = |purpose| {
                 let result = capture(purpose, &mut || guard().is_ok());
@@ -220,8 +231,6 @@ impl SedoCapture {
                     CaptureError::Unavailable => SedoError::CustodyUnavailable,
                     CaptureError::Cancelled => SedoError::CaptureCancelled,
                     CaptureError::AuthorityStale => SedoError::AuthorityStale,
-                    #[cfg(any(target_os = "linux", target_os = "windows"))]
-                    CaptureError::Timeout => SedoError::CaptureCancelled,
                 })
             };
             let identity = read_pair(Purpose::SedoIdentity)?;
@@ -233,6 +242,31 @@ impl SedoCapture {
     }
 }
 
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+fn parse_single_capture(bytes: &[u8]) -> Result<SedoCredential, SedoError> {
+    let error = SedoError::InputRejected;
+    if bytes.len() > MAX_CAPTURE {
+        return Err(error);
+    }
+    let text = std::str::from_utf8(bytes).map_err(|_| error)?;
+    let text = text.strip_suffix('\n').unwrap_or(text);
+    let mut parts = text.split('\n');
+    let partner_id = parts.next().ok_or(error)?;
+    let username = parts.next().ok_or(error)?;
+    let sign_key = parts.next().ok_or(error)?;
+    let password = parts.next().ok_or(error)?;
+    if parts.next().is_some() {
+        return Err(error);
+    }
+    SedoCredential::from_native_fields(
+        Zeroizing::new(partner_id.to_owned()),
+        Zeroizing::new(sign_key.to_owned()),
+        Zeroizing::new(username.to_owned()),
+        Zeroizing::new(password.to_owned()),
+    )
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn parse_capture(identity: &[u8], access: &[u8]) -> Result<SedoCredential, SedoError> {
     fn pair(bytes: &[u8]) -> Result<(&str, &str), SedoError> {
         let error = SedoError::InputRejected;
@@ -327,6 +361,30 @@ mod tests {
         ));
         assert!(matches!(
             parse_capture(b"0000\nfixture-user", b"a+b\np&=?"),
+            Err(SedoError::InputRejected)
+        ));
+    }
+
+    #[test]
+    fn single_window_capture_accepts_four_fields_and_rejects_extra_lines_or_oversize() {
+        let credential =
+            parse_single_capture(b"1234\nfixture-user\na+b\np&=?\n").unwrap();
+        assert_eq!(*credential.partner_id, "1234");
+        assert_eq!(*credential.username, "fixture-user");
+        assert_eq!(*credential.sign_key, "a+b");
+        assert_eq!(*credential.password, "p&=?");
+        assert!(parse_single_capture(b"1234\nfixture-user\na+b\np&=?").is_ok());
+        assert!(matches!(
+            parse_single_capture(b"1234\nfixture-user\na+b"),
+            Err(SedoError::InputRejected)
+        ));
+        assert!(matches!(
+            parse_single_capture(b"1234\nfixture-user\na+b\np&=?\nextra"),
+            Err(SedoError::InputRejected)
+        ));
+        let oversized = vec![b'a'; MAX_CAPTURE + 1];
+        assert!(matches!(
+            parse_single_capture(&oversized),
             Err(SedoError::InputRejected)
         ));
     }

@@ -123,7 +123,7 @@ describe("Settings from the Host projection", () => {
     expect(html).toMatch(/01[/-]0[12]/u);
   });
 
-  it("lists a non-Cloudflare connection under each role it declares, unavailable and without a guessed method", () => {
+  it("lists each connection under each role it declares, unavailable, with checked API method tags", () => {
     const multi = projectConnectionSettings(parseSettingsRead({
       schemaVersion: 2, kind: "settings", readGeneration: 1, storageIntegrity: { malformedExpiries: 0, invalidRegistrarObservations: 0, rejectedDnsRows: 0, rejectedListings: 0, malformedOutboxRows: 0 },
       freshness: { source: "active_local", readOnlyReason: null, serverRevision: 7, lastReplicationActivityAt: null, lastSuccessfulProviderObservationAt: null, canEdit: true },
@@ -144,15 +144,13 @@ describe("Settings from the Host projection", () => {
       ],
     }), () => "能力资格认证前不可用");
     const groups = Object.fromEntries(multi.groups.map((group) => [group.category, group.connections.map((connection) => [connection.provider, connection.method])]));
-    // Spaceship's connection method is recorded in its own ADR-0027 phase, so none is shown yet.
-    expect(groups).toEqual({ registrar: [["Spaceship", null]], dns: [["Cloudflare", "api"]], marketplace: [["Spaceship", null]], acquisition: [] });
+    expect(groups).toEqual({ registrar: [["Spaceship", "api"]], dns: [["Cloudflare", "api"]], marketplace: [["Spaceship", "api"]], acquisition: [] });
     for (const locale of ["zh-CN", "en-US"] as const) {
       const html = renderToStaticMarkup(
         <SettingsPanel locale={locale} initialSection="connections" connections={multi} devices={null} license="unavailable" sync={null} about={{ version: null, dataDirectory: null, revisionBase: 7, storageIntegrity: null }} />,
       );
       expect(html.match(/>Spaceship</gu)).toHaveLength(2);
-      // Only Cloudflare's row carries a method tag; no row offers an action.
-      expect(html.match(/>API</gu)).toHaveLength(1);
+      expect(html.match(/>API</gu)).toHaveLength(3);
       expect(html).not.toContain(">OAuth<");
       expect(html.match(/<span class="settings-conn-action"><\/span>/gu)).toHaveLength(3);
       // The acquisition role is listed even with no connection, so its absence is never silent.

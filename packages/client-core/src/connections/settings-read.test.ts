@@ -44,7 +44,7 @@ describe("settings Host read", () => {
     expect(view.groups.filter((group) => group.category !== "dns").every((group) => group.connections.length === 0)).toBe(true);
   });
 
-  it("lists a connection on any ADR-0027 platform without guessing how it authenticates", () => {
+  it("lists a connection on any ADR-0027 platform with its checked API method or null when unimplemented", () => {
     const view = projectConnectionSettings(parseSettingsRead(read({ connections: [
       connection,
       { ...connection, providerKind: "porkbun", connectionLabel: "Porkbun main", roles: [{ role: "registrar", availability: "unavailable", unavailableReason: "qualification_pending" }] },
@@ -54,11 +54,27 @@ describe("settings Host read", () => {
     expect(parseConnectionSettingsViewModel(view)).toEqual(view);
     const byCategory = Object.fromEntries(view.groups.map((group) => [group.category, group.connections.map((item) => [item.provider, item.method, item.admission.actionAvailability])]));
     expect(byCategory).toEqual({
-      registrar: [["Porkbun", null, "unavailable"]],
+      registrar: [["Porkbun", "api", "unavailable"]],
       dns: [["Cloudflare", "api", "unavailable"]],
-      marketplace: [["GoDaddy", null, "unavailable"]],
+      marketplace: [["GoDaddy", "api", "unavailable"]],
       acquisition: [["Dynadot", null, "unavailable"]],
     });
+  });
+
+  it("accepts all four ADR-0027 roles on one connection", () => {
+    const fourRoles = parseSettingsRead(read({
+      connections: [{
+        ...connection,
+        providerKind: "spaceship",
+        roles: [
+          { role: "registrar", availability: "unavailable", unavailableReason: "qualification_pending" },
+          { role: "dns", availability: "unavailable", unavailableReason: "qualification_pending" },
+          { role: "marketplace", availability: "unavailable", unavailableReason: "qualification_pending" },
+          { role: "acquisition", availability: "unavailable", unavailableReason: "qualification_pending" },
+        ],
+      }],
+    }));
+    expect(fourRoles.connections[0]?.roles).toHaveLength(4);
   });
 
   it("lists a connection that declares no role once, last, with no action, instead of hiding it", () => {
