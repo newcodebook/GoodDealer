@@ -17,7 +17,7 @@ it("shows SellerHub as a role of the Spaceship connection without its own connec
   };
   const saved: SellerHubStatus = {
     ...ready,
-    connections: [{ connectionId, state: "active", scanPending: false,
+    connections: [{ connectionId, displayLabel: "SellerHub", state: "active", scanPending: false,
       lastScan: { observed: 2, imported: 2, skipped: 0, completedAt: "2026-11-20T00:00:00Z" } }],
     lastOperation: { kind: "sellerhub_refresh", outcome: "confirmed" },
   };
@@ -58,7 +58,7 @@ it("connects once, reads the saved scan and preserves it after a later failed re
   const saved: SpaceshipRegistrarStatus = {
     ...initial,
     lastOperation: { kind: "spaceship_connect", outcome: "confirmed" },
-    connections: [{ connectionId: id, state: "active", scanPending: false,
+    connections: [{ connectionId: id, displayLabel: "Spaceship", state: "active", scanPending: false,
       lastScan: { observed: 4, imported: 3, skipped: 1, completedAt: "2026-11-20T00:00:00Z" } }],
   };
   const failed: SpaceshipRegistrarStatus = {
@@ -110,7 +110,7 @@ it("uses the Aliyun port and customer copy with the same durable registrar panel
   const saved: AliyunRegistrarStatus = {
     ...ready,
     connections: [{
-      connectionId: "4fe4d4c0-f7dc-42bd-81dd-4d3e12dd2953", state: "active", scanPending: false,
+      connectionId: "4fe4d4c0-f7dc-42bd-81dd-4d3e12dd2953", displayLabel: "Alibaba Cloud", state: "active", scanPending: false,
       lastScan: { observed: 2, imported: 2, skipped: 0, completedAt: "2026-11-20T00:00:00Z" },
     }],
     lastOperation: { kind: "aliyun_connect", outcome: "confirmed" },
@@ -141,7 +141,7 @@ it("sends only the GoDaddy account intent and retains the saved result in read-o
   };
   const saved: GoDaddyRegistrarStatus = {
     ...ready,
-    connections: [{ connectionId, state: "active", scanPending: false,
+    connections: [{ connectionId, displayLabel: "GoDaddy", state: "active", scanPending: false,
       lastScan: { observed: 2, imported: 2, skipped: 0, completedAt: "2026-11-20T00:00:00Z" } }],
     lastOperation: { kind: "godaddy_connect", outcome: "confirmed" },
   };
@@ -179,7 +179,7 @@ it("sends only the Porkbun account intent and retains the saved result in read-o
   };
   const saved: PorkbunRegistrarStatus = {
     ...ready,
-    connections: [{ connectionId, state: "active", scanPending: false,
+    connections: [{ connectionId, displayLabel: "Porkbun", state: "active", scanPending: false,
       lastScan: { observed: 2, imported: 2, skipped: 0, completedAt: "2026-11-20T00:00:00Z" } }],
     lastOperation: { kind: "porkbun_connect", outcome: "confirmed" },
   };
@@ -214,7 +214,7 @@ it("keeps the Porkbun DNS read unavailable until qualified and sends only the ca
   const unqualified: PorkbunRegistrarStatus = {
     schemaVersion: 1, observeQualified: true, observeEntitled: true, dnsObserve: { qualified: false, entitled: true },
     capturable: true, laneState: "ready", lastOperation: null,
-    connections: [{ connectionId, state: "active", scanPending: false,
+    connections: [{ connectionId, displayLabel: "Porkbun", state: "active", scanPending: false,
       lastScan: { observed: 1, imported: 1, skipped: 0, completedAt: "2026-11-24T00:00:00Z" } }],
   };
   const qualified: PorkbunRegistrarStatus = { ...unqualified, dnsObserve: { qualified: true, entitled: true } };
@@ -255,7 +255,7 @@ it("reads delegation only under the inventory's qualification and reports its ow
   const unqualified: PorkbunRegistrarStatus = {
     schemaVersion: 1, observeQualified: false, observeEntitled: true, dnsObserve: { qualified: false, entitled: true },
     capturable: true, laneState: "ready", lastOperation: null,
-    connections: [{ connectionId, state: "active", scanPending: false,
+    connections: [{ connectionId, displayLabel: "Porkbun", state: "active", scanPending: false,
       lastScan: { observed: 1, imported: 1, skipped: 0, completedAt: "2026-11-24T00:00:00Z" } }],
   };
   const qualified: PorkbunRegistrarStatus = { ...unqualified, observeQualified: true };
@@ -292,7 +292,7 @@ it("shows Atom portfolio results and only sends bound seller inventory intents",
   const connectionId = "4fe4d4c0-f7dc-42bd-81dd-4d3e12dd2953";
   const saved: AtomMarketplaceStatus = {
     schemaVersion: 1, observeQualified: true, observeEntitled: true, capturable: true,
-    laneState: "ready", connections: [{ connectionId, state: "active", scanPending: false,
+    laneState: "ready", connections: [{ connectionId, displayLabel: "Atom", state: "active", scanPending: false,
       lastScan: { observed: 3, imported: 1, skipped: 0, completedAt: "2026-11-20T00:00:00Z",
         standardReview: { observed: 2, sample: ["first.test", "second.test"] } } }],
     lastOperation: { kind: "atom_connect", outcome: "confirmed" },
@@ -329,11 +329,11 @@ it("connects a Cloudflare account without a Zone, and refreshes only a published
   const connectionId = "11111111-1111-4111-a111-111111111111";
   const summary: CloudflareRegistrarAccountStatus = {
     schemaVersion: 1, laneState: "ready", observeQualified: true, observeEntitled: true, capturable: true,
-    lastOperation: null, connections: [{ connectionId, state: "prepared", lastScan: null, scanPending: false }],
+    lastOperation: null, connections: [{ connectionId, displayLabel: "Cloudflare Registrar", state: "prepared", lastScan: null, scanPending: false }],
   };
   const scan: CloudflareRegistrarAccountStatus = {
     ...summary, lastOperation: { kind: "cloudflare_registrar_account_connect", outcome: "confirmed" },
-    connections: [{ connectionId, state: "active", scanPending: false,
+    connections: [{ connectionId, displayLabel: "Cloudflare Registrar", state: "active", scanPending: false,
       lastScan: { observed: 2, imported: 1, skipped: 0, completedAt: "2026-11-20T00:00:00Z" } }],
   };
   const submit = vi.fn().mockResolvedValue(undefined);
@@ -368,7 +368,7 @@ it("opens Sedo's Native connection flow and retains the saved scan after scope i
   };
   const saved: SedoMarketplaceStatus = {
     ...initial,
-    connections: [{ connectionId, state: "active", scanPending: false,
+    connections: [{ connectionId, displayLabel: "Sedo", state: "active", scanPending: false,
       lastScan: { observed: 2, imported: 1, skipped: 0, completedAt: "2026-11-20T00:00:00Z" } }],
     lastOperation: { kind: "sedo_connect", outcome: "confirmed" },
   };
@@ -437,7 +437,7 @@ it("re-reads the SellerHub card when the shared Spaceship connection changes els
   };
   const connected: SellerHubStatus = {
     ...empty,
-    connections: [{ connectionId, state: "active", scanPending: false,
+    connections: [{ connectionId, displayLabel: "SellerHub", state: "active", scanPending: false,
       lastScan: { observed: 157, imported: 1, skipped: 0, completedAt: "2026-11-25T16:03:00Z" } }],
   };
   const port = { status: vi.fn<() => Promise<SellerHubStatus>>().mockResolvedValueOnce(empty).mockResolvedValue(connected), submit: vi.fn() };

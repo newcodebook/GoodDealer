@@ -67,7 +67,7 @@ export function AfternicPanel({ locale, port, readOnly, onChanged }: {
   const failure = lastOutcome === undefined ? null : outcomeCopy[lastOutcome];
   return <Panel title={copy.afternicTitle} actions={<Button type="button" size="sm" disabled={pending} onClick={() => setAttempt((value) => value + 1)}>{copy.afternicRefreshStatus}</Button>}>
     <p>{copy.afternicInventoryHelp}</p>
-    {controlled !== null ? <Banner tone="warning" title={copy.afternicControlledAcceptanceTitle}>{copy.afternicControlledAcceptanceScope.replace("{domain}", controlled.domain).replace("{expiresAt}", `${formatDate(locale, Date.parse(controlled.expiresAt), { timeZone: "UTC", dateStyle: "medium", timeStyle: "short" })} UTC`)}</Banner> : null}
+    {controlled !== null ? <Banner tone="warning" title={copy.afternicControlledAcceptanceTitle}>{copy.afternicControlledAcceptanceScope.replace("{domain}", controlled.domain).replace("{expiresAt}", formatDate(locale, Date.parse(controlled.expiresAt), { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, dateStyle: "medium", timeStyle: "short" }))}</Banner> : null}
     <p role="status">{notice === "queued" ? copy.afternicQueued : notice === "unknown" ? copy.afternicUnknown : ""}</p>
     {notice === "failed" && view === null ? <Banner tone="warning" title={copy.afternicReadFailed} /> : null}
     {view !== null && !readOnly && !view.observeEntitled ? <p>{copy.afternicEntitlementRequired}</p> : null}
@@ -79,7 +79,7 @@ export function AfternicPanel({ locale, port, readOnly, onChanged }: {
         <div><strong>{connection.displayLabel}</strong> <Badge>{stateCopy[connection.state]}</Badge>
           {connection.lastScan === null ? <p>{copy.afternicNeverScanned}</p> : <>
             <p>{copy.afternicInventoryCount.replace("{count}", formatNumber(locale, connection.lastScan.observed))} · {copy.afternicImportedCount.replace("{count}", formatNumber(locale, connection.lastScan.imported))}</p>
-            <p>{formatDate(locale, Date.parse(connection.lastScan.completedAt), { timeZone: "UTC", dateStyle: "medium", timeStyle: "short" })} UTC</p>
+            <p>{formatDate(locale, Date.parse(connection.lastScan.completedAt), { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, dateStyle: "medium", timeStyle: "short" })}</p>
             {connection.lastScan.skippedDeleted > 0 ? <p>{copy.afternicSkippedDeleted.replace("{count}", formatNumber(locale, connection.lastScan.skippedDeleted))}</p> : null}
           </>}
           {connection.state === "remediation_required" ? <p>{copy.afternicReconnectHelp}</p> : null}

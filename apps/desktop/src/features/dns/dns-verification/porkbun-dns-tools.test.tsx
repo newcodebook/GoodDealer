@@ -20,6 +20,7 @@ function status(overrides: Partial<PorkbunRegistrarStatus> = {}): PorkbunRegistr
     laneState: "ready",
     connections: [{
       connectionId: cid,
+      displayLabel: "Work Porkbun",
       state: "active",
       scanPending: false,
       lastScan: { observed: 5, imported: 5, skipped: 0, completedAt: "2026-11-25T10:00:00Z" },
@@ -116,5 +117,21 @@ describe("PorkbunDnsTools", () => {
     });
     await flush();
     expect(container.textContent).toBe("");
+  });
+
+  it("renders collapsed at the top when defaultCollapsed is set and toggles open on click", async () => {
+    const port: PorkbunRegistrarPort = { status: vi.fn(async () => status()), submit: vi.fn(async () => undefined) };
+    await act(async () => {
+      root.render(<PorkbunDnsTools locale="zh-CN" port={port} writable defaultCollapsed onObserved={vi.fn()} />);
+    });
+    await flush();
+
+    expect(container.textContent).toContain("Porkbun 按域名读取 DNS 与委派");
+    expect(container.querySelector("input")).toBeNull();
+    await act(async () => { button("展开核对").click(); });
+    expect(container.querySelector("input")).not.toBeNull();
+    expect(container.textContent).toContain("读取 DNS 记录");
+    await act(async () => { button("收起").click(); });
+    expect(container.querySelector("input")).toBeNull();
   });
 });

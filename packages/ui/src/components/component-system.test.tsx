@@ -43,6 +43,43 @@ describe("desktop component system root API", () => {
     expect(html).toContain('role="radiogroup"');
     expect(html).toContain("gd-comparison");
     expect(html).toContain("gd-command");
+    expect(html).toContain('role="combobox"');
+    expect(html).toContain('aria-expanded="true"');
+  });
+
+  it("makes clickable Table rows keyboard-focusable without altering passive tables", () => {
+    const columns = [{ key: "name", label: "Name" }];
+    const rows = [{ id: "1", name: "example.com" }];
+    const passive = renderToStaticMarkup(<Table columns={columns} rows={rows} />);
+    const clickable = renderToStaticMarkup(<Table columns={columns} rows={rows} onRowClick={vi.fn()} />);
+    expect(passive).not.toContain('tabindex="0"');
+    expect(clickable).toMatch(/gd-row--clickable" tabindex="0"/u);
+    const selectableHtml = renderToStaticMarkup(
+      <Table columns={columns} rows={rows} selectable selected={["1"]} selectRowLabel={(row) => `Select ${row.name}`} />,
+    );
+    expect(selectableHtml).toContain('scope="col"');
+    expect(selectableHtml).toContain('aria-selected="true"');
+    expect(selectableHtml).toContain('aria-label="Select example.com"');
+
+    const groupedMenu = renderToStaticMarkup(
+      <CommandMenu
+        open
+        items={[
+          { key: "a1", label: "Alpha", textValue: "Alpha", group: "Group A" },
+          { key: "b1", label: "Beta", textValue: "Beta", group: "Group B" },
+          { key: "a2", label: "Another Alpha", textValue: "Another Alpha", group: "Group A" },
+        ]}
+      />,
+    );
+    expect(groupedMenu).toContain('aria-autocomplete="list"');
+    expect(groupedMenu).toContain('role="group"');
+    expect(groupedMenu).toContain('tabindex="-1"');
+
+    const panelWithHeading = renderToStaticMarkup(<Panel title={<h3>Section</h3>}>Body</Panel>);
+    expect(panelWithHeading).toContain('<div class="gd-panel-title"><h3>Section</h3></div>');
+
+    const minMoney = renderToStaticMarkup(<Money amount={12.5} showCurrency />);
+    expect(minMoney).toContain("font-size:11px");
   });
 });
 

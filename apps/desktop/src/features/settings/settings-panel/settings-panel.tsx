@@ -21,6 +21,7 @@ import {
   Select,
   StatusDot,
   Switch,
+  Tabs,
   Tag,
 } from "@gooddealer/ui";
 import activeLeaseUrl from "@gooddealer/ui/assets/icons/active-lease.svg";
@@ -47,7 +48,8 @@ type PullRefreshCadence = SyncSettingsViewModel["pullRefreshCadence"];
 export interface SettingsPanelProps {
   readonly locale: Locale;
   readonly initialSection?: SettingsSection;
-  readonly connections: ConnectionSettingsViewModel;
+  /** Optional: omitted in production Settings since platform management moved to the top-level Platforms route. */
+  readonly connections?: ConnectionSettingsViewModel;
   readonly onConnectionAction?: (connection: ConnectionSettingsItemViewModel, action: ConnectionSettingsAction) => void;
   readonly onAddConnection?: () => void;
   readonly onRunOnboarding?: () => void;
@@ -85,7 +87,7 @@ const methodLabel = { api: "API", oauth: "OAuth" } as const;
 /** Settings: connections, the device lease and handoff ceremony, license, sync policy, and about. */
 export function SettingsPanel({
   locale,
-  initialSection = "devices",
+  initialSection = "general",
   connections,
   onConnectionAction,
   onAddConnection,
@@ -106,11 +108,19 @@ export function SettingsPanel({
   onRepairStoredRows,
 }: SettingsPanelProps) {
   const copy = getPresentationCopy(locale, "settings");
-  const [section, setSection] = useState<SettingsSection>(initialSection);
+  const visibleSections = settingsSections.filter((key) => {
+    if (key === "connections") return connections !== undefined || connectionsHub !== undefined;
+    if (key === "license") return license !== "unavailable" || initialSection === "license";
+    if (key === "sync") return sync !== null || initialSection === "sync";
+    return true;
+  });
+  const resolvedInitialSection = visibleSections.includes(initialSection) ? initialSection : "general";
+  const [section, setSection] = useState<SettingsSection>(resolvedInitialSection);
   const [handoffTarget, setHandoffTarget] = useState<DeviceRuntimeEntry | null>(null);
   const [handoffAck, setHandoffAck] = useState(false);
   const [repair, setRepair] = useState<StorageRepairState>({ kind: null, pending: false, failed: false });
   const sectionLabels: Readonly<Record<SettingsSection, string>> = {
+    general: copy.general,
     connections: copy.connections,
     devices: copy.devicesAndRuntime,
     license: copy.license,
@@ -131,22 +141,74 @@ export function SettingsPanel({
     );
   };
   const cadenceLabel = (cadence: PullRefreshCadence) => cadence === "when_visible" ? copy.whenVisible : cadence === "every_5_minutes" ? copy.every5Minutes : copy.every15Minutes;
+  const syncPolicyPanel = (
+    <Panel title={copy.syncPreferences}>
+      <KeyValueList>
+        {/* Business synchronization is mandatory, so the switch only reports the policy. */}
+        <KeyValueRow label={copy.autoSync} value={<Switch checked disabled label={<span className="settings-sr">{copy.autoSync}</span>} />} />
+        {sync === null ? null : <KeyValueRow
+          label={copy.pullRefresh}
+          value={(
+            <Select
+              size="sm"
+              aria-label={copy.pullRefresh}
+              disabled={onPullRefreshChange === undefined}
+              options={cadences.map((cadence) => ({ value: cadence, label: cadenceLabel(cadence) }))}
+              value={sync.pullRefreshCadence}
+              onChange={(event) => { const next = cadences.find((cadence) => cadence === event.currentTarget.value); if (next !== undefined) onPullRefreshChange?.(next); }}
+            />
+          )}
+        />}
+        <KeyValueRow label={copy.conflictPolicy} value={<Select size="sm" aria-label={copy.conflictPolicy} disabled options={[{ value: "manual_review", label: copy.alwaysManual }]} value="manual_review" />} />
+      </KeyValueList>
+      <div className="settings-notes settings-notes--inset">
+        <span className="gd-t-meta">{copy.cloudSyncRequired}</span>
+        <span className="gd-t-meta">{copy.syncCadence}</span>
+        <span className="gd-t-meta">{copy.offlineReadOnly}</span>
+      </div>
+    </Panel>
+  );
 
   return (
     <section className="settings" aria-label={copy.title}>
-      <nav className="settings-nav" aria-label={copy.title}>
-        {settingsSections.map((key) => (
-          <button key={key} type="button" className={`settings-nav-item${section === key ? " settings-nav-item--active" : ""}`} aria-current={section === key ? "page" : undefined} onClick={() => setSection(key)}>
-            {sectionLabels[key]}
-          </button>
-        ))}
-      </nav>
+      <div className="settings-tabs">
+        <Tabs
+          active={section}
+          onChange={(key) => {
+            const next = visibleSections.find((candidate) => candidate === key);
+            if (next !== undefined) setSection(next);
+          }}
+          items={visibleSections.map((key) => ({ key, label: sectionLabels[key] }))}
+        />
+      </div>
       <div className="settings-content">
         <div className="settings-column">
+          {section === "general" ? (
+            <>
+              <Panel title={copy.generalPreferencesTitle}>
+                <KeyValueList>
+                  <KeyValueRow
+                    label={copy.locale}
+                    value={(
+                      <Select
+                        size="sm"
+                        aria-label={copy.locale}
+                        disabled={onLocaleChange === undefined}
+                        options={supportedLocales.map((value) => ({ value, label: value === defaultLocale ? copy.simplifiedChinese : copy.englishLanguage }))}
+                        value={locale}
+                        onChange={(event) => { const next = event.currentTarget.value; if (isLocale(next)) onLocaleChange?.(next); }}
+                      />
+                    )}
+                  />
+                </KeyValueList>
+              </Panel>
+              {dataBackup}
+            </>
+          ) : null}
           {section === "connections" && connectionsHub !== undefined ? (
             <>
               {connectionsHub}
-              {connections.surface === "active" && onRunOnboarding !== undefined ? (
+              {connections?.surface === "active" && onRunOnboarding !== undefined ? (
                 <div className="settings-notes">
                   <div className="settings-row">
                     <Button size="sm" onClick={onRunOnboarding}>{copy.rerunOnboarding}</Button>
@@ -157,7 +219,7 @@ export function SettingsPanel({
               {connectionMaintenance}
             </>
           ) : null}
-          {section === "connections" && connectionsHub === undefined ? (
+          {section === "connections" && connectionsHub === undefined && connections !== undefined ? (
             <>
               <ConnectionsSection locale={locale} view={connections} {...(onConnectionAction === undefined ? {} : { onAction: onConnectionAction })} />
               <div className="settings-notes">
@@ -197,6 +259,7 @@ export function SettingsPanel({
               </div>
             </>
           ) : null}
+          {section === "devices" && sync === null ? syncPolicyPanel : null}
 
           {section === "license" && license === "unavailable" ? (
             <Panel title={copy.licenseOwnership}><span className="gd-t-meta">{copy.licenseUnavailable}</span></Panel>
@@ -222,50 +285,11 @@ export function SettingsPanel({
             </Panel>
           ) : null}
 
-          {section === "sync" ? (
-            <Panel title={copy.syncPreferences}>
-              <KeyValueList>
-                {/* Business synchronization is mandatory, so the switch only reports the policy. */}
-                <KeyValueRow label={copy.autoSync} value={<Switch checked disabled label={<span className="settings-sr">{copy.autoSync}</span>} />} />
-                {sync === null ? null : <KeyValueRow
-                  label={copy.pullRefresh}
-                  value={(
-                    <Select
-                      size="sm"
-                      aria-label={copy.pullRefresh}
-                      disabled={onPullRefreshChange === undefined}
-                      options={cadences.map((cadence) => ({ value: cadence, label: cadenceLabel(cadence) }))}
-                      value={sync.pullRefreshCadence}
-                      onChange={(event) => { const next = cadences.find((cadence) => cadence === event.currentTarget.value); if (next !== undefined) onPullRefreshChange?.(next); }}
-                    />
-                  )}
-                />}
-                <KeyValueRow label={copy.conflictPolicy} value={<Select size="sm" aria-label={copy.conflictPolicy} disabled options={[{ value: "manual_review", label: copy.alwaysManual }]} value="manual_review" />} />
-              </KeyValueList>
-              <div className="settings-notes settings-notes--inset">
-                <span className="gd-t-meta">{copy.cloudSyncRequired}</span>
-                <span className="gd-t-meta">{copy.syncCadence}</span>
-                <span className="gd-t-meta">{copy.offlineReadOnly}</span>
-              </div>
-            </Panel>
-          ) : null}
+          {section === "sync" ? syncPolicyPanel : null}
 
           {section === "about" ? (
             <Panel title={copy.about}>
               <KeyValueList>
-                <KeyValueRow
-                  label={copy.locale}
-                  value={(
-                    <Select
-                      size="sm"
-                      aria-label={copy.locale}
-                      disabled={onLocaleChange === undefined}
-                      options={supportedLocales.map((value) => ({ value, label: value === defaultLocale ? copy.simplifiedChinese : copy.englishLanguage }))}
-                      value={locale}
-                      onChange={(event) => { const next = event.currentTarget.value; if (isLocale(next)) onLocaleChange?.(next); }}
-                    />
-                  )}
-                />
                 <KeyValueRow label={copy.version} value={about.version ?? copy.notAvailable} mono={about.version !== null} tone="muted" />
                 <KeyValueRow label={copy.localDataDirectory} value={about.dataDirectory ?? copy.notAvailable} mono={about.dataDirectory !== null} tone="muted" />
                 <KeyValueRow label={copy.revisionBase} value={about.revisionBase === null ? copy.notAvailable : formatNumber(locale, about.revisionBase)} mono={about.revisionBase !== null} tone="muted" />
@@ -294,7 +318,6 @@ export function SettingsPanel({
               {repair.failed ? <Banner tone="danger" title={copy.storageRepairFailed} /> : null}
             </Panel>
           ) : null}
-          {section === "about" ? dataBackup : null}
         </div>
       </div>
 
@@ -459,7 +482,7 @@ function DeviceRow({ locale, device, epoch, onHandoff }: {
       <span className="settings-conn-time">{device.lastSeenLabel}</span>
       <span className="settings-conn-action">
         {onHandoff === undefined ? null : <Button size="sm" onClick={onHandoff}>{copy.handoff}</Button>}
-        {busy ? <RefreshCwIcon size={14} className="settings-muted settings-spin" /> : null}
+        {busy ? <RefreshCwIcon size={14} className="settings-muted gd-spin" /> : null}
       </span>
     </div>
   );

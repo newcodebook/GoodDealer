@@ -1,6 +1,6 @@
 import { defaultLocale, getPresentationCopy } from "@gooddealer/i18n";
-import { Banner } from "@gooddealer/ui";
-import { useEffect, useMemo, useState } from "react";
+import { Banner, type ToastItem } from "@gooddealer/ui";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { DomainDetail, type DomainDetailPresentation } from "../../src/features/portfolio/domain-detail";
 import type { AssetBatchAction } from "../../src/features/portfolio";
@@ -50,6 +50,19 @@ export function DomainDetailScreen({ variant, platform, onNavigateScreen }: {
   const [unsynced, setUnsynced] = useState(0);
   const [syncing, setSyncing] = useState(false);
   const [batchAction, setBatchAction] = useState<AssetBatchAction | null>(null);
+  const [toasts, setToasts] = useState<readonly ToastItem[]>([]);
+  const toastTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+  useEffect(() => () => {
+    for (const timer of toastTimersRef.current) clearTimeout(timer);
+    toastTimersRef.current.clear();
+  }, []);
+  const dismissToast = (id: string) => setToasts((prev) => prev.filter((item) => item.id !== id));
+  const pushToast = (title: string) => {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    setToasts((prev) => [...prev, { id, tone: "success" as const, title }].slice(-3));
+    const timer = setTimeout(() => { toastTimersRef.current.delete(timer); dismissToast(id); }, 4200);
+    toastTimersRef.current.add(timer);
+  };
   useEffect(() => {
     if (unsynced <= 0) return undefined;
     setSyncing(true);
@@ -73,6 +86,8 @@ export function DomainDetailScreen({ variant, platform, onNavigateScreen }: {
       crumb={getPresentationCopy(locale, "assetLibrary").title}
       status={mockShellStatus(unsynced, syncing, standby)}
       onNavigateScreen={onNavigateScreen}
+      toasts={toasts}
+      onDismissToast={dismissToast}
       {...(standby ? { banner: <Banner tone="sync" title={shellCopy.standby}>{shellCopy.standbyNotice}</Banner> } : {})}
     >
       <DomainDetail
@@ -80,14 +95,23 @@ export function DomainDetailScreen({ variant, platform, onNavigateScreen }: {
         presentation={presentation}
         sections={mockDomainSections(record)}
         onBack={() => onNavigateScreen("asset-library")}
-        onTargetPriceCommit={(amount) => commit({
+        onTargetPriceCommit={(amount, currency) => {
+          commit({
+            ...record,
+            row: { ...record.row, targetPrice: { currency: currency ?? record.row.targetPrice?.currency ?? "USD", amount }, syncStatus: "pending" },
+          });
+          pushToast(shellCopy.toastBinUpdated.replace("{domain}", record.row.domain));
+        }}
+        onDetailsCommit={({ note, tags }) => commit({
           ...record,
-          row: { ...record.row, targetPrice: { currency: record.row.targetPrice?.currency ?? "USD", amount }, syncStatus: "pending" },
+          note,
+          row: { ...record.row, tags: [...tags], syncStatus: "pending" },
         })}
         onAutoRenewChange={() => setUnsynced((count) => count + 1)}
         onTransferLockChange={() => setUnsynced((count) => count + 1)}
         onList={() => setBatchAction("list")}
         onDelist={() => commit({ ...record, listing: { ...record.listing, platforms: [] } })}
+        onDeleteAsset={() => onNavigateScreen("asset-library")}
         onChangeNameserver={() => setBatchAction("nameserver")}
         onEditRecords={() => setBatchAction("records")}
         onOpenRegistrar={() => undefined}

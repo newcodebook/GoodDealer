@@ -15,7 +15,7 @@ it("accepts only the named read and credential lifecycle intents", () => {
 });
 
 it("separates a staged slot with no pending request from a saved scan", () => {
-  const prepared = { connectionId, state: "prepared", scanPending: false, lastScan: null };
+  const prepared = { connectionId, displayLabel: "Spaceship", state: "prepared", scanPending: false, lastScan: null };
   const status = {
     schemaVersion: 1, observeQualified: false, observeEntitled: false, capturable: true,
     laneState: "ready", connections: [prepared], lastOperation: null,

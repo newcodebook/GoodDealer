@@ -1,6 +1,7 @@
 import { canonicalUtcTimestamp } from "@gooddealer/protocol/wire";
 import { z } from "zod";
 import { copyPlainData } from "../portfolio/index";
+import { connectionLabelSchema } from "./connection-label";
 
 const connectionIdSchema = z.uuidv4().refine((value) => value === value.toLowerCase());
 const version = z.literal(1);
@@ -13,7 +14,7 @@ const scanSchema = z.object({
 }).strict().refine((scan) => scan.imported + scan.skipped <= scan.observed);
 
 export const godaddyRegistrarIntentSchema = z.discriminatedUnion("action", [
-  z.object({ schemaVersion: version, action: z.literal("connect") }).strict(),
+  z.object({ schemaVersion: version, action: z.literal("connect"), displayLabel: connectionLabelSchema.optional() }).strict(),
   z.object({ schemaVersion: version, action: z.literal("refresh"), connectionId: connectionIdSchema }).strict(),
   z.object({ schemaVersion: version, action: z.literal("revoke"), connectionId: connectionIdSchema }).strict(),
 ]);
@@ -26,6 +27,7 @@ const statusSchema = z.object({
   laneState: z.enum(["recovering", "ready", "busy", "blocked"]),
   connections: z.array(z.object({
     connectionId: connectionIdSchema,
+    displayLabel: connectionLabelSchema,
     state: z.enum(["prepared", "active", "revoked"]),
     scanPending: z.boolean(),
     lastScan: scanSchema.nullable(),

@@ -57,8 +57,13 @@ export function BatchList({ locale, jobs, onOpen, onCreateFromLibrary, creationA
   const completed = count((job) => job.phase === "completed" && job.completedAt !== null && localIsoDate(new Date(job.completedAt)) === today);
   const partial = count((job) => job.phase === "partially_failed");
   const rolledBack = count((job) => job.phase === "rolled_back");
-  const needle = query.trim();
-  const rows = jobs.filter((job) => matchesFilter(job.phase, filter) && (needle === "" || job.title.includes(needle) || (job.ruleLabel?.includes(needle) ?? false)));
+  const needle = query.trim().toLowerCase();
+  const rows = jobs.filter((job) => matchesFilter(job.phase, filter)
+    && (needle === ""
+      || job.title.toLowerCase().includes(needle)
+      || (job.ruleLabel?.toLowerCase().includes(needle) ?? false)
+      || (job.platform?.toLowerCase().includes(needle) ?? false)
+      || (job.account?.toLowerCase().includes(needle) ?? false)));
   // Facts the Host does not record render as a dash, never as invented labels.
   const dash = <span className="batch-faint">—</span>;
 
@@ -83,10 +88,11 @@ export function BatchList({ locale, jobs, onOpen, onCreateFromLibrary, creationA
         </span>
       ),
     },
-    { key: "targetCount", label: copy.target, numeric: true, width: 76, render: (job) => <span className="batch-mono">{formatNumber(locale, job.targetCount)}</span> },
+    { key: "targetCount", label: copy.target, numeric: true, width: 72, render: (job) => <span className="batch-mono">{formatNumber(locale, job.targetCount)}</span> },
     {
       key: "platform",
       label: copy.platformAccount,
+      width: 124,
       priority: "secondary",
       render: (job) => (
         job.platform === null ? dash : (
@@ -97,12 +103,12 @@ export function BatchList({ locale, jobs, onOpen, onCreateFromLibrary, creationA
         )
       ),
     },
-    { key: "createdLabel", label: copy.created, width: 92, muted: true, priority: "supplementary" },
-    { key: "phase", label: copy.status, width: 92, render: (job) => <BatchPhaseBadge locale={locale} phase={job.phase} /> },
+    { key: "createdLabel", label: copy.created, width: 84, muted: true, priority: "supplementary" },
+    { key: "phase", label: copy.status, width: 116, render: (job) => <BatchPhaseBadge locale={locale} phase={job.phase} /> },
     {
       key: "progress",
       label: copy.progress,
-      width: 150,
+      width: 124,
       render: (job) => {
         const mode = batchDetailMode(job.phase);
         if (mode === "plan") return <span className="batch-pending">{copy.awaitingExecution}</span>;
@@ -119,6 +125,7 @@ export function BatchList({ locale, jobs, onOpen, onCreateFromLibrary, creationA
     {
       key: "result",
       label: copy.result,
+      width: 164,
       priority: "secondary",
       render: (job) => {
         if (job.plannedCounts !== null && batchDetailMode(job.phase) === "plan") {
@@ -140,11 +147,11 @@ export function BatchList({ locale, jobs, onOpen, onCreateFromLibrary, creationA
     {
       key: "risk",
       label: copy.risk,
-      width: 72,
+      width: 92,
       render: (job) => job.highRisk ? <Badge tone="danger" mono={false}>{copy.highRisk}</Badge> : dash,
     },
     // Rows only show an open affordance when a detail view exists for them.
-    ...(onOpen === undefined ? [] : [{ key: "open", label: "", width: 40, align: "right" as const, render: () => <ChevronRightIcon size={14} className="batch-faint" /> }]),
+    ...(onOpen === undefined ? [] : [{ key: "open", label: "", width: 34, align: "right" as const, render: () => <ChevronRightIcon size={14} className="batch-faint" /> }]),
   ];
 
   return (
@@ -189,9 +196,11 @@ export function BatchList({ locale, jobs, onOpen, onCreateFromLibrary, creationA
           columns={columns}
           rows={rows}
           maxHeight="100%"
+          bpSecondary={860}
+          bpSupplementary={980}
           emptyText={copy.empty}
           {...(onOpen === undefined ? {} : { onRowClick: (job: BatchJobSummary) => onOpen(job.id) })}
-          footer={<span className="gd-t-meta">{copy.listFooter.replace("{count}", formatNumber(locale, rows.length))}</span>}
+          footer={<span className="gd-t-meta">{(onOpen === undefined ? copy.listFooterReadOnly : copy.listFooter).replace("{count}", formatNumber(locale, rows.length))}</span>}
         />
       </div>
     </section>

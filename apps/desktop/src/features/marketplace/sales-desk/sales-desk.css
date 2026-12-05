@@ -1,9 +1,13 @@
 .sales-desk { display: flex; flex: 1; flex-direction: column; min-height: 0; height: 100%; }
+.sales-desk .gd-toolbar .gd-tabs { border-bottom: none; }
 .sales-body { display: flex; flex: 1; min-height: 0; }
 .sales-body > .gd-table-shell { flex: 1; min-height: 0; border: none; border-radius: 0; }
 .sales-readonly { margin: 0; padding: 6px var(--space-3); border-bottom: 1px solid var(--gd-line); background: var(--gd-panel); }
+.sales-toolbar-right { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.sales-availability { color: var(--text-3); font-size: var(--text-xs); }
 .sales-mono { font-family: var(--font-mono); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 .sales-strong { color: var(--text-1); }
+.sales-empty-state { display: inline-flex; flex-direction: column; align-items: center; gap: var(--space-2); }
 .sales-muted { color: var(--text-2); }
 .sales-faint { color: var(--text-3); }
 .sales-blue { color: var(--gd-blue); }

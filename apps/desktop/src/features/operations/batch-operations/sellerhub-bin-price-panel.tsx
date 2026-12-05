@@ -4,10 +4,45 @@ import {
   type SellerHubPort,
 } from "@gooddealer/client-core";
 import { formatDate, getPresentationCopy, type Locale } from "@gooddealer/i18n";
-import { Button, Panel } from "@gooddealer/ui";
+import { Button, IconButton, Input, Panel, SegmentedControl, Select, Stepper, Textarea, XIcon } from "@gooddealer/ui";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { applyPriceRule, parsePercentInput, type BatchPriceRule } from "../batch-edit/batch-edit-contract";
+import { parseTargetPriceInput } from "../../portfolio";
 import { formatCents, parseRows } from "./sellerhub-price-input";
 import "./marketplace-batch.css";
+
+interface DraftBinRow {
+  readonly domain: string;
+  readonly price: string;
+}
+
+function parseDraftRows(raw: string): DraftBinRow[] {
+  return raw
+    .split(/\r?\n/u)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => {
+      const comma = line.indexOf(",");
+      if (comma < 0) return { domain: line, price: "" };
+      return { domain: line.slice(0, comma).trim(), price: line.slice(comma + 1).trim() };
+    });
+}
+
+function serializeDraftRows(rows: readonly DraftBinRow[]): string {
+  return rows.map((row) => `${row.domain},${row.price}`).join("\n");
+}
+
+function buildPriceRule(kind: "fixed" | "percent", rawInput: string): BatchPriceRule | null {
+  const trimmed = rawInput.trim();
+  if (trimmed === "") return null;
+  if (kind === "fixed") {
+    const amount = parseTargetPriceInput(trimmed);
+    return amount === null ? null : { mode: "uniform", amount };
+  }
+  const direction = trimmed.startsWith("-") ? "decrease" : "increase";
+  const magnitude = parsePercentInput(trimmed.replace(/^[+-]/u, ""));
+  return magnitude === null ? null : { mode: "percent", direction, percent: magnitude };
+}
 
 type Copy = ReturnType<typeof getPresentationCopy<"batchOperation">>;
 type Connections = Awaited<ReturnType<SellerHubPort["status"]>>["connections"];
@@ -53,6 +88,8 @@ export function SellerHubBinPricePanel({ locale, port, connectionsPort, readOnly
   readonly onChanged: () => void;
 }) {
   const copy = getPresentationCopy(locale, "batchOperation");
+  const assetCopy = getPresentationCopy(locale, "assetLibrary");
+  const shellCopy = getPresentationCopy(locale, "shell");
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const changed = useRef(onChanged);
@@ -61,6 +98,9 @@ export function SellerHubBinPricePanel({ locale, port, connectionsPort, readOnly
   const [connections, setConnections] = useState<Connections>([]);
   const [connection, setConnection] = useState("");
   const [text, setText] = useState(initialText);
+  const [inputMode, setInputMode] = useState<"text" | "table">("text");
+  const [ruleKind, setRuleKind] = useState<"fixed" | "percent">("fixed");
+  const [ruleInput, setRuleInput] = useState("");
   const [invalid, setInvalid] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const [review, setReview] = useState<SellerHubBinPricePlan | null>(null);
@@ -96,7 +136,15 @@ export function SellerHubBinPricePanel({ locale, port, connectionsPort, readOnly
         ]);
         if (!active) return;
         setStatus(next);
-        setConnections(connectionView.connections.filter(row => row.state === "active"));
+        const activeConnections = connectionView.connections.filter(row => row.state === "active");
+        setConnections(activeConnections);
+        setConnection(value => (
+          activeConnections.some(row => row.connectionId === value)
+            ? value
+            : activeConnections.length === 1
+              ? activeConnections[0]!.connectionId
+              : ""
+        ));
         setNotice(previous => previous === "read_failed" ? null : previous);
         const projection = JSON.stringify(next.recent);
         if (lastProjection.current !== null && lastProjection.current !== projection) changed.current();
@@ -161,36 +209,204 @@ export function SellerHubBinPricePanel({ locale, port, connectionsPort, readOnly
     : notice === "preview_failed" ? copy.sellerHubBinPreviewFailed
       : notice === "approve_unknown" ? copy.sellerHubBinApproveUnknown : null;
 
+  const activeStep = plan !== null && (plan.state === "executing" || plan.state === "completed" || plan.state === "partially_failed")
+    ? 2
+    : review !== null || (plan?.state === "awaiting_approval" && !edited)
+      ? 1
+      : 0;
+  const parsedDrafts = parseDraftRows(text);
+  const tableRows: readonly DraftBinRow[] = parsedDrafts.length === 0 ? [{ domain: "", price: "" }] : parsedDrafts;
+  const validRule = buildPriceRule(ruleKind, ruleInput);
+  const hasDraftTargets = parsedDrafts.some((row) => row.domain !== "");
+  const canApplyRule = !busy && validRule !== null && hasDraftTargets;
+
+  const applyRule = () => {
+    if (validRule === null) return;
+    const rows = parseDraftRows(text).filter((row) => row.domain !== "" || row.price !== "");
+    if (rows.length === 0) return;
+    const updated = rows.map((row, index) => {
+      const current = parseTargetPriceInput(row.price);
+      const next = applyPriceRule(
+        {
+          id: row.domain || `row-${index}`,
+          domain: row.domain,
+          targetPrice: current === null ? null : { currency: "USD", amount: current },
+        },
+        validRule,
+      );
+      return { domain: row.domain, price: next ?? row.price };
+    });
+    setText(serializeDraftRows(updated));
+    edit();
+  };
+
+  const updateTableRow = (index: number, patch: Partial<DraftBinRow>) => {
+    const nextRows = tableRows.map((row, rowIndex) => rowIndex === index ? { ...row, ...patch } : row);
+    setText(serializeDraftRows(nextRows));
+    edit();
+  };
+
+  const removeTableRow = (index: number) => {
+    if (parsedDrafts.length <= 1) {
+      setText("");
+      edit();
+      return;
+    }
+    setText(serializeDraftRows(parsedDrafts.filter((_, rowIndex) => rowIndex !== index)));
+    edit();
+  };
+
   return <Panel><div className="marketplace-batch">
     <h2 id={`${id}-title`}>{copy.sellerHubBinTitle}</h2>
+    <Stepper
+      activeIndex={activeStep}
+      label={copy.stepperLabel}
+      items={[
+        { key: "prepare", label: copy.stepPrepare },
+        { key: "review", label: copy.stepReview },
+        { key: "execute", label: copy.stepExecute },
+      ]}
+    />
     <p role="status">{noticeText ?? (plan ? planText(copy, plan.state) : null)}</p>
     {status && !mayEdit && !readOnly && <p>{copy.sellerHubBinUnavailable}</p>}
     {mayEdit && connections.length === 0 && <p>{copy.sellerHubBinConnectFirst}</p>}
     {mayEdit && connections.length > 0 && <form className="marketplace-batch-form" aria-labelledby={`${id}-title`} onSubmit={preview}>
       <label htmlFor={`${id}-connection`}>{copy.sellerHubBinConnection}</label>
-      <select id={`${id}-connection`} name="connection" value={connection} required disabled={busy}
-        onChange={event => { setConnection(event.target.value); edit(); }}>
-        <option value="">{copy.sellerHubBinSelectConnection}</option>
-        {connections.map(row => <option value={row.connectionId} key={row.connectionId}>{copy.sellerHubBinConnection} · {row.connectionId.slice(-8)}</option>)}
-      </select>
-      <label htmlFor={`${id}-rows`}>{copy.sellerHubBinRows}</label>
-      <p id={`${id}-hint`}>{copy.sellerHubBinRowsHint}</p>
-      <textarea id={`${id}-rows`} name="targets" value={text} required disabled={busy} autoCorrect="off"
-        autoCapitalize="none" spellCheck={false} maxLength={140_000} aria-invalid={invalid || undefined}
-        aria-describedby={`${id}-hint${invalid ? ` ${id}-invalid` : ""}`}
-        onChange={event => { setText(event.target.value); edit(); }} />
+      <Select
+        id={`${id}-connection`}
+        name="connection"
+        value={connection}
+        required
+        disabled={busy}
+        onChange={event => { setConnection(event.target.value); edit(); }}
+        options={[
+          { value: "", label: copy.sellerHubBinSelectConnection },
+          ...connections.map(row => {
+            const dup = connections.filter(other => other.displayLabel === row.displayLabel).length > 1;
+            return { value: row.connectionId, label: dup ? `${row.displayLabel} · ${row.connectionId.slice(-8)}` : row.displayLabel };
+          }),
+        ]}
+      />
+      <div className="marketplace-batch-toolbar">
+        <label htmlFor={`${id}-rows`}>{copy.sellerHubBinRows}</label>
+        <SegmentedControl
+          value={inputMode}
+          onChange={setInputMode}
+          label={copy.modeText}
+          items={[
+            { value: "text", label: copy.modeText },
+            { value: "table", label: copy.modeTable },
+          ]}
+        />
+      </div>
+      <div className="marketplace-batch-rulebar">
+        <Select
+          size="sm"
+          aria-label={copy.ruleKindLabel}
+          value={ruleKind}
+          disabled={busy}
+          onChange={(event) => {
+            const next = event.currentTarget.value;
+            if (next === "fixed" || next === "percent") setRuleKind(next);
+          }}
+          options={[
+            { value: "fixed", label: copy.ruleFixed },
+            { value: "percent", label: copy.rulePercent },
+          ]}
+        />
+        <Input
+          size="sm"
+          value={ruleInput}
+          disabled={busy}
+          aria-label={ruleKind === "fixed" ? copy.ruleFixedValue : copy.rulePercentValue}
+          placeholder={ruleKind === "fixed" ? copy.ruleFixedValue : copy.rulePercentValue}
+          onChange={(event) => setRuleInput(event.currentTarget.value)}
+        />
+        <Button type="button" size="sm" disabled={!canApplyRule} onClick={applyRule}>
+          {copy.ruleApply}
+        </Button>
+      </div>
+      {inputMode === "text" ? (
+        <>
+          <p id={`${id}-hint`}>{copy.sellerHubBinRowsHint}</p>
+          <Textarea id={`${id}-rows`} name="targets" mono value={text} required disabled={busy} autoCorrect="off"
+            autoCapitalize="none" spellCheck={false} maxLength={140_000} aria-invalid={invalid || undefined}
+            aria-describedby={`${id}-hint${invalid ? ` ${id}-invalid` : ""}`}
+            onChange={event => { setText(event.target.value); edit(); }} />
+        </>
+      ) : (
+        <div className="marketplace-batch-table marketplace-batch-editor-table">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">{copy.sellerHubBinDomain}</th>
+                <th scope="col">{assetCopy.bin}</th>
+                <th scope="col">{copy.sellerHubBinResult}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {tableRows.map((row, index) => (
+                <tr key={index}>
+                  <td>
+                    <Input
+                      size="sm"
+                      aria-label={`${copy.sellerHubBinDomain} ${index + 1}`}
+                      value={row.domain}
+                      disabled={busy}
+                      onChange={(event) => updateTableRow(index, { domain: event.currentTarget.value })}
+                    />
+                  </td>
+                  <td>
+                    <Input
+                      size="sm"
+                      aria-label={`${assetCopy.bin} ${index + 1}`}
+                      value={row.price}
+                      disabled={busy}
+                      onChange={(event) => updateTableRow(index, { price: event.currentTarget.value })}
+                    />
+                  </td>
+                  <td>
+                    <IconButton size="sm" label={shellCopy.dismiss} disabled={busy} onClick={() => removeTableRow(index)}>
+                      <XIcon size={12} />
+                    </IconButton>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="marketplace-batch-editor-add">
+            <Button
+              type="button"
+              size="sm"
+              disabled={busy}
+              onClick={() => {
+                setText(serializeDraftRows([...tableRows, { domain: "", price: "" }]));
+                edit();
+              }}
+            >
+              {assetCopy.addDomain}
+            </Button>
+          </div>
+        </div>
+      )}
       {invalid && <p id={`${id}-invalid`} role="alert">{copy.sellerHubBinInvalid}</p>}
-      <Button type="submit" disabled={busy}>{copy.sellerHubBinPreview}</Button>
+      <Button type="submit" variant="primary" disabled={busy}>{copy.sellerHubBinPreview}</Button>
     </form>}
     {status && status.recent.length > 0 && <div className="marketplace-batch-form">
       <label htmlFor={`${id}-recent`}>{copy.sellerHubBinRecent}</label>
-      <select id={`${id}-recent`} value={plan && status.recent.some(row => row.planId === plan.planId) ? plan.planId : ""}
-        onChange={event => { setSelected(event.target.value || null); setEdited(false); setReview(null); }} disabled={busy}>
-        <option value="">{copy.sellerHubBinRecent}</option>
-        {status.recent.map(row => <option key={row.planId} value={row.planId}>
-          {row.connectionLabel} · {formatDate(locale, new Date(row.createdAt), { dateStyle: "short", timeStyle: "short" })} · {planText(copy, row.state)}
-        </option>)}
-      </select>
+      <Select
+        id={`${id}-recent`}
+        value={plan && status.recent.some(row => row.planId === plan.planId) ? plan.planId : ""}
+        onChange={event => { setSelected(event.target.value || null); setEdited(false); setReview(null); }}
+        disabled={busy}
+        options={[
+          { value: "", label: copy.sellerHubBinRecent },
+          ...status.recent.map(row => ({
+            value: row.planId,
+            label: `${row.connectionLabel} · ${formatDate(locale, new Date(row.createdAt), { dateStyle: "short", timeStyle: "short" })} · ${planText(copy, row.state)}`,
+          })),
+        ]}
+      />
     </div>}
     {plan && <PriceChanges locale={locale} plan={plan} />}
     {plan?.state === "awaiting_approval" && mayApprove && !edited
@@ -203,10 +419,12 @@ export function SellerHubBinPricePanel({ locale, port, connectionsPort, readOnly
         if (choice === "approve" && review && reviewCanApprove) approve(review);
       }}>
       <h3 id={`${id}-confirm`}>{copy.sellerHubBinReview}</h3>
-      {review && <PriceChanges locale={locale} plan={review} />}
+      <div className="marketplace-batch-dialog-body">
+        {review && <PriceChanges locale={locale} plan={review} />}
+      </div>
       <form method="dialog" className="marketplace-batch-actions">
         <Button type="submit" value="cancel" autoFocus>{copy.sellerHubBinCancel}</Button>
-        <Button type="submit" value="approve" disabled={!mayApprove || busy || edited || !reviewCanApprove}>{copy.sellerHubBinApprove}</Button>
+        <Button type="submit" value="approve" variant="primary" disabled={!mayApprove || busy || edited || !reviewCanApprove}>{copy.sellerHubBinApprove}</Button>
       </form>
     </dialog>
   </div></Panel>;

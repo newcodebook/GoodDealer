@@ -1,4 +1,4 @@
-import { afternicConnectIntentSchema, type DomainProviderRole, type LaunchPlatformKind } from "@gooddealer/client-core";
+import { afternicConnectIntentSchema, connectionLabelSchema, type DomainProviderRole, type LaunchPlatformKind } from "@gooddealer/client-core";
 import { getPresentationCopy, type Locale } from "@gooddealer/i18n";
 import { Badge, Banner, Button, CheckIcon, Dialog, Input, RefreshCwIcon, ShieldIcon, Tag } from "@gooddealer/ui";
 import { useEffect, useId, useState } from "react";
@@ -100,6 +100,16 @@ export function ConnectPrepareDialog({
   const selectedCloudflareReason = cloudflareMode === "zone"
     ? cloudflareZoneReason
     : cloudflareRegistrarReason;
+  const displayedRoles: readonly DomainProviderRole[] = entry === null
+    ? []
+    : platform === "cloudflare" && cloudflareMode === "registrar_account"
+      ? ["registrar"]
+      : entry.productRoles;
+  const displayedScopes: readonly string[] = entry === null
+    ? []
+    : platform === "cloudflare" && cloudflareMode === "registrar_account"
+      ? ["Registrar Domains:Read"]
+      : entry.minimalScopes;
 
   const copyScope = (scope: string) => {
     setCopiedScope(scope);
@@ -109,9 +119,10 @@ export function ConnectPrepareDialog({
   const handleConfirm = () => {
     if (platform === null) return;
     if (platform === "cloudflare" && !selectedCloudflareAvailable) return;
+    const trimmed = label.trim();
     if (platform === "afternic") {
-      const parsed = afternicConnectIntentSchema.safeParse({ schemaVersion: 1, displayLabel: label });
-      if (!parsed.success) {
+      const parsed = afternicConnectIntentSchema.safeParse({ schemaVersion: 1, displayLabel: trimmed });
+      if (!parsed.success || !connectionLabelSchema.safeParse(trimmed).success) {
         setLabelInvalid(true);
         document.getElementById(labelId)?.focus();
         return;
@@ -119,7 +130,19 @@ export function ConnectPrepareDialog({
       onSubmit({ platform, cloudflareMode, displayLabel: parsed.data.displayLabel });
       return;
     }
-    onSubmit({ platform, cloudflareMode, displayLabel: entry?.displayName ?? platform });
+    const defaultLabel = platform === "cloudflare" && cloudflareMode === "registrar_account"
+      ? "Cloudflare Registrar"
+      : (entry?.displayName ?? platform);
+    if (trimmed !== "") {
+      if (trimmed.length > 80 || !connectionLabelSchema.safeParse(trimmed).success) {
+        setLabelInvalid(true);
+        document.getElementById(labelId)?.focus();
+        return;
+      }
+      onSubmit({ platform, cloudflareMode, displayLabel: trimmed });
+      return;
+    }
+    onSubmit({ platform, cloudflareMode, displayLabel: defaultLabel });
   };
 
   const footer = entry === null ? null : stage === "prepare" ? (
@@ -157,7 +180,7 @@ export function ConnectPrepareDialog({
       {entry === null ? null : stage === "prepare" ? (
         <div className="conn-prep">
           <div className="conn-prep-roles">
-            {entry.productRoles.map((role) => (
+            {displayedRoles.map((role) => (
               <Tag key={role}>{roleLabel(copy, role)}</Tag>
             ))}
           </div>
@@ -172,20 +195,26 @@ export function ConnectPrepareDialog({
                   type="button"
                   role="radio"
                   aria-checked={cloudflareMode === "zone"}
-                  className={`conn-prep-mode${cloudflareMode === "zone" ? " conn-prep-mode--active" : ""}`}
+                  className={`conn-prep-mode${cloudflareMode === "zone" ? " conn-prep-mode--active" : ""}${cloudflareZoneAvailable ? "" : " conn-prep-mode--unavailable"}`}
                   onClick={() => setCloudflareMode("zone")}
                 >
-                  <strong>{copy.cloudflareModeZone}</strong>
+                  <span className="conn-prep-mode-head">
+                    <strong>{copy.cloudflareModeZone}</strong>
+                    {cloudflareZoneAvailable ? null : <Badge mono={false}>{copy.statusRestricted}</Badge>}
+                  </span>
                   <span className="gd-t-meta">{copy.cloudflareZoneHelp}</span>
                 </button>
                 <button
                   type="button"
                   role="radio"
                   aria-checked={cloudflareMode === "registrar_account"}
-                  className={`conn-prep-mode${cloudflareMode === "registrar_account" ? " conn-prep-mode--active" : ""}`}
+                  className={`conn-prep-mode${cloudflareMode === "registrar_account" ? " conn-prep-mode--active" : ""}${cloudflareRegistrarAvailable ? "" : " conn-prep-mode--unavailable"}`}
                   onClick={() => setCloudflareMode("registrar_account")}
                 >
-                  <strong>{copy.cloudflareModeRegistrar}</strong>
+                  <span className="conn-prep-mode-head">
+                    <strong>{copy.cloudflareModeRegistrar}</strong>
+                    {cloudflareRegistrarAvailable ? null : <Badge mono={false}>{copy.statusRestricted}</Badge>}
+                  </span>
                   <span className="gd-t-meta">{copy.cloudflareRegistrarAccountHelp}</span>
                 </button>
               </div>
@@ -195,11 +224,11 @@ export function ConnectPrepareDialog({
             </div>
           ) : null}
 
-          {entry.minimalScopes.length > 0 ? (
+          {displayedScopes.length > 0 ? (
             <div className="conn-prep-block">
               <span className="gd-t-label">{copy.connectPrepScopesLabel}</span>
               <div className="conn-prep-scopes">
-                {entry.minimalScopes.map((scope) => (
+                {displayedScopes.map((scope) => (
                   <div key={scope} className="conn-prep-scope">
                     <code className="conn-prep-scope-code">{scope}</code>
                     <Button
@@ -216,26 +245,33 @@ export function ConnectPrepareDialog({
             </div>
           ) : null}
 
-          {platform === "afternic" ? (
-            <div className="conn-prep-block">
-              <label htmlFor={labelId} className="gd-t-label">{copy.afternicLabel}</label>
-              <p id={`${labelId}-help`} className="gd-t-meta">{copy.afternicCaptureHelp}</p>
-              <Input
-                id={labelId}
-                name="displayLabel"
-                value={label}
-                required
-                maxLength={80}
-                aria-invalid={labelInvalid}
-                aria-describedby={`${labelId}-help${labelInvalid ? ` ${labelId}-error` : ""}`}
-                onChange={(event) => {
-                  setLabel(event.currentTarget.value);
-                  setLabelInvalid(false);
-                }}
-              />
-              {labelInvalid ? <p id={`${labelId}-error`} className="conn-prep-error">{copy.afternicLabelInvalid}</p> : null}
-            </div>
-          ) : null}
+          <div className="conn-prep-block">
+            <label htmlFor={labelId} className="gd-t-label">
+              {platform === "afternic" ? copy.afternicLabel : copy.platformsAccountLabel}
+            </label>
+            <p id={`${labelId}-help`} className="gd-t-meta">
+              {platform === "afternic" ? copy.afternicCaptureHelp : copy.platformsAccountLabelHelp}
+            </p>
+            <Input
+              id={labelId}
+              name="displayLabel"
+              value={label}
+              required={platform === "afternic"}
+              maxLength={80}
+              placeholder={platform === "afternic" ? undefined : copy.platformsAccountLabelPlaceholder}
+              aria-invalid={labelInvalid}
+              aria-describedby={`${labelId}-help${labelInvalid ? ` ${labelId}-error` : ""}`}
+              onChange={(event) => {
+                setLabel(event.currentTarget.value);
+                setLabelInvalid(false);
+              }}
+            />
+            {labelInvalid ? (
+              <p id={`${labelId}-error`} className="conn-prep-error">
+                {platform === "afternic" ? copy.afternicLabelInvalid : copy.platformsAccountLabelInvalid}
+              </p>
+            ) : null}
+          </div>
 
           <div className="conn-prep-trust">
             <ShieldIcon size={14} />
@@ -244,7 +280,7 @@ export function ConnectPrepareDialog({
         </div>
       ) : stage === "working" ? (
         <div className="conn-prep conn-prep--center">
-          <RefreshCwIcon size={22} className="settings-spin conn-prep-spinner" />
+          <RefreshCwIcon size={22} className="gd-spin-icon conn-prep-spinner" />
           <strong>{copy.connectPrepWorkingTitle}</strong>
           <p className="gd-t-body-2">{copy.connectPrepWorkingBody}</p>
           <p className="gd-t-meta">{copy.connectPrepLocalNotice}</p>

@@ -1,12 +1,13 @@
 import { sellerHubCreateRequestSchema, type SellerHubCreatePort, type SellerHubCreateStatus, type SellerHubDnsPort, type SellerHubPort } from "@gooddealer/client-core";
 import { getPresentationCopy, type Locale } from "@gooddealer/i18n";
-import { Button, Panel } from "@gooddealer/ui";
+import { Button, Panel, Select, Textarea } from "@gooddealer/ui";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { SellerHubDnsBatchPanel } from "./sellerhub-dns-batch-panel";
 import { formatCents, parseRows } from "./sellerhub-price-input";
 import "./marketplace-batch.css";
 
-export function SellerHubCreatePanel({ locale, port, dnsPort, connectionsPort, readOnly, onChanged }: {
+export function SellerHubCreatePanel({ locale, port, dnsPort, connectionsPort, readOnly, onChanged, initialText = "" }: {
+  readonly initialText?: string | undefined;
   readonly locale: Locale;
   readonly port: SellerHubCreatePort;
   readonly connectionsPort: SellerHubPort;
@@ -28,9 +29,9 @@ export function SellerHubCreatePanel({ locale, port, dnsPort, connectionsPort, r
     boundary.current = { port, connectionsPort, readOnly };
   }
   const [status, setStatus] = useState<SellerHubCreateStatus | null>(null);
-  const [connections, setConnections] = useState<readonly string[]>([]);
+  const [connections, setConnections] = useState<Awaited<ReturnType<SellerHubPort["status"]>>["connections"]>([]);
   const [connection, setConnection] = useState("");
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initialText);
   const [selected, setSelected] = useState<string | null>(null);
   const [autoSelect, setAutoSelect] = useState(true);
   const [edited, setEdited] = useState(false);
@@ -61,7 +62,15 @@ export function SellerHubCreatePanel({ locale, port, dnsPort, connectionsPort, r
         ]);
         if (!active) return;
         setStatus(view);
-        setConnections(inventory.connections.filter(row => row.state === "active").map(row => row.connectionId));
+        const activeConnections = inventory.connections.filter(row => row.state === "active");
+        setConnections(activeConnections);
+        setConnection(value => (
+          activeConnections.some(row => row.connectionId === value)
+            ? value
+            : activeConnections.length === 1
+              ? activeConnections[0]!.connectionId
+              : ""
+        ));
         setNotice(previous => previous === "read" ? null : previous);
         if (autoSelect && view.recent[0]) {
           setAutoSelect(false);
@@ -159,36 +168,50 @@ export function SellerHubCreatePanel({ locale, port, dnsPort, connectionsPort, r
     {mayPreview && connections.length === 0 && <p>{copy.sellerHubCreateConnectFirst}</p>}
     {mayPreview && connections.length > 0 && <form method="post" className="marketplace-batch-form" aria-labelledby={`${id}-title`} onSubmit={preview}>
       <label htmlFor={`${id}-connection`}>{copy.sellerHubBinConnection}</label>
-      <select id={`${id}-connection`} name="connection" value={connection} required disabled={busy}
-        onChange={event => { setConnection(event.target.value); setEdited(true); }}>
-        <option value="">{copy.sellerHubBinSelectConnection}</option>
-        {connections.map(key => <option key={key} value={key}>{copy.sellerHubBinConnection} · {key.slice(-8)}</option>)}
-      </select>
+      <Select
+        id={`${id}-connection`}
+        name="connection"
+        value={connection}
+        required
+        disabled={busy}
+        onChange={event => { setConnection(event.target.value); setEdited(true); }}
+        options={[
+          { value: "", label: copy.sellerHubBinSelectConnection },
+          ...connections.map(row => {
+            const dup = connections.filter(other => other.displayLabel === row.displayLabel).length > 1;
+            return { value: row.connectionId, label: dup ? `${row.displayLabel} · ${row.connectionId.slice(-8)}` : row.displayLabel };
+          }),
+        ]}
+      />
       <label htmlFor={`${id}-rows`}>{copy.sellerHubCreateRows}</label>
       <p id={`${id}-hint`}>{copy.sellerHubBinRowsHint}</p>
-      <textarea ref={rows} id={`${id}-rows`} name="targets" required disabled={busy} value={text} maxLength={140_000}
+      <Textarea ref={rows} id={`${id}-rows`} name="targets" mono required disabled={busy} value={text} maxLength={140_000}
         autoCorrect="off" autoCapitalize="none" spellCheck={false} aria-invalid={invalid}
         aria-describedby={`${id}-hint${invalid ? ` ${id}-input-error` : ""}`}
         onChange={event => { setText(event.target.value); setEdited(true); setInvalid(false); }} />
       {invalid && <p id={`${id}-input-error`}>{copy.sellerHubBinInvalid}</p>}
-      <Button type="submit" disabled={busy}>{copy.sellerHubCreatePreview}</Button>
+      <Button type="submit" variant="primary" disabled={busy}>{copy.sellerHubCreatePreview}</Button>
     </form>}
     {status && status.recent.length > 0 && <div className="marketplace-batch-form">
       <label htmlFor={`${id}-history`}>{copy.sellerHubCreateRecent}</label>
-      <select id={`${id}-history`} value={selected ?? ""} disabled={busy} onChange={event => {
-        setAutoSelect(false); setSelected(event.target.value || null); setEdited(false); setNotice(null);
-      }}>
-        <option value="">{copy.sellerHubCreateRecent}</option>
-        {status.recent.map(row => <option key={row.planId} value={row.planId}>
-          {phaseText[row.phase]} · {row.count} · {row.planId.slice(-8)}
-        </option>)}
-      </select>
+      <Select
+        id={`${id}-history`}
+        value={selected ?? ""}
+        disabled={busy}
+        onChange={event => {
+          setAutoSelect(false); setSelected(event.target.value || null); setEdited(false); setNotice(null);
+        }}
+        options={[
+          { value: "", label: copy.sellerHubCreateRecent },
+          ...status.recent.map(row => ({ value: row.planId, label: `${phaseText[row.phase]} · ${row.count} · ${row.planId.slice(-8)}` })),
+        ]}
+      />
     </div>}
     {plan && <>
       <h3 ref={review} tabIndex={-1}>{copy.sellerHubCreateReview}</h3>
       <p>{copy.sellerHubCreateTerms}</p>
       <div className="marketplace-batch-table"><table>
-        <caption>{copy.sellerHubBinConnection} · {plan.preview.connectionId.slice(-8)}</caption>
+        <caption>{connections.find(c => c.connectionId === plan.preview.connectionId)?.displayLabel ?? copy.sellerHubBinConnection} · {plan.preview.connectionId.slice(-8)}</caption>
         <thead><tr><th scope="col">{copy.sellerHubBinDomain}</th><th scope="col">{copy.sellerHubCreateRows}</th>
           <th scope="col">{copy.sellerHubBinResult}</th></tr></thead>
         <tbody>{plan.preview.items.map((item, index) => <tr key={item.domain}>
@@ -199,7 +222,7 @@ export function SellerHubCreatePanel({ locale, port, dnsPort, connectionsPort, r
         key={plan.preview.planId} locale={locale} port={dnsPort} parentPlanId={plan.preview.planId}
         domains={plan.items.filter(item => plan.phase === "awaiting_dns_scope" || item.state === "ownership_pending"
           || item.state === "published" || item.state === "unconfirmed").map(item => item.domain)} readOnly={readOnly} />}
-      {mayApprove && <Button type="button" disabled={busy} onClick={() => {
+      {mayApprove && <Button type="button" variant="primary" disabled={busy} onClick={() => {
         void run(async ticket => {
           await port.approve({ schemaVersion: 1, planId: plan.preview.planId, planHash: plan.preview.planHash });
           if (ticket === scope.current) changed.current();

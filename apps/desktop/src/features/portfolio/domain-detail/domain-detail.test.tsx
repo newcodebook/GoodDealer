@@ -1,8 +1,13 @@
+// @vitest-environment happy-dom
 import { parseDomainDetailViewModel, type DomainDetailViewModel } from "@gooddealer/client-core";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { DomainDetail, type DomainDetailProps } from "./index";
+import { DomainDetail, ListingRepriceDialog, type DomainDetailProps } from "./index";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 function detail(overrides: { readonly state?: "normal" | "conflict" | "sold"; readonly readOnly?: boolean; readonly expiring?: boolean; readonly registeredOn?: string; readonly listing?: unknown; readonly marketListings?: unknown } = {}): DomainDetailViewModel {
   const state = overrides.state ?? "normal";
@@ -117,6 +122,8 @@ describe("Domain detail presentation", () => {
     expect(full).toContain("销售 Listing");
     expect(full).toContain("ada.ns.cloudflare.com");
     expect(full).toContain("_atomverify");
+    expect(full).not.toContain("本地密钥签发 License");
+    expect(full).not.toContain("凭据永不上云");
     expect(full).toContain("rev 8,241");
   });
 
@@ -138,5 +145,227 @@ describe("Domain detail presentation", () => {
     expect(render({ presentation: { state: "loading" } })).toContain("正在读取域名详情");
     expect(render({ presentation: { state: "asset-not-found" } })).toContain("该域名不在本地资产中");
     expect(render({ presentation: { state: "unavailable" } })).toContain("域名详情暂不可读取");
+  });
+
+  it("localizes sold badges, honors backLabel override, and gates Notes & Tags editing", async () => {
+    const soldHtml = render({
+      backLabel: "销售管理",
+      presentation: {
+        state: "ready",
+        data: detail({
+          state: "sold",
+          listing: { marketplaces: ["afternic"], listingStatus: "sold", askingPrice: { currency: "USD", amount: "45000" } },
+          marketListings: [{ marketplace: "afternic", connectionId: "afternic-1", listingStatus: "sold", askingPrice: { currency: "USD", amount: "45000" }, actions: [] }],
+        }),
+      },
+      onDetailsCommit: () => undefined,
+    });
+    expect(soldHtml).toContain("销售管理");
+    expect(soldHtml).toContain("已售");
+    expect(soldHtml).not.toContain(">SOLD<");
+    expect(soldHtml).toContain("编辑");
+
+    const readOnlyHtml = render({
+      presentation: { state: "ready", data: detail({ readOnly: true }) },
+      onDetailsCommit: () => undefined,
+    });
+    expect(readOnlyHtml).not.toContain(">编辑<");
+
+    const commit = vi.fn();
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => {
+        root.render(
+          <DomainDetail
+            locale="zh-CN"
+            presentation={{ state: "ready", data: detail() }}
+            onBack={() => undefined}
+            onDetailsCommit={commit}
+          />,
+        );
+      });
+      const editBtn = [...container.querySelectorAll("button")].find((btn) => btn.textContent === "编辑");
+      expect(editBtn).toBeDefined();
+      await act(async () => { editBtn!.click(); });
+
+      const textarea = container.querySelector("textarea")!;
+      const tagInput = [...container.querySelectorAll("input")].find((el) => el.getAttribute("placeholder")?.includes("portfolio:core"))!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(textarea, "  核心资产备注  ");
+        textarea.dispatchEvent(new Event("input", { bubbles: true }));
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(tagInput, " ai, portfolio:core， AI, ai ");
+        tagInput.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      const saveBtn = [...container.querySelectorAll("button")].find((btn) => btn.textContent === "保存备注与标签")!;
+      await act(async () => { saveBtn.click(); });
+      expect(commit).toHaveBeenCalledExactlyOnceWith({
+        note: "核心资产备注",
+        tags: ["ai", "portfolio:core", "AI"],
+      });
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it("allows setting an initial target valuation on an unpriced asset with currency choice and requires ack before deleting", async () => {
+    const commitPrice = vi.fn();
+    const deleteAsset = vi.fn();
+    const unpriced = parseDomainDetailViewModel({
+      schemaVersion: 3,
+      kind: "domain_detail",
+      readGeneration: 3,
+      freshness: {
+        source: "active_local",
+        readOnlyReason: null,
+        serverRevision: 9,
+        lastReplicationActivityAt: null,
+        lastSuccessfulProviderObservationAt: null,
+        canEdit: true,
+      },
+      state: "normal",
+      asset: {
+        id: "unpriced.ai",
+        domain: "unpriced.ai",
+        tags: [],
+        registrar: "Namecheap",
+        lifecycleStatus: "active",
+        syncStatus: "clean",
+        targetPrice: null,
+        expiresOn: "2027-01-28",
+        expiring: false,
+        assetVersion: 1,
+        registeredOn: null,
+        listing: null,
+        acquiredOn: null,
+        acquisitionCost: null,
+        autoRenew: true,
+        registrarLock: true,
+        note: null,
+        portfolioId: null,
+      },
+      conflictFields: [],
+      marketListings: [],
+    });
+
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => {
+        root.render(
+          <DomainDetail
+            locale="zh-CN"
+            presentation={{ state: "ready", data: unpriced }}
+            onBack={() => undefined}
+            onTargetPriceCommit={commitPrice}
+            onDeleteAsset={deleteAsset}
+          />,
+        );
+      });
+
+      const editPriceBtn = [...container.querySelectorAll("button")].find((btn) => btn.textContent === "编辑价格");
+      expect(editPriceBtn).toBeDefined();
+      await act(async () => { editPriceBtn!.click(); });
+
+      const currencySelect = container.querySelector<HTMLSelectElement>('select[aria-label="货币"]')!;
+      const priceInput = container.querySelector<HTMLInputElement>('input[aria-label="新价格"]')!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(currencySelect, "CNY");
+        currencySelect.dispatchEvent(new Event("change", { bubbles: true }));
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(priceInput, "12800");
+        priceInput.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      const savePriceBtn = [...container.querySelectorAll("button")].find((btn) => btn.textContent === "保存并同步")!;
+      await act(async () => { savePriceBtn.click(); });
+      expect(commitPrice).toHaveBeenCalledExactlyOnceWith("12800", "CNY");
+
+      const deleteBtn = [...container.querySelectorAll("button")].find((btn) => btn.textContent === "删除资产");
+      expect(deleteBtn).toBeDefined();
+      await act(async () => { deleteBtn!.click(); });
+      expect(container.textContent).toContain("删除本地资产 · unpriced.ai");
+
+      const confirmDeleteBtn = [...container.querySelectorAll("button")].find((btn) => btn.textContent === "确认删除资产")!;
+      expect(confirmDeleteBtn.disabled).toBe(true);
+      const ackBox = [...container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((el) =>
+        el.labels?.[0]?.textContent?.includes("我确认从工作区删除 unpriced.ai"),
+      )!;
+      await act(async () => { ackBox.click(); });
+      expect(confirmDeleteBtn.disabled).toBe(false);
+      await act(async () => { confirmDeleteBtn.click(); });
+      expect(deleteAsset).toHaveBeenCalledOnce();
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it("keeps Notes & Tags editor and draft open when onDetailsCommit rejects, and distinguishes duplicate marketplace accounts in ListingRepriceDialog", async () => {
+    const failingCommit = vi.fn(async () => {
+      throw new Error("save failed");
+    });
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => {
+        root.render(
+          <DomainDetail
+            locale="zh-CN"
+            presentation={{ state: "ready", data: detail() }}
+            onBack={() => undefined}
+            onDetailsCommit={failingCommit}
+          />,
+        );
+      });
+      const editBtn = [...container.querySelectorAll("button")].find((btn) => btn.textContent === "编辑")!;
+      await act(async () => { editBtn.click(); });
+      const textarea = container.querySelector("textarea")!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(textarea, "未保存草稿");
+        textarea.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      const saveBtn = [...container.querySelectorAll("button")].find((btn) => btn.textContent === "保存备注与标签")!;
+      await act(async () => {
+        saveBtn.click();
+        await Promise.resolve();
+      });
+      expect(failingCommit).toHaveBeenCalledOnce();
+      expect(container.querySelector("textarea")?.value).toBe("未保存草稿");
+
+      const repriceHtml = renderToStaticMarkup(
+        <ListingRepriceDialog
+          locale="zh-CN"
+          domain="kanban.ai"
+          markets={[
+            {
+              marketplace: "afternic",
+              connectionId: "aaaa1111-0000-4000-8000-000000000001",
+              listingStatus: "active",
+              askingPrice: { currency: "USD", amount: "4500" },
+              actions: ["change_price"],
+            },
+            {
+              marketplace: "afternic",
+              connectionId: "bbbb2222-0000-4000-8000-000000000002",
+              listingStatus: "active",
+              askingPrice: { currency: "USD", amount: "4600" },
+              actions: ["change_price"],
+            },
+          ]}
+          scope="all"
+          ports={{}}
+          onClose={() => undefined}
+          onSettled={() => undefined}
+        />,
+      );
+      expect(repriceHtml).toContain("Afternic · aaaa1111");
+      expect(repriceHtml).toContain("Afternic · bbbb2222");
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
   });
 });

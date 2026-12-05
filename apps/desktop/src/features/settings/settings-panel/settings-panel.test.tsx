@@ -37,9 +37,28 @@ const about = { version: "0.9.0", dataDirectory: "~/GoodDealer", revisionBase: 8
 const noop = () => undefined;
 
 describe("Settings panel", () => {
+  it("opens on General with 3 clean tabs when optional sections are unavailable and embeds sync policy in Devices & sync", () => {
+    const html = renderToStaticMarkup(
+      <SettingsPanel locale="zh-CN" devices={null} dataBackup={<div>BACKUP_CARD</div>} onHandoff={noop} license="unavailable" sync={null} about={about} />,
+    );
+    expect(html).not.toContain(">连接<");
+    expect(html).not.toContain(">许可<");
+    expect(html).not.toContain(">同步偏好<");
+    expect(html).toContain(">通用<");
+    expect(html).toContain(">设备与同步<");
+    expect(html).toContain(">关于<");
+    expect(html).toContain("BACKUP_CARD");
+
+    const devicesHtml = renderToStaticMarkup(
+      <SettingsPanel locale="zh-CN" initialSection="devices" devices={null} onHandoff={noop} license="unavailable" sync={null} about={about} />,
+    );
+    expect(devicesHtml).toContain("总是人工裁决");
+    expect(devicesHtml).toContain("强制启用 GoodDealer Cloud 异步复制");
+  });
+
   it("offers a handoff only to standby devices the Host admits", () => {
     const html = renderToStaticMarkup(
-      <SettingsPanel locale="zh-CN" connections={activeConnections} devices={devices} onHandoff={noop} license={null} sync={sync} about={about} />,
+      <SettingsPanel locale="zh-CN" initialSection="devices" connections={activeConnections} devices={devices} onHandoff={noop} license={null} sync={sync} about={about} />,
     );
     expect(html.match(/>移交执行权</gu)).toHaveLength(1);
     expect(html).toContain("Epoch 42");
@@ -69,7 +88,7 @@ describe("Settings panel", () => {
     const html = renderToStaticMarkup(
       <SettingsPanel locale="zh-CN" initialSection="sync" connections={activeConnections} devices={devices} license={null} sync={sync} about={about} />,
     );
-    expect(html).toMatch(/<input type="checkbox" disabled="" checked=""\/>/u);
+    expect(html).toMatch(/<input type="checkbox" role="switch" disabled="" checked=""\/>/u);
     expect(html).not.toContain(">仅手动<");
   });
 });
@@ -179,7 +198,7 @@ describe("Settings from the Host projection", () => {
   it("says each section without a Host source is unavailable instead of inventing values", () => {
     expect(render("devices")).toContain("设备信息暂不可用");
     expect(render("devices")).not.toContain("移交执行权<");
-    expect(render("license")).toContain("许可状态尚未接入 Host");
+    expect(render("license")).toContain("订阅与许可信息暂不可用。");
     const sync = render("sync");
     expect(sync).toContain("总是人工裁决");
     expect(sync).not.toContain("每 5 分钟");
@@ -207,7 +226,7 @@ describe("Settings from the Host projection", () => {
     // Without a repair capability (read-only, or no Host command) there is no repair button.
     expect(html).toContain("修复需要本设备上可写的工作区");
     expect(html).not.toContain(">修复</button>");
-    expect(panel({ ...clean, rejectedDnsRows: 2, rejectedListings: 3, malformedExpiries: 4 }, "en-US")).toMatch(/4 assets with an invalid expiry date: the asset library cannot be read, and renewals may not be.*2 assets with an invalid DNS binding.*3 invalid listing observations/su);
+    expect(panel({ ...clean, rejectedDnsRows: 2, rejectedListings: 3, malformedExpiries: 4 }, "en-US")).toMatch(/4 assets with an invalid expiry date: Domains cannot be read, and renewals may not be.*2 assets with an invalid DNS binding.*3 invalid listing observations/su);
   });
 
   it("offers a repair per affected category only when the workspace can repair", () => {

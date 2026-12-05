@@ -18,12 +18,18 @@ import {
 describe("desktop route registry", () => {
   it("exhaustively registers every AppRoute", () => {
     expect(Object.keys(appRouteRegistry)).toEqual(appRouteIds);
-    expect(new Set(Object.values(appRouteRegistry).map((route) => route.presentation)).size).toBe(
-      appRouteIds.length,
-    );
-    for (const routeId of appRouteIds) {
-      expect(getAppRouteLabel("zh-CN", routeId).length).toBeGreaterThan(0);
-      expect(getAppRouteLabel("en-US", routeId).length).toBeGreaterThan(0);
+    expect(
+      new Set(
+        Object.values(appRouteRegistry).map((route) => `${route.presentation}:${route.titleKey ?? "title"}`),
+      ).size,
+    ).toBe(appRouteIds.length);
+    const zhLabels = appRouteIds.map((routeId) => getAppRouteLabel("zh-CN", routeId));
+    const enLabels = appRouteIds.map((routeId) => getAppRouteLabel("en-US", routeId));
+    expect(new Set(zhLabels).size).toBe(appRouteIds.length);
+    expect(new Set(enLabels).size).toBe(appRouteIds.length);
+    for (let index = 0; index < appRouteIds.length; index += 1) {
+      expect(zhLabels[index]!.length).toBeGreaterThan(0);
+      expect(enLabels[index]!.length).toBeGreaterThan(0);
     }
   });
 

@@ -151,4 +151,35 @@ describe("Renewal desk", () => {
     expect(renewalUrgency(20)).toBe("warning");
     expect(renewalUrgency(45)).toBeNull();
   });
+
+  it("localizes empty state, mutes zero selected total, and hides unready price columns when plan is unavailable", () => {
+    const emptyView = renewalDeskViewModelSchema.parse({
+      schemaVersion: 1,
+      kind: "renewal_desk",
+      state: "list",
+      freshness: freshness(true),
+      planAvailability: "available",
+      budget: { currency: "USD", amount: "100" },
+      items: [],
+      selectedCount: 0,
+      selectedTotal: { currency: "USD", amount: "0" },
+    });
+    if (emptyView.state !== "list") throw new Error("fixture");
+    const emptyHtml = renderToStaticMarkup(<RenewalDesk locale="zh-CN" view={emptyView} />);
+    expect(emptyHtml).toContain("暂无到期域名");
+    expect(emptyHtml).not.toContain("No matching items");
+    expect(emptyHtml).toContain("gd-metricstrip-value--muted");
+
+    const unavailableView = projectRenewalDeskViewModel([{
+      schemaVersion: 1, kind: "renewals", readGeneration: 1,
+      freshness: { source: "active_local", readOnlyReason: null, serverRevision: 1, lastReplicationActivityAt: null, lastSuccessfulProviderObservationAt: null, canEdit: true },
+      asOfDate: "2026-08-20", totalRows: 1, autoRenewEnabledCount: 1, autoRenewDisabledCount: 0,
+      window: { startIndex: 0, size: 200, rows: [{ entityId: "vault.io", expiresOn: "2026-08-27", autoRenew: true, registrarName: "Spaceship" }] },
+    }], 200);
+    if (unavailableView.state !== "list") throw new Error("fixture");
+    const unavailableHtml = renderToStaticMarkup(<RenewalDesk locale="zh-CN" view={unavailableView} />);
+    expect(unavailableHtml).not.toContain(">单价/年<");
+    expect(unavailableHtml).not.toContain(">小计<");
+    expect(unavailableHtml.match(/暂不可用/gu)).toHaveLength(2);
+  });
 });

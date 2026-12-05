@@ -45,6 +45,8 @@ export interface DesktopShellStatus {
 export interface ShellCommand {
   readonly id: string;
   readonly label: string;
+  readonly textValue?: string;
+  readonly meta?: string;
   readonly group?: string;
   readonly icon?: ReactNode;
 }

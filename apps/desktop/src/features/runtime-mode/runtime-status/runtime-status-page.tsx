@@ -69,7 +69,7 @@ export function RuntimeStatusPage({ locale, kind, windowFrame, onRetry, onSignIn
               : locked ? <span className="runtime-status-icon runtime-status-icon--locked"><ShieldAlertIcon size={22} /></span>
                 : <img src={keyholeUrl} width="40" height="40" alt="" className="runtime-status-keyhole" />}
             <h1 className="runtime-status-title">
-              {busy ? <RefreshCwIcon size={16} className="runtime-status-spin" /> : null}
+              {busy ? <RefreshCwIcon size={16} className="gd-spin" /> : null}
               {title}
             </h1>
             {description === null ? null : <p className="gd-t-body-2">{description}</p>}
@@ -82,7 +82,7 @@ export function RuntimeStatusPage({ locale, kind, windowFrame, onRetry, onSignIn
             {kind === "security_locked" || kind === "retryable_locked" ? <p className="gd-t-meta">{copy.preservationNotice}</p> : null}
             <div className="runtime-status-actions">
               {kind === "security_locked" && onSignInAgain !== undefined ? <Button variant="primary" onClick={onSignInAgain}>{copy.signInAgain}</Button> : null}
-              {(kind === "retryable_locked" || kind === "host_unavailable") && onRetry !== undefined
+              {(kind === "retryable_locked" || kind === "host_unavailable" || kind === "device_capacity") && onRetry !== undefined
                 ? <Button variant="primary" icon={<RefreshCwIcon size={14} />} onClick={onRetry}>{copy.retry}</Button> : null}
               {onOpenBackup === undefined ? null : <Button variant="ghost" onClick={onOpenBackup}>{getCapabilityCopy(locale, "recovery").portableOpen}</Button>}
             </div>

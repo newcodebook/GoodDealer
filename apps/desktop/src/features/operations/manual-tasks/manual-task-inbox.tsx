@@ -8,10 +8,12 @@ import {
   Dialog,
   ExternalLinkIcon,
   FileTextIcon,
+  InboxIcon,
   Panel,
   RefreshCwIcon,
+  Textarea,
 } from "@gooddealer/ui";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 
 import { relativeTime } from "../relative-time";
 
@@ -27,6 +29,7 @@ export interface ManualTaskInboxProps {
   /** Ordinary task actions; "mark done" only asks the Host to verify, it never marks success itself. */
   readonly onAction?: (task: ManualTask, action: TaskAction) => void;
   readonly onAcceptRisk?: (task: ManualTask, reason: string) => void;
+  readonly onOpenAsset?: (domain: string) => void;
   /** The local clock relative times are measured from; defaults to now. */
   readonly now?: Date;
 }
@@ -41,7 +44,7 @@ const terminal = new Set<ManualTask["status"]>(["confirmed_completed", "cancelle
  * Manual task inbox: steps a platform offers only in its own console. The person completes them in
  * their own browser; returning only asks the Host to re-observe the platform (ADR-0027).
  */
-export function ManualTaskInbox({ locale, view, onSelect, onAction, onAcceptRisk, now }: ManualTaskInboxProps) {
+export function ManualTaskInbox({ locale, view, onSelect, onAction, onAcceptRisk, onOpenAsset, now }: ManualTaskInboxProps) {
   const copy = getPresentationCopy(locale, "manualTaskInbox");
   const [riskTask, setRiskTask] = useState<ManualTask | null>(null);
   const [reason, setReason] = useState("");
@@ -84,7 +87,13 @@ export function ManualTaskInbox({ locale, view, onSelect, onAction, onAcceptRisk
           ))}
           <span className="gd-t-meta">{copy.duplicatePrevention}</span>
         </aside>
-        {selected === null ? null : (
+        {selected === null ? (
+          <div className="tasks-detail-empty">
+            <InboxIcon size={24} className="tasks-empty-icon" />
+            <p className="gd-t-section">{copy.emptyDetailTitle}</p>
+            <p className="gd-t-meta">{copy.emptyDetailHint}</p>
+          </div>
+        ) : (
           <div className="tasks-detail">
             {view.source === "standby_cloud" ? <p className="tasks-readonly gd-t-meta">{copy.readOnlyNotice}</p>
               : readOnly ? <p className="tasks-readonly gd-t-meta">{copy.actionsUnavailable}</p> : null}
@@ -93,7 +102,18 @@ export function ManualTaskInbox({ locale, view, onSelect, onAction, onAcceptRisk
                 <dl className="tasks-facts">
                   <dt>{copy.whyManual}</dt><dd>{selected.reason}</dd>
                   <dt>{copy.target}</dt><dd>{selected.platform} · {selected.account}</dd>
-                  <dt>{copy.affectedDomains}</dt><dd className="tasks-mono">{selected.affectedDomainCount === 0 ? "—" : selected.affectedDomains.join(" · ")}{selected.affectedDomainCount > selected.affectedDomains.length ? ` +${formatNumber(locale, selected.affectedDomainCount - selected.affectedDomains.length)}` : ""}</dd>
+                  <dt>{copy.affectedDomains}</dt>
+                  <dd className="tasks-mono">
+                    {selected.affectedDomainCount === 0 ? "—"
+                      : onOpenAsset === undefined ? selected.affectedDomains.join(" · ")
+                        : selected.affectedDomains.map((domain, index) => (
+                          <Fragment key={domain}>
+                            {index > 0 ? " · " : null}
+                            <button type="button" className="gd-inline-link" onClick={() => onOpenAsset(domain)}>{domain}</button>
+                          </Fragment>
+                        ))}
+                    {selected.affectedDomainCount > selected.affectedDomains.length ? ` +${formatNumber(locale, selected.affectedDomainCount - selected.affectedDomains.length)}` : ""}
+                  </dd>
                   <dt>{copy.prepared}</dt><dd>{selected.preparedArtifactLabel === null ? "—" : <span className="tasks-artifact"><FileTextIcon size={13} />{selected.preparedArtifactLabel}</span>}</dd>
                   <dt>{copy.completionCondition}</dt><dd>{selected.completionCondition}</dd>
                   <dt>{copy.lastChecked}</dt><dd className="tasks-mono">{when(selected.lastCheckedAt)}</dd>
@@ -110,9 +130,9 @@ export function ManualTaskInbox({ locale, view, onSelect, onAction, onAcceptRisk
                 )}
                 {onAction === undefined ? null : (
                   <div className="tasks-actions">
-                    {can(selected, "open_platform") ? <Button icon={<ExternalLinkIcon size={13} />} onClick={() => onAction(selected, "open_platform")}>{copy.openPlatformAndSignIn}</Button> : null}
-                    {can(selected, "mark_user_operation_done") ? <Button variant="ghost" onClick={() => onAction(selected, "mark_user_operation_done")}>{copy.markComplete}</Button> : null}
-                    {can(selected, "request_recheck") ? <Button variant="ghost" icon={<RefreshCwIcon size={13} />} onClick={() => onAction(selected, "request_recheck")}>{copy.requestRecheck}</Button> : null}
+                    {can(selected, "open_platform") ? <Button variant="primary" icon={<ExternalLinkIcon size={13} />} onClick={() => onAction(selected, "open_platform")}>{copy.openPlatformAndSignIn}</Button> : null}
+                    {can(selected, "mark_user_operation_done") ? <Button variant="secondary" onClick={() => onAction(selected, "mark_user_operation_done")}>{copy.markComplete}</Button> : null}
+                    {can(selected, "request_recheck") ? <Button variant="secondary" icon={<RefreshCwIcon size={13} />} onClick={() => onAction(selected, "request_recheck")}>{copy.requestRecheck}</Button> : null}
                     <span className="tasks-spacer" />
                     {can(selected, "accept_residual_risk") && onAcceptRisk !== undefined
                       ? <Button size="sm" variant="ghost" onClick={() => { setReason(""); setAcknowledged(false); setRiskTask(selected); }}>{copy.acceptRisk}</Button> : null}
@@ -133,7 +153,7 @@ export function ManualTaskInbox({ locale, view, onSelect, onAction, onAcceptRisk
         danger
         footer={riskTask === null ? null : (
           <>
-            <Button onClick={() => setRiskTask(null)}>{copy.cancelTask}</Button>
+            <Button onClick={() => setRiskTask(null)}>{copy.cancel}</Button>
             <Button variant="danger" disabled={!acknowledged || reason.trim() === ""} onClick={() => { onAcceptRisk?.(riskTask, reason.trim()); setRiskTask(null); }}>{copy.acceptRisk}</Button>
           </>
         )}
@@ -142,10 +162,7 @@ export function ManualTaskInbox({ locale, view, onSelect, onAction, onAcceptRisk
           <div className="tasks-stack">
             <span className="gd-t-body">{copy.acceptRiskBody}</span>
             {riskTask.riskAcceptancePolicy === "fresh_reauth_required" ? <span className="tasks-warning">{copy.reauthRequired}</span> : null}
-            <label className="gd-field">
-              <span className="gd-field-label">{copy.reason}</span>
-              <textarea className="tasks-reason" maxLength={2_000} placeholder={copy.reasonPlaceholder} value={reason} onChange={(event) => setReason(event.currentTarget.value)} />
-            </label>
+            <Textarea label={copy.reason} maxLength={2_000} placeholder={copy.reasonPlaceholder} value={reason} onChange={(event) => setReason(event.currentTarget.value)} />
             <Checkbox checked={acknowledged} onChange={() => setAcknowledged((value) => !value)} label={copy.acceptRiskAck} />
           </div>
         )}

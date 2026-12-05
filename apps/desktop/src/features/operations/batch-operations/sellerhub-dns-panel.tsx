@@ -1,6 +1,6 @@
 import { type SellerHubDnsPort, type SellerHubDnsStatus } from "@gooddealer/client-core";
 import { getPresentationCopy, type Locale } from "@gooddealer/i18n";
-import { Button } from "@gooddealer/ui";
+import { Button, Select } from "@gooddealer/ui";
 import { useEffect, useId, useRef, useState } from "react";
 
 export function SellerHubDnsPanel({ locale, port, parentPlanId, domains, readOnly }: {
@@ -114,15 +114,23 @@ export function SellerHubDnsPanel({ locale, port, parentPlanId, domains, readOnl
       event.preventDefault();
       void run("preview");
     }}>
-      <label htmlFor={`${id}-domain`}>{copy.sellerHubBinDomain}</label>
-      <select id={`${id}-domain`} name="domain" value={domain} required disabled={busy} onChange={event => {
-        setSelected(event.target.value);
-        setNotice(null);
-      }}>
-        <option value="">{copy.sellerHubDnsChoose}</option>
-        {domains.map(item => <option key={item} value={item}>{item}</option>)}
-      </select>
-      {canAct && <Button type="submit" disabled={busy}>{copy.sellerHubDnsPreview}</Button>}
+      <Select
+        id={`${id}-domain`}
+        name="domain"
+        label={copy.sellerHubBinDomain}
+        value={domain}
+        required
+        disabled={busy}
+        onChange={event => {
+          setSelected(event.target.value);
+          setNotice(null);
+        }}
+        options={[
+          { value: "", label: copy.sellerHubDnsChoose },
+          ...domains.map(item => ({ value: item, label: item })),
+        ]}
+      />
+      {canAct && <Button type="submit" variant="primary" disabled={busy}>{copy.sellerHubDnsPreview}</Button>}
     </form>
     <p role="status">{message}</p>
     {progress && <>
@@ -143,7 +151,7 @@ export function SellerHubDnsPanel({ locale, port, parentPlanId, domains, readOnl
           : null}
       </li>)}</ul>
       {canAct && progress.phase === "awaiting_approval" &&
-        <Button type="button" disabled={busy} onClick={() => { void run("approve"); }}>{copy.sellerHubDnsApprove}</Button>}
+        <Button type="button" variant="primary" disabled={busy} onClick={() => { void run("approve"); }}>{copy.sellerHubDnsApprove}</Button>}
     </>}
   </section>;
 }

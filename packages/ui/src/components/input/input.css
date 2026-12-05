@@ -44,6 +44,10 @@
   font-family: var(--font-mono);
   font-variant-numeric: var(--numeric);
 }
+.gd-input:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
 .gd-input::placeholder {
   color: var(--gd-text-faint);
 }
@@ -52,11 +56,4 @@
   align-items: center;
   color: var(--gd-text-faint);
   font-size: var(--text-xs);
-}
-.gd-field-hint {
-  font-size: var(--text-2xs);
-  color: var(--gd-text-faint);
-}
-.gd-field-hint--error {
-  color: var(--gd-danger);
 }

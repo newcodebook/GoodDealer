@@ -1,5 +1,5 @@
 import { formatDate, formatNumber, getPresentationCopy, type Locale } from "@gooddealer/i18n";
-import { Button } from "@gooddealer/ui";
+import { Button, Checkbox } from "@gooddealer/ui";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { ForcedTakeoverPort, ForcedTakeoverPreview, ForcedTakeoverView } from "../../adapters/tauri";
 
@@ -97,7 +97,7 @@ export function ForcedTakeoverPanel({ locale, port, eligible }: {
   const stopped = { reauthentication_required: copy.forcedLoginRequired, source_changed: copy.forcedSourceChanged,
     authorization_changed: copy.installationAuthorizationChanged, local_recovery_required: copy.installationRecoveryRequired,
     history_full: copy.installationHistoryFull, request_rejected: copy.forcedRequestRejected };
-  const date = (value: string) => formatDate(locale, Date.parse(value), { timeZone: "UTC", dateStyle: "medium", timeStyle: "short" }) + " UTC";
+  const date = (value: string) => formatDate(locale, Date.parse(value), { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, dateStyle: "medium", timeStyle: "short" });
   const status = unknown ? copy.handoffUnknown : reason !== null ? unavailable[reason] : browserOpened ? copy.forcedBrowserOpened
     : view?.kind === "cancelled_before_request" ? copy.bootstrapCancelled : view?.kind === "requesting" ? copy.handoffPending : view?.kind === "waiting" ? copy.forcedEarliest.replace("{time}", date(view.earliestTakeoverAt))
       : view?.kind === "cancelling" ? copy.bootstrapPending : view?.kind === "installing" ? copy.installationClaiming
@@ -125,10 +125,11 @@ export function ForcedTakeoverPanel({ locale, port, eligible }: {
         <p>{copy.forcedWaitDetail}</p>
         <p>{copy.installationDetail}</p>
       </> : <p>{copy.forcedCancelDetail}</p>}
-      <input id={checkbox} type="checkbox" required checked={acknowledged} disabled={busy} onChange={event => setAcknowledged(event.currentTarget.checked)} />
-      <label htmlFor={checkbox}>{decision.kind === "takeover" ? copy.forcedAck : copy.bootstrapCancelAck}</label>
-      <Button type="submit" disabled={busy || !acknowledged}>{decision.kind === "takeover" ? copy.forcedConfirm : copy.forcedCancelConfirm}</Button>
-      <Button type="button" disabled={busy} onClick={() => { setDecision(null); setAcknowledged(false); }}>{copy.handoffBack}</Button>
+      <Checkbox id={checkbox} required checked={acknowledged} disabled={busy} label={decision.kind === "takeover" ? copy.forcedAck : copy.bootstrapCancelAck} onChange={event => setAcknowledged(event.currentTarget.checked)} />
+      <div className="settings-handoff-actions">
+        <Button type="submit" variant={decision.kind === "takeover" ? "danger" : "primary"} disabled={busy || !acknowledged}>{decision.kind === "takeover" ? copy.forcedConfirm : copy.forcedCancelConfirm}</Button>
+        <Button type="button" disabled={busy} onClick={() => { setDecision(null); setAcknowledged(false); }}>{copy.handoffBack}</Button>
+      </div>
     </form> : null}
   </div>;
 }

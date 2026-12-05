@@ -10,13 +10,14 @@ export interface PorkbunDnsToolsProps {
   readonly port: PorkbunRegistrarPort;
   readonly writable: boolean;
   readonly onObserved: () => void;
+  readonly defaultCollapsed?: boolean;
 }
 
 /**
  * Per-domain Porkbun DNS record & registry delegation observation panel (ADR-0035).
- * Lives inside DNS & verification rather than Settings so domain checks sit beside DNS health.
+ * Lives at the top of DNS Verification as a collapsible tool bar beside DNS health.
  */
-export function PorkbunDnsTools({ locale, port, writable, onObserved }: PorkbunDnsToolsProps) {
+export function PorkbunDnsTools({ locale, port, writable, onObserved, defaultCollapsed = false }: PorkbunDnsToolsProps) {
   const copy = getPresentationCopy(locale, "dnsVerification");
   const [status, setStatus] = useState<PorkbunRegistrarStatus | null>(null);
   const [selectedId, setSelectedId] = useState<string>("");
@@ -24,6 +25,7 @@ export function PorkbunDnsTools({ locale, port, writable, onObserved }: PorkbunD
   const [pending, setPending] = useState(false);
   const [submitFailed, setSubmitFailed] = useState(false);
   const [tick, setTick] = useState(0);
+  const [expanded, setExpanded] = useState(!defaultCollapsed);
 
   const generation = useRef(0);
   const observedRef = useRef(onObserved);
@@ -43,6 +45,7 @@ export function PorkbunDnsTools({ locale, port, writable, onObserved }: PorkbunD
           setSelectedId(active[0]!.connectionId);
         }
         if (next.laneState === "busy" || next.laneState === "recovering") {
+          setExpanded(true);
           timer = setTimeout(() => { void load(); }, 1000);
         } else if (awaitingResult.current) {
           awaitingResult.current = false;
@@ -85,6 +88,7 @@ export function PorkbunDnsTools({ locale, port, writable, onObserved }: PorkbunD
 
   const submit = (action: "observe-dns" | "observe-delegation") => {
     if (!writable || pending || canonicalDomain === null) return;
+    setExpanded(true);
     setPending(true);
     setSubmitFailed(false);
     awaitingResult.current = true;
@@ -143,59 +147,80 @@ export function PorkbunDnsTools({ locale, port, writable, onObserved }: PorkbunD
   })();
 
   return (
-    <div className="dns-porkbun-tools">
-      <Panel title={copy.porkbunToolsTitle}>
-        <p className="gd-t-meta">{copy.porkbunToolsHelp}</p>
-        {!status.dnsObserve.entitled ? <p className="gd-t-meta">{copy.porkbunToolsDnsEntitlement}</p> : null}
-        {!status.dnsObserve.qualified ? <p className="gd-t-meta">{copy.porkbunToolsDnsQualification}</p> : null}
-        {!status.observeEntitled ? <p className="gd-t-meta">{copy.porkbunToolsDelegationEntitlement}</p> : null}
-        {!status.observeQualified ? <p className="gd-t-meta">{copy.porkbunToolsDelegationQualification}</p> : null}
-        {busy ? <p role="status" className="gd-t-meta">{copy.porkbunToolsBusy}</p> : null}
-        {outcomeMessage ? (
-          <Banner
-            tone={status.lastOperation?.outcome === "confirmed" ? "success" : "warning"}
-            title={outcomeMessage}
-          />
+    <div className={`dns-porkbun-tools${expanded ? "" : " dns-porkbun-tools--collapsed"}`}>
+      <Panel
+        title={copy.porkbunToolsTitle}
+        flush={!expanded}
+        actions={(
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            aria-expanded={expanded}
+            onClick={() => setExpanded((current) => !current)}
+          >
+            {expanded ? copy.porkbunToolsCollapse : copy.porkbunToolsExpand}
+          </Button>
+        )}
+      >
+        {expanded ? (
+          <>
+            <p className="gd-t-meta">{copy.porkbunToolsHelp}</p>
+            {!status.dnsObserve.entitled ? <p className="gd-t-meta">{copy.porkbunToolsDnsEntitlement}</p> : null}
+            {!status.dnsObserve.qualified ? <p className="gd-t-meta">{copy.porkbunToolsDnsQualification}</p> : null}
+            {!status.observeEntitled ? <p className="gd-t-meta">{copy.porkbunToolsDelegationEntitlement}</p> : null}
+            {!status.observeQualified ? <p className="gd-t-meta">{copy.porkbunToolsDelegationQualification}</p> : null}
+            {busy ? <p role="status" className="gd-t-meta">{copy.porkbunToolsBusy}</p> : null}
+            {outcomeMessage ? (
+              <Banner
+                tone={status.lastOperation?.outcome === "confirmed" ? "success" : "warning"}
+                title={outcomeMessage}
+              />
+            ) : null}
+            <div className="dns-porkbun-row">
+              {activeConnections.length > 1 ? (
+                <Select
+                  size="sm"
+                  label={copy.porkbunToolsConnection}
+                  value={targetId}
+                  options={activeConnections.map((conn) => {
+                    const dup = activeConnections.filter((other) => other.displayLabel === conn.displayLabel).length > 1;
+                    return {
+                      value: conn.connectionId,
+                      label: dup ? `${conn.displayLabel} · ${conn.connectionId.slice(0, 8)}` : conn.displayLabel,
+                    };
+                  })}
+                  onChange={(event) => setSelectedId(event.currentTarget.value)}
+                />
+              ) : null}
+              <Input
+                size="sm"
+                mono
+                label={copy.porkbunToolsDomain}
+                placeholder="example.com"
+                value={domain}
+                disabled={!canReadDns && !canReadDelegation}
+                onChange={(event) => setDomain(event.currentTarget.value)}
+              />
+              <Button
+                type="button"
+                size="sm"
+                disabled={!canReadDns || canonicalDomain === null}
+                onClick={() => submit("observe-dns")}
+              >
+                {copy.porkbunToolsReadDns}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                disabled={!canReadDelegation || canonicalDomain === null}
+                onClick={() => submit("observe-delegation")}
+              >
+                {copy.porkbunToolsReadDelegation}
+              </Button>
+            </div>
+          </>
         ) : null}
-        <div className="dns-porkbun-row">
-          {activeConnections.length > 1 ? (
-            <Select
-              size="sm"
-              label={copy.porkbunToolsConnection}
-              value={targetId}
-              options={activeConnections.map((conn) => ({
-                value: conn.connectionId,
-                label: `Porkbun · ${conn.connectionId.slice(0, 8)}`,
-              }))}
-              onChange={(event) => setSelectedId(event.currentTarget.value)}
-            />
-          ) : null}
-          <Input
-            size="sm"
-            mono
-            label={copy.porkbunToolsDomain}
-            placeholder="example.com"
-            value={domain}
-            disabled={!canReadDns && !canReadDelegation}
-            onChange={(event) => setDomain(event.currentTarget.value)}
-          />
-          <Button
-            type="button"
-            size="sm"
-            disabled={!canReadDns || canonicalDomain === null}
-            onClick={() => submit("observe-dns")}
-          >
-            {copy.porkbunToolsReadDns}
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            disabled={!canReadDelegation || canonicalDomain === null}
-            onClick={() => submit("observe-delegation")}
-          >
-            {copy.porkbunToolsReadDelegation}
-          </Button>
-        </div>
       </Panel>
     </div>
   );

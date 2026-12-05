@@ -1,5 +1,5 @@
 import { formatDate, getPresentationCopy, type Locale } from "@gooddealer/i18n";
-import { Button } from "@gooddealer/ui";
+import { Button, Checkbox } from "@gooddealer/ui";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { TargetBootstrapPort, TargetBootstrapView, TargetInstallationPort, TargetInstallationView } from "../../adapters/tauri";
 
@@ -90,13 +90,14 @@ export function TargetBootstrapPanel({ locale, port, installationPort }: { reado
     <p role="status" aria-atomic="true">{message}</p>
     <Button size="sm" disabled={busy} onClick={() => { void read(); }}>{copy.bootstrapRefresh}</Button>
     {!unknown && view?.kind === "available" ? <>
-      <p>{copy.bootstrapDeadline.replace("{time}", formatDate(locale, Date.parse(view.bootstrapExpiresAt), { timeZone: "UTC", dateStyle: "medium", timeStyle: "short" }) + " UTC")}</p>
+      <p>{copy.bootstrapDeadline.replace("{time}", formatDate(locale, Date.parse(view.bootstrapExpiresAt), { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, dateStyle: "medium", timeStyle: "short" }))}</p>
       {preview?.requestId === view.requestId ? <form onSubmit={event => { event.preventDefault(); void submitConfirmation(); }}>
         <p id={`${inputId}-detail`}>{preview.action === "start" ? copy.installationDetail : copy.bootstrapCancelDetail}</p>
-        <input id={inputId} type="checkbox" required checked={acknowledged} disabled={busy} aria-describedby={`${inputId}-detail`} onChange={event => setAcknowledged(event.currentTarget.checked)} />
-        <label htmlFor={inputId}>{preview.action === "start" ? copy.installationAck : copy.bootstrapCancelAck}</label>
-        <Button type="submit" disabled={busy || !acknowledged}>{preview.action === "start" ? copy.installationConfirm : copy.bootstrapCancelConfirm}</Button>
-        <Button type="button" disabled={busy} onClick={() => { setPreview(null); setAcknowledged(false); }}>{copy.handoffBack}</Button>
+        <Checkbox id={inputId} required checked={acknowledged} disabled={busy} ariaDescribedBy={`${inputId}-detail`} label={preview.action === "start" ? copy.installationAck : copy.bootstrapCancelAck} onChange={event => setAcknowledged(event.currentTarget.checked)} />
+        <div className="settings-handoff-actions">
+          <Button type="submit" variant={preview.action === "cancel" ? "danger" : "primary"} disabled={busy || !acknowledged}>{preview.action === "start" ? copy.installationConfirm : copy.bootstrapCancelConfirm}</Button>
+          <Button type="button" disabled={busy} onClick={() => { setPreview(null); setAcknowledged(false); }}>{copy.handoffBack}</Button>
+        </div>
       </form> : <>
         {installationPort !== undefined && canReceive(installation, view) ? <Button size="sm" disabled={busy} onClick={() => { setPreview({ requestId: view.requestId, action: "start" }); setAcknowledged(false); }}>{copy.installationStart}</Button> : null}
         <Button size="sm" disabled={busy} onClick={() => { setPreview({ requestId: view.requestId, action: "cancel" }); setAcknowledged(false); }}>{copy.bootstrapCancel}</Button>

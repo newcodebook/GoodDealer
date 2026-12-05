@@ -1,4 +1,4 @@
-import { defaultLocale, type Locale } from "@gooddealer/i18n";
+import { defaultLocale, isLocale, type Locale } from "@gooddealer/i18n";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
@@ -143,11 +143,34 @@ export function desktopStartupState(
  * and hands the adjudicated presentation to the matching page; it fabricates no authorization and
  * holds no business rows while locked.
  */
+const LOCALE_STORAGE_KEY = "gooddealer.locale";
+
+function readStoredLocale(): Locale {
+  try {
+    const stored = typeof window === "undefined" ? null : window.localStorage.getItem(LOCALE_STORAGE_KEY);
+    return stored !== null && isLocale(stored) ? stored : defaultLocale;
+  } catch {
+    return defaultLocale;
+  }
+}
+
+function writeStoredLocale(locale: Locale): void {
+  try {
+    if (typeof window !== "undefined") window.localStorage.setItem(LOCALE_STORAGE_KEY, locale);
+  } catch {
+    // Storage may be unavailable in hardened WebViews; keep running with in-memory locale.
+  }
+}
+
 export function App() {
   const [workspace, setWorkspace] = useState<AuthoritativeWorkspacePublication | null>(null);
   const [failure, setFailure] = useState(false);
   const [authentication, setAuthentication] = useState<DesktopAuthenticationStatus | null>(null);
-  const [locale, setLocale] = useState<Locale>(defaultLocale);
+  const [locale, setLocale] = useState<Locale>(readStoredLocale);
+  const changeLocale = useCallback((next: Locale) => {
+    setLocale(next);
+    writeStoredLocale(next);
+  }, []);
   const [backupOpen, setBackupOpen] = useState(false);
   const openBackup = () => setBackupOpen(true);
   const [onboarding, setOnboarding] = useState<OnboardingDecision>({ state: "undecided" });
@@ -263,6 +286,7 @@ export function App() {
       windowFrame={windowFrame}
       canCreate={presentation.view === "workspace" && presentation.readOnly === null}
       onBack={() => setBackupOpen(false)}
+      onImported={() => synchronizeRef.current()}
     />
   ) : (() => {
     switch (presentation.view) {
@@ -278,7 +302,7 @@ export function App() {
             windowFrame={windowFrame}
             onBegin={beginSignIn}
             onRetry={refreshAuthorization}
-            onLocaleChange={setLocale}
+            onLocaleChange={changeLocale}
             onOpenBackup={openBackup}
           />
         );
@@ -322,7 +346,7 @@ export function App() {
             windowFrame={windowFrame}
             onPublication={setWorkspace}
             onRefresh={() => synchronizeRef.current()}
-            onLocaleChange={setLocale}
+            onLocaleChange={changeLocale}
             onRunOnboarding={runOnboarding}
             onOpenBackup={openBackup}
           />

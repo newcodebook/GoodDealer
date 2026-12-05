@@ -178,7 +178,7 @@ export function SellerHubDnsBatchPanel({ locale, port, parentPlanId, domains, re
         </li>)}</ul>
       </article>;
     })}
-    {canApprove && <Button type="button" disabled={busy} onClick={() => { void approve(); }}>
+    {canApprove && <Button type="button" variant="primary" disabled={busy} onClick={() => { void approve(); }}>
       {copy.sellerHubDnsApprove}
     </Button>}
   </section>;

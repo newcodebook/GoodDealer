@@ -9,7 +9,7 @@ function status(lastScan: unknown, state = "active"): unknown {
   return {
     schemaVersion: 1, observeQualified: true, observeEntitled: true, capturable: true,
     laneState: "ready", lastOperation: null,
-    connections: [{ connectionId, state, scanPending: false, lastScan }],
+    connections: [{ connectionId, displayLabel: "Atom", state, scanPending: false, lastScan }],
   };
 }
 

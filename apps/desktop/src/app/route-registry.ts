@@ -12,6 +12,7 @@ import { isWorkspaceDesktopSurface } from "./desktop-surface";
 export interface AppRouteDefinition {
   readonly id: AppRouteId;
   readonly presentation: DesktopPresentation;
+  readonly titleKey?: string;
   readonly allowedSurfaceKinds: readonly WorkspaceDesktopSurfaceKind[];
 }
 
@@ -23,6 +24,7 @@ export const appRouteRegistry = {
   "renewals.desk": route("renewals.desk", "renewalDesk"),
   "sales.desk": route("sales.desk", "salesDesk"),
   "dns.health": route("dns.health", "dnsVerification"),
+  platforms: route("platforms", "settings", "platformsTitle"),
   "operations.batch": route("operations.batch", "batchOperation"),
   "operations.manualTasks": route("operations.manualTasks", "manualTaskInbox"),
   "operations.history": route("operations.history", "operationHistory"),
@@ -30,14 +32,14 @@ export const appRouteRegistry = {
   settings: route("settings", "settings"),
 } as const satisfies Readonly<Record<AppRouteId, AppRouteDefinition>>;
 
-function route(id: AppRouteId, presentation: DesktopPresentation): AppRouteDefinition {
-  return { id, presentation, allowedSurfaceKinds: workspaceSurfaceKinds };
+function route(id: AppRouteId, presentation: DesktopPresentation, titleKey?: string): AppRouteDefinition {
+  return { id, presentation, ...(titleKey === undefined ? {} : { titleKey }), allowedSurfaceKinds: workspaceSurfaceKinds };
 }
 
 export function getAppRouteLabel(locale: Locale, routeId: AppRouteId): string {
   const definition = appRouteRegistry[routeId];
-  const copy = getPresentationCopy(locale, definition.presentation) as { readonly title: string };
-  return copy.title;
+  const copy = getPresentationCopy(locale, definition.presentation) as Readonly<Record<string, string>>;
+  return copy[definition.titleKey ?? "title"] ?? copy["title"] ?? "";
 }
 
 /** Route eligibility is the intersection of an adjudicated surface and wired read capability. */

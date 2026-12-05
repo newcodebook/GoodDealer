@@ -124,9 +124,9 @@ describe("desktop presentation adjudication", () => {
       const result = adjudicateDesktopPresentation(false, value, "authenticated");
       return result.view === "workspace" ? result.surface.availableRouteIds : [];
     };
-    expect(routes(publication("active", ["local:read"]))).toEqual(["portfolio.list", "portfolio.detail", "renewals.desk", "sales.desk", "dns.health", "operations.batch", "operations.manualTasks", "operations.history", "sync.conflicts", "settings"]);
+    expect(routes(publication("active", ["local:read"]))).toEqual(["portfolio.list", "portfolio.detail", "renewals.desk", "sales.desk", "dns.health", "platforms", "operations.batch", "operations.manualTasks", "operations.history", "sync.conflicts", "settings"]);
     expect(routes(publication("active", ["local:read"], { sync: { ...sync, recoveryRequired: true } })))
-      .toEqual(["portfolio.list", "portfolio.detail", "renewals.desk", "sales.desk", "dns.health", "operations.batch", "operations.manualTasks", "operations.history", "settings"]);
+      .toEqual(["portfolio.list", "portfolio.detail", "renewals.desk", "sales.desk", "dns.health", "platforms", "operations.batch", "operations.manualTasks", "operations.history", "settings"]);
   });
 
   it.each([
@@ -165,6 +165,8 @@ describe("desktop presentation adjudication", () => {
         onLocaleChange={vi.fn()}
       />,
     );
-    for (const label of ["Asset library", "Sales", "DNS &amp; verification", "Batch operations", "Conflict center", "Manual tasks", "Operation history", "Settings"]) expect(html).toContain(label);
+    for (const label of ["Domains", "Sales", "Platforms", "Execution", "DNS Verification", "Batch operations", "Conflict center", "Manual tasks", "Operation history", "Settings"]) expect(html).toContain(label);
+    expect(html.indexOf("Platforms")).toBeLessThan(html.indexOf("Execution"));
+    expect(html.indexOf("DNS Verification")).toBeGreaterThan(html.indexOf("Execution"));
   });
 });

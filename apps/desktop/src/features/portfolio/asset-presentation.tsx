@@ -21,11 +21,11 @@ export function formatAssetAmount(locale: Locale, amount: string): string {
 export function AssetStatusBadge({ locale, status }: { readonly locale: Locale; readonly status: AssetRowStatus }) {
   const copy = getPresentationCopy(locale, "assetLibrary");
   switch (status) {
-    case "synced": return <Badge tone="sync">SYNCED</Badge>;
+    case "synced": return <Badge tone="success" mono={false}>{copy.synced}</Badge>;
     case "pending": return <Badge tone="warning" mono={false}>{copy.waitingProvider}</Badge>;
     case "conflict": return <Badge tone="danger" mono={false}>{copy.conflict}</Badge>;
     case "unlisted": return <Badge mono={false}>{copy.unlisted}</Badge>;
-    case "sold": return <Badge tone="gold">SOLD</Badge>;
+    case "sold": return <Badge tone="gold" mono={false}>{copy.sold}</Badge>;
     case "local": return <Badge mono={false}>{getPresentationCopy(locale, "shell").unsynced}</Badge>;
   }
 }

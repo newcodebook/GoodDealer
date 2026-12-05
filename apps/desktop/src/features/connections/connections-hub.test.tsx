@@ -2,14 +2,14 @@
 import type {
   AfternicConnectionPort,
   AfternicConnectionsStatus,
+  CloudflareRegistrarAccountPort,
+  CloudflareRegistrarAccountStatus,
   PorkbunRegistrarPort,
   PorkbunRegistrarStatus,
   SellerHubPort,
   SellerHubStatus,
   SpaceshipRegistrarPort,
   SpaceshipRegistrarStatus,
-  CloudflareRegistrarAccountPort,
-  CloudflareRegistrarAccountStatus,
 } from "@gooddealer/client-core";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -22,6 +22,7 @@ import { ConnectionsHub, type ConnectionsHubPorts } from "./connections-hub";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const cid = "11111111-1111-4111-8111-111111111111";
+const cid2 = "22222222-2222-4222-8222-222222222222";
 const cfUnqualified: CloudflareConnectionStatus = {
   schemaVersion: 1,
   state: "not-configured",
@@ -92,7 +93,7 @@ function findButton(label: string, exact = true): HTMLButtonElement {
 }
 
 describe("ConnectionsHub", () => {
-  it("merges Spaceship Registrar and SellerHub into one card and requires confirmation to disconnect", async () => {
+  it("merges Spaceship Registrar and SellerHub into one account row under the unified Spaceship channel and requires confirmation to disconnect", async () => {
     const spStatus: SpaceshipRegistrarStatus = {
       schemaVersion: 1,
       observeQualified: true,
@@ -102,6 +103,7 @@ describe("ConnectionsHub", () => {
       laneState: "ready",
       connections: [{
         connectionId: cid,
+        displayLabel: "Main Spaceship",
         state: "active",
         scanPending: false,
         lastScan: { observed: 12, imported: 10, skipped: 2, completedAt: "2026-11-25T10:00:00Z" },
@@ -116,6 +118,7 @@ describe("ConnectionsHub", () => {
       laneState: "ready",
       connections: [{
         connectionId: cid,
+        displayLabel: "Main Spaceship",
         state: "active",
         scanPending: false,
         lastScan: { observed: 5, imported: 5, skipped: 0, completedAt: "2026-11-25T10:01:00Z" },
@@ -131,8 +134,11 @@ describe("ConnectionsHub", () => {
     });
     await flush();
 
-    // Only one Spaceship card in Connected Accounts, holding both roles and two refresh actions.
-    expect(container.querySelectorAll(".conn-hub-card")).toHaveLength(1);
+    // Unified view keeps one channel list (12 platforms, zero separate connected/directory split)
+    // and merges both Spaceship roles into a single account row displaying the custom label.
+    expect(container.querySelectorAll(".platform-channel")).toHaveLength(12);
+    expect(container.querySelectorAll(".platform-account-row")).toHaveLength(1);
+    expect(container.textContent).toContain("Main Spaceship");
     expect(container.textContent).toContain("读取 12 个，新增 10 个，跳过 2 个。");
     expect(container.textContent).toContain("读取 5 个，新增 5 个，跳过 0 个。");
 
@@ -173,6 +179,7 @@ describe("ConnectionsHub", () => {
       laneState: "ready",
       connections: [{
         connectionId: cid,
+        displayLabel: "Registrar Only",
         state: "active",
         scanPending: false,
         lastScan: { observed: 3, imported: 3, skipped: 0, completedAt: "2026-11-25T10:00:00Z" },
@@ -196,10 +203,64 @@ describe("ConnectionsHub", () => {
       root.render(<ConnectionsHub locale="zh-CN" writable ports={ports} onChanged={vi.fn()} />);
     });
     await flush();
+    expect(container.textContent).toContain("Registrar Only");
     expect(container.textContent).toContain("SellerHub · 密钥未授权");
   });
 
-  it("filters the 12-platform directory by role and runs the 4-step preparation flow for Afternic and Cloudflare", async () => {
+  it("renders multiple accounts inside a single platform channel with custom labels and independent actions", async () => {
+    const porkbunStatus: PorkbunRegistrarStatus = {
+      schemaVersion: 1,
+      observeQualified: true,
+      observeEntitled: true,
+      dnsObserve: { qualified: true, entitled: true },
+      capturable: true,
+      laneState: "ready",
+      connections: [
+        {
+          connectionId: cid,
+          displayLabel: "Work Porkbun",
+          state: "active",
+          scanPending: false,
+          lastScan: { observed: 4, imported: 4, skipped: 0, completedAt: "2026-11-25T10:00:00Z" },
+        },
+        {
+          connectionId: cid2,
+          displayLabel: "Personal Porkbun",
+          state: "active",
+          scanPending: false,
+          lastScan: { observed: 2, imported: 2, skipped: 0, completedAt: "2026-11-25T11:00:00Z" },
+        },
+      ],
+      lastOperation: null,
+    };
+    const porkbun: PorkbunRegistrarPort = {
+      status: vi.fn(async () => porkbunStatus),
+      submit: vi.fn(async () => undefined),
+    };
+    const ports = makePorts({ porkbun });
+
+    await act(async () => {
+      root.render(<ConnectionsHub locale="zh-CN" writable ports={ports} onChanged={vi.fn()} />);
+    });
+    await flush();
+
+    const rows = container.querySelectorAll(".platform-account-row");
+    expect(rows).toHaveLength(2);
+    expect(container.textContent).toContain("Work Porkbun");
+    expect(container.textContent).toContain("Personal Porkbun");
+
+    const refreshButtons = [...container.querySelectorAll<HTMLButtonElement>("button")].filter(
+      (btn) => btn.textContent?.trim() === "刷新注册域名",
+    );
+    expect(refreshButtons).toHaveLength(2);
+    await act(async () => {
+      refreshButtons[1]!.click();
+      await Promise.resolve();
+    });
+    expect(porkbun.submit).toHaveBeenCalledWith({ schemaVersion: 1, action: "refresh", connectionId: cid2 });
+  });
+
+  it("filters the 12-platform channels by role and connects Afternic and Cloudflare with custom labels", async () => {
     const cfRegStatus: CloudflareRegistrarAccountStatus = {
       schemaVersion: 1,
       observeQualified: true,
@@ -227,8 +288,9 @@ describe("ConnectionsHub", () => {
       lastOperation: { kind: "afternic_connect", outcome: "confirmed" },
     };
     const afStatusFn = vi.fn(async () => afReady);
+    const cfRegSubmit = vi.fn(async () => undefined);
     const ports = makePorts({
-      cloudflareRegistrarAccount: { status: vi.fn(async () => cfRegStatus), submit: vi.fn(async () => undefined) },
+      cloudflareRegistrarAccount: { status: vi.fn(async () => cfRegStatus), submit: cfRegSubmit },
       afternic: { status: afStatusFn, connect: vi.fn(async () => undefined), refresh: vi.fn(async () => undefined), revoke: vi.fn(async () => undefined) },
     });
 
@@ -238,12 +300,12 @@ describe("ConnectionsHub", () => {
     await flush();
 
     // All 12 launch platforms appear by default; DNS filter narrows appropriately.
-    expect(container.querySelectorAll(".conn-hub-platform")).toHaveLength(12);
+    expect(container.querySelectorAll(".platform-channel")).toHaveLength(12);
     await act(async () => {
       findButton("DNS").click();
       await Promise.resolve();
     });
-    const dnsCount = container.querySelectorAll(".conn-hub-platform").length;
+    const dnsCount = container.querySelectorAll(".platform-channel").length;
     expect(dnsCount).toBeLessThan(12);
     expect(container.textContent).toContain("Cloudflare");
     expect(container.textContent).not.toContain("Afternic");
@@ -253,7 +315,7 @@ describe("ConnectionsHub", () => {
       findButton("全部平台").click();
       await Promise.resolve();
     });
-    const afConnectBtn = document.body.querySelector<HTMLButtonElement>('button[aria-label="去连接 Afternic"]');
+    const afConnectBtn = document.body.querySelector<HTMLButtonElement>('button[aria-label="添加 Afternic 账号"]');
     expect(afConnectBtn).not.toBeNull();
     await act(async () => { afConnectBtn!.click(); await Promise.resolve(); });
 
@@ -261,11 +323,11 @@ describe("ConnectionsHub", () => {
     await act(async () => { findButton("打开安全录入窗口").click(); await Promise.resolve(); });
     expect(ports.afternic.connect).not.toHaveBeenCalled();
 
-    const input = document.body.querySelector<HTMLInputElement>('input[name="displayLabel"]')!;
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    const afInput = document.body.querySelector<HTMLInputElement>('input[name="displayLabel"]')!;
     await act(async () => {
-      setter?.call(input, "Main Afternic");
-      input.dispatchEvent(new Event("input", { bubbles: true }));
+      setter?.call(afInput, "Main Afternic");
+      afInput.dispatchEvent(new Event("input", { bubbles: true }));
     });
     afStatusFn.mockResolvedValue(afAfterConnect);
     await act(async () => { findButton("打开安全录入窗口").click(); await Promise.resolve(); });
@@ -277,20 +339,91 @@ describe("ConnectionsHub", () => {
 
     await act(async () => { findButton("完成").click(); await Promise.resolve(); });
 
-    // Open Cloudflare preparation dialog and choose Registrar account mode.
-    const cfConnectBtn = document.body.querySelector<HTMLButtonElement>('button[aria-label="去连接 Cloudflare"]');
+    // Open Cloudflare preparation dialog: Zone is unqualified while Registrar account is ready,
+    // so it defaults to Registrar account mode (`Registrar Domains:Read`), and toggles scopes when switched to DNS Zone.
+    const cfConnectBtn = document.body.querySelector<HTMLButtonElement>('button[aria-label="添加 Cloudflare 账号"]');
     await act(async () => { cfConnectBtn!.click(); await Promise.resolve(); });
+    expect(document.body.textContent).toContain("Registrar Domains:Read");
+    expect(document.body.textContent).not.toContain("Zone:Read");
+    await act(async () => {
+      findButton("DNS Zone", false).click();
+      await Promise.resolve();
+    });
     expect(document.body.textContent).toContain("Zone:Read");
     await act(async () => {
       findButton("Registrar 账户", false).click();
       await Promise.resolve();
     });
+    expect(document.body.textContent).not.toContain("Zone:Read");
+    expect(document.body.textContent).toContain("Registrar Domains:Read");
+    const cfInput = document.body.querySelector<HTMLInputElement>('input[name="displayLabel"]')!;
+    await act(async () => {
+      setter?.call(cfInput, "CF Reg Account");
+      cfInput.dispatchEvent(new Event("input", { bubbles: true }));
+    });
     await act(async () => { findButton("打开安全录入窗口").click(); await Promise.resolve(); });
     await flush();
-    expect(ports.cloudflareRegistrarAccount?.submit).toHaveBeenCalledWith({ schemaVersion: 1, action: "connect" });
+    expect(cfRegSubmit).toHaveBeenCalledWith({ schemaVersion: 1, action: "connect", displayLabel: "CF Reg Account" });
   });
 
-  it("does not render Porkbun per-domain DNS inputs inside Settings ConnectionsHub", async () => {
+  it("keeps Cloudflare Zone, Registrar account, and retirement items unified inside the Cloudflare channel", async () => {
+    const cfZoneActive: CloudflareConnectionStatus = {
+      schemaVersion: 1,
+      state: "ready",
+      connectionRef: "cf-zone-1",
+      displayLabel: "Primary Zone",
+      qualified: true,
+      capturable: true,
+      lastOperation: null,
+      registrar: {
+        lastScan: { observed: 7, imported: 7, skipped: 0, completedAt: "2026-11-26T00:00:00Z" },
+        lastOutcome: "confirmed",
+      },
+      readGeneration: 1,
+    };
+    const cfRegStatus: CloudflareRegistrarAccountStatus = {
+      schemaVersion: 1,
+      observeQualified: true,
+      observeEntitled: true,
+      capturable: true,
+      laneState: "ready",
+      connections: [{
+        connectionId: cid,
+        displayLabel: "Registrar Acct",
+        state: "active",
+        scanPending: false,
+        lastScan: { observed: 3, imported: 3, skipped: 0, completedAt: "2026-11-26T00:00:00Z" },
+      }],
+      lastOperation: null,
+    };
+    const ports = makePorts({
+      cloudflare: {
+        status: vi.fn(async () => cfZoneActive),
+        create: vi.fn(async () => ({ schemaVersion: 1 as const, connectionRef: "cf-ref", displayLabel: "Cloudflare", created: true, readGeneration: 1 })),
+        activate: vi.fn(async () => undefined),
+        revoke: vi.fn(async () => undefined),
+        retirementCandidates: vi.fn(async () => [{ connectionRef: "refused", displayLabel: "Refused Cloudflare", action: "retry_retirement" as const }]),
+        purge: vi.fn(async () => undefined),
+        refreshRegistrar: vi.fn(async () => undefined),
+      },
+      cloudflareRegistrarAccount: {
+        status: vi.fn(async () => cfRegStatus),
+        submit: vi.fn(async () => undefined),
+      },
+    });
+
+    await act(async () => {
+      root.render(<ConnectionsHub locale="en-US" writable ports={ports} onChanged={vi.fn()} />);
+    });
+    await flush();
+
+    expect(container.textContent).toContain("Primary Zone");
+    expect(container.textContent).toContain("Registrar Acct");
+    expect(container.textContent).toContain("Refused Cloudflare");
+    expect(container.querySelector('button[aria-label="Disconnect Primary Zone"]')).not.toBeNull();
+  });
+
+  it("does not render Porkbun per-domain DNS inputs inside Platforms", async () => {
     const porkbunStatus: PorkbunRegistrarStatus = {
       schemaVersion: 1,
       observeQualified: true,
@@ -300,6 +433,7 @@ describe("ConnectionsHub", () => {
       laneState: "ready",
       connections: [{
         connectionId: cid,
+        displayLabel: "Work Porkbun",
         state: "active",
         scanPending: false,
         lastScan: { observed: 4, imported: 4, skipped: 0, completedAt: "2026-11-25T10:00:00Z" },
@@ -314,7 +448,7 @@ describe("ConnectionsHub", () => {
     });
     await flush();
 
-    expect(container.textContent).toContain("Porkbun");
+    expect(container.textContent).toContain("Work Porkbun");
     expect(container.textContent).not.toContain("读取 DNS 记录");
     expect(container.textContent).not.toContain("读取委派");
   });
@@ -331,6 +465,7 @@ describe("ConnectionsHub", () => {
           laneState: "ready" as const,
           connections: [{
             connectionId: cid,
+            displayLabel: "Readonly Spaceship",
             state: "active" as const,
             scanPending: false,
             lastScan: { observed: 2, imported: 2, skipped: 0, completedAt: "2026-11-25T10:00:00Z" },
@@ -346,9 +481,31 @@ describe("ConnectionsHub", () => {
     await flush();
 
     expect(ports.cloudflare.retirementCandidates).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("Readonly Spaceship");
+    expect(container.textContent).not.toContain("awaiting qualification");
+    expect(container.textContent).toContain("Planned · 33 capabilities");
     const buttonTexts = [...container.querySelectorAll("button")].map((b) => b.textContent?.trim());
+    expect(buttonTexts).not.toContain("Add account");
     expect(buttonTexts).not.toContain("Connect");
     expect(buttonTexts).not.toContain("Disconnect");
     expect(buttonTexts).not.toContain("Refresh registered domains");
+  });
+
+  it("shows neutral loading status before initial snap arrives without flashing awaiting qualification warnings", async () => {
+    const pendingPorts = makePorts({
+      cloudflare: {
+        status: vi.fn(() => new Promise<never>(() => undefined)),
+        activate: vi.fn(async () => ({})),
+        create: vi.fn(async () => ({})),
+        revoke: vi.fn(async () => ({})),
+        purge: vi.fn(async () => ({})),
+        retirementCandidates: vi.fn(async () => ({ schemaVersion: 1, candidates: [] })),
+      } as unknown as ConnectionsHubPorts["cloudflare"],
+    });
+    await act(async () => {
+      root.render(<ConnectionsHub locale="en-US" writable ports={pendingPorts} onChanged={vi.fn()} />);
+    });
+    expect(container.textContent).toContain("Loading…");
+    expect(container.textContent).not.toContain("awaiting qualification");
   });
 });

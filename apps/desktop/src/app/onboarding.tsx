@@ -433,19 +433,19 @@ export function Onboarding({ locale, windowFrame, lease, publication, ports, onP
         if (targetId === "afternic") {
           await ports.afternic.connect(request.displayLabel);
         } else if (targetId === "cloudflare_registrar" && ports.cloudflareRegistrarAccount) {
-          await ports.cloudflareRegistrarAccount.submit({ schemaVersion: 1, action: "connect" });
+          await ports.cloudflareRegistrarAccount.submit({ schemaVersion: 1, action: "connect", displayLabel: request.displayLabel });
         } else if (targetId === "spaceship" && ports.spaceship) {
-          await ports.spaceship.submit({ schemaVersion: 1, action: "connect" });
+          await ports.spaceship.submit({ schemaVersion: 1, action: "connect", displayLabel: request.displayLabel });
         } else if (targetId === "porkbun" && ports.porkbun) {
-          await ports.porkbun.submit({ schemaVersion: 1, action: "connect" });
+          await ports.porkbun.submit({ schemaVersion: 1, action: "connect", displayLabel: request.displayLabel });
         } else if (targetId === "godaddy" && ports.godaddy) {
-          await ports.godaddy.submit({ schemaVersion: 1, action: "connect" });
+          await ports.godaddy.submit({ schemaVersion: 1, action: "connect", displayLabel: request.displayLabel });
         } else if (targetId === "aliyun" && ports.aliyun) {
-          await ports.aliyun.submit({ schemaVersion: 1, action: "connect" });
+          await ports.aliyun.submit({ schemaVersion: 1, action: "connect", displayLabel: request.displayLabel });
         } else if (targetId === "atom" && ports.atom) {
-          await ports.atom.submit({ schemaVersion: 1, action: "connect" });
+          await ports.atom.submit({ schemaVersion: 1, action: "connect", displayLabel: request.displayLabel });
         } else if (targetId === "sedo" && ports.sedo) {
-          await ports.sedo.submit({ schemaVersion: 1, action: "connect" });
+          await ports.sedo.submit({ schemaVersion: 1, action: "connect", displayLabel: request.displayLabel });
         }
       } catch {
         rejected = true;
@@ -515,12 +515,11 @@ export function Onboarding({ locale, windowFrame, lease, publication, ports, onP
           view={view}
           onAction={onAction}
           onToggleProvider={toggleProvider}
+          multiPlatform={extraProviders.length > 0}
+          workspaceDomainCount={totalWorkspaceDomains}
           {...(cloudflare === null ? {} : { connectionsNotice: settingsCopy[cloudflareNoticeCopyKey[cloudflare.notice]] })}
           importActions={(
             <>
-              {totalWorkspaceDomains > 0 && view.step === "initial_import" && view.connectedCount > 0 ? (
-                <span className="gd-t-meta">{copy.providerImportedBanner.replace("{count}", formatNumber(locale, totalWorkspaceDomains))}</span>
-              ) : null}
               {added > 0 ? <span className="gd-t-meta">{copy.addedDomains.replace("{count}", formatNumber(locale, added))}</span> : null}
               <Button size="sm" onClick={() => setAdding(true)}>{assetCopy.addDomain}</Button>
             </>

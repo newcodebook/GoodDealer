@@ -1,6 +1,6 @@
 import type { DeviceDirectoryView } from "@gooddealer/client-core";
 import { formatNumber, getPresentationCopy, type Locale } from "@gooddealer/i18n";
-import { Button } from "@gooddealer/ui";
+import { Button, Checkbox } from "@gooddealer/ui";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { DeviceSwitchPort, DeviceSwitchStep } from "../../adapters/tauri";
 
@@ -95,10 +95,11 @@ export function DeviceHandoffPanel({ locale, port, directory, readOnly }: {
     {canRequest && selected !== undefined ? <form onSubmit={event => { event.preventDefault(); void act("request"); }}>
       <p>{copy.handoffDescription.replace("{from}", self === undefined ? copy.unnamedDevice : deviceLabel(self)).replace("{to}", deviceLabel(selected))}</p>
       <p>{copy.handoffDrainDetail}</p>
-      <input id={acknowledgmentId} type="checkbox" required checked={acknowledged} onChange={event => setAcknowledged(event.currentTarget.checked)} />
-      <label htmlFor={acknowledgmentId}>{copy.transferAck}</label>
-      <Button type="submit" disabled={!acknowledged || busy}>{copy.handoffConfirm}</Button>
-      <Button type="button" onClick={() => { setTarget(null); setAcknowledged(false); }}>{copy.handoffBack}</Button>
+      <Checkbox id={acknowledgmentId} required checked={acknowledged} label={copy.transferAck} onChange={event => setAcknowledged(event.currentTarget.checked)} />
+      <div className="settings-handoff-actions">
+        <Button type="submit" variant="danger" disabled={!acknowledged || busy}>{copy.handoffConfirm}</Button>
+        <Button type="button" onClick={() => { setTarget(null); setAcknowledged(false); }}>{copy.handoffBack}</Button>
+      </div>
     </form> : null}
   </div>;
 }

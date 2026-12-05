@@ -92,3 +92,8 @@
 .gd-strike *,.gd-seam *,.gd-ripple *,.gd-spin *,.gd-gilt *,.gd-draw *,.gd-unlock *,.gd-failover *,.gd-active *{animation:none!important}
 .gd-draw .solid{fill-opacity:1}.gd-draw .ln{stroke-dashoffset:0}
 }
+
+/* Shared lightweight UI spinner */
+@keyframes gd-icon-spin{to{transform:rotate(360deg)}}
+.gd-spin-icon{animation:gd-icon-spin 1s linear infinite}
+@media (prefers-reduced-motion:reduce){.gd-spin-icon{animation:none}}

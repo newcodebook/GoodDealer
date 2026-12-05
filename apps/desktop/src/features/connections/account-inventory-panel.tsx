@@ -180,7 +180,8 @@ function AccountInventoryPanel({ provider, locale, port, writable, onChanged, re
     <p role="status">{message}</p>
     {view?.connections.length ? <ul className="settings-device-directory" role="list">
       {view.connections.map((connection) => {
-        const name = view.connections.length === 1 ? providerName : `${providerName} · ${connection.connectionId.slice(0, 8)}`;
+        const dup = view.connections.filter((other) => other.displayLabel === connection.displayLabel).length > 1;
+        const name = dup ? `${connection.displayLabel} · ${connection.connectionId.slice(0, 8)}` : connection.displayLabel;
         const scan = connection.lastScan;
         const summary = scan === null ? copy.spaceshipRegistrarNeverScanned : copy.spaceshipRegistrarCounts
           .replace("{observed}", formatNumber(locale, scan.observed))
@@ -190,7 +191,7 @@ function AccountInventoryPanel({ provider, locale, port, writable, onChanged, re
         return <li key={connection.connectionId} className="settings-device-row">
           <div><strong>{name}</strong> <Badge>{states[connection.state]}</Badge>
             <p>{summary}</p>
-            {scan === null ? null : <p>{formatDate(locale, Date.parse(scan.completedAt), { timeZone: "UTC", dateStyle: "medium", timeStyle: "short" })} UTC</p>}
+            {scan === null ? null : <p>{formatDate(locale, Date.parse(scan.completedAt), { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, dateStyle: "medium", timeStyle: "short" })}</p>}
             {connection.state === "active" && scan !== null && "standardReview" in scan
               ? <AtomStandardInventory review={scan.standardReview} locale={locale} />
               : null}

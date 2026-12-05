@@ -29,10 +29,12 @@ describe("Switch", () => {
     expect(labelEl2).toBeFalsy();
   });
 
-  it("forwards checked and onChange to the native input", () => {
+  it("forwards checked, role=switch, ariaLabel, and onChange to the native input", () => {
     const onChange = vi.fn();
-    const el = Switch({ checked: true, onChange });
+    const el = Switch({ checked: true, ariaLabel: "Toggle auto-renew", onChange });
     const [inputEl] = el.props.children as [any];
+    expect(inputEl.props.role).toBe("switch");
+    expect(inputEl.props["aria-label"]).toBe("Toggle auto-renew");
     expect(inputEl.props.checked).toBe(true);
     expect(inputEl.props.onChange).toBe(onChange);
   });

@@ -46,7 +46,7 @@ function fixture() {
   };
   const connectionsPort: SellerHubPort = {
     status: vi.fn<SellerHubPort["status"]>(async () => ({ schemaVersion: 1, observeQualified: true, observeEntitled: true, capturable: true,
-      laneState: "ready", lastOperation: null, connections: [{ connectionId, state: "active", scanPending: false, lastScan: null }],
+      laneState: "ready", lastOperation: null, connections: [{ connectionId, displayLabel: "SellerHub", state: "active", scanPending: false, lastScan: null }],
     })),
     submit: vi.fn(),
   };
@@ -97,4 +97,75 @@ it("rejects duplicate targets and keeps the action out of the standby view", asy
   await mount(ports, true);
   expect(container.querySelector("textarea")).toBeNull();
   expect(ports.port.approve).not.toHaveBeenCalled();
+});
+
+it("renders 3-step Stepper, edits rows in Table mode, and applies fixed/percent pricing rules safely", async () => {
+  const ports = fixture();
+  await mount(ports);
+
+  const stepper = container.querySelector('[aria-label="Batch workflow progress"]');
+  expect(stepper?.textContent).toContain("1. Draft & Preview");
+  expect(stepper?.textContent).toContain("2. Validate & Confirm");
+  expect(stepper?.textContent).toContain("3. Submit & Track");
+
+  const tableModeBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="radio"]'))
+    .find((btn) => btn.textContent?.includes("Table editor"))!;
+  await act(async () => { tableModeBtn.click(); });
+
+  const domainInput = container.querySelector<HTMLInputElement>('input[aria-label="Domain 1"]')!;
+  const priceInput = container.querySelector<HTMLInputElement>('input[aria-label="Target Price 1"]')!;
+  const setValue = (el: HTMLInputElement, val: string) => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, val);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  await act(async () => {
+    setValue(domainInput, "alpha.test");
+    setValue(priceInput, "1000");
+  });
+
+  const addBtn = Array.from(container.querySelectorAll("button")).find((btn) => btn.textContent?.includes("Add domain"))!;
+  await act(async () => { addBtn.click(); });
+  const domain2 = container.querySelector<HTMLInputElement>('input[aria-label="Domain 2"]')!;
+  const price2 = container.querySelector<HTMLInputElement>('input[aria-label="Target Price 2"]')!;
+  await act(async () => {
+    setValue(domain2, "beta.test");
+    setValue(price2, "2000");
+  });
+
+  const ruleSelect = container.querySelector<HTMLSelectElement>('select[aria-label="Pricing rule"]')!;
+  const applyBtn = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find((btn) => btn.textContent?.includes("Apply rule to rows"))!;
+  expect(applyBtn.disabled).toBe(true);
+
+  await act(async () => {
+    ruleSelect.value = "percent";
+    ruleSelect.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  const ruleInput = container.querySelector<HTMLInputElement>('input[aria-label="Delta % (e.g. +10 or -15)"]')!;
+  await act(async () => { setValue(ruleInput, "95"); });
+  expect(applyBtn.disabled).toBe(true);
+
+  await act(async () => { setValue(ruleInput, "+10"); });
+  expect(applyBtn.disabled).toBe(false);
+  await act(async () => { applyBtn.click(); });
+  expect(container.querySelector<HTMLInputElement>('input[aria-label="Target Price 1"]')?.value).toBe("1100");
+  expect(container.querySelector<HTMLInputElement>('input[aria-label="Target Price 2"]')?.value).toBe("2200");
+
+  const select = container.querySelector<HTMLSelectElement>('select[name="connection"]')!;
+  await act(async () => {
+    select.value = connectionId;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await act(async () => {
+    domainInput.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+
+  expect(ports.port.preview).toHaveBeenCalledWith({
+    schemaVersion: 1,
+    connectionId,
+    items: [
+      { domain: "alpha.test", priceCents: 110_000 },
+      { domain: "beta.test", priceCents: 220_000 },
+    ],
+  });
 });

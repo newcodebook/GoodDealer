@@ -5,19 +5,25 @@ import {
   Button,
   Dialog,
   EditableCell,
+  IconButton,
   Input,
+  KeyValueList,
+  KeyValueRow,
   MetricStrip,
   Money,
   Pagination,
+  ReceiptIcon,
   SearchIcon,
   Select,
+  Skeleton,
   Table,
   Tag,
   Toolbar,
+  XIcon,
   type TableColumn,
 } from "@gooddealer/ui";
 import { shellPaginationLabels, shellTableLabels } from "../../../app-shell";
-import { useState, type Key } from "react";
+import { useEffect, useRef, useState, type Key } from "react";
 
 import { AssetStatusBadge, formatAssetAmount, formatAssetMoney } from "../asset-presentation";
 import { AddDomainDialog, type AddDomainOutcome } from "./add-domain-dialog";
@@ -50,6 +56,9 @@ export interface AssetLibraryProps {
   readonly onWindowChange?: (startIndex: number, size: number) => void;
   readonly onOpenAsset?: (id: string) => void;
   readonly onRenew?: () => void;
+  readonly onOpenSales?: () => void;
+  readonly onOpenConflicts?: () => void;
+  readonly onOpenPlatforms?: () => void;
   readonly onCreatePlan?: (ids: readonly string[]) => void;
   /**
    * Adds one domain by hand; omitted where the workspace is not writable. An empty workspace has no
@@ -99,17 +108,110 @@ export function AssetLibrary({
   onWindowChange,
   onOpenAsset,
   onRenew,
+  onOpenSales,
+  onOpenConflicts,
+  onOpenPlatforms,
   onCreatePlan,
   onAddDomain,
   onBatchAction,
   onTargetPriceCommit,
 }: AssetLibraryProps) {
   const copy = getPresentationCopy(locale, "assetLibrary");
+  const renewalCopy = getPresentationCopy(locale, "renewalDesk");
   const [adding, setAdding] = useState(false);
   const [pendingEdit, setPendingEdit] = useState<{ readonly row: AssetLibraryRow; readonly amount: string } | null>(null);
+  const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [inspectedId, setInspectedId] = useState<string | null>(null);
   const data = presentation.state === "ready" ? presentation.data : presentation.state === "invalid-query" ? presentation.data : null;
+  const rows = data?.window.rows ?? [];
+  const canInspect = presentation.state === "ready" || presentation.state === "invalid-query";
+  const showInspector = inspectorOpen && canInspect;
+  const inspectedRow = showInspector ? (rows.find((row) => row.id === inspectedId) ?? rows[0] ?? null) : null;
   const canEdit = data?.freshness.canEdit ?? false;
   const showListing = listingSummaries !== undefined;
+
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
+  const inspectorOpenRef = useRef(inspectorOpen);
+  inspectorOpenRef.current = inspectorOpen;
+  const inspectedIdRef = useRef(inspectedId);
+  inspectedIdRef.current = inspectedId;
+  const inspectedRowRef = useRef(inspectedRow);
+  inspectedRowRef.current = inspectedRow;
+  const canInspectRef = useRef(canInspect);
+  canInspectRef.current = canInspect;
+  const onOpenAssetRef = useRef(onOpenAsset);
+  onOpenAssetRef.current = onOpenAsset;
+
+  const toggleInspector = () => {
+    setInspectorOpen((open) => {
+      if (!open && inspectedIdRef.current === null && rowsRef.current[0] !== undefined) {
+        setInspectedId(rowsRef.current[0].id);
+      }
+      return !open;
+    });
+  };
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
+      if (!canInspectRef.current) return;
+      if (event.target instanceof Element) {
+        const tag = event.target.tagName;
+        if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+        if ((event.target instanceof HTMLElement && event.target.isContentEditable) || event.target.closest('[contenteditable="true"]') !== null) return;
+        if (event.target.closest('[role="dialog"]') !== null) return;
+      }
+      if (typeof document !== "undefined" && document.querySelector('[role="dialog"]') !== null) return;
+
+      const lower = event.key.toLowerCase();
+      if (lower === "i") {
+        event.preventDefault();
+        toggleInspector();
+        return;
+      }
+      if (event.key === "Escape" && inspectorOpenRef.current) {
+        event.preventDefault();
+        setInspectorOpen(false);
+        return;
+      }
+      if (lower === "j" || (event.key === "ArrowDown" && inspectorOpenRef.current)) {
+        const list = rowsRef.current;
+        if (list.length === 0) return;
+        event.preventDefault();
+        if (!inspectorOpenRef.current) {
+          setInspectorOpen(true);
+          setInspectedId(list[0]!.id);
+          return;
+        }
+        const index = list.findIndex((row) => row.id === inspectedRowRef.current?.id);
+        const nextIndex = index < 0 ? 0 : Math.min(list.length - 1, index + 1);
+        setInspectedId(list[nextIndex]!.id);
+        return;
+      }
+      if (lower === "k" || (event.key === "ArrowUp" && inspectorOpenRef.current)) {
+        const list = rowsRef.current;
+        if (list.length === 0) return;
+        event.preventDefault();
+        if (!inspectorOpenRef.current) {
+          setInspectorOpen(true);
+          setInspectedId(list[0]!.id);
+          return;
+        }
+        const index = list.findIndex((row) => row.id === inspectedRowRef.current?.id);
+        const prevIndex = index < 0 ? 0 : Math.max(0, index - 1);
+        setInspectedId(list[prevIndex]!.id);
+        return;
+      }
+      if (event.key === "Enter" && inspectorOpenRef.current && inspectedRowRef.current !== null && onOpenAssetRef.current !== undefined) {
+        if (event.target instanceof Element && (event.target.tagName === "BUTTON" || event.target.tagName === "A")) return;
+        event.preventDefault();
+        onOpenAssetRef.current(inspectedRowRef.current.id);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   const statusLabel: Record<AssetStatusFilter, string> = {
     all: copy.allStatuses,
@@ -121,8 +223,9 @@ export function AssetLibrary({
   };
   const money = (amount: string, currency: string) => formatAssetMoney(locale, amount, currency);
 
+  const sortableProp = onSortChange === undefined ? {} : { sortable: true as const };
   const columns: TableColumn<AssetLibraryRow>[] = [
-    { key: "domain", label: copy.domain, sortable: true, priority: "essential", render: (row) => <span className="asset-library-domain">{row.domain}</span> },
+    { key: "domain", label: copy.domain, ...sortableProp, priority: "essential", render: (row) => <span className="asset-library-domain">{row.domain}</span> },
     {
       key: "tags",
       label: copy.tags,
@@ -153,10 +256,15 @@ export function AssetLibrary({
       key: "targetPrice",
       label: copy.bin,
       numeric: true,
-      sortable: true,
+      ...sortableProp,
       priority: "essential",
       render: (row) => {
-        const display = <Money amount={row.targetPrice === null ? null : formatAssetAmount(locale, row.targetPrice.amount)} />;
+        const display = (
+          <Money
+            amount={row.targetPrice === null ? null : formatAssetAmount(locale, row.targetPrice.amount)}
+            tone={row.lifecycleStatus === "sold" ? "muted" : "gold"}
+          />
+        );
         if (!canEdit || onTargetPriceCommit === undefined) return display;
         return (
           <EditableCell
@@ -177,7 +285,7 @@ export function AssetLibrary({
       key: "expiresOn",
       label: copy.expiry,
       numeric: true,
-      sortable: true,
+      ...sortableProp,
       muted: true,
       priority: "secondary",
       render: (row) => {
@@ -208,13 +316,28 @@ export function AssetLibrary({
           // renewals desk lists, so a search says so instead of implying it was filtered too.
           ...expiringMeta(searching ? [copy.wholeWorkspace] : [], onRenew === undefined ? null : { label: copy.goRenew, onClick: onRenew }, copy.expiringSoon),
         },
-        { key: "listings", label: copy.activeListings, value: formatNumber(locale, data.listingCount) },
+        {
+          key: "listings",
+          label: copy.activeListings,
+          value: formatNumber(locale, data.listingCount),
+          ...(onOpenSales === undefined ? {} : {
+            meta: copy.viewSales,
+            onClick: onOpenSales,
+            ariaLabel: `${copy.activeListings} · ${copy.viewSales}`,
+          }),
+        },
         {
           key: "conflicts",
           label: copy.pendingConflicts,
           tone: data.conflictCount > 0 ? "danger" : "body",
           value: formatNumber(locale, data.conflictCount),
-          meta: copy.remoteFieldChanged,
+          meta: onOpenConflicts === undefined || data.conflictCount === 0
+            ? copy.remoteFieldChanged
+            : `${copy.remoteFieldChanged} · ${copy.viewConflicts}`,
+          ...(onOpenConflicts === undefined ? {} : {
+            onClick: onOpenConflicts,
+            ariaLabel: `${copy.pendingConflicts} · ${copy.viewConflicts}`,
+          }),
         },
       ]}
     />
@@ -244,11 +367,13 @@ export function AssetLibrary({
         left={(
           <>
             <Input
+              id="asset-library-search"
               size="sm"
               prefix={<SearchIcon size={13} />}
               placeholder={copy.filterPlaceholder}
               aria-label={copy.filterPlaceholder}
               value={query}
+              {...(presentation.state === "invalid-query" ? { error: copy.invalidQueryHint } : {})}
               {...(onQueryChange === undefined ? { readOnly: true } : { onChange: (event) => onQueryChange(event.currentTarget.value) })}
             />
             {filters === undefined ? null : (
@@ -276,6 +401,21 @@ export function AssetLibrary({
         )}
         right={(
           <>
+            {onRenew === undefined ? null : (
+              <Button size="sm" icon={<ReceiptIcon size={13} />} onClick={onRenew}>
+                {renewalCopy.renew}{data !== null && data.expiringWithin60Days > 0 ? ` · ${formatNumber(locale, data.expiringWithin60Days)}` : ""}
+              </Button>
+            )}
+            {canInspect ? (
+              <Button
+                size="sm"
+                {...(inspectorOpen ? { variant: "primary" as const } : {})}
+                aria-pressed={inspectorOpen}
+                onClick={toggleInspector}
+              >
+                {copy.inspectorToggle}
+              </Button>
+            ) : null}
             {onAddDomain === undefined ? null : (
               <Button size="sm" disabled={data !== null && !canEdit} onClick={() => setAdding(true)}>{copy.addDomain}</Button>
             )}
@@ -288,30 +428,54 @@ export function AssetLibrary({
         )}
       />
       {!canEdit && data !== null ? <p className="asset-library-readonly gd-t-meta">{copy.readOnlyNotice}</p> : null}
-      <div className="asset-library-body">
-        {stateMessage !== null ? (
+      <div className={selectedIds.length > 0 && canEdit && (onBatchAction !== undefined || onCreatePlan !== undefined) ? "asset-library-body asset-library-body--batch" : "asset-library-body"}>
+        {presentation.state === "loading" ? (
+          <div className="asset-library-skeleton" role="status" aria-busy="true">
+            <Skeleton lines={4} />
+            <span className="gd-t-meta">{copy.loading}</span>
+          </div>
+        ) : stateMessage !== null ? (
           <p className="asset-library-state gd-t-body-2" role="status">{stateMessage}</p>
         ) : presentation.state === "empty" ? (
           <div className="asset-library-empty">
             <p className="gd-t-section">{copy.emptyTitle}</p>
             <p className="gd-t-body-2">{copy.emptyDescription}</p>
+            {onAddDomain !== undefined || onOpenPlatforms !== undefined ? (
+              <div className="asset-library-empty-actions">
+                {onAddDomain !== undefined && (data === null || canEdit) ? (
+                  <Button size="sm" variant="primary" onClick={() => setAdding(true)}>{copy.addDomain}</Button>
+                ) : null}
+                {onOpenPlatforms !== undefined ? (
+                  <Button size="sm" onClick={onOpenPlatforms}>{copy.connectPlatforms}</Button>
+                ) : null}
+              </div>
+            ) : null}
           </div>
         ) : (
           <Table<AssetLibraryRow>
             {...shellTableLabels(locale)}
+            selectRowLabel={(row) => `${shellTableLabels(locale).selectRowLabel} ${row.domain}`}
             label={copy.title}
             columns={columns}
             rows={data?.window.rows ?? []}
             rowKey="id"
             density="regular"
-            selectable={canEdit && onSelectionChange !== undefined}
+            selectable={canEdit && onSelectionChange !== undefined && (onBatchAction !== undefined || onCreatePlan !== undefined)}
             selected={selectedIds}
             {...(onSelectionChange === undefined ? {} : { onSelectionChange: (keys: Key[]) => onSelectionChange(keys.map(String)) })}
             {...(sort === undefined ? {} : { sortKey: sort.key, sortDir: sort.direction })}
             {...(onSortChange === undefined ? {} : {
               onSort: (key: string, direction: "asc" | "desc") => { if (isSortKey(key)) onSortChange(key, direction); },
             })}
-            {...(onOpenAsset === undefined ? {} : { onRowClick: (row: AssetLibraryRow) => onOpenAsset(row.id) })}
+            {...(onOpenAsset === undefined && !showInspector ? {} : {
+              onRowClick: (row: AssetLibraryRow) => {
+                if (showInspector) {
+                  setInspectedId(row.id);
+                  return;
+                }
+                onOpenAsset?.(row.id);
+              },
+            })}
             maxHeight="100%"
             emptyText={copy.noMatches}
             {...(data === null ? {} : {
@@ -331,6 +495,61 @@ export function AssetLibrary({
             })}
           />
         )}
+        {showInspector ? (
+          <aside className="asset-library-inspector" aria-label={copy.inspectorTitle}>
+            <div className="asset-library-inspector-head">
+              <span className="gd-t-label">{copy.inspectorTitle}</span>
+              <IconButton size="sm" label={copy.inspectorClose} onClick={() => setInspectorOpen(false)}>
+                <XIcon size={12} />
+              </IconButton>
+            </div>
+            {inspectedRow === null ? (
+              <p className="gd-t-body-2">{copy.inspectorEmpty}</p>
+            ) : (
+              <>
+                <div className="asset-library-inspector-identity">
+                  <strong className="asset-library-domain">{inspectedRow.domain}</strong>
+                  <AssetStatusBadge locale={locale} status={assetRowStatus(inspectedRow, rowListing(inspectedRow, listingSummaries))} />
+                </div>
+                <KeyValueList>
+                  <KeyValueRow
+                    label={copy.inspectorValuation}
+                    value={inspectedRow.targetPrice === null ? "—" : money(inspectedRow.targetPrice.amount, inspectedRow.targetPrice.currency)}
+                    tone={inspectedRow.targetPrice === null ? "muted" : "gold"}
+                    mono
+                  />
+                  <KeyValueRow label={copy.registrar} value={inspectedRow.registrar ?? "—"} />
+                  <KeyValueRow
+                    label={copy.platform}
+                    value={(() => {
+                      const platforms = rowListing(inspectedRow, listingSummaries).platforms;
+                      return platforms.length === 0 ? "—" : platforms.join(" · ");
+                    })()}
+                  />
+                  <KeyValueRow label={copy.expiry} value={inspectedRow.expiresOn ?? "—"} mono />
+                  <KeyValueRow
+                    label={copy.tags}
+                    value={inspectedRow.tags.length === 0 ? "—" : (
+                      <span className="asset-library-tags">
+                        {inspectedRow.tags.map((tag) => (
+                          <Tag key={tag} {...(tag.startsWith("portfolio") ? { color: "var(--gd-blue)" } : {})}>{tag}</Tag>
+                        ))}
+                      </span>
+                    )}
+                  />
+                </KeyValueList>
+                <div className="asset-library-inspector-foot">
+                  <p className="gd-t-meta">{copy.inspectorShortcutHint}</p>
+                  {onOpenAsset === undefined ? null : (
+                    <Button size="sm" variant="primary" onClick={() => onOpenAsset(inspectedRow.id)}>
+                      {copy.inspectorOpenDetail}
+                    </Button>
+                  )}
+                </div>
+              </>
+            )}
+          </aside>
+        ) : null}
         {selectedCount > 0 && onBatchAction !== undefined ? (
           <div className="asset-library-batch">
             <BatchBar

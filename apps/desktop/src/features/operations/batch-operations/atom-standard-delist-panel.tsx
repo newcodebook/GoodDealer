@@ -3,7 +3,7 @@ import {
   type AtomStandardDelistPort, type AtomStandardDelistPreview, type AtomStandardDelistStatus,
 } from "@gooddealer/client-core";
 import { formatDate, getPresentationCopy, type Locale } from "@gooddealer/i18n";
-import { Button, Panel } from "@gooddealer/ui";
+import { Button, Panel, Select, Textarea } from "@gooddealer/ui";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import "./marketplace-batch.css";
 
@@ -11,17 +11,21 @@ type Review = Pick<AtomStandardDelistPreview, "planId" | "planHash" | "connectio
 type Connections = Awaited<ReturnType<AtomMarketplacePort["status"]>>["connections"];
 type Notice = "load" | "preview" | "approve" | null;
 
-export function AtomStandardDelistPanel({ locale, port, connectionsPort, readOnly, initialText = "" }: {
+export function AtomStandardDelistPanel({ locale, port, connectionsPort, readOnly, initialText = "", onChanged }: {
   /** Domains a sales-desk row action opened this panel with; the person still previews and approves. */
   readonly initialText?: string | undefined;
   readonly locale: Locale;
   readonly port: AtomStandardDelistPort;
   readonly connectionsPort: AtomMarketplacePort;
   readonly readOnly: boolean;
+  readonly onChanged?: () => void;
 }) {
   const copy = getPresentationCopy(locale, "batchOperation");
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
+  const changed = useRef(onChanged);
+  changed.current = onChanged;
+  const previousPlan = useRef<{ planId: string; state: string } | null>(null);
   const [status, setStatus] = useState<AtomStandardDelistStatus | null>(null);
   const [connections, setConnections] = useState<Connections>([]);
   const [selected, setSelected] = useState<string | null>(null);
@@ -54,8 +58,16 @@ export function AtomStandardDelistPanel({ locale, port, connectionsPort, readOnl
         ]);
         if (!active) return;
         setStatus(next);
-        setConnections(marketplace.connections.filter(entry =>
-          entry.state === "active" && (entry.lastScan?.standardReview?.observed ?? 0) > 0));
+        const eligibleConnections = marketplace.connections.filter(entry =>
+          entry.state === "active" && (entry.lastScan?.standardReview?.observed ?? 0) > 0);
+        setConnections(eligibleConnections);
+        setConnectionId(value => (
+          eligibleConnections.some(entry => entry.connectionId === value)
+            ? value
+            : eligibleConnections.length === 1
+              ? eligibleConnections[0]!.connectionId
+              : ""
+        ));
         setNotice(previous => previous === "load" ? null : previous);
       } catch {
         if (active) {
@@ -76,6 +88,15 @@ export function AtomStandardDelistPanel({ locale, port, connectionsPort, readOnl
     if (review && !element.open) element.showModal();
     if (!review && element.open) element.close();
   }, [review]);
+
+  useEffect(() => {
+    if (plan && previousPlan.current && previousPlan.current.planId === plan.planId
+      && previousPlan.current.state === "executing"
+      && plan.state !== "executing" && plan.state !== "awaiting_approval") {
+      changed.current?.();
+    }
+    previousPlan.current = plan ? { planId: plan.planId, state: plan.state } : null;
+  }, [plan?.planId, plan?.state]);
 
   async function run(action: (ticket: number) => Promise<void>, failure: Notice) {
     if (inFlight.current) return;
@@ -129,29 +150,43 @@ export function AtomStandardDelistPanel({ locale, port, connectionsPort, readOnl
     {available && connections.length === 0 && <p>{copy.atomDelistConnectFirst}</p>}
     {!readOnly && connections.length > 0 && <form className="marketplace-batch-form" aria-labelledby={`${id}-title`} onSubmit={preview}>
       <label htmlFor={`${id}-connection`}>{copy.atomDelistConnection}</label>
-      <select required id={`${id}-connection`} value={connectionId} disabled={busy || !available}
-        onChange={event => { setConnectionId(event.target.value); setEdited(true); }}>
-        <option value="">{copy.atomDelistSelectConnection}</option>
-        {connections.map(row => <option key={row.connectionId} value={row.connectionId}>
-          Atom · {row.connectionId.slice(0, 8)} · {row.lastScan?.standardReview?.observed} Standard
-        </option>)}
-      </select>
+      <Select
+        required
+        id={`${id}-connection`}
+        value={connectionId}
+        disabled={busy || !available}
+        onChange={event => { setConnectionId(event.target.value); setEdited(true); }}
+        options={[
+          { value: "", label: copy.atomDelistSelectConnection },
+          ...connections.map(row => {
+            const dup = connections.filter(other => other.displayLabel === row.displayLabel).length > 1;
+            const label = dup ? `${row.displayLabel} · ${row.connectionId.slice(0, 8)}` : row.displayLabel;
+            return { value: row.connectionId, label: `${label} · ${row.lastScan?.standardReview?.observed} Standard` };
+          }),
+        ]}
+      />
       <label htmlFor={`${id}-domains`}>{copy.atomDelistDomains}</label>
       <p id={`${id}-hint`}>{copy.atomDelistDomainsHint}</p>
-      <textarea id={`${id}-domains`} aria-describedby={`${id}-hint`} aria-invalid={notice === "preview"}
+      <Textarea id={`${id}-domains`} mono aria-describedby={`${id}-hint`} aria-invalid={notice === "preview"}
         value={text} required maxLength={127_000} disabled={busy || !available} spellCheck={false}
         onChange={event => { setText(event.target.value); setEdited(true); setNotice(null); }} />
-      <Button type="submit" disabled={busy || !available}>{copy.atomDelistPreview}</Button>
+      <Button type="submit" variant="primary" disabled={busy || !available}>{copy.atomDelistPreview}</Button>
     </form>}
     {status && status.recent.length > 0 && <div className="marketplace-batch-form">
       <label htmlFor={`${id}-recent`}>{copy.atomDelistRecent}</label>
-      <select id={`${id}-recent`} value={selected ?? plan?.planId ?? ""} disabled={busy}
-        onChange={event => { setSelected(event.target.value || null); setEdited(false); setNotice(null); }}>
-        <option value="">{copy.atomDelistRecent}</option>
-        {status.recent.map(row => <option key={row.planId} value={row.planId}>
-          {row.connectionLabel} · {formatDate(locale, new Date(row.createdAt), { dateStyle: "short", timeStyle: "short" })} · {row.planId.slice(0, 8)}
-        </option>)}
-      </select>
+      <Select
+        id={`${id}-recent`}
+        value={selected ?? plan?.planId ?? ""}
+        disabled={busy}
+        onChange={event => { setSelected(event.target.value || null); setEdited(false); setNotice(null); }}
+        options={[
+          { value: "", label: copy.atomDelistRecent },
+          ...status.recent.map(row => ({
+            value: row.planId,
+            label: `${row.connectionLabel} · ${formatDate(locale, new Date(row.createdAt), { dateStyle: "short", timeStyle: "short" })} · ${row.planId.slice(0, 8)}`,
+          })),
+        ]}
+      />
     </div>}
     {plan && <div className="marketplace-batch-table"><table aria-labelledby={`${id}-title`}>
       <thead><tr><th scope="col">{copy.sellerHubBinDomain}</th><th scope="col">{copy.sellerHubBinResult}</th></tr></thead>
@@ -171,15 +206,18 @@ export function AtomStandardDelistPanel({ locale, port, connectionsPort, readOnl
       if (choice === "approve" && review && mayConfirm) {
         void run(async () => {
           await port.approve({ schemaVersion: 1, planId: review.planId, planHash: review.planHash });
+          changed.current?.();
         }, "approve");
       }
     }}>
       <h3 id={`${id}-confirm`}>{copy.atomDelistReview}</h3>
-      {review && <><p>{copy.atomDelistConnection} · {review.connectionId.slice(0, 8)}</p>
-        <ul>{review.domains.map(domain => <li key={domain}>{domain}</li>)}</ul></>}
+      <div className="marketplace-batch-dialog-body">
+        {review && <><p>{connections.find(c => c.connectionId === review.connectionId)?.displayLabel ?? copy.atomDelistConnection} · {review.connectionId.slice(0, 8)}</p>
+          <ul>{review.domains.map(domain => <li key={domain}>{domain}</li>)}</ul></>}
+      </div>
       <form method="dialog" className="marketplace-batch-actions">
         <Button type="submit" value="cancel" autoFocus>{copy.sellerHubBinCancel}</Button>
-        <Button type="submit" value="approve" disabled={!mayConfirm}>{copy.atomDelistApprove}</Button>
+        <Button type="submit" value="approve" variant="danger" disabled={!mayConfirm}>{copy.atomDelistApprove}</Button>
       </form>
     </dialog>
   </div></Panel>;

@@ -52,7 +52,11 @@ export function ListingRepriceDialog({ locale, domain, markets, scope: initialSc
 
   const chosen: readonly RepriceTarget[] = scope === "all" ? targets : targets.filter((target) => repriceKey(target) === scope);
   const marketOf = (target: RepriceTarget) => markets.find((market) => repriceKey(market) === repriceKey(target));
-  const platformName = (target: RepriceTarget) => launchPlatformNames[target.marketplace];
+  const platformName = (target: RepriceTarget) => {
+    const label = launchPlatformNames[target.marketplace];
+    const multi = targets.filter((item) => item.marketplace === target.marketplace).length > 1;
+    return multi ? `${label} · ${target.connectionId.slice(0, 8)}` : label;
+  };
   const stateText: Record<RepriceItemState, string> = {
     preview: copy.repriceAwaiting, pending: copy.repricePending, changed: copy.repriceChanged,
     refused: copy.repriceRefused, expired: copy.repriceExpired,

@@ -3,8 +3,9 @@ import {
   type SellerHubDelistPort, type SellerHubDelistStatus, type SellerHubPort,
 } from "@gooddealer/client-core";
 import { getPresentationCopy, type Locale } from "@gooddealer/i18n";
-import { Button, Panel } from "@gooddealer/ui";
-import { useEffect, useState } from "react";
+import { Banner, Button, Panel, Select, Textarea } from "@gooddealer/ui";
+import { useEffect, useId, useState } from "react";
+import "./marketplace-batch.css";
 
 export function SellerHubDelistPanel({ locale, port, connectionsPort, readOnly, onChanged, initialText = "" }: {
   /** Domains a sales-desk row action opened this panel with; the person still previews and approves. */
@@ -16,6 +17,7 @@ export function SellerHubDelistPanel({ locale, port, connectionsPort, readOnly, 
   readonly onChanged: () => void;
 }) {
   const copy = getPresentationCopy(locale, "batchOperation");
+  const id = useId();
   const [status, setStatus] = useState<SellerHubDelistStatus | null>(null);
   const [connections, setConnections] = useState<Awaited<ReturnType<SellerHubPort["status"]>>["connections"]>([]);
   const [connectionId, setConnectionId] = useState("");
@@ -35,7 +37,15 @@ export function SellerHubDelistPanel({ locale, port, connectionsPort, readOnly, 
         ]);
         if (!active) return;
         setStatus(next);
+        const activeConnections = provider.connections.filter(row => row.state === "active");
         setConnections(provider.connections);
+        setConnectionId(value => (
+          activeConnections.some(row => row.connectionId === value)
+            ? value
+            : activeConnections.length === 1
+              ? activeConnections[0]!.connectionId
+              : ""
+        ));
         setNotice(previous => previous === "read" ? null : previous);
         if (selectedPlanId === null && next.plan !== null) setSelectedPlanId(next.plan.planId);
       } catch {
@@ -58,25 +68,26 @@ export function SellerHubDelistPanel({ locale, port, connectionsPort, readOnly, 
     } catch { setNotice("preview"); }
     finally { setBusy(false); }
   };
+  const activeConnections = connections.filter(row => row.state === "active");
+  const visiblePlan = plan ?? status?.plan ?? null;
   const approve = async () => {
-    if (!plan) return;
+    if (!visiblePlan) return;
     setBusy(true);
     setNotice(null);
     try {
-      await port.approve({ schemaVersion: 1, planId: plan.planId, planHash: plan.planHash });
-      setSelectedPlanId(plan.planId);
+      await port.approve({ schemaVersion: 1, planId: visiblePlan.planId, planHash: visiblePlan.planHash });
+      setSelectedPlanId(visiblePlan.planId);
       setPlan(null);
       onChanged();
     } catch {
       // The approval may have committed before the reply was lost. Let the persisted
       // status become authoritative so a reopened view can show item-level reconciliation.
-      setSelectedPlanId(plan.planId);
+      setSelectedPlanId(visiblePlan.planId);
       setPlan(null);
       setNotice("approve");
     }
     finally { setBusy(false); }
   };
-  const visiblePlan = plan ?? status?.plan;
   const phaseText = {
     awaiting_approval: copy.sellerHubDelistAwaiting,
     expired: copy.sellerHubDelistExpired,
@@ -103,33 +114,54 @@ export function SellerHubDelistPanel({ locale, port, connectionsPort, readOnly, 
     : notice === "read" ? copy.sellerHubDelistLoadFailed
     : status?.executionAvailable === false ? copy.sellerHubDelistUnavailable
     : null;
-  return <Panel><section aria-labelledby="sellerhub-delist-title">
-    <h2 id="sellerhub-delist-title">{copy.sellerHubDelistTitle}</h2>
+  return <Panel><section className="marketplace-batch" aria-labelledby={`${id}-title`}>
+    <h2 id={`${id}-title`}>{copy.sellerHubDelistTitle}</h2>
     <p role="status">{message}</p>
-    {!readOnly && !plan && status?.executionAvailable !== false && <form onSubmit={event => { event.preventDefault(); void preview(); }}>
-      <label htmlFor="sellerhub-delist-connection">{copy.sellerHubDelistConnection}</label>
-      <select id="sellerhub-delist-connection" value={connectionId} onChange={event => setConnectionId(event.target.value)} required>
-        <option value="">{copy.sellerHubDelistChooseConnection}</option>
-        {connections.filter(connection => connection.state === "active").map(connection => <option key={connection.connectionId} value={connection.connectionId}>{connection.connectionId}</option>)}
-      </select>
-      <label htmlFor="sellerhub-delist-domains">{copy.sellerHubDelistDomains}</label>
-      <textarea id="sellerhub-delist-domains" value={domains} onChange={event => setDomains(event.target.value)} required />
+    {!readOnly && status !== null && status.executionAvailable !== false && activeConnections.length === 0 ? (
+      <Banner tone="warning" title={copy.sellerHubDelistConnectFirst} />
+    ) : null}
+    {!readOnly && !plan && status?.executionAvailable !== false && <form className="marketplace-batch-form" onSubmit={event => { event.preventDefault(); void preview(); }}>
+      <label htmlFor={`${id}-connection`}>{copy.sellerHubDelistConnection}</label>
+      <Select
+        id={`${id}-connection`}
+        name="connectionId"
+        value={connectionId}
+        onChange={event => setConnectionId(event.target.value)}
+        required
+        options={[
+          { value: "", label: copy.sellerHubDelistChooseConnection },
+          ...activeConnections.map(connection => {
+            const dup = activeConnections.filter(other => other.displayLabel === connection.displayLabel).length > 1;
+            return { value: connection.connectionId, label: dup ? `${connection.displayLabel} · ${connection.connectionId.slice(0, 8)}` : connection.displayLabel };
+          }),
+        ]}
+      />
+      <label htmlFor={`${id}-domains`}>{copy.sellerHubDelistDomains}</label>
+      <Textarea id={`${id}-domains`} name="domains" mono value={domains} onChange={event => setDomains(event.target.value)} required />
       <p>{copy.sellerHubDelistDomainsHint}</p>
-      <Button type="submit" disabled={busy}>{copy.sellerHubDelistPreview}</Button>
+      <Button type="submit" variant="primary" disabled={busy}>{copy.sellerHubDelistPreview}</Button>
     </form>}
-    {!plan && status?.recent.length ? <label htmlFor="sellerhub-delist-history">{copy.sellerHubDelistRecent}
-      <select id="sellerhub-delist-history" value={selectedPlanId ?? ""} disabled={busy} onChange={event => {
-        setSelectedPlanId(event.target.value || null);
-        setNotice(null);
-      }}>
-        <option value="">选择历史计划</option>
-        {status.recent.map(item => <option key={item.planId} value={item.planId}>{item.connectionLabel} · {item.planId.slice(-8)}</option>)}
-      </select>
-    </label> : null}
+    {!plan && status?.recent.length ? <div className="marketplace-batch-form">
+      <label htmlFor={`${id}-history`}>{copy.sellerHubDelistRecent}</label>
+      <Select
+        id={`${id}-history`}
+        name="historyPlanId"
+        value={selectedPlanId ?? ""}
+        disabled={busy}
+        onChange={event => {
+          setSelectedPlanId(event.target.value || null);
+          setNotice(null);
+        }}
+        options={[
+          { value: "", label: copy.sellerHubDelistChooseRecent },
+          ...status.recent.map(item => ({ value: item.planId, label: `${item.connectionLabel} · ${item.planId.slice(-8)}` })),
+        ]}
+      />
+    </div> : null}
     {visiblePlan && <div><p>{copy.sellerHubDelistSummary.replace("{count}", String(visiblePlan.items.length))} {phaseText[visiblePlan.state]}</p>
       <ul>{visiblePlan.items.map(item => <li key={item.domain}>{item.domain} · {itemText[item.state]}{item.reason ? ` · ${reasonText[item.reason]}` : ""}{item.retryAt ? ` · ${item.retryAt}` : ""}</li>)}</ul>
-      {plan ? <>
-      <Button type="button" onClick={() => void approve()} disabled={busy}>{copy.sellerHubDelistApprove}</Button>
+      {!readOnly && visiblePlan.state === "awaiting_approval" ? <>
+      <Button type="button" variant="danger" onClick={() => void approve()} disabled={busy}>{copy.sellerHubDelistApprove}</Button>
       <Button type="button" onClick={() => { setPlan(null); setSelectedPlanId(null); setNotice(null); }} disabled={busy}>{copy.sellerHubDelistCancel}</Button>
       </> : null}
     </div>}

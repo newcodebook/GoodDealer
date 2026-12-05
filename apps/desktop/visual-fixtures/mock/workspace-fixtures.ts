@@ -54,6 +54,7 @@ const mockAssets: readonly MockAsset[] = [
 export interface MockAssetRecord {
   readonly row: AssetLibraryRow;
   readonly listing: AssetListingSummary;
+  readonly note?: string | null;
 }
 
 const mockExpiringUntil = new Date(Date.parse(`${mockReferenceDate}T00:00:00Z`) + 61 * 86_400_000).toISOString().slice(0, 10);
@@ -183,7 +184,7 @@ export function mockDomainDetail(record: MockAssetRecord, readOnlyReason: "stand
       acquisitionCost: row.targetPrice === null ? null : { currency: "USD", amount: String(Math.round(Number(row.targetPrice.amount) * 0.18)) },
       autoRenew: true,
       registrarLock: true,
-      note: null,
+      note: record.note ?? null,
       portfolioId: row.tags.find((tag) => tag.startsWith("portfolio")) ?? null,
     },
     conflictFields: conflict ? ["BIN", "Listing"] : [],

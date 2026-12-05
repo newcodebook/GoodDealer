@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { formatDate } from "@gooddealer/i18n";
 import type { ForcedTakeoverPort, ForcedTakeoverPreview, ForcedTakeoverView } from "../../adapters/tauri";
 import { ForcedTakeoverPanel } from "./forced-takeover-panel";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -45,7 +46,11 @@ it("reads original status after a lost confirmation and never resends approval",
   native.status.mockResolvedValue({ kind: "waiting", intentId: "original", requestId: "workflow", sourceDeviceId: "source-a",
     earliestTakeoverAt: "2026-11-21T00:00:00Z", evaluatedAt: "2026-11-19T00:00:00Z" });
   await act(async () => vi.advanceTimersByTimeAsync(5_000));
-  expect(element.textContent).toContain("Nov 21");
+  expect(element.textContent).toContain(formatDate("en-US", Date.parse("2026-11-21T00:00:00Z"), {
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    dateStyle: "medium",
+    timeStyle: "short",
+  }));
   expect(native.confirm).toHaveBeenCalledTimes(1);
   expect(button("Stop this takeover")).toBeDefined();
 });

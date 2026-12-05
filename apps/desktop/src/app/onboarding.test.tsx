@@ -336,7 +336,7 @@ describe("first-run onboarding", () => {
     await click("开始接入");
     await click("继续");
     await settle();
-    expect(document.body.textContent).toContain("无法从 Host 读取 Cloudflare 状态。");
+    expect(document.body.textContent).toContain("暂时无法读取 Cloudflare 状态。");
     expect(document.body.textContent).not.toContain("尚未通过资格认证");
   });
 
@@ -367,6 +367,7 @@ describe("first-run onboarding", () => {
       ...spaceshipReady,
       connections: [{
         connectionId: "11111111-1111-4111-8111-111111111111",
+        displayLabel: "Main Spaceship",
         state: "active",
         scanPending: false,
         lastScan: { observed: 3, imported: 3, skipped: 0, completedAt: "2026-11-26T00:00:00Z" },
@@ -421,7 +422,7 @@ describe("first-run onboarding", () => {
     await click("打开安全录入窗口");
     await settle();
 
-    expect(spSubmit).toHaveBeenCalledWith({ schemaVersion: 1, action: "connect" });
+    expect(spSubmit).toHaveBeenCalledWith({ schemaVersion: 1, action: "connect", displayLabel: "Spaceship" });
     expect(document.body.textContent).toContain("连接已完成");
     await click("完成");
     await settle();
@@ -429,6 +430,8 @@ describe("first-run onboarding", () => {
     expect(onPublication).toHaveBeenCalled();
     expect(current.portfolio?.totalRows).toBe(3);
     await click("继续 · 已连接 1");
+    expect(document.body.textContent).toContain("连接平台时已同步归集工作区域名（共 3 个）");
     expect(document.body.textContent).toContain("已连接平台账户 · 当前工作区共 3 个域名");
+    expect(document.body.textContent).not.toContain("Cloudflare 区域");
   });
 });

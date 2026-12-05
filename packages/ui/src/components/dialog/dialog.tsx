@@ -12,8 +12,10 @@ export function trapDialogKey(event: KeyboardEvent, dialog: HTMLElement, onClose
   const focusables = [...dialog.querySelectorAll<HTMLElement>(focusableSelector)].filter((node) => !node.hidden);
   if (focusables.length === 0) { event.preventDefault(); dialog.focus(); return; }
   const first = focusables[0]; const last = focusables.at(-1);
-  if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
-  else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+  const active = document.activeElement;
+  if (!dialog.contains(active) || active === dialog) { event.preventDefault(); (event.shiftKey ? last : first)?.focus(); return; }
+  if (event.shiftKey && active === first) { event.preventDefault(); last?.focus(); }
+  else if (!event.shiftKey && active === last) { event.preventDefault(); first?.focus(); }
 }
 
 export function Dialog({ open, onClose, title, children, footer, width = 440, danger, closeLabel = "Close", initialFocusRef, style }: DialogProps) {

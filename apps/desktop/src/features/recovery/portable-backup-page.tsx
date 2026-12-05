@@ -12,9 +12,10 @@ type Props = {
   readonly windowFrame: ShellWindowFrame;
   readonly canCreate: boolean;
   readonly onBack: () => void;
+  readonly onImported?: () => void;
 };
 
-export function PortableBackupPage({ locale, windowFrame, canCreate, onBack }: Props) {
+export function PortableBackupPage({ locale, windowFrame, canCreate, onBack, onImported }: Props) {
   const copy = getCapabilityCopy(locale, "recovery");
   const [page, setPage] = useState<BackupPage | null>(null);
   const [importPreview, setImportPreview] = useState<PortableBackupImportPreview | null>(null);
@@ -54,6 +55,7 @@ export function PortableBackupPage({ locale, windowFrame, canCreate, onBack }: P
             setNotice(result.additions === 1 ? copy.portableImportOne :
               copy.portableImportResult.replace("{count}", formatNumber(locale, result.additions)));
           }
+          onImported?.();
           break;
         case "closed": onBack(); break;
         case "cancelled": setNotice(copy.portableCancelled); break;

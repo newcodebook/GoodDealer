@@ -73,7 +73,7 @@ export function SignIn({ locale, state, windowFrame, onBegin, onRetry, onLocaleC
 
               {busy ? (
                 <div className="signin-progress">
-                  <RefreshCwIcon size={15} className="signin-spin" />
+                  <RefreshCwIcon size={15} className="gd-spin" />
                   <span>{state === "pending" ? copy.waitingForBrowser : copy.establishing}</span>
                 </div>
               ) : null}

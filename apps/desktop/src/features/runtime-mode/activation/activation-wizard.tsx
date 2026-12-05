@@ -21,6 +21,8 @@ export interface ActivationWizardProps {
   readonly importActions?: ReactNode;
   /** The Host-reported reason the composition shows under the providers, such as a capability not yet qualified. */
   readonly connectionsNotice?: ReactNode;
+  readonly multiPlatform?: boolean;
+  readonly workspaceDomainCount?: number;
 }
 
 const steps = ["welcome", "device", "connections", "initial_import", "complete"] as const;
@@ -30,7 +32,7 @@ function fill(template: string, values: Readonly<Record<string, string>>): strin
 }
 
 /** First-run activation: welcome, device gate, connections, initial import, and completion. */
-export function ActivationWizard({ locale, view, onAction, onSubmitDevice, onToggleProvider, importActions, connectionsNotice }: ActivationWizardProps) {
+export function ActivationWizard({ locale, view, onAction, onSubmitDevice, onToggleProvider, importActions, connectionsNotice, multiPlatform = false, workspaceDomainCount = 0 }: ActivationWizardProps) {
   const copy = getPresentationCopy(locale, "activation");
   const index = steps.indexOf(view.step);
   const can = (action: ActivationAction) => view.availableActions.includes(action);
@@ -88,7 +90,7 @@ export function ActivationWizard({ locale, view, onAction, onSubmitDevice, onTog
               <h2>{copy.connectAccount}</h2>
               <p className="gd-t-body-2">
                 {view.providers.length > 0 && view.providers.every((provider) => provider.connectionState === "unavailable")
-                  ? copy.connectOptionalSubtitle
+                  ? (multiPlatform ? copy.multiConnectOptionalSubtitle : copy.connectOptionalSubtitle)
                   : copy.connectSubtitle}
               </p>
             </header>
@@ -113,14 +115,24 @@ export function ActivationWizard({ locale, view, onAction, onSubmitDevice, onTog
               <h2>{copy.firstImportTitle}</h2>
               <p className="gd-t-body-2">
                 {view.importState !== "unavailable" ? copy.importSubtitlePrefix
-                  : view.connectedCount > 0 ? copy.importConnectedSubtitle : copy.importUnavailableSubtitle}
+                  : view.connectedCount > 0
+                    ? (multiPlatform
+                      ? fill(copy.multiImportConnectedSubtitle, { count: formatNumber(locale, workspaceDomainCount) })
+                      : copy.importConnectedSubtitle)
+                    : copy.importUnavailableSubtitle}
               </p>
             </header>
             {view.importState === "unavailable" ? (
               <div className="activation-card">
                 <div className="activation-row">
                   <RefreshCwIcon size={16} className="activation-muted" />
-                  <span className="gd-t-body-2">{view.connectedCount > 0 ? copy.zoneImportedOnConnect : copy.observationImportUnavailable}</span>
+                  <span className="gd-t-body-2">
+                    {view.connectedCount > 0
+                      ? (multiPlatform
+                        ? fill(copy.providerImportedBanner, { count: formatNumber(locale, workspaceDomainCount) })
+                        : copy.zoneImportedOnConnect)
+                      : copy.observationImportUnavailable}
+                  </span>
                   <span className="activation-spacer" />
                   {importActions}
                 </div>
@@ -212,7 +224,7 @@ function DeviceStep({ locale, view, onSubmitDevice, footer }: {
               {canSubmit ? (
                 <Button variant="primary" disabled={name.trim() === ""} icon={<ShieldIcon size={14} />} onClick={() => onSubmitDevice?.(name.trim())}>{copy.submitDevice}</Button>
               ) : null}
-              {busy ? <span className="activation-busy"><RefreshCwIcon size={13} className="activation-spin" />{view.activationState === "awaiting_cloud" ? copy.awaitingCloud : copy.activationInProgress}</span> : null}
+              {busy ? <span className="activation-busy"><RefreshCwIcon size={13} className="gd-spin" />{view.activationState === "awaiting_cloud" ? copy.awaitingCloud : copy.activationInProgress}</span> : null}
               {view.activationState === "failed" ? <span className="activation-danger">{copy.activationFailed}</span> : null}
               {view.activationState === "ready" && !canSubmit ? <span className="gd-t-meta">{copy.activationReady}</span> : null}
             </div>

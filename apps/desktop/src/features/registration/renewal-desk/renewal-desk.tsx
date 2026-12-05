@@ -34,6 +34,7 @@ export interface RenewalDeskProps {
   readonly locale: Locale;
   readonly view: RenewalListView;
   readonly onBack?: () => void;
+  readonly onOpenAsset?: (domain: string) => void;
   /** Requests another Host page; only a view that carries `page` is paged. */
   readonly onPageChange?: (startIndex: number, size: number) => void;
   /** The view is the last page while the Host reads another page. */
@@ -64,6 +65,7 @@ export function RenewalDesk({
   locale,
   view,
   onBack,
+  onOpenAsset,
   onPageChange,
   busy = false,
   onSelectionChange,
@@ -103,7 +105,21 @@ export function RenewalDesk({
   const parseTerm = (value: string): RenewalTermYears | null => { const years = Number(value); return isRenewalTerm(years) ? years : null; };
 
   const columns: TableColumn<RenewalDeskItem>[] = [
-    { key: "domain", label: copy.domain, render: (item) => <span className={`renewal-mono${item.status === "planned" ? " renewal-faint" : ""}`}>{item.domain}</span> },
+    {
+      key: "domain",
+      label: copy.domain,
+      render: (item) => onOpenAsset === undefined
+        ? <span className={`renewal-mono${item.status === "planned" ? " renewal-faint" : ""}`}>{item.domain}</span>
+        : (
+          <button
+            type="button"
+            className={`renewal-mono gd-inline-link${item.status === "planned" ? " renewal-faint" : ""}`}
+            onClick={(event) => { event.stopPropagation(); onOpenAsset(item.domain); }}
+          >
+            {item.domain}
+          </button>
+        ),
+    },
     {
       key: "expiresOn",
       label: copy.expiry,
@@ -121,34 +137,36 @@ export function RenewalDesk({
       label: copy.autoRenew,
       width: 88,
       render: (item) => item.status === "planned" || item.autoRenewEnabled === null ? dash : (
-        <Switch checked={item.autoRenewEnabled} disabled={!canEdit || onAutoRenewChange === undefined} onChange={() => onAutoRenewChange?.(item.id, item.autoRenewEnabled !== true)} />
+        <Switch ariaLabel={`${copy.autoRenew} · ${item.domain}`} checked={item.autoRenewEnabled} disabled={!canEdit || onAutoRenewChange === undefined} onChange={() => onAutoRenewChange?.(item.id, item.autoRenewEnabled !== true)} />
       ),
     },
-    {
-      key: "termYears",
-      label: copy.renewalYears,
-      width: 112,
-      render: (item) => item.status === "planned" || item.termYears === null ? dash : (
-        <Select
-          size="sm"
-          aria-label={`${copy.renewalYears} · ${item.domain}`}
-          options={termOptions}
-          value={String(item.termYears)}
-          disabled={!canEdit || onTermChange === undefined}
-          onChange={(event) => { const years = parseTerm(event.currentTarget.value); if (years !== null) onTermChange?.([item.id], years); }}
-        />
-      ),
-    },
-    { key: "annualPrice", label: copy.unitPricePerYear, numeric: true, width: 90, render: (item) => item.annualPrice === null ? dash : <Money amount={formatAssetAmount(locale, item.annualPrice.amount)} tone="body" /> },
-    {
-      key: "subtotal",
-      label: copy.subtotal,
-      numeric: true,
-      width: 104,
-      render: (item) => item.status === "planned"
-        ? <Badge tone="sync" mono={false}>{copy.planned}</Badge>
-        : item.annualPrice === null || item.termYears === null ? dash : <Money amount={formatAssetAmount(locale, multiplyAmount(item.annualPrice.amount, item.termYears))} />,
-    },
+    ...(view.planAvailability === "unavailable" ? [] : [
+      {
+        key: "termYears",
+        label: copy.renewalYears,
+        width: 112,
+        render: (item: RenewalDeskItem) => item.status === "planned" || item.termYears === null ? dash : (
+          <Select
+            size="sm"
+            aria-label={`${copy.renewalYears} · ${item.domain}`}
+            options={termOptions}
+            value={String(item.termYears)}
+            disabled={!canEdit || onTermChange === undefined}
+            onChange={(event) => { const years = parseTerm(event.currentTarget.value); if (years !== null) onTermChange?.([item.id], years); }}
+          />
+        ),
+      },
+      { key: "annualPrice", label: copy.unitPricePerYear, numeric: true, width: 90, render: (item: RenewalDeskItem) => item.annualPrice === null ? dash : <Money amount={formatAssetAmount(locale, item.annualPrice.amount)} tone="body" /> },
+      {
+        key: "subtotal",
+        label: copy.subtotal,
+        numeric: true,
+        width: 104,
+        render: (item: RenewalDeskItem) => item.status === "planned"
+          ? <Badge tone="sync" mono={false}>{copy.planned}</Badge>
+          : item.annualPrice === null || item.termYears === null ? dash : <Money amount={formatAssetAmount(locale, multiplyAmount(item.annualPrice.amount, item.termYears))} />,
+      },
+    ]),
   ];
 
   const pendingQuote = quotes?.find((quote) => quote.state === "pending") ?? null;
@@ -160,10 +178,14 @@ export function RenewalDesk({
     <section className="renewal-desk" aria-label={copy.title} aria-busy={busy || undefined}>
       <MetricStrip
         label={copy.title}
-        metrics={[
+        metrics={view.planAvailability === "unavailable" ? [
+          { key: "due", label: copy.expiringDomains, value: formatNumber(locale, dueCount) },
+          { key: "budget", label: copy.renewalBudget, ...unavailable },
+          { key: "auto", label: copy.autoRenewCoverage, value: `${formatNumber(locale, autoCovered)} / ${formatNumber(locale, dueCount)}`, tone: "blue", meta: `${copy.autoRenewOff} ${formatNumber(locale, autoOff)} · ${copy.autoRenewUnrecorded} ${formatNumber(locale, autoUnrecorded)}` },
+        ] : [
           { key: "due", label: copy.expiringDomains, value: formatNumber(locale, dueCount) },
           { key: "budget", label: copy.renewalBudget, ...(budget === null ? unavailable : { value: money(budget), tone: "gold" as const }) },
-          { key: "selected", label: copy.selectedRenewalAmount, ...(selectedTotal === null ? unavailable : { value: money(selectedTotal), tone: overBudget ? "danger" as const : "gold" as const }) },
+          { key: "selected", label: copy.selectedRenewalAmount, ...(selectedTotal === null ? unavailable : { value: money(selectedTotal), tone: overBudget ? "danger" as const : selectedIds.length > 0 ? "gold" as const : "muted" as const }) },
           { key: "remaining", label: copy.budgetRemaining, ...(remaining === null || budget === null ? unavailable : { value: `${overBudget ? "−" : ""}${formatAssetMoney(locale, remaining.magnitude, budget.currency)}`, tone: overBudget ? "danger" as const : "body" as const }) },
           { key: "auto", label: copy.autoRenewCoverage, value: `${formatNumber(locale, autoCovered)} / ${formatNumber(locale, dueCount)}`, tone: "blue", meta: `${copy.autoRenewOff} ${formatNumber(locale, autoOff)} · ${copy.autoRenewUnrecorded} ${formatNumber(locale, autoUnrecorded)}` },
         ]}
@@ -185,14 +207,16 @@ export function RenewalDesk({
       />
       {view.planAvailability === "unavailable" ? <p className="renewal-readonly gd-t-meta">{copy.planUnavailable}</p>
         : !canEdit ? <p className="renewal-readonly gd-t-meta">{copy.readOnlyNotice}</p> : null}
-      <div className="renewal-body">
+      <div className={selectedIds.length > 0 && canEdit ? "renewal-body renewal-body--batch" : "renewal-body"}>
         <Table<RenewalDeskItem>
           {...shellTableLabels(locale)}
+          selectRowLabel={(row) => `${shellTableLabels(locale).selectRowLabel} ${row.domain}`}
           label={copy.title}
           density="regular"
           rowKey="id"
           columns={columns}
           rows={view.items}
+          emptyText={copy.empty}
           selectable={canEdit && onSelectionChange !== undefined}
           selected={selectedIds}
           {...(onSelectionChange === undefined ? {} : {

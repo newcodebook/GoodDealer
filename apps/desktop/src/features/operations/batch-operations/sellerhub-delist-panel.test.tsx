@@ -48,7 +48,7 @@ function ports(options: { previewFails?: boolean; approveFails?: boolean; saved?
   };
   const connections: SellerHubPort = {
     status: vi.fn(async () => ({ schemaVersion: 1 as const, observeQualified: true, observeEntitled: true, capturable: true,
-      laneState: "ready" as const, connections: [{ connectionId, state: "active" as const, scanPending: false, lastScan: null }], lastOperation: null })),
+      laneState: "ready" as const, connections: [{ connectionId, displayLabel: "SellerHub", state: "active" as const, scanPending: false, lastScan: null }], lastOperation: null })),
     submit: vi.fn(),
   };
   return { delist, connections };
@@ -59,8 +59,8 @@ async function mount(value: ReturnType<typeof ports>, readOnly = false) {
 }
 
 async function fillAndPreview() {
-  const select = container.querySelector<HTMLSelectElement>("select#sellerhub-delist-connection")!;
-  const domains = container.querySelector<HTMLTextAreaElement>("textarea#sellerhub-delist-domains")!;
+  const select = container.querySelector<HTMLSelectElement>('select[name="connectionId"]')!;
+  const domains = container.querySelector<HTMLTextAreaElement>('textarea[name="domains"]')!;
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(select, connectionId);
     select.dispatchEvent(new Event("change", { bubbles: true }));
@@ -84,7 +84,9 @@ it("keeps the approved plan visible when the approval result is unknown", async 
 it("reopens a saved plan from history and shows item-level reconciliation state", async () => {
   const value = ports({ saved: plan("partially_failed") });
   await mount(value);
-  const history = container.querySelector<HTMLSelectElement>("select#sellerhub-delist-history")!;
+  const history = container.querySelector<HTMLSelectElement>('select[name="historyPlanId"]')!;
+  expect(history.options[0]?.textContent).toBe("Select a recent plan");
+  expect(container.textContent).not.toContain("选择历史计划");
   await act(async () => {
     history.value = planId;
     history.dispatchEvent(new Event("change", { bubbles: true }));
@@ -99,4 +101,30 @@ it("reports preview failure without an unhandled rejection", async () => {
   await mount(value);
   await fillAndPreview();
   expect(container.textContent).toContain("Could not create the removal preview");
+});
+
+it("warns when no active SellerHub connection exists and approves an awaiting plan restored from status", async () => {
+  const emptyConnections = ports();
+  emptyConnections.connections.status = vi.fn(async () => ({
+    schemaVersion: 1 as const,
+    observeQualified: true,
+    observeEntitled: true,
+    capturable: true,
+    laneState: "ready" as const,
+    connections: [],
+    lastOperation: null,
+  }));
+  await mount(emptyConnections);
+  expect(container.textContent).toContain("No active SellerHub connection yet.");
+
+  const restored = ports({ saved: plan("awaiting_approval") });
+  await mount(restored);
+  const history = container.querySelector<HTMLSelectElement>('select[name="historyPlanId"]')!;
+  await act(async () => {
+    history.value = planId;
+    history.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  expect(container.textContent).toContain("example.test");
+  await act(async () => [...container.querySelectorAll("button")].find(button => button.textContent === "Confirm removals")?.click());
+  expect(restored.delist.approve).toHaveBeenCalledExactlyOnceWith({ schemaVersion: 1, planId, planHash });
 });

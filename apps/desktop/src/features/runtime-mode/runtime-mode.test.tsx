@@ -54,6 +54,11 @@ describe("Runtime status page", () => {
     expect(html).toContain("本地数据不会因锁定删除");
   });
 
+  it("offers retry on device_capacity when a retry callback is provided", () => {
+    const html = renderToStaticMarkup(<RuntimeStatusPage locale="zh-CN" kind="device_capacity" windowFrame={frame} onRetry={noop} />);
+    expect(html).toContain(">重试<");
+  });
+
   it("shows no action while a transition is in progress", () => {
     for (const kind of ["opening", "activating", "startup_recovery"] as const) {
       expect(renderToStaticMarkup(<RuntimeStatusPage locale="zh-CN" kind={kind} windowFrame={frame} onRetry={noop} onSignInAgain={noop} />)).not.toContain("gd-btn");

@@ -4,7 +4,7 @@ import {
   type AfternicDelistPlan, type AfternicDelistPort, type AfternicDelistStatus,
 } from "@gooddealer/client-core";
 import { formatDate, formatMoney, formatNumber, getPresentationCopy, type Locale } from "@gooddealer/i18n";
-import { Badge, Banner, Button, Panel, Select, Table, type TableColumn } from "@gooddealer/ui";
+import { Badge, Banner, Button, Panel, Select, Table, Textarea, type TableColumn } from "@gooddealer/ui";
 import { useEffect, useId, useRef, useState } from "react";
 import { shellTableLabels } from "../../../app-shell";
 import "./afternic-delist-panel.css";
@@ -42,16 +42,20 @@ export function AfternicDelistPanel({ locale, port, connectionsPort, readOnly, o
   const heading = useRef<HTMLHeadingElement>(null);
   const focusPreview = useRef(false);
   const id = useId();
+  const portRef = useRef(port);
   useEffect(() => {
-    operationBusy.current = false;
-    setPending(false);
-    setSelected(null);
-    setConnectionId("");
-    setDomains("");
-    setInvalid(false);
-    setStatus(null);
-    setNotice(null);
-    previous.current = null;
+    if (portRef.current !== port) {
+      portRef.current = port;
+      operationBusy.current = false;
+      setPending(false);
+      setSelected(null);
+      setConnectionId("");
+      setDomains(initialText);
+      setInvalid(false);
+      setStatus(null);
+      setNotice(null);
+      previous.current = null;
+    }
     return () => { operationTicket.current += 1; };
   }, [port]);
 
@@ -68,7 +72,13 @@ export function AfternicDelistPanel({ locale, port, connectionsPort, readOnly, o
         setStatus(next);
         const activeConnections = connectionView.connections.filter((connection) => connection.state === "active" && (next.controlledAcceptance === null || next.controlledAcceptance.connectionId === connection.connectionId));
         setConnections(activeConnections);
-        setConnectionId((value) => activeConnections.some((connection) => connection.connectionId === value) ? value : "");
+        setConnectionId((value) => (
+          activeConnections.some((connection) => connection.connectionId === value)
+            ? value
+            : activeConnections.length === 1
+              ? activeConnections[0]!.connectionId
+              : ""
+        ));
         setNow(Date.now());
         const snapshot = JSON.stringify(next.plans);
         if (previous.current !== null && previous.current !== snapshot) changed.current();
@@ -120,7 +130,7 @@ export function AfternicDelistPanel({ locale, port, connectionsPort, readOnly, o
   const canApprove = canWrite && status.executionAvailable && !pending && !reading
     && plan?.state === "awaiting_approval" && Date.parse(plan.expiresAt) > now
     && (controlled === null || plan.items.every(item => item.domain === controlled.domain));
-  const date = (value: string) => `${formatDate(locale, Date.parse(value), { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })} UTC`;
+  const date = (value: string) => formatDate(locale, Date.parse(value), { dateStyle: "medium", timeStyle: "short", timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
   const money = (value: number | null) => value === null ? "—" : formatMoney(locale, String(value / 1_000_000), "USD");
   const stateLabel = {
     awaiting_approval: copy.afternicDelistAwaiting, expired: copy.afternicDelistExpired,
@@ -172,6 +182,7 @@ export function AfternicDelistPanel({ locale, port, connectionsPort, readOnly, o
       {status !== null && !readOnly && !status.writeEntitled ? <p>{copy.afternicDelistEntitlement}</p> : null}
       {status !== null && !readOnly && !status.writeQualified && controlled === null ? <p>{copy.afternicDelistQualification}</p> : null}
       {status !== null && !readOnly && !status.executionAvailable ? <p>{copy.afternicDelistExecutionUnavailable}</p> : null}
+      {selected === null && canWrite && !reading && connections.length === 0 ? <Banner tone="warning" title={copy.afternicConnectFirst} /> : null}
       {selected === null && canWrite ? <form aria-labelledby={`${id}-form`} onSubmit={(event) => {
         event.preventDefault();
         let targets: string[];
@@ -187,12 +198,12 @@ export function AfternicDelistPanel({ locale, port, connectionsPort, readOnly, o
           options={[{ value: "", label: copy.afternicDelistChooseConnection }, ...connections.map((connection) => ({ value: connection.connectionId, label: connection.displayLabel }))]} />
         <label htmlFor={`${id}-domains`}>{copy.afternicDelistDomains}</label>
         <p id={`${id}-hint`}>{copy.afternicDelistDomainsHint}</p>
-        <textarea id={`${id}-domains`} name="domains" required maxLength={128_000} rows={6}
+        <Textarea id={`${id}-domains`} name="domains" mono required maxLength={128_000} rows={6}
           autoCapitalize="none" autoCorrect="off" spellCheck={false} value={domains} disabled={pending || reading}
           aria-invalid={invalid} aria-describedby={`${id}-hint${invalid ? ` ${id}-error` : ""}`}
           onInvalid={() => setInvalid(true)} onChange={(event) => { setDomains(event.currentTarget.value); setInvalid(false); }} />
         {invalid ? <p id={`${id}-error`}>{controlled === null ? copy.afternicDelistInvalid : copy.afternicControlledDomainRequired.replace("{domain}", controlled.domain)}</p> : null}
-        <Button type="submit" disabled={pending || reading}>{copy.afternicDelistPreview}</Button>
+        <Button type="submit" variant="primary" disabled={pending || reading}>{copy.afternicDelistPreview}</Button>
       </form> : null}
       {selected !== null ? <Button type="button" disabled={pending} onClick={() => { setSelected(null); setNotice(null); }}>{readOnly ? copy.afternicDelistHistory : copy.afternicDelistNewPreview}</Button> : null}
     </Panel>

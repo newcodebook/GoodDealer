@@ -124,7 +124,7 @@ const named = (name: string) => (button: HTMLButtonElement) =>
 describe("paged Host routes", () => {
   it.each([
     ["Sales", "loadSales"],
-    ["DNS & verification", "loadDnsHealth"],
+    ["DNS Verification", "loadDnsHealth"],
   ] as const)("reads the next Host page when %s moves to page 2", async (label, loader) => {
     const host = hostPorts();
     await render(host.ports);
@@ -202,7 +202,7 @@ describe("paged Host routes", () => {
     const host = hostPorts();
     const answer = host.loadDnsHealth.getMockImplementation()!;
     await render(host.ports);
-    await click(named("DNS & verification"));
+    await click(named("DNS Verification"));
     const search = container.querySelector<HTMLInputElement>('input[aria-label="Search domain / provider"]');
     if (search === null) throw new Error("search box not found");
     search.focus();
@@ -294,7 +294,7 @@ describe("paged Host routes", () => {
           onPublication={onPublication} onRefresh={vi.fn()} onLocaleChange={vi.fn()} />,
       );
     });
-    await click(named("DNS & verification"));
+    await click(named("DNS Verification"));
     await click(named("Bind Zone"));
     for (let index = 0; index < 5; index += 1) await act(async () => { await Promise.resolve(); });
     expect(bindDomainAssetProvider).toHaveBeenCalledWith({ schemaVersion: 1, expectedReadGeneration: generation, entityId: "vault.io" });
@@ -306,7 +306,7 @@ describe("paged Host routes", () => {
     const host = hostPorts();
     const answer = host.loadDnsHealth.getMockImplementation()!;
     await render(host.ports);
-    await click(named("DNS & verification"));
+    await click(named("DNS Verification"));
     const search = container.querySelector<HTMLInputElement>('input[aria-label="Search domain / provider"]');
     if (search === null) throw new Error("search box not found");
     search.focus();

@@ -1,17 +1,17 @@
 .portable-backup {
   box-sizing: border-box;
-  width: min(100%, 64rem);
+  width: min(100%, 1024px);
   min-height: 0;
   margin-inline: auto;
-  padding: clamp(1rem, 5vw, 3rem);
+  padding: clamp(var(--space-4), 5vw, var(--space-12));
   overflow: auto;
 }
 
 .portable-backup-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
-  margin-block: 1rem 0.5rem;
+  gap: var(--space-2);
+  margin-block: var(--space-4) var(--space-2);
 }
 
 .portable-backup table {
@@ -19,16 +19,29 @@
   border-collapse: collapse;
   table-layout: fixed;
   text-align: start;
+  font-size: var(--text-sm);
 }
 
 .portable-backup caption {
+  padding-bottom: var(--space-2);
   text-align: start;
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
+}
+
+.portable-backup thead th {
+  border-bottom: 1px solid var(--gd-line-strong);
+  color: var(--gd-text-muted);
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-medium);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
 }
 
 .portable-backup :is(th, td) {
-  padding: 0.5rem;
+  padding: var(--space-2);
+  border-bottom: 1px solid var(--gd-line);
   text-align: start;
   vertical-align: top;
+  font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }

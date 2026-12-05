@@ -11,4 +11,5 @@ export { SellerHubDelistPanel } from "./sellerhub-delist-panel";
 export { AtomStandardDelistPanel } from "./atom-standard-delist-panel";
 
 export { SellerHubCreatePanel } from "./sellerhub-create-panel";
+export { BatchWorkbench, type BatchWorkbenchPanelKey, type BatchWorkbenchProps } from "./batch-workbench";
 export { listingActionPrefill, type ListingActionPrefill } from "./listing-action-prefill";

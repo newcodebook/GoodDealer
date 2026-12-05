@@ -20,9 +20,14 @@ function status(lastOperation: unknown) {
 describe("Porkbun registrar contract", () => {
   it("accepts a delegation read only for a canonical domain and a known connection", () => {
     expect(porkbunRegistrarIntentSchema.safeParse({
+      schemaVersion: 1, action: "connect", displayLabel: "Work Porkbun",
+    }).success).toBe(true);
+    expect(porkbunRegistrarIntentSchema.safeParse({
       schemaVersion: 1, action: "observe-delegation", connectionId, domain: "example.test",
     }).success).toBe(true);
     for (const intent of [
+      { schemaVersion: 1, action: "connect", displayLabel: "" },
+      { schemaVersion: 1, action: "connect", displayLabel: "a".repeat(121) },
       { schemaVersion: 1, action: "observe-delegation", connectionId, domain: "Example.test" },
       { schemaVersion: 1, action: "observe-delegation", connectionId: connectionId.toUpperCase(), domain: "example.test" },
       { schemaVersion: 1, action: "observe-delegation", connectionId, domain: "example.test", nameservers: [] },

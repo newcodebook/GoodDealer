@@ -7,7 +7,7 @@ import {
   type AfternicListingWritePreviewRequest, type AfternicListingWriteStatus,
 } from "@gooddealer/client-core";
 import { formatDate, formatMoney, formatNumber, getPresentationCopy, type Locale } from "@gooddealer/i18n";
-import { Badge, Banner, Button, Panel, Select, Table, type TableColumn } from "@gooddealer/ui";
+import { Badge, Banner, Button, Checkbox, Input, Panel, Select, Table, Textarea, type TableColumn } from "@gooddealer/ui";
 import { useEffect, useId, useRef, useState } from "react";
 import { shellTableLabels } from "../../../app-shell";
 import "./afternic-listing-write-panel.css";
@@ -37,7 +37,16 @@ function ListingWriteEditor({ locale, connections, controlledDomain, reviewEnabl
 }) {
   const copy = getPresentationCopy(locale, "batchOperation");
   const id = useId();
-  const [connectionId, setConnectionId] = useState("");
+  const [connectionId, setConnectionId] = useState(() => (connections.length === 1 ? connections[0]!.connectionId : ""));
+  useEffect(() => {
+    setConnectionId(value => (
+      connections.some(connection => connection.connectionId === value)
+        ? value
+        : connections.length === 1
+          ? connections[0]!.connectionId
+          : ""
+    ));
+  }, [connections]);
   const [action, setAction] = useState<Plan["action"]>(initial?.action ?? "create");
   const [domains, setDomains] = useState(controlledDomain ?? initial?.domains ?? "");
   const [rows, setRows] = useState<Draft[]>([]);
@@ -106,7 +115,7 @@ function ListingWriteEditor({ locale, connections, controlledDomain, reviewEnabl
     {reviewEnabled ? <p id={`${id}-review-scope`}>{copy.afternicReviewScope}</p> : null}
     <label htmlFor={`${id}-domains`}>{copy.afternicWriteDomains}</label>
     <p id={`${id}-domains-hint`}>{copy.afternicWriteDomainsHint}</p>
-    <textarea id={`${id}-domains`} name="domains" rows={4} required maxLength={128_000} value={domains} disabled={disabled}
+    <Textarea id={`${id}-domains`} name="domains" mono rows={4} required maxLength={128_000} value={domains} disabled={disabled}
       autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-invalid={errors.has("domains")}
       aria-describedby={`${id}-domains-hint${errors.has("domains") ? ` ${id}-domains-error` : ""}`}
       onInvalid={() => setErrors(value => new Set([...value, "domains"]))}
@@ -121,32 +130,35 @@ function ListingWriteEditor({ locale, connections, controlledDomain, reviewEnabl
           const key = `${index}-${field}`;
           const active = action === "create" || row.selected[field];
           return <div key={field} className="afternic-listing-write-field">
-            {action === "update" ? <label><input type="checkbox" name={`${index}-${field}-selected`} checked={row.selected[field]}
-              onChange={event => { const checked = event.currentTarget.checked; updateRow(index, value => ({ ...value, selected: { ...value.selected, [field]: checked } })); clear(`${index}-patch`); clear(key); }} />{copy.afternicWriteChangeField.replace("{field}", labels[field])}</label> : null}
-            <label htmlFor={`${id}-${key}`}>{labels[field]} · {row.domain}</label>
-            <input id={`${id}-${key}`} name={key} type="text" inputMode="numeric" pattern="[0-9]{1,8}" maxLength={8} required={active} disabled={!active}
-              value={row.prices[field]} aria-invalid={errors.has(key)} aria-describedby={errors.has(key) ? `${id}-${key}-error` : undefined}
+            {action === "update" ? <Checkbox name={`${index}-${field}-selected`} checked={row.selected[field]}
+              label={copy.afternicWriteChangeField.replace("{field}", labels[field])}
+              onChange={event => { const checked = event.currentTarget.checked; updateRow(index, value => ({ ...value, selected: { ...value.selected, [field]: checked } })); clear(`${index}-patch`); clear(key); }} /> : null}
+            <Input size="sm" mono label={`${labels[field]} · ${row.domain}`} id={`${id}-${key}`} name={key} type="text"
+              inputMode="numeric" pattern="[0-9]{1,8}" maxLength={8} required={active} disabled={!active}
+              value={row.prices[field]} {...(errors.has(key) ? { error: copy.afternicWriteInvalidPrice } : {})} aria-invalid={errors.has(key)}
               onInvalid={() => setErrors(value => new Set([...value, key]))}
               onBlur={event => { if (active && priceFromDollars(event.currentTarget.value, field) === null) setErrors(value => new Set([...value, key])); }}
               onChange={event => { const value = event.currentTarget.value; updateRow(index, current => ({ ...current, prices: { ...current.prices, [field]: value } })); if (priceFromDollars(value, field) !== null) clear(key); }} />
-            {errors.has(key) ? <p id={`${id}-${key}-error`}>{copy.afternicWriteInvalidPrice}</p> : null}
           </div>;
         })}
         <div className="afternic-listing-write-field">
-          {action === "update" ? <label><input id={`${id}-${index}-patch`} type="checkbox" name={`${index}-hidden-selected`} checked={row.selected.hidden} aria-describedby={errors.has(`${index}-patch`) ? `${id}-${index}-patch-error` : undefined}
-            onChange={event => { const checked = event.currentTarget.checked; updateRow(index, value => ({ ...value, selected: { ...value.selected, hidden: checked } })); clear(`${index}-patch`); }} />{copy.afternicWriteChangeHidden}</label> : null}
-          <label><input type="checkbox" name={`${index}-hidden`} checked={row.hidden} disabled={action === "update" && !row.selected.hidden}
-            onChange={event => { const checked = event.currentTarget.checked; updateRow(index, value => ({ ...value, hidden: checked })); }} />{copy.afternicWriteHidden} · {row.domain}</label>
+          {action === "update" ? <Checkbox id={`${id}-${index}-patch`} name={`${index}-hidden-selected`} checked={row.selected.hidden}
+            {...(errors.has(`${index}-patch`) ? { ariaDescribedBy: `${id}-${index}-patch-error` } : {})}
+            label={copy.afternicWriteChangeHidden}
+            onChange={event => { const checked = event.currentTarget.checked; updateRow(index, value => ({ ...value, selected: { ...value.selected, hidden: checked } })); clear(`${index}-patch`); }} /> : null}
+          <Checkbox name={`${index}-hidden`} checked={row.hidden} disabled={action === "update" && !row.selected.hidden}
+            label={`${copy.afternicWriteHidden} · ${row.domain}`}
+            onChange={event => { const checked = event.currentTarget.checked; updateRow(index, value => ({ ...value, hidden: checked })); }} />
           {errors.has(`${index}-patch`) ? <p id={`${id}-${index}-patch-error`}>{copy.afternicWriteEmptyPatch}</p> : null}
         </div>
-        {reviewEnabled ? <label className="afternic-ownership-review-choice"><input type="checkbox" name={`${index}-ownership-review`}
-          aria-describedby={`${id}-review-scope`} checked={row.ownershipReview}
+        {reviewEnabled ? <div className="afternic-ownership-review-choice"><Checkbox name={`${index}-ownership-review`}
+          ariaDescribedBy={`${id}-review-scope`} checked={row.ownershipReview}
+          label={copy.afternicReviewOptIn.replace("{domain}", row.domain)}
           onChange={event => { const ownershipReview = event.currentTarget.checked; updateRow(index, value => ({ ...value, ownershipReview })); }} />
-          {copy.afternicReviewOptIn.replace("{domain}", row.domain)}
-        </label> : null}
+        </div> : null}
       </fieldset>)}</div>
     </> : null}
-    <Button type="submit" disabled={disabled}>{action === reviewAction ? copy.afternicReviewPreview
+    <Button type="submit" variant="primary" disabled={disabled}>{action === reviewAction ? copy.afternicReviewPreview
       : rows.length === 0 ? copy.afternicWritePrepare : copy.afternicWritePreview}</Button>
   </form>;
 }
@@ -236,7 +248,7 @@ export function AfternicListingWritePanel({ locale, port, planPort, connectionsP
   const canApprove = canWrite && status.executionAvailable && !pending && !reading && plan?.state === "awaiting_approval" && Date.parse(plan.expiresAt) > now
     && (controlled === null || plan.items.every(item => item.domain === controlled.domain))
     && (plan.schemaVersion === 1 || (canReview && reviewAvailable));
-  const date = (value: string) => `${formatDate(locale, Date.parse(value), { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })} UTC`;
+  const date = (value: string) => formatDate(locale, Date.parse(value), { dateStyle: "medium", timeStyle: "short", timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
   const money = (value: number) => formatMoney(locale, (BigInt(value) / 1_000_000n).toString(), "USD");
   const fields = (value: AfternicListingWritePatch) => <dl className="afternic-listing-write-values">
     {priceFields.filter(field => value[field] !== undefined).map(field => <div key={field}><dt>{({ buynowPriceMicroUsd: copy.afternicWriteBuynow, floorPriceMicroUsd: copy.afternicWriteFloor, minbidPriceMicroUsd: copy.afternicWriteMinbid })[field]}</dt><dd>{money(value[field]!)}</dd></div>)}
@@ -312,6 +324,7 @@ export function AfternicListingWritePanel({ locale, port, planPort, connectionsP
       {status !== null && !readOnly && !status.writeEntitled ? <p>{copy.afternicDelistEntitlement}</p> : null}
       {status !== null && !readOnly && !status.writeQualified && controlled === null ? <p>{copy.afternicDelistQualification}</p> : null}
       {status !== null && !readOnly && !status.executionAvailable ? <p>{copy.afternicDelistExecutionUnavailable}</p> : null}
+      {selected === null && canWrite && !reading && connections.length === 0 ? <Banner tone="warning" title={copy.afternicConnectFirst} /> : null}
       {selected === null && canWrite ? <ListingWriteEditor key={`${JSON.stringify(controlled)}:${canReview}`} locale={locale}
         connections={connections} controlledDomain={controlled?.domain ?? null} reviewEnabled={canReview} disabled={pending || reading} preview={preview} initial={initial} /> : null}
       {selected !== null ? <Button type="button" disabled={pending} onClick={() => { setSelected(null); setNotice(null); }}>{readOnly ? copy.afternicWriteHistory : copy.afternicWriteNewPreview}</Button> : null}
@@ -325,7 +338,7 @@ export function AfternicListingWritePanel({ locale, port, planPort, connectionsP
         {plan.action !== reviewAction ? <p>{copy.afternicWriteApprovalScope.replace("{count}", formatNumber(locale, plan.items.length))}</p> : null}
         {reviewCount > 0 ? <p>{copy.afternicReviewApprovalScope.replace("{count}", formatNumber(locale, reviewCount))}</p> : null}
         {plan.schemaVersion === 2 && !reviewAvailable ? <p>{copy.afternicDelistExecutionUnavailable}</p> : null}
-        <Button type="button" disabled={!canApprove} onClick={approve}>{(plan.schemaVersion === 2 ? copy.afternicReviewApprove : copy.afternicWriteApprove).replace("{count}", formatNumber(locale, plan.items.length))}</Button>
+        <Button type="button" variant="primary" disabled={!canApprove} onClick={approve}>{(plan.schemaVersion === 2 ? copy.afternicReviewApprove : copy.afternicWriteApprove).replace("{count}", formatNumber(locale, plan.items.length))}</Button>
       </> : null}
     </Panel> : null}
     {status !== null ? <Panel title={copy.afternicWriteHistory}>

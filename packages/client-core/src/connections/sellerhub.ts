@@ -1,6 +1,7 @@
 import { canonicalUtcTimestamp } from "@gooddealer/protocol/wire";
 import { z } from "zod";
 import { copyPlainData } from "../portfolio/index";
+import { connectionLabelSchema } from "./connection-label";
 
 const connectionIdSchema = z.uuidv4().refine((value) => value === value.toLowerCase());
 const version = z.literal(1);
@@ -26,6 +27,7 @@ const statusSchema = z.object({
   laneState: z.enum(["recovering", "ready", "busy", "blocked"]),
   connections: z.array(z.object({
     connectionId: connectionIdSchema,
+    displayLabel: connectionLabelSchema,
     state: z.enum(["prepared", "active", "revoked"]),
     scanPending: z.boolean(),
     lastScan: scanSchema.nullable(),

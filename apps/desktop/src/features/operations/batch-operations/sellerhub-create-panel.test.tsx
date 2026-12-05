@@ -59,7 +59,7 @@ function fixture(initialPhase: SellerHubCreateDetail["phase"] = "awaiting_approv
   const connectionsPort: SellerHubPort = {
     status: vi.fn<SellerHubPort["status"]>(async () => ({
       schemaVersion: 1, observeQualified: true, observeEntitled: true, capturable: true,
-      laneState: "ready", lastOperation: null, connections: [{ connectionId, state: "active", scanPending: false, lastScan: null }],
+      laneState: "ready", lastOperation: null, connections: [{ connectionId, displayLabel: "SellerHub", state: "active", scanPending: false, lastScan: null }],
     })),
     submit: vi.fn(),
   };

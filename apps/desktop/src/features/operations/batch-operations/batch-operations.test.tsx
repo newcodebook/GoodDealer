@@ -1,9 +1,14 @@
+// @vitest-environment happy-dom
 import { parseBatchOperationViewModel, projectBatchOperationList, type BatchOperationViewModel } from "@gooddealer/client-core";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { BatchDetail, BatchList, batchDetailMode, type BatchJobSummary } from "./index";
 import { batchPhaseLabel } from "./batch-phase-badge";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 function batch(phase: BatchOperationViewModel["phase"], highRisk: boolean): BatchOperationViewModel {
   const actions = phase === "awaiting_approval" ? ["approve", "cancel"] : phase === "running" ? ["cancel"] : phase === "partially_failed" ? ["retry_failed"] : [];
@@ -103,10 +108,44 @@ describe("Batch operations presentation", () => {
     );
 
     expect(html).toContain("暂不能创建这些类型的批量任务");
-    expect(html).not.toContain("去资产库新建");
+    expect(html).not.toContain("去域名管理新建");
     expect(html).toContain("Nameserver change");
     const openable = renderToStaticMarkup(<BatchList locale="zh-CN" jobs={view.items} today="2026-08-20" onOpen={() => undefined} />);
     expect(openable.match(/<svg/gu)?.length ?? 0).toBeGreaterThan(html.match(/<svg/gu)?.length ?? 0);
+    expect(html).not.toContain("点击行查看详情与执行");
+    expect(openable).toContain("点击行查看详情与执行");
     expect(renderToStaticMarkup(<BatchList locale="zh-CN" jobs={view.items} today="2026-08-21" />)).toMatch(/今日完成[^]*?>0</u);
+  });
+
+  it("filters batch jobs case-insensitively by platform or title", async () => {
+    const jobs: readonly BatchJobSummary[] = [
+      {
+        id: "b-1", title: "Afternic BIN update", ruleLabel: "Reprice", targetCount: 2, platform: "Afternic", account: "MainDesk",
+        createdLabel: "11:20", completedAt: null, phase: "completed", progressPercent: 100, highRisk: false, plannedCounts: null, resultCounts: null,
+      },
+      {
+        id: "b-2", title: "SellerHub delist", ruleLabel: "Remove", targetCount: 1, platform: "Spaceship", account: "Ops",
+        createdLabel: "11:30", completedAt: null, phase: "completed", progressPercent: 100, highRisk: false, plannedCounts: null, resultCounts: null,
+      },
+    ];
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => {
+        root.render(<BatchList locale="zh-CN" jobs={jobs} />);
+      });
+      const search = container.querySelector<HTMLInputElement>("input")!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "maindesk");
+        search.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      const rows = container.querySelectorAll("tbody tr");
+      expect(rows.length).toBe(1);
+      expect(rows[0]?.textContent).toContain("Afternic BIN update");
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
   });
 });

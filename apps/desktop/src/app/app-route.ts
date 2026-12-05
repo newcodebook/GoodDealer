@@ -7,6 +7,7 @@ export const appRouteIds = [
   "renewals.desk",
   "sales.desk",
   "dns.health",
+  "platforms",
   "operations.batch",
   "operations.manualTasks",
   "operations.history",

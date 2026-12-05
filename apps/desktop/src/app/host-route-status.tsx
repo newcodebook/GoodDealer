@@ -1,4 +1,4 @@
-import { Banner, Button } from "@gooddealer/ui";
+import { Banner, Button, Skeleton } from "@gooddealer/ui";
 
 import type { HostRouteReadState } from "./host-route-read";
 
@@ -19,7 +19,14 @@ export function HostRouteStatus({ state, copy, onRetry, staleNote }: {
   readonly onRetry: () => void;
   readonly staleNote?: string;
 }) {
-  if (state.kind === "loading") return <p className="gd-t-meta">{copy.loading}</p>;
+  if (state.kind === "loading") {
+    return (
+      <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-3)", padding: "var(--space-5)", maxWidth: 720, width: "100%", margin: "0 auto" }} role="status" aria-busy="true">
+        <Skeleton lines={4} />
+        <span className="gd-t-meta">{copy.loading}</span>
+      </div>
+    );
+  }
   return (
     <Banner tone="danger" title={copy.loadFailed}>
       {staleNote === undefined ? null : <>{staleNote} </>}

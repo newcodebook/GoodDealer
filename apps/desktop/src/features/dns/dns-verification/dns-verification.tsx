@@ -31,6 +31,7 @@ export interface DnsVerificationProps {
   readonly view: DnsVerificationViewModel;
   /** The Host search text, for a paged view; an unpaged view searches its own rows. */
   readonly query?: string;
+  readonly queryError?: string;
   readonly onQueryChange?: (query: string) => void;
   /** Requests another Host page; only a view that carries `page` is paged. */
   readonly onPageChange?: (startIndex: number, size: number) => void;
@@ -47,6 +48,8 @@ export interface DnsVerificationProps {
   readonly onBindZone?: (row: DnsVerificationRowViewModel) => void;
   /** The row whose binding is in flight; every bind action is disabled meanwhile. */
   readonly bindingId?: string | null;
+  readonly onOpenAsset?: (domainAssetId: string) => void;
+  readonly onOpenPlatforms?: () => void;
 }
 
 function fill(template: string, values: Readonly<Record<string, string>>): string {
@@ -62,7 +65,7 @@ function isNameserverHost(value: string): boolean {
  * DNS & verification: delegation, record health, and TXT ownership per domain, each fixed at its own
  * platform. Until ownership is composed, the page shows only the Zone facts the Host observed.
  */
-export function DnsVerification({ locale, view, query: hostQuery, onQueryChange, onPageChange, busy = false, verifyingIds = new Set(), onReverify, onRequestTxtPlan, onRequestNameserverPlan, onBindZone, bindingId = null }: DnsVerificationProps) {
+export function DnsVerification({ locale, view, query: hostQuery, queryError, onQueryChange, onPageChange, busy = false, verifyingIds = new Set(), onReverify, onRequestTxtPlan, onRequestNameserverPlan, onBindZone, bindingId = null, onOpenAsset, onOpenPlatforms }: DnsVerificationProps) {
   const copy = getPresentationCopy(locale, "dnsVerification");
   const [localQuery, setLocalQuery] = useState("");
   // A paged view is searched by the Host; only an unpaged view filters its own rows.
@@ -96,7 +99,7 @@ export function DnsVerification({ locale, view, query: hostQuery, onQueryChange,
   const ownershipBadge = (row: DnsVerificationRowViewModel) => row.ownershipStatus === "unavailable"
     ? <Badge mono={false}>{copy.notConnected}</Badge>
     : row.ownershipStatus === "verified"
-    ? <Badge tone="gold" mono={false}>{copy.verified}</Badge>
+    ? <Badge tone="success" mono={false}>{copy.verified}</Badge>
     : row.ownershipStatus === "pending"
       ? <Badge tone="warning" mono={false}>{copy.pending}</Badge>
       : <Badge tone="danger" mono={false}>{copy.invalid}</Badge>;
@@ -120,7 +123,7 @@ export function DnsVerification({ locale, view, query: hostQuery, onQueryChange,
   // One repair per row, in order of what blocks ownership: verification, delegation, then records.
   const actionCell = (row: DnsVerificationRowViewModel) => {
     if (verifyingIds.has(row.domainAssetId)) {
-      return <span className="dns-verifying"><RefreshCwIcon size={12} className="dns-spin" />{copy.verifying}</span>;
+      return <span className="dns-verifying"><RefreshCwIcon size={12} className="gd-spin" />{copy.verifying}</span>;
     }
     const can = (action: DnsVerificationRowViewModel["availableActions"][number]) => !readOnly && row.availableActions.includes(action);
     if (row.ownershipStatus !== "verified" && can("reverify_ownership") && onReverify !== undefined) {
@@ -142,8 +145,14 @@ export function DnsVerification({ locale, view, query: hostQuery, onQueryChange,
   };
 
   const columns: TableColumn<DnsVerificationRowViewModel>[] = [
-    { key: "domain", label: copy.domain, render: (row) => <span className="dns-mono dns-strong">{row.domain}</span> },
-    { key: "ownershipStatus", label: copy.ownership, width: 96, render: ownershipBadge },
+    {
+      key: "domain",
+      label: copy.domain,
+      render: (row) => onOpenAsset === undefined
+        ? <span className="dns-mono dns-strong">{row.domain}</span>
+        : <button type="button" className="dns-mono dns-strong gd-inline-link" onClick={() => onOpenAsset(row.domainAssetId)}>{row.domain}</button>,
+    },
+    { key: "ownershipStatus", label: copy.ownership, width: 108, render: ownershipBadge },
     {
       key: "delegatedNameservers",
       label: copy.nameserver,
@@ -165,11 +174,11 @@ export function DnsVerification({ locale, view, query: hostQuery, onQueryChange,
         </span>
       ),
     },
-    { key: "recordHealth", label: copy.records, width: 84, render: recordBadge },
+    { key: "recordHealth", label: copy.records, width: 96, render: recordBadge },
     { key: "providerDisplayName", label: copy.dnsProvider, muted: true, width: 112, priority: "supplementary" },
-    { key: "propagationStatus", label: copy.status, width: 100, render: statusCell },
-    { key: "lastCheckedAt", label: copy.lastChecked, numeric: true, muted: true, width: 92, render: (row) => checkedAt(row.lastCheckedAt) },
-    { key: "action", label: "", width: 118, align: "right", render: actionCell },
+    { key: "propagationStatus", label: copy.status, width: 112, render: statusCell },
+    { key: "lastCheckedAt", label: copy.lastChecked, numeric: true, muted: true, width: 104, render: (row) => checkedAt(row.lastCheckedAt) },
+    { key: "action", label: "", width: 132, align: "right", render: actionCell },
   ];
 
   const filters: readonly { readonly value: OwnershipFilter; readonly label: string }[] = [
@@ -188,7 +197,7 @@ export function DnsVerification({ locale, view, query: hostQuery, onQueryChange,
           { key: "observed", label: copy.observedZones, value: formatNumber(locale, view.metrics.observed), tone: "blue" },
           { key: "unobserved", label: copy.unobservedZones, value: formatNumber(locale, view.metrics.unobserved), tone: view.metrics.unobserved > 0 ? "warning" : "muted" },
         ] : [
-          { key: "verified", label: copy.verifiedOwnership, value: formatNumber(locale, view.metrics.verified), tone: "gold" },
+          { key: "verified", label: copy.verifiedOwnership, value: formatNumber(locale, view.metrics.verified), tone: "success" },
           { key: "pending", label: copy.pendingOrInvalid, value: formatNumber(locale, view.metrics.pendingOrFailed), tone: view.metrics.pendingOrFailed > 0 ? "warning" : "muted" },
           { key: "ns", label: copy.nameserverMismatch, value: formatNumber(locale, view.metrics.nameserverIssues), tone: view.metrics.nameserverIssues > 0 ? "danger" : "muted" },
           { key: "records", label: copy.recordsWarningOrMissing, value: formatNumber(locale, view.metrics.recordIssues), tone: view.metrics.recordIssues > 0 ? "warning" : "muted" },
@@ -200,7 +209,16 @@ export function DnsVerification({ locale, view, query: hostQuery, onQueryChange,
         label={copy.title}
         left={(
           <>
-            <Input size="sm" prefix={<SearchIcon size={13} />} placeholder={copy.searchPlaceholder} aria-label={copy.searchPlaceholder} value={query} onChange={(event) => setQuery(event.currentTarget.value)} />
+            <Input
+              id="dns-verification-search"
+              size="sm"
+              prefix={<SearchIcon size={13} />}
+              placeholder={copy.searchPlaceholder}
+              aria-label={copy.searchPlaceholder}
+              value={query}
+              {...(queryError === undefined ? {} : { error: queryError })}
+              onChange={(event) => setQuery(event.currentTarget.value)}
+            />
             {!ownershipConnected ? null : <Select
               size="sm"
               aria-label={copy.ownership}
@@ -232,8 +250,17 @@ export function DnsVerification({ locale, view, query: hostQuery, onQueryChange,
           rowKey="domainAssetId"
           columns={columns}
           rows={rows}
+          bpSecondary={960}
+          bpSupplementary={1200}
           maxHeight="100%"
-          emptyText={view.rows.length === 0 && query.trim() === "" ? copy.noRows : copy.searchEmpty}
+          emptyText={view.rows.length === 0 && query.trim() === "" ? (
+            onOpenPlatforms === undefined ? copy.noRows : (
+              <div className="dns-empty-state">
+                <span>{copy.noRows}</span>
+                <Button size="sm" variant="primary" onClick={onOpenPlatforms}>{copy.connectPlatformAction}</Button>
+              </div>
+            )
+          ) : copy.searchEmpty}
           {...(page === undefined ? {} : {
             footer: (
               <Pagination
@@ -261,7 +288,7 @@ export function DnsVerification({ locale, view, query: hostQuery, onQueryChange,
         {dialog?.kind !== "challenge" || dialog.row.challenge === null ? null : (
           <div className="dns-dialog">
             <div className="dns-dialog-row">
-              {dialog.row.ownershipStatus === "verified" ? <Badge tone="gold">OWNER VERIFIED</Badge> : ownershipBadge(dialog.row)}
+              {dialog.row.ownershipStatus === "verified" ? <Badge tone="success" mono={false}>{copy.verified}</Badge> : ownershipBadge(dialog.row)}
               <span className="gd-t-body-2">{dialog.row.domain} · {copy.lastChecked} {checkedAt(dialog.row.lastCheckedAt)}</span>
             </div>
             <dl className="dns-challenge">

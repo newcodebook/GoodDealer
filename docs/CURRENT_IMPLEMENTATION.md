@@ -61,23 +61,28 @@ Native 在发领取前通过原 publication 锁持久化安装资格与 journal 
 
 设置与无副本 Standby 页面已接“在本机接收”的一次确认、同步字段限制说明、Provider 重连说明和 Native 状态轮询。开始回复丢失后仅读原进度；工作流或 port 变化使旧确认失效。local-storage 使用本机固定加密库、持久加密 journal 和不可变安装回执完成首次安装；追加迁移 `202611190005`。每个未知 mutation 先查询精确回执，取消意图先落盘，不能盲目重发激活。已初始化副本一律拒绝该入口。
 
-激活成功但回复丢失后，重开先收到 Active Grant 也只能进入 `target_installation_pending`：专用准入仅允许 receipt/status/cancel；原激活回执、匹配 Active Grant 与新鲜 execution context 全部通过后才开放资产库和正常后台。Host/SQLCipher 覆盖非空资产、代次及墓碑、网络回复丢失和关闭重开；最终整合检查与独立复审记录在 [执行台账](phase0/PHASE0_EXECUTION_PLAN.md) 和 [审查记录](reviews/2026-11-19-target-installation-review.md)。已有副本替换、无来源 Lease 云恢复和独立跨机备份仍须继续交付；强制接管已接上述受限目标路径；本节不宣称真实双设备或发行资格。
+激活成功但回复丢失后，重开先收到 Active Grant 也只能进入 `target_installation_pending`：专用准入仅允许 receipt/status/cancel；原激活回执、匹配 Active Grant 与新鲜 execution context 全部通过后才开放资产库和正常后台。Host/SQLCipher 覆盖非空资产、代次及墓碑、网络回复丢失和关闭重开；最终整合检查与独立复审记录在 [执行台账](phase0/PHASE0_EXECUTION_PLAN.md) 和 [审查记录](reviews/2026-11-19-target-installation-review.md)。已有副本替换、无来源 Lease 云恢复仍须继续交付；GDBK v2 独立跨机备份已实现下文所述创建、离线查看/导出及授权导入；强制接管已接上述受限目标路径；本节不宣称真实双设备或发行资格。
 
 取消或过期后，Cloud 精确确认原工作流 cancelled/failed、Native 证明从未打开安装数据库且授权仍匹配时，现可对新工作流重新预览确认。首次 SQL open 前先持久化 started；可能写入、旧版未知证据、文件截断或授权变化都不能重标 Fresh。custody Head v2 原子保存新 journal 与最多 8 个原始加密终态文件引用，保留原请求字节；历史满明确拒绝，不删除证据。后台先按原 requestId 对账，轮询不会自动批准新交接。界面保留旧工作流的恢复/等待终态/授权变化/历史满原因，开始丢回复只读原状态。范围及验收见 [重新接收工作包](phase0/TARGET_INSTALLATION_RETRY_TASK_FRAME.md)；最终根检查和独立复审已通过，证据见 [重新接收审查](reviews/2026-11-19-target-installation-retry-review.md)。
 
 ## Desktop 与 Native Host
 
 - [生产根组件](../apps/desktop/src/app.tsx)组合启动、登录、锁定、首次接入引导和工作区。
-  [工作区入口](../apps/desktop/src/app/workspace-view.tsx)组合资产库、详情、续费、销售、DNS、
-  批量任务、人工任务、历史、冲突和设置；存在页面不意味着它展示的每项 Provider 操作已经可执行。
-- [ADR-0035](adr/0035-unified-provider-connections-hub-and-onboarding.md)：设置「平台连接」已整合为
-  [ConnectionsHub](../apps/desktop/src/features/connections/connections-hub.tsx)（已连接账户卡片 + 由协议 manifest 与 Host 准入驱动的 12 首发平台目录），替代原有的只读分组视图与 11 张散落维护面板：
-  - Spaceship 的注册域名与 SellerHub 在设置中合并为同一张连接卡片，分别展示两个角色状态与刷新入口，并支持缺失权限角色标识；
-  - Cloudflare 的 DNS Zone、衍生 Registrar、独立 Registrar 账户与被拒清理入口收口至同一平台模型；
-  - 新增四步连接准备弹窗（推荐最小 scope 一键复制、平台接入前置与 Cloudflare 模式切换 / Afternic 别名校验、Native 录入等待进度、结构化结果回执）及连接断开二次确认弹窗；
+  [工作区入口](../apps/desktop/src/app/workspace-view.tsx)组合资产分组（域名管理、详情、续费、销售管理、平台管理）与执行分组（DNS 验证、批量任务、冲突中心、人工任务、操作历史）及设置，并向壳层工具栏提供页面快速跳转命令；存在页面不意味着它展示的每项 Provider 操作已经可执行。
+- [ADR-0035](adr/0035-unified-provider-connections-hub-and-onboarding.md)：平台接入已从设置抽离为顶层**平台管理（Platforms）**导航页，组合为
+  [ConnectionsHub](../apps/desktop/src/features/connections/connections-hub.tsx)（单层 12 首发平台通道卡片，每平台在同一位置聚合同平台下 0/1/N 个已连接账户与内联「添加账号」入口，不再上下分拆）；同时工作区侧栏移除底部宣传文本、底栏状态精简并全中文化、批量任务收敛为单焦点切换工作台（[BatchWorkbench](../apps/desktop/src/features/operations/batch-operations/batch-workbench.tsx)），设置页在生产组合中精简为「通用 / 设备与同步 / 关于」三栏（默认进入「通用」，聚合语言与本地备份）：
+  - 全已实现平台支持在连接准备窗指定自定义账户名称（`displayLabel`，Afternic 必填、其余平台选填默认回退平台名），经 IPC 与 SQLCipher 持久保存并在平台通道行、Porkbun DNS 与批量操作账号选择器中直接展示；
+  - Spaceship 的注册域名与 SellerHub 按 `connectionId` 合并为同一账号行，分别展示两个角色状态与刷新入口，并支持缺失权限角色标识；
+  - Cloudflare 的 DNS Zone、衍生 Registrar、独立 Registrar 账户与被拒清理入口收口至同一 Cloudflare 通道卡片；
+  - 四步连接准备弹窗（账户名称输入与校验、推荐最小 scope 一键复制、平台接入前置与 Cloudflare 模式切换、Native 录入等待进度、结构化结果回执）及连接断开二次确认弹窗，同时复用在顶层平台管理与多平台首次引导（[onboarding.tsx](../apps/desktop/src/app/onboarding.tsx)）中；
   - Linux GTK 与 Windows Win32 原生录入窗口超时由 120 秒放宽至 300 秒、增加本地托管说明，并将 Sedo 四字段合并为单窗录入（macOS 仍保留两步 AppleScript 对话框）；
-  - 独立加密备份（GDBK v2）入口从设置连接区迁入「关于」分区；Porkbun 单域名 DNS 记录与注册局委派读取工具从设置连接行迁入「DNS 与验证」页（[PorkbunDnsTools](../apps/desktop/src/features/dns/dns-verification/porkbun-dns-tools.tsx)）；
+  - 独立加密备份（GDBK v2）入口移至设置「通用」分区；Porkbun 单域名 DNS 记录与注册局委派读取工具收口为「DNS 验证」页顶部可折叠工具栏（[PorkbunDnsTools](../apps/desktop/src/features/dns/dns-verification/porkbun-dns-tools.tsx)）；
+  - 续费页除指标卡入口外，在[域名管理](../apps/desktop/src/features/portfolio/asset-library/asset-library.tsx)工具栏与壳层 `⌘K` 命令面板均提供直达入口（带「域名管理 / 续费」面包屑）；[销售台](../apps/desktop/src/features/marketplace/sales-desk/sales-desk.tsx)在 `offerDealAvailability === "unavailable"` 且默认进入「在售 Listing」时收起未接入平台的报价/成交占位页签与指标卡，仅在工具栏提示能力未就绪；
   - 首次接入引导（[onboarding.tsx](../apps/desktop/src/app/onboarding.tsx)）已扩展为按角色列出 Host 提供的全部已组合平台并支持通过准备弹窗完成连接和同步刷新工作区快照；未取得 ADR-0027 生产资格的能力仍严格保持不可执行。
+  - 桌面端设计系统与交互连续性（Batches 4–6）：统一收敛批操作面板、设置设备面板与手工任务弹窗至 `@gooddealer/ui`（含新增无 Hook `<Textarea>` 原语、受控焦点环、对话框焦点捕获、组合框 ARIA、`Tabs` 漫游 `tabIndex` 与方向键切换、WCAG AA 对比度令牌及 `<1080px` 自适应折叠侧栏）；冲突中心高危选项改为二次确认、设备上限错误支持重读、批量表单预填首挂保护且单可用连接自动选中；全面清除前端技术术语与硬编码英文徽标并统一按本机时区格式化时间戳；支持跨页面点击域名进入详情及动态返程面包屑、可关闭错误横幅、空状态引导动作及 `DomainDetail` 内联「备注与标签」编辑。
+  - 桌面端安全闸门、闭环操作与版面健壮性（Batch 7）：强化 `@gooddealer/ui` WCAG 1.4.11 `--focus-ring` 与强制高对比度轮廓、`AppShell` 主内容区命名容器查询 `gd-workspace`、`Panel`/`Input`/`Textarea`/`Checkbox`/`CommandMenu`/`Table`/`Money`/`Toolbar` 无障碍与换行补齐；工作区补全高危/删除冲突勾选确认弹窗、`review_stale` 重新读取与全局防连点锁定、未估值域名初始货币与估值保存、本地资产二次确认删除、`SellerHubDelistPanel` 切页恢复计划批准修复、各市场批量面板未连接账户警告与滚动固定页脚、`AtomStandardDelistPanel` 变更刷新回调及离线备份导入后主工作区刷新；同步修复各路由 `<h1>` 层级、高对比度虚线状态卡片、窄屏列折叠与浮动 `BatchBar` 底部留白。
+  - 桌面端视觉语义、交互去噪与设计宿主对齐（Batch 8）：收敛状态与金色语义（「已同步」及 DNS `已验证` 徽标/指标统一为绿色，已售 `目标估值` 与零额不再亮金，统一「目标估值」与「一口价 (BIN)」/「已售」/「上架时间」术语）；建立明确主/次/危险按钮层级；清理无 `onSortChange` 假排序箭头、未就绪占位数列与 `RenewalDesk` 中文空态英文字面量；重构 `SettingsPanel` 为顶部水平页签、`DeviceDirectoryPanel` 拆分为双独立面板；接入 `App` `localStorage` 语言持久化、多平台 `Onboarding` 文案、`ConnectionsHub` 加载/只读态降噪、自然「父级 / 当前页」面包屑、`DomainDetail` 备注失败保留草稿、多账号 `ListingRepriceDialog` 连接区分，抽取 `@gooddealer/ui` `<Skeleton>`、`.gd-spin` 与 `.gd-inline-link` 并对齐 `visual-fixtures` 菜单分组。
+  - 桌面端旗舰终端体验（Batch 9）：`DesktopShell` 接入可控 `⌘K` 命令面板实时域名前缀检索与快捷动作、无修饰单键 `/` 聚焦搜索、`g+<key>` 双键导航和弦、底栏状态触发器按需展开遥测与设备租约浮层，并在 `@gooddealer/ui` 新增无 Hook `<ToastRegion>` 原语承接工作区添加域名/估值保存确认气泡；`AssetLibrary` 新增不改变默认行点击详情的可折叠「快速检视」侧抽屉与 `J`/`K`/`I`/`Enter`/`Escape` 键盘检视流；`SellerHubBinPricePanel` 新增三段式 `<Stepper>`、文本粘贴/结构化表格双模式 `<SegmentedControl>` 及复用 `applyPriceRule` 的价格规则栏（同步回规范行文本后再预览提交）；`DomainDetailRoute` 对 `dns` 与 `history` Host 只读端口 fail-closed 投影 360° 档案数据并支持单域名可写跳转至 `BatchWorkbench`。
 - [ADR-0034](adr/0034-unified-domain-read-model-and-host-listing-actions.md)：资产库、域名详情与销售台
   读取同一份 Host 事实。追加迁移 `202611250005` 重建 `registrar_inventory_read_facts`，带出所有当前
   注册观察一致的注册日；资产行与详情的挂牌摘要取自销售台同一合并结果（`MergedDesk`）。销售行携带
@@ -117,7 +122,7 @@ Native 在发领取前通过原 publication 锁持久化安装资格与 journal 
 - 普通交接 switch view 使用严格 v2 回执；Cloud 从唯一已消费 proof、释放原因为 normal_handoff 的来源 Lease 及匹配目标能力派生，不从工作流 status 推断成功。
   本地追加迁移 `202611180002` 保存不可变 attempt/receipt/refusal；已签完整请求只进 Native custody。Native 授权地板 v3 保存具名 capabilities，并单独记最后本机 Active epoch，旧地板升级保留所有拒绝重放信息：v1 缺失的历史 Active epoch 保持未知，v2 已记录的值保持不变；旧商业记录仅映射历史 Cloudflare observe 权限。
   初始普通请求也已由 `202611190004` 保存精确字节与幂等键，Cloud request v2 比较 Native 派生的来源 Lease epoch；未知响应先走固定 resolve，再决定只重发原请求或消解更早代次。回答和本地屏障/冻结同事务提交。
-  来源后台在原同步 lane 推进，交接与证据上传各有独立退避；已签 proof 使用当前已验签上下文中的真实密钥版本。首次目标引导及上述强制接管已组合；已有副本替换、无来源 Lease 云恢复与独立跨机恢复仍未完成。
+  来源后台在原同步 lane 推进，交接与证据上传各有独立退避；已签 proof 使用当前已验签上下文中的真实密钥版本。首次目标引导及上述强制接管已组合；已有副本替换与无来源 Lease 云恢复仍未完成；独立跨机备份由 GDBK v2 单独交付，不改变这些 Cloud 恢复边界。
 - `local-storage` 的 [desktop_local_host](../crates/local-storage/src/desktop_local_host/mod.rs)
   是唯一数据库与事务聚合所有者，内部按授权、业务、同步、Provider 协调和恢复拆分。
   私有实现与数据库、密钥、文件 handle 不成为跨 crate API。

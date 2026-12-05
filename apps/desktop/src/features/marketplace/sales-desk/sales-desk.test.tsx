@@ -180,4 +180,14 @@ describe("Sales desk from the Host sales projection", () => {
       expect(html).not.toContain("<table");
     }
   });
+
+  it("hides unavailable offer/deal tabs and KPI placeholders when opening on listings", () => {
+    const html = renderToStaticMarkup(<SalesDesk locale="zh-CN" view={hostView} initialTab="listings" />);
+    expect(html).not.toContain("报价 · 议价");
+    expect(html).not.toContain("成交与交割");
+    expect(html).not.toContain("待处理报价");
+    expect(html).not.toContain("成交额（本月）");
+    expect(html).not.toContain("交割中");
+    expect(html).toContain("报价与成交尚未接入已认证的平台能力，暂不可用。");
+  });
 });

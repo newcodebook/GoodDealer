@@ -1,7 +1,7 @@
 import type { ConnectionSettingsItemViewModel, SettingsStorageIntegrity, StorageRepairKind } from "@gooddealer/client-core";
 
-export type SettingsSection = "connections" | "devices" | "license" | "sync" | "about";
-export const settingsSections: readonly SettingsSection[] = ["connections", "devices", "license", "sync", "about"];
+export type SettingsSection = "general" | "connections" | "devices" | "license" | "sync" | "about";
+export const settingsSections: readonly SettingsSection[] = ["general", "connections", "devices", "license", "sync", "about"];
 
 /**
  * Handoff presentation requires explicit Host-admitted targets in addition to device metadata.

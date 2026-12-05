@@ -241,3 +241,20 @@ it.each(["new-preview", "other-history"] as const)("hides old approval while a %
   expect(native.port.approve).not.toHaveBeenCalled();
   await act(async () => finish({ schemaVersion: 1, controlledAcceptance: null, writeQualified: true, writeEntitled: true, executionAvailable: true, plans: [], detail: null }));
 });
+
+it("retains initialText domains on initial mount without wiping prefill", async () => {
+  const native = ports();
+  await act(async () => root.render(
+    <AfternicDelistPanel locale="en-US" port={native.port} connectionsPort={native.connections} readOnly={false} onChanged={vi.fn()} initialText="kept.com" />,
+  ));
+  expect(element.querySelector("textarea")?.value).toBe("kept.com");
+});
+
+it("auto-selects the sole active connection on load without requiring manual selection", async () => {
+  const native = ports();
+  await mount(native);
+  expect(element.querySelector<HTMLSelectElement>("select")?.value).toBe(id);
+  await input("auto.com");
+  await submit();
+  expect(native.port.preview).toHaveBeenCalledExactlyOnceWith({ schemaVersion: 1, connectionId: id, domains: ["auto.com"] });
+});

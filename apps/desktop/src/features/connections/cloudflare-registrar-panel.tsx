@@ -95,6 +95,6 @@ export function CloudflareRegistrarPanel({ locale, port, writable, onChanged }: 
     {status?.state === "busy" ? <p>{copy.cloudflareRegistrarScanning}</p> : null}
     <p role="status">{message ?? summary}</p>
     {message !== null && scan !== null ? <p>{summary}</p> : null}
-    {scan === null ? null : <p>{formatDate(locale, Date.parse(scan.completedAt), { timeZone: "UTC", dateStyle: "medium", timeStyle: "short" })} UTC</p>}
+    {scan === null ? null : <p>{formatDate(locale, Date.parse(scan.completedAt), { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, dateStyle: "medium", timeStyle: "short" })}</p>}
   </Panel>;
 }

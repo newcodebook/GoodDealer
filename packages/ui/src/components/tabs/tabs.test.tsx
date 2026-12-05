@@ -41,8 +41,13 @@ describe("Tabs", () => {
       active: "a",
       onChange: (key) => clicked.push(key),
     });
-    const [, tabB] = el.props.children as [unknown, any];
+    const [tabA, tabB] = el.props.children as [any, any];
+    expect(tabA.props.tabIndex).toBe(0);
+    expect(tabB.props.tabIndex).toBe(-1);
     tabB.props.onClick();
     expect(clicked).toEqual(["b"]);
+    tabA.props.onKeyDown({ key: "ArrowRight", preventDefault: () => undefined, currentTarget: { parentElement: null } });
+    tabA.props.onKeyDown({ key: "ArrowLeft", preventDefault: () => undefined, currentTarget: { parentElement: null } });
+    expect(clicked).toEqual(["b", "b", "b"]);
   });
 });

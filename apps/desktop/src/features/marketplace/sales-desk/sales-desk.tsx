@@ -46,6 +46,8 @@ export interface SalesDeskProps {
   readonly onPageChange?: (startIndex: number, size: number) => void;
   /** The view is the last page while the Host reads another page. */
   readonly busy?: boolean;
+  readonly onOpenAsset?: (domain: string) => void;
+  readonly onOpenPlatforms?: () => void;
   readonly onCreateListing?: () => void;
   readonly onListingAction?: (listing: ListingView, action: ListingRowAction) => void;
   /** Runs one action the Host admitted on a row's market (ADR-0034); rows from a Host read use only this. */
@@ -74,6 +76,8 @@ export function SalesDesk({
   initialTab = "offers",
   onPageChange,
   busy = false,
+  onOpenAsset,
+  onOpenPlatforms,
   onCreateListing,
   onListingAction,
   onHostListingAction,
@@ -96,6 +100,9 @@ export function SalesDesk({
   const can = (action: MarketplaceAction) => hasMarketplaceActionGrant(view, action);
   const money = (value: CommerceMoney) => formatAssetMoney(locale, value.amount, value.currency);
   const mono = (text: string, className = "") => <span className={`sales-mono ${className}`}>{text}</span>;
+  const domainCell = (domain: string) => onOpenAsset === undefined
+    ? mono(domain, "sales-strong")
+    : <button type="button" className="sales-mono sales-strong gd-inline-link" onClick={() => onOpenAsset(domain)}>{domain}</button>;
   const tableLabels = shellTableLabels(locale);
 
   const listingStatus = (listing: ListingView) => {
@@ -134,15 +141,21 @@ export function SalesDesk({
     return <span className="sales-actions">{buttons}</span>;
   };
 
+  const offersDealsAvailable = view.offerDealAvailability === "available";
+  const showUnavailableMetrics = offersDealsAvailable || view.listings.some((row) => row.views !== null || row.offerCount !== null || row.listedAtLabel !== null);
   const listingColumns: TableColumn<ListingView>[] = [
-    { key: "domain", label: copy.domain, render: (listing) => mono(listing.domain, "sales-strong") },
+    { key: "domain", label: copy.domain, render: (listing) => domainCell(listing.domain) },
     { key: "platforms", label: copy.platform, muted: true, priority: "secondary", render: (listing) => listing.platforms.length === 0 ? "—" : listing.platforms.join(" · ") },
     // Only a published or sold BIN is a value result; every other state's BIN is not.
     { key: "bin", label: copy.bin, numeric: true, render: (listing) => listing.bin === null ? dash : mono(money(listing.bin), listing.status === "active" || listing.status === "sold" ? "sales-gold" : "sales-strong") },
-    { key: "views", label: copy.browse, numeric: true, muted: true, width: 72, priority: "supplementary", render: (listing) => listing.views === null ? dash : mono(formatNumber(locale, listing.views)) },
-    { key: "offers", label: copy.inquiry, numeric: true, width: 64, render: (listing) => listing.offerCount === null ? dash : mono(formatNumber(locale, listing.offerCount), listing.offerCount > 0 ? "sales-blue" : "sales-faint") },
+    ...(showUnavailableMetrics ? [
+      { key: "views", label: copy.browse, numeric: true, muted: true, width: 72, priority: "supplementary" as const, render: (listing: ListingView) => listing.views === null ? dash : mono(formatNumber(locale, listing.views)) },
+      { key: "offers", label: copy.inquiry, numeric: true, width: 64, render: (listing: ListingView) => listing.offerCount === null ? dash : mono(formatNumber(locale, listing.offerCount), listing.offerCount > 0 ? "sales-blue" : "sales-faint") },
+    ] : []),
     { key: "status", label: copy.status, width: 88, render: listingStatus },
-    { key: "listed", label: copy.list, numeric: true, muted: true, width: 80, priority: "supplementary", render: (listing) => listing.listedAtLabel === null ? dash : mono(listing.listedAtLabel) },
+    ...(showUnavailableMetrics ? [
+      { key: "listed", label: copy.listedOn, numeric: true, muted: true, width: 80, priority: "supplementary" as const, render: (listing: ListingView) => listing.listedAtLabel === null ? dash : mono(listing.listedAtLabel) },
+    ] : []),
     { key: "actions", label: "", width: 196, render: listingActions },
   ];
 
@@ -161,7 +174,7 @@ export function SalesDesk({
     }
     return (
       <span className="sales-actions">
-        {can("accept_offer") && onAcceptOffer !== undefined ? <Button size="sm" variant="primary" onClick={() => { setAcceptAck(false); setAccepting(offer); }}>{copy.accept}</Button> : null}
+        {can("accept_offer") && onAcceptOffer !== undefined ? <Button size="sm" variant="secondary" onClick={() => { setAcceptAck(false); setAccepting(offer); }}>{copy.accept}</Button> : null}
         {can("counter_offer") && onCounterOffer !== undefined ? (
           <Button size="sm" onClick={() => { setCounterText(offer.counter?.amount ?? midpoint(offer)); setCountering(offer); }}>{copy.counterAction}</Button>
         ) : null}
@@ -170,7 +183,7 @@ export function SalesDesk({
     );
   };
   const offerColumns: TableColumn<OfferView>[] = [
-    { key: "domain", label: copy.domain, render: (offer) => mono(offer.domain, "sales-strong") },
+    { key: "domain", label: copy.domain, render: (offer) => domainCell(offer.domain) },
     { key: "buyer", label: copy.buyer, width: 104, priority: "secondary", render: (offer) => mono(offer.buyerDisplay, "sales-muted") },
     {
       key: "offer",
@@ -221,7 +234,7 @@ export function SalesDesk({
     return <Badge tone="gold">{copy.sold}</Badge>;
   };
   const dealColumns: TableColumn<DealView>[] = [
-    { key: "domain", label: copy.domain, render: (deal) => mono(deal.domain, "sales-strong") },
+    { key: "domain", label: copy.domain, render: (deal) => domainCell(deal.domain) },
     { key: "amount", label: copy.dealAmount, numeric: true, render: (deal) => mono(money(deal.amount), "sales-gold") },
     { key: "net", label: copy.netIncome, numeric: true, width: 120, render: (deal) => mono(money(deal.net), "sales-gold") },
     { key: "platform", label: copy.platform, muted: true, width: 84, priority: "supplementary", render: (deal) => deal.platform },
@@ -234,6 +247,25 @@ export function SalesDesk({
   const closeAccept = () => { setAccepting(null); setAcceptAck(false); };
   const closeCounter = () => { setCountering(null); setCounterText(""); };
   const closeTransfer = () => { setTransferring(null); setTransferAck(false); };
+  const tabItems = [
+    { key: "listings", label: copy.listings, count: view.metrics.activeListingCount },
+    ...(offersDealsAvailable || initialTab === "offers"
+      ? [{ key: "offers", label: copy.offers, ...(view.metrics.pendingOfferCount === null ? {} : { count: view.metrics.pendingOfferCount }) }]
+      : []),
+    ...(offersDealsAvailable || initialTab === "deals"
+      ? [{ key: "deals", label: copy.deals, ...(view.metrics.settlingDealCount === null ? {} : { count: view.metrics.settlingDealCount }) }]
+      : []),
+  ];
+  const activeTab: SalesDeskTab = tabItems.some((item) => item.key === tab) ? tab : "listings";
+  const rightAction = can("create_listing") && onCreateListing !== undefined
+    ? <Button size="sm" variant="primary" icon={<UploadIcon size={14} />} onClick={onCreateListing}>{copy.createListing}</Button>
+    : readOnly ? <Badge mono={false}>{copy.readOnly}</Badge> : null;
+  const availabilityNote = !offersDealsAvailable && activeTab === "listings"
+    ? <span className="sales-availability gd-t-meta">{copy.offersDealsUnavailable}</span>
+    : null;
+  const rightToolbar = rightAction !== null || availabilityNote !== null
+    ? <span className="sales-toolbar-right">{availabilityNote}{rightAction}</span>
+    : null;
 
   return (
     <section className="sales-desk" aria-label={copy.title} aria-busy={busy || undefined}>
@@ -242,9 +274,11 @@ export function SalesDesk({
         metrics={[
           { key: "listings", label: copy.listings, value: formatNumber(locale, view.metrics.activeListingCount) },
           { key: "value", label: copy.listedValue, ...(view.metrics.listedValue === null ? { value: "—", tone: "muted" as const } : { value: money(view.metrics.listedValue), tone: "gold" as const }) },
-          { key: "offers", label: copy.pendingOffers, ...(view.metrics.pendingOfferCount === null ? { value: copy.notAvailable, tone: "muted" as const } : { value: formatNumber(locale, view.metrics.pendingOfferCount), tone: "warning" as const }) },
-          { key: "gmv", label: copy.dealValueThisMonth, ...(view.metrics.monthGmv === null ? { value: copy.notAvailable, tone: "muted" as const } : { value: money(view.metrics.monthGmv), tone: "gold" as const }) },
-          { key: "settling", label: copy.settling, ...(view.metrics.settlingDealCount === null ? { value: copy.notAvailable, tone: "muted" as const } : { value: formatNumber(locale, view.metrics.settlingDealCount), tone: "blue" as const }) },
+          ...(offersDealsAvailable ? [
+            { key: "offers", label: copy.pendingOffers, ...(view.metrics.pendingOfferCount === null ? { value: copy.notAvailable, tone: "muted" as const } : { value: formatNumber(locale, view.metrics.pendingOfferCount), tone: "warning" as const }) },
+            { key: "gmv", label: copy.dealValueThisMonth, ...(view.metrics.monthGmv === null ? { value: copy.notAvailable, tone: "muted" as const } : { value: money(view.metrics.monthGmv), tone: "gold" as const }) },
+            { key: "settling", label: copy.settling, ...(view.metrics.settlingDealCount === null ? { value: copy.notAvailable, tone: "muted" as const } : { value: formatNumber(locale, view.metrics.settlingDealCount), tone: "blue" as const }) },
+          ] : []),
         ]}
       />
       <Toolbar
@@ -252,29 +286,28 @@ export function SalesDesk({
         label={copy.title}
         left={(
           <Tabs
-            active={tab}
+            active={activeTab}
             onChange={(key) => setTab(key === "listings" || key === "deals" ? key : "offers")}
-            items={[
-              { key: "listings", label: copy.listings, count: view.metrics.activeListingCount },
-              { key: "offers", label: copy.offers, ...(view.metrics.pendingOfferCount === null ? {} : { count: view.metrics.pendingOfferCount }) },
-              { key: "deals", label: copy.deals, ...(view.metrics.settlingDealCount === null ? {} : { count: view.metrics.settlingDealCount }) },
-            ]}
+            items={tabItems}
           />
         )}
-        right={can("create_listing") && onCreateListing !== undefined
-          ? <Button size="sm" variant="primary" icon={<UploadIcon size={14} />} onClick={onCreateListing}>{copy.createListing}</Button>
-          : readOnly ? <Badge mono={false}>{copy.readOnly}</Badge> : null}
+        right={rightToolbar}
       />
       {readOnly ? <p className="sales-readonly gd-t-meta">{copy.readOnlyNotice}</p> : null}
       <div className="sales-body">
-        {tab === "listings" ? (
+        {activeTab === "listings" ? (
           <Table<ListingView>
             {...tableLabels}
             label={copy.listings}
             rowKey="id"
             columns={listingColumns}
             rows={view.listings}
-            emptyText={copy.noRows}
+            emptyText={onOpenPlatforms === undefined ? copy.noRows : (
+              <div className="sales-empty-state">
+                <span>{copy.noRows}</span>
+                <Button size="sm" variant="primary" onClick={onOpenPlatforms}>{copy.connectPlatformAction}</Button>
+              </div>
+            )}
             maxHeight="100%"
             {...(page === undefined ? {} : {
               footer: (
@@ -293,9 +326,9 @@ export function SalesDesk({
             })}
           />
         ) : null}
-        {tab !== "listings" && view.offerDealAvailability === "unavailable" ? <p className="sales-readonly gd-t-meta">{copy.offersDealsUnavailable}</p> : null}
-        {tab === "offers" && view.offerDealAvailability === "available" ? <Table<OfferView> {...tableLabels} label={copy.offers} rowKey="id" columns={offerColumns} rows={view.offers} emptyText={copy.noRows} maxHeight="100%" /> : null}
-        {tab === "deals" && view.offerDealAvailability === "available" ? <Table<DealView> {...tableLabels} label={copy.deals} rowKey="id" columns={dealColumns} rows={view.deals} emptyText={copy.noRows} maxHeight="100%" /> : null}
+        {activeTab !== "listings" && !offersDealsAvailable ? <p className="sales-readonly gd-t-meta">{copy.offersDealsUnavailable}</p> : null}
+        {activeTab === "offers" && offersDealsAvailable ? <Table<OfferView> {...tableLabels} label={copy.offers} rowKey="id" columns={offerColumns} rows={view.offers} emptyText={copy.noRows} maxHeight="100%" /> : null}
+        {activeTab === "deals" && offersDealsAvailable ? <Table<DealView> {...tableLabels} label={copy.deals} rowKey="id" columns={dealColumns} rows={view.deals} emptyText={copy.noRows} maxHeight="100%" /> : null}
       </div>
 
       <Dialog

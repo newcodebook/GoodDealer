@@ -31,7 +31,7 @@ function AwaitingReplica({ locale, windowFrame, port, bootstrapPort, installatio
   return <div className="runtime-status-window">
     <NativeWindow locale={locale} windowFrame={windowFrame} context={title}>
       <main className="runtime-status" data-runtime-status={installationPending ? "target_installation_pending" : "standby_awaiting_replica"}>
-        <div className="runtime-status-card">
+        <div className="runtime-status-card runtime-status-card--wide">
           <h1 className="runtime-status-title">{title}</h1>
           <p className="gd-t-body-2">{description}</p>
           <Button onClick={onRefreshAuthorization}>{copy.refreshAuthorization}</Button>

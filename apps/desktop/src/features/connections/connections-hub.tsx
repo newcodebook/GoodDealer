@@ -21,8 +21,8 @@ import type {
   SpaceshipRegistrarStatus,
 } from "@gooddealer/client-core";
 import { formatDate, formatNumber, getPresentationCopy, type Locale } from "@gooddealer/i18n";
-import { Badge, Banner, Button, Dialog, Panel, Tag } from "@gooddealer/ui";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Badge, Banner, Button, Dialog, MetricStrip, StatusDot, Tag } from "@gooddealer/ui";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
 import type { CloudflareConnectionStatus, CloudflareRetirementCandidate } from "../../adapters/tauri";
 import {
@@ -60,6 +60,7 @@ export interface ConnectionsHubProps {
   readonly ports: ConnectionsHubPorts;
   readonly revision?: number;
   readonly onChanged: () => void;
+  readonly onRunOnboarding?: () => void;
 }
 
 type StandardInventoryStatus =
@@ -72,7 +73,7 @@ type StandardInventoryStatus =
 
 type StandardInventoryPort = {
   submit(intent:
-    | { readonly schemaVersion: 1; readonly action: "connect" }
+    | { readonly schemaVersion: 1; readonly action: "connect"; readonly displayLabel?: string }
     | { readonly schemaVersion: 1; readonly action: "refresh"; readonly connectionId: string }
     | { readonly schemaVersion: 1; readonly action: "revoke"; readonly connectionId: string }): Promise<void>;
 };
@@ -114,12 +115,33 @@ interface ConnectSession {
   readonly rejected: boolean;
 }
 
+type Copy = ReturnType<typeof getPresentationCopy<"settings">>;
+
+const platformMonograms: Readonly<Record<LaunchPlatformKind, string>> = {
+  spaceship: "SP",
+  cloudflare: "CF",
+  afternic: "AF",
+  porkbun: "PB",
+  godaddy: "GD",
+  aliyun: "AL",
+  atom: "AT",
+  sedo: "SE",
+  namecheap: "NC",
+  dynadot: "DD",
+  ename: "EN",
+  "22cn": "22",
+};
+
 function fill(template: string, values: Readonly<Record<string, string>>): string {
   return template.replace(/\{(\w+)\}/gu, (match, key: string) => values[key] ?? match);
 }
 
-function formatUtc(locale: Locale, iso: string): string {
-  return `${formatDate(locale, Date.parse(iso), { timeZone: "UTC", dateStyle: "medium", timeStyle: "short" })} UTC`;
+function formatLocalTimestamp(locale: Locale, iso: string): string {
+  return formatDate(locale, Date.parse(iso), {
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
 }
 
 function readOptional<T>(port: { status(): Promise<T> } | undefined): Promise<T | null | "error"> {
@@ -133,6 +155,33 @@ function isObjectStatus<T extends object>(value: T | null | "error"): value is T
 
 function isLaneBusy(value: { readonly laneState: string } | null | "error"): boolean {
   return isObjectStatus(value) && (value.laneState === "busy" || value.laneState === "recovering");
+}
+
+function resolveAccountNames<T extends { readonly connectionId: string; readonly displayLabel: string }>(
+  items: readonly T[],
+): ReadonlyMap<string, string> {
+  const counts = new Map<string, number>();
+  for (const item of items) {
+    counts.set(item.displayLabel, (counts.get(item.displayLabel) ?? 0) + 1);
+  }
+  const map = new Map<string, string>();
+  for (const item of items) {
+    const dup = (counts.get(item.displayLabel) ?? 0) > 1;
+    map.set(item.connectionId, dup ? `${item.displayLabel} · ${item.connectionId.slice(0, 8)}` : item.displayLabel);
+  }
+  return map;
+}
+
+function stateDotKind(state: "prepared" | "active" | "remediation_required" | "revoked"): "active" | "warning" | "standby" {
+  switch (state) {
+    case "active":
+      return "active";
+    case "prepared":
+    case "remediation_required":
+      return "warning";
+    case "revoked":
+      return "standby";
+  }
 }
 
 function snapshotSignature(snap: HubSnapshot): string {
@@ -155,7 +204,7 @@ function snapshotSignature(snap: HubSnapshot): string {
   });
 }
 
-function roleTagLabel(copy: ReturnType<typeof getPresentationCopy<"settings">>, role: DomainProviderRole): string {
+function roleTagLabel(copy: Copy, role: DomainProviderRole): string {
   switch (role) {
     case "registrar":
       return copy.roleRegistrarShort;
@@ -179,7 +228,7 @@ type CopyPrefix =
   | "sellerHub";
 
 function inventoryOutcomeMessage(
-  copy: ReturnType<typeof getPresentationCopy<"settings">>,
+  copy: Copy,
   prefix: CopyPrefix,
   lastOperation: { readonly kind: string; readonly outcome: string } | null,
 ): string | null {
@@ -200,7 +249,7 @@ function inventoryOutcomeMessage(
 }
 
 function afternicOutcomeMessage(
-  copy: ReturnType<typeof getPresentationCopy<"settings">>,
+  copy: Copy,
   lastOperation: AfternicConnectionsStatus["lastOperation"],
 ): string | null {
   if (lastOperation === null || lastOperation.kind === "afternic_revoke") return null;
@@ -221,7 +270,7 @@ function afternicOutcomeMessage(
 
 function buildConnectOutcome(
   locale: Locale,
-  copy: ReturnType<typeof getPresentationCopy<"settings">>,
+  copy: Copy,
   session: ConnectSession,
   snap: HubSnapshot,
 ): ConnectDialogOutcome {
@@ -325,12 +374,12 @@ function isSettledConnect(session: ConnectSession, snap: HubSnapshot): boolean {
 }
 
 /**
- * Unified Provider Connections Hub (ADR-0035).
- * Replaces the dual read-only summary + 11 stacked per-provider maintenance panels with:
- * 1) Connected accounts grouped per real connection (Spaceship & Cloudflare unified), and
- * 2) 12-platform directory with role filters and a standardized 4-step connect flow.
+ * Unified Platforms channel board (ADR-0035):
+ * Every launch platform lives in a single unified card with its `+ Add account` CTA,
+ * inline qualification/operation notices, and stacked connected account rows labeled with
+ * the user's custom account name (`displayLabel`).
  */
-export function ConnectionsHub({ locale, writable, ports, revision = 0, onChanged }: ConnectionsHubProps) {
+export function ConnectionsHub({ locale, writable, ports, revision = 0, onChanged, onRunOnboarding }: ConnectionsHubProps) {
   const copy = getPresentationCopy(locale, "settings");
   const [snap, setSnap] = useState<HubSnapshot | null>(null);
   const [roleFilter, setRoleFilter] = useState<PlatformCategoryFilter>("all");
@@ -475,10 +524,14 @@ export function ConnectionsHub({ locale, writable, ports, revision = 0, onChange
     const invoke = async () => {
       if (request.platform === "cloudflare") {
         if (request.cloudflareMode === "zone") {
-          const created = await ports.cloudflare.create("Cloudflare");
+          const created = await ports.cloudflare.create(request.displayLabel);
           await ports.cloudflare.activate(created.connectionRef);
         } else if (ports.cloudflareRegistrarAccount) {
-          await ports.cloudflareRegistrarAccount.submit({ schemaVersion: 1, action: "connect" });
+          await ports.cloudflareRegistrarAccount.submit({
+            schemaVersion: 1,
+            action: "connect",
+            displayLabel: request.displayLabel,
+          });
         }
         return;
       }
@@ -495,7 +548,11 @@ export function ConnectionsHub({ locale, writable, ports, revision = 0, onChange
                   : request.platform === "sedo" ? ports.sedo
                     : undefined;
       if (targetPort) {
-        await targetPort.submit({ schemaVersion: 1, action: "connect" });
+        await targetPort.submit({
+          schemaVersion: 1,
+          action: "connect",
+          displayLabel: request.displayLabel,
+        });
       }
     };
 
@@ -672,45 +729,20 @@ export function ConnectionsHub({ locale, writable, ports, revision = 0, onChange
     };
   };
 
-  // Build Connected Accounts cards.
-  const spaceshipReg = snap && isObjectStatus(snap.spaceship) ? snap.spaceship : null;
-  const spaceshipHub = snap && isObjectStatus(snap.sellerhub) ? snap.sellerhub : null;
-  const spaceshipIds = [...new Set([
-    ...(spaceshipReg?.connections.map((c) => c.connectionId) ?? []),
-    ...(spaceshipHub?.connections.map((c) => c.connectionId) ?? []),
-  ])];
-
-  const hasCloudflareZoneCard = cfStatus !== null
-    && cfStatus.connectionRef !== null
-    && (cfStatus.state === "ready" || cfNotice === "busy" || cfNotice === "recovering" || cfNotice === "blocked");
-
-  const showStandaloneCloudflareBanner = snap !== null
-    && !hasCloudflareZoneCard
-    && (cfNotice === "unreadable"
-      || cfNotice === "revoked"
-      || cfNotice === "blocked"
-      || cfNotice === "busy"
-      || cfNotice === "recovering"
-      || cfNotice === "operationFailed"
-      || cfNotice === "operationUnconfirmed"
-      || cfNotice === "zoneUnimportable"
-      || cfNotice === "providerUnreachable"
-      || cfNotice === "providerRetryLater"
-      || cfNotice === "credentialRejected");
-
-  const renderStandardCards = (
-    platformName: string,
-    role: DomainProviderRole,
+  const renderStandardAccountRows = (
     prefix: CopyPrefix,
     refreshLabel: string,
     port: StandardInventoryPort | undefined,
     st: StandardInventoryStatus | null | "error",
-  ) => {
-    if (!port || !isObjectStatus(st)) return null;
+    tagLabel?: string,
+  ): { readonly rows: ReactNode[]; readonly banner: ReactNode } => {
+    if (!port || !isObjectStatus(st)) return { rows: [], banner: null };
     const canScan = writable && !busyAction && st.laneState === "ready" && st.observeQualified && st.observeEntitled;
     const opMsg = st.laneState !== "busy" ? inventoryOutcomeMessage(copy, prefix, st.lastOperation) : null;
-    return st.connections.map((conn) => {
-      const name = st.connections.length === 1 ? platformName : `${platformName} · ${conn.connectionId.slice(0, 8)}`;
+    const banner = opMsg && st.lastOperation?.outcome !== "confirmed" ? <Banner tone="warning" title={opMsg} /> : null;
+    const names = resolveAccountNames(st.connections);
+    const rows = st.connections.map((conn) => {
+      const name = names.get(conn.connectionId) ?? conn.displayLabel;
       const scan = conn.lastScan;
       const stateText = conn.state === "active" ? copy.spaceshipRegistrarActive
         : conn.state === "prepared" ? copy.spaceshipRegistrarPrepared : copy.spaceshipRegistrarRevoked;
@@ -718,19 +750,24 @@ export function ConnectionsHub({ locale, writable, ports, revision = 0, onChange
         .replace("{observed}", formatNumber(locale, scan.observed))
         .replace("{imported}", formatNumber(locale, scan.imported))
         .replace("{skipped}", formatNumber(locale, scan.skipped));
-      const atomReview = scan && "standardReview" in scan ? (scan as AtomMarketplaceStatus["connections"][number]["lastScan"] & { readonly standardReview: NonNullable<AtomMarketplaceStatus["connections"][number]["lastScan"]>["standardReview"] }).standardReview : undefined;
+      const atomReview = scan && "standardReview" in scan
+        ? (scan as AtomMarketplaceStatus["connections"][number]["lastScan"] & {
+            readonly standardReview: NonNullable<AtomMarketplaceStatus["connections"][number]["lastScan"]>["standardReview"];
+          }).standardReview
+        : undefined;
       return (
-        <div key={`${prefix}-${conn.connectionId}`} className="conn-hub-card">
-          <div className="conn-hub-card-head">
-            <div className="conn-hub-card-title">
-              <strong>{name}</strong>
-              <Tag>{roleTagLabel(copy, role)}</Tag>
+        <div key={`${prefix}-${conn.connectionId}`} className="platform-account-row">
+          <div className="platform-account-top">
+            <div className="platform-account-id">
+              <StatusDot kind={stateDotKind(conn.state)} />
+              <strong className="platform-account-name">{name}</strong>
+              {tagLabel ? <Tag>{tagLabel}</Tag> : null}
               <Badge tone={conn.state === "active" ? "success" : conn.state === "prepared" ? "warning" : "neutral"} mono={false}>
                 {stateText}
               </Badge>
             </div>
             {writable ? (
-              <div className="conn-hub-actions">
+              <div className="platform-account-actions">
                 {conn.state === "active" || (conn.state === "prepared" && prefix !== "cloudflareRegistrarAccount") ? (
                   <Button
                     type="button"
@@ -767,9 +804,9 @@ export function ConnectionsHub({ locale, writable, ports, revision = 0, onChange
               </div>
             ) : null}
           </div>
-          <div className="conn-hub-role-meta">
+          <div className="platform-account-meta">
             <span>{summary}</span>
-            {scan ? <span className="conn-hub-time">{formatUtc(locale, scan.completedAt)}</span> : null}
+            {scan ? <span className="conn-hub-time">{formatLocalTimestamp(locale, scan.completedAt)}</span> : null}
           </div>
           {conn.state === "active" && atomReview !== undefined ? (
             atomReview === null ? (
@@ -783,26 +820,477 @@ export function ConnectionsHub({ locale, writable, ports, revision = 0, onChange
               </details>
             )
           ) : null}
-          {opMsg && st.lastOperation?.outcome !== "confirmed" ? <Banner tone="warning" title={opMsg} /> : null}
         </div>
       );
     });
+    return { rows, banner };
   };
 
-  const afternicSt = snap && isObjectStatus(snap.afternic) ? snap.afternic : null;
-  const hasAnyConnectedCard =
-    spaceshipIds.length > 0 ||
-    hasCloudflareZoneCard ||
-    showStandaloneCloudflareBanner ||
-    (snap?.retirementCandidates.length ?? 0) > 0 ||
-    cfRetireResult !== null ||
-    (cfRegStatus?.connections.length ?? 0) > 0 ||
-    (afternicSt?.connections.length ?? 0) > 0 ||
-    (snap && isObjectStatus(snap.porkbun) && snap.porkbun.connections.length > 0) ||
-    (snap && isObjectStatus(snap.godaddy) && snap.godaddy.connections.length > 0) ||
-    (snap && isObjectStatus(snap.aliyun) && snap.aliyun.connections.length > 0) ||
-    (snap && isObjectStatus(snap.atom) && snap.atom.connections.length > 0) ||
-    (snap && isObjectStatus(snap.sedo) && snap.sedo.connections.length > 0);
+  const renderSpaceshipChannel = (): { readonly rows: ReactNode[]; readonly notices: ReactNode[] } => {
+    const regSt = snap && isObjectStatus(snap.spaceship) ? snap.spaceship : null;
+    const hubSt = snap && isObjectStatus(snap.sellerhub) ? snap.sellerhub : null;
+    const ids = [...new Set([
+      ...(regSt?.connections.map((c) => c.connectionId) ?? []),
+      ...(hubSt?.connections.map((c) => c.connectionId) ?? []),
+    ])];
+    const nameItems = ids.map((connectionId) => {
+      const reg = regSt?.connections.find((c) => c.connectionId === connectionId);
+      const hub = hubSt?.connections.find((c) => c.connectionId === connectionId);
+      return { connectionId, displayLabel: reg?.displayLabel ?? hub?.displayLabel ?? "Spaceship" };
+    });
+    const names = resolveAccountNames(nameItems);
+    const spErr = regSt && regSt.laneState !== "busy" && regSt.lastOperation?.outcome !== "confirmed"
+      ? inventoryOutcomeMessage(copy, "spaceshipRegistrar", regSt.lastOperation)
+      : null;
+    const shErr = hubSt && hubSt.laneState !== "busy" && hubSt.lastOperation?.outcome !== "confirmed"
+      ? inventoryOutcomeMessage(copy, "sellerHub", hubSt.lastOperation)
+      : null;
+    const notices = [
+      ...(spErr ? [<Banner key="sp-err" tone="warning" title={spErr} />] : []),
+      ...(shErr ? [<Banner key="sh-err" tone="warning" title={shErr} />] : []),
+    ];
+
+    const rows = ids.map((connectionId) => {
+      const reg = regSt?.connections.find((c) => c.connectionId === connectionId) ?? null;
+      const hub = hubSt?.connections.find((c) => c.connectionId === connectionId) ?? null;
+      const name = names.get(connectionId) ?? "Spaceship";
+      const overallState = reg?.state === "active" || hub?.state === "active"
+        ? "active"
+        : reg?.state === "prepared" || hub?.state === "prepared"
+          ? "prepared"
+          : "revoked";
+      const stateBadge = overallState === "active"
+        ? copy.spaceshipRegistrarActive
+        : overallState === "prepared"
+          ? copy.spaceshipRegistrarPrepared
+          : copy.spaceshipRegistrarRevoked;
+      const canRefreshReg = writable && !busyAction && regSt !== null && regSt.laneState === "ready" && regSt.observeQualified && regSt.observeEntitled && reg !== null && reg.state !== "revoked";
+      const canRefreshHub = writable && !busyAction && hubSt !== null && hubSt.laneState === "ready" && hubSt.observeQualified && hubSt.observeEntitled && hub !== null && hub.state !== "revoked";
+      const laneBlocked = (regSt?.laneState === "blocked") || (hubSt?.laneState === "blocked");
+
+      return (
+        <div key={`spaceship-${connectionId}`} className="platform-account-row">
+          <div className="platform-account-top">
+            <div className="platform-account-id">
+              <StatusDot kind={stateDotKind(overallState)} />
+              <strong className="platform-account-name">{name}</strong>
+              <Badge tone={overallState === "active" ? "success" : overallState === "prepared" ? "warning" : "neutral"} mono={false}>
+                {stateBadge}
+              </Badge>
+            </div>
+            {writable ? (
+              <div className="platform-account-actions">
+                {overallState === "revoked" ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={busyAction || laneBlocked}
+                    aria-label={`${copy.spaceshipRegistrarCleanup} ${name}`}
+                    onClick={() => {
+                      const port = reg ? ports.spaceship : ports.sellerhub;
+                      if (port) runAction(() => port.submit({ schemaVersion: 1, action: "revoke", connectionId }));
+                    }}
+                  >
+                    {copy.spaceshipRegistrarCleanup}
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={busyAction || laneBlocked}
+                    aria-label={`${copy.spaceshipRegistrarDisconnect} ${name}`}
+                    onClick={() => setDisconnectTarget({
+                      kind: "spaceship",
+                      connectionId,
+                      name,
+                      useSellerHub: reg === null,
+                    })}
+                  >
+                    {copy.spaceshipRegistrarDisconnect}
+                  </Button>
+                )}
+              </div>
+            ) : null}
+          </div>
+          <div className="platform-account-roles">
+            <div className="platform-account-role">
+              <div className="platform-account-meta">
+                <Tag>{copy.roleRegistrarShort}</Tag>
+                {reg === null ? (
+                  <span>{fill(copy.statusRoleMissingScope, { role: copy.roleRegistrarShort })}</span>
+                ) : (
+                  <>
+                    <span>
+                      {reg.lastScan === null
+                        ? copy.spaceshipRegistrarNeverScanned
+                        : copy.spaceshipRegistrarCounts
+                            .replace("{observed}", formatNumber(locale, reg.lastScan.observed))
+                            .replace("{imported}", formatNumber(locale, reg.lastScan.imported))
+                            .replace("{skipped}", formatNumber(locale, reg.lastScan.skipped))}
+                    </span>
+                    {reg.lastScan ? <span className="conn-hub-time">{formatLocalTimestamp(locale, reg.lastScan.completedAt)}</span> : null}
+                  </>
+                )}
+              </div>
+              {writable && reg && reg.state !== "revoked" ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={!canRefreshReg}
+                  aria-label={`${copy.spaceshipRegistrarRefresh} ${name}`}
+                  onClick={() => ports.spaceship && runAction(() => ports.spaceship!.submit({ schemaVersion: 1, action: "refresh", connectionId }))}
+                >
+                  {copy.spaceshipRegistrarRefresh}
+                </Button>
+              ) : null}
+            </div>
+            <div className="platform-account-role">
+              <div className="platform-account-meta">
+                <Tag>{copy.roleMarketplaceShort}</Tag>
+                {hub === null ? (
+                  <span>{fill(copy.statusRoleMissingScope, { role: "SellerHub" })}</span>
+                ) : (
+                  <>
+                    <span>
+                      {hub.lastScan === null
+                        ? copy.spaceshipRegistrarNeverScanned
+                        : copy.spaceshipRegistrarCounts
+                            .replace("{observed}", formatNumber(locale, hub.lastScan.observed))
+                            .replace("{imported}", formatNumber(locale, hub.lastScan.imported))
+                            .replace("{skipped}", formatNumber(locale, hub.lastScan.skipped))}
+                    </span>
+                    {hub.lastScan ? <span className="conn-hub-time">{formatLocalTimestamp(locale, hub.lastScan.completedAt)}</span> : null}
+                  </>
+                )}
+              </div>
+              {writable && hub && hub.state !== "revoked" ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={!canRefreshHub}
+                  aria-label={`${copy.sellerHubRefresh} ${name}`}
+                  onClick={() => ports.sellerhub && runAction(() => ports.sellerhub!.submit({ schemaVersion: 1, action: "refresh", connectionId }))}
+                >
+                  {copy.sellerHubRefresh}
+                </Button>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      );
+    });
+    return { rows, notices };
+  };
+
+  const renderCloudflareChannel = (): { readonly rows: ReactNode[]; readonly notices: ReactNode[]; readonly hasOwnNotice: boolean } => {
+    const hasZoneRow = cfStatus !== null
+      && cfStatus.connectionRef !== null
+      && (cfStatus.state === "ready" || cfNotice === "busy" || cfNotice === "recovering" || cfNotice === "blocked");
+    const regAccounts = renderStandardAccountRows(
+      "cloudflareRegistrarAccount",
+      copy.cloudflareRegistrarAccountRefresh,
+      ports.cloudflareRegistrarAccount,
+      snap?.cloudflareRegistrarAccount ?? null,
+      copy.cloudflareModeRegistrar,
+    );
+    const notices: ReactNode[] = [];
+    if (cfRetireResult !== null) {
+      notices.push(
+        <Banner
+          key="cf-retire-res"
+          tone={cfRetireResult === "complete" || cfRetireResult === "revoked" ? "success" : "warning"}
+          title={{
+            complete: copy.cloudflareCleanupComplete,
+            failed: copy.cloudflareCleanupFailed,
+            revoked: copy.cloudflareRevoked,
+            revoke_failed: copy.cloudflareRevokeRetryFailed,
+          }[cfRetireResult]}
+        />,
+      );
+    }
+    const showCfStatusBanner = snap !== null && (
+      cfNotice === "unreadable"
+      || cfNotice === "revoked"
+      || cfNotice === "unqualified"
+      || cfNotice === "captureUnsupported"
+      || cfNotice === "blocked"
+      || cfNotice === "busy"
+      || cfNotice === "recovering"
+      || cfNotice === "operationFailed"
+      || cfNotice === "operationUnconfirmed"
+      || cfNotice === "zoneUnimportable"
+      || cfNotice === "providerUnreachable"
+      || cfNotice === "providerRetryLater"
+      || cfNotice === "credentialRejected"
+    );
+    if (showCfStatusBanner) {
+      notices.push(
+        <Banner
+          key="cf-notice"
+          tone={cfNotice === "revoked" ? "success" : "warning"}
+          title={copy[cloudflareNoticeCopyKey[cfNotice]]}
+        />,
+      );
+    }
+    if (regAccounts.banner) notices.push(<div key="cf-reg-err">{regAccounts.banner}</div>);
+
+    const rows: ReactNode[] = [];
+    if (hasZoneRow && cfStatus !== null && cfStatus.connectionRef !== null) {
+      const zoneName = cfStatus.displayLabel || "Cloudflare";
+      rows.push(
+        <div key="cf-zone" className="platform-account-row">
+          <div className="platform-account-top">
+            <div className="platform-account-id">
+              <StatusDot kind={cfStatus.state === "ready" ? "active" : "warning"} pulse={cfStatus.state === "busy"} />
+              <strong className="platform-account-name">{zoneName}</strong>
+              <Tag>{copy.cloudflareModeZone}</Tag>
+              {cfStatus.registrar !== null ? <Tag>{copy.roleRegistrarShort}</Tag> : null}
+              <Badge tone={cfStatus.state === "ready" ? "success" : "warning"} mono={false}>
+                {cfStatus.state === "ready" ? copy.connected : copy[cloudflareNoticeCopyKey[cfNotice]]}
+              </Badge>
+            </div>
+            {writable ? (
+              <div className="platform-account-actions">
+                {cfStatus.registrar !== null ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    aria-label={`${copy.cloudflareRegistrarRefresh} ${zoneName}`}
+                    disabled={busyAction || cfStatus.state !== "ready"}
+                    onClick={() => runAction(() => ports.cloudflare.refreshRegistrar(cfStatus.connectionRef!))}
+                  >
+                    {copy.cloudflareRegistrarRefresh}
+                  </Button>
+                ) : null}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  aria-label={`${copy.afternicDisconnect} ${zoneName}`}
+                  disabled={busyAction || !cfStatus.qualified || !cfStatus.capturable || cfNotice === "busy" || cfNotice === "blocked"}
+                  onClick={() => setDisconnectTarget({
+                    kind: "cloudflare_zone",
+                    connectionRef: cfStatus.connectionRef!,
+                    name: zoneName,
+                  })}
+                >
+                  {copy.afternicDisconnect}
+                </Button>
+              </div>
+            ) : null}
+          </div>
+          {cfStatus.registrar ? (
+            <div className="platform-account-meta">
+              <span>
+                {cfStatus.registrar.lastScan === null
+                  ? copy.cloudflareRegistrarNeverScanned
+                  : copy.cloudflareRegistrarCounts
+                      .replace("{observed}", formatNumber(locale, cfStatus.registrar.lastScan.observed))
+                      .replace("{imported}", formatNumber(locale, cfStatus.registrar.lastScan.imported))
+                      .replace("{skipped}", formatNumber(locale, cfStatus.registrar.lastScan.skipped))}
+              </span>
+              {cfStatus.registrar.lastScan ? (
+                <span className="conn-hub-time">{formatLocalTimestamp(locale, cfStatus.registrar.lastScan.completedAt)}</span>
+              ) : null}
+            </div>
+          ) : null}
+        </div>,
+      );
+    }
+
+    rows.push(...regAccounts.rows);
+
+    for (const candidate of snap?.retirementCandidates ?? []) {
+      rows.push(
+        <div key={`cf-retire-${candidate.connectionRef}`} className="platform-account-row">
+          <div className="platform-account-top">
+            <div className="platform-account-id">
+              <StatusDot kind="warning" />
+              <strong className="platform-account-name">{candidate.displayLabel}</strong>
+              <Badge tone="warning" mono={false}>{copy.cloudflareCleanupTitle}</Badge>
+            </div>
+            {writable ? (
+              <Button
+                type="button"
+                size="sm"
+                disabled={busyAction || !(cfStatus?.capturable ?? false) || cfStatus?.state === "busy" || cfStatus?.state === "blocked"}
+                onClick={() => {
+                  if (candidate.action === "retire") setCfRetireConfirm(candidate);
+                  else void runCloudflareRetirement(candidate);
+                }}
+              >
+                {{
+                  retire: copy.cloudflareCleanupAction,
+                  retry_retirement: copy.cloudflareCleanupRetry,
+                  retry_revoke: copy.cloudflareRevokeRetry,
+                }[candidate.action]}
+              </Button>
+            ) : null}
+          </div>
+          <p className="gd-t-meta">
+            {{
+              retire: copy.cloudflareCleanupReason,
+              retry_retirement: copy.cloudflareCleanupPending,
+              retry_revoke: copy.cloudflareRevokeRetryReason,
+            }[candidate.action]}
+          </p>
+        </div>,
+      );
+    }
+
+    return { rows, notices, hasOwnNotice: showCfStatusBanner };
+  };
+
+  const renderAfternicChannel = (): { readonly rows: ReactNode[]; readonly notices: ReactNode[] } => {
+    const afSt = snap && isObjectStatus(snap.afternic) ? snap.afternic : null;
+    if (!afSt) return { rows: [], notices: [] };
+    const opMsg = afSt.laneState !== "busy" && afSt.laneState !== "recovering"
+      ? afternicOutcomeMessage(copy, afSt.lastOperation)
+      : null;
+    const notices: ReactNode[] = [];
+    if (afSt.controlledAcceptance) {
+      notices.push(
+        <Banner key="af-ca" tone="warning" title={copy.afternicControlledAcceptanceTitle}>
+          {copy.afternicControlledAcceptanceScope
+            .replace("{domain}", afSt.controlledAcceptance.domain)
+            .replace("{expiresAt}", formatLocalTimestamp(locale, afSt.controlledAcceptance.expiresAt))}
+        </Banner>,
+      );
+    }
+    if (opMsg) notices.push(<Banner key="af-op" tone="warning" title={opMsg} />);
+    const names = resolveAccountNames(afSt.connections);
+    const rows = afSt.connections.map((conn) => {
+      const name = names.get(conn.connectionId) ?? conn.displayLabel;
+      const stateText = {
+        prepared: copy.afternicPrepared,
+        active: copy.afternicActive,
+        remediation_required: copy.afternicRemediation,
+        revoked: copy.afternicRevoked,
+      }[conn.state];
+      const canScanAf = writable
+        && !busyAction
+        && afSt.laneState === "ready"
+        && afSt.observeEntitled
+        && (afSt.observeQualified || afSt.controlledAcceptance !== null)
+        && (afSt.controlledAcceptance === null || afSt.controlledAcceptance.connectionId === conn.connectionId)
+        && (conn.state === "active" || conn.state === "prepared");
+      return (
+        <div key={`afternic-${conn.connectionId}`} className="platform-account-row">
+          <div className="platform-account-top">
+            <div className="platform-account-id">
+              <StatusDot kind={stateDotKind(conn.state)} />
+              <strong className="platform-account-name">{name}</strong>
+              <Badge tone={conn.state === "active" ? "success" : conn.state === "revoked" ? "neutral" : "warning"} mono={false}>
+                {stateText}
+              </Badge>
+            </div>
+            {writable ? (
+              <div className="platform-account-actions">
+                {canScanAf ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    aria-label={`${copy.afternicScan} ${name}`}
+                    onClick={() => runAction(() => ports.afternic.refresh(conn.connectionId))}
+                  >
+                    {copy.afternicScan}
+                  </Button>
+                ) : null}
+                {conn.purgePending || conn.state === "revoked" ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={busyAction || afSt.laneState === "busy"}
+                    aria-label={`${copy.afternicRetryCleanup} ${name}`}
+                    onClick={() => runAction(() => ports.afternic.revoke(conn.connectionId))}
+                  >
+                    {copy.afternicRetryCleanup}
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={busyAction || afSt.laneState === "busy"}
+                    aria-label={`${copy.afternicDisconnect} ${name}`}
+                    onClick={() => setDisconnectTarget({
+                      kind: "afternic",
+                      connectionId: conn.connectionId,
+                      name,
+                    })}
+                  >
+                    {copy.afternicDisconnect}
+                  </Button>
+                )}
+              </div>
+            ) : null}
+          </div>
+          <div className="platform-account-meta">
+            {conn.lastScan === null ? (
+              <span>{copy.afternicNeverScanned}</span>
+            ) : (
+              <>
+                <span>
+                  {copy.afternicInventoryCount.replace("{count}", formatNumber(locale, conn.lastScan.observed))}
+                  {" · "}
+                  {copy.afternicImportedCount.replace("{count}", formatNumber(locale, conn.lastScan.imported))}
+                </span>
+                <span className="conn-hub-time">{formatLocalTimestamp(locale, conn.lastScan.completedAt)}</span>
+              </>
+            )}
+          </div>
+          {conn.lastScan && conn.lastScan.skippedDeleted > 0 ? (
+            <p className="gd-t-meta">{copy.afternicSkippedDeleted.replace("{count}", formatNumber(locale, conn.lastScan.skippedDeleted))}</p>
+          ) : null}
+          {conn.state === "remediation_required" ? <p className="gd-t-meta">{copy.afternicReconnectHelp}</p> : null}
+        </div>
+      );
+    });
+    return { rows, notices };
+  };
+
+  const renderChannelContent = (entry: PlatformCatalogEntry): {
+    readonly rows: ReactNode[];
+    readonly notices: ReactNode[];
+    readonly hasOwnNotice?: boolean;
+  } => {
+    switch (entry.platform) {
+      case "spaceship":
+        return renderSpaceshipChannel();
+      case "cloudflare":
+        return renderCloudflareChannel();
+      case "afternic":
+        return renderAfternicChannel();
+      case "porkbun": {
+        const res = renderStandardAccountRows("porkbunRegistrar", copy.porkbunRefresh, ports.porkbun, snap?.porkbun ?? null);
+        return { rows: res.rows, notices: res.banner ? [res.banner] : [] };
+      }
+      case "godaddy": {
+        const res = renderStandardAccountRows("godaddyRegistrar", copy.godaddyRefresh, ports.godaddy, snap?.godaddy ?? null);
+        return { rows: res.rows, notices: res.banner ? [res.banner] : [] };
+      }
+      case "aliyun": {
+        const res = renderStandardAccountRows("aliyunRegistrar", copy.aliyunRefresh, ports.aliyun, snap?.aliyun ?? null);
+        return { rows: res.rows, notices: res.banner ? [res.banner] : [] };
+      }
+      case "atom": {
+        const res = renderStandardAccountRows("atomMarketplace", copy.atomMarketplaceRefresh, ports.atom, snap?.atom ?? null);
+        return { rows: res.rows, notices: res.banner ? [res.banner] : [] };
+      }
+      case "sedo": {
+        const res = renderStandardAccountRows("sedoMarketplace", copy.sedoMarketplaceRefresh, ports.sedo, snap?.sedo ?? null);
+        return { rows: res.rows, notices: res.banner ? [res.banner] : [] };
+      }
+      default:
+        return { rows: [], notices: [] };
+    }
+  };
+
+  const implementedCatalog = launchPlatformCatalog.filter((entry) => entry.implemented);
+  const availabilities = launchPlatformCatalog.map((entry) => [entry, platformAvailability(entry)] as const);
+  const totalAccounts = availabilities.reduce((sum, [, a]) => sum + a.configuredCount, 0);
+  const activePlatforms = availabilities.filter(([, a]) => a.configuredCount > 0).length;
 
   const filterButtons: readonly { readonly id: PlatformCategoryFilter; readonly label: string }[] = [
     { id: "all", label: copy.filterAll },
@@ -812,395 +1300,37 @@ export function ConnectionsHub({ locale, writable, ports, revision = 0, onChange
     { id: "acquisition", label: copy.filterAcquisition },
   ];
 
-  const filteredDirectory = launchPlatformCatalog.filter(
-    (entry) => roleFilter === "all" || entry.productRoles.includes(roleFilter),
+  const filteredDirectory = availabilities.filter(
+    ([entry]) => roleFilter === "all" || entry.productRoles.includes(roleFilter),
   );
 
   return (
     <div className="conn-hub">
-      <Panel
-        title={copy.connectedAccountsTitle}
-        actions={
-          <Button type="button" size="sm" disabled={busyAction} onClick={() => setPollTick((v) => v + 1)}>
-            {copy.afternicRefreshStatus}
-          </Button>
-        }
-      >
-        {actionNotice ? <Banner tone="warning" title={actionNotice} /> : null}
-        {cfRetireResult ? (
-          <Banner
-            tone={cfRetireResult === "complete" || cfRetireResult === "revoked" ? "success" : "warning"}
-            title={{
-              complete: copy.cloudflareCleanupComplete,
-              failed: copy.cloudflareCleanupFailed,
-              revoked: copy.cloudflareRevoked,
-              revoke_failed: copy.cloudflareRevokeRetryFailed,
-            }[cfRetireResult]}
-          />
-        ) : null}
-        {showStandaloneCloudflareBanner ? (
-          <Banner tone="warning" title={copy[cloudflareNoticeCopyKey[cfNotice]]} />
-        ) : null}
-        {afternicSt?.controlledAcceptance ? (
-          <Banner
-            tone="warning"
-            title={copy.afternicControlledAcceptanceTitle}
-          >
-            {copy.afternicControlledAcceptanceScope
-              .replace("{domain}", afternicSt.controlledAcceptance.domain)
-              .replace("{expiresAt}", formatUtc(locale, afternicSt.controlledAcceptance.expiresAt))}
-          </Banner>
-        ) : null}
+      <MetricStrip
+        label={copy.platformsTitle}
+        metrics={[
+          {
+            key: "accounts",
+            label: copy.platformsMetricAccounts,
+            value: formatNumber(locale, totalAccounts),
+            tone: totalAccounts > 0 ? "success" : "muted",
+          },
+          {
+            key: "platforms",
+            label: copy.platformsMetricPlatforms,
+            value: `${formatNumber(locale, activePlatforms)} / ${formatNumber(locale, implementedCatalog.length)}`,
+            tone: activePlatforms > 0 ? "success" : "body",
+          },
+          {
+            key: "supported",
+            label: copy.platformsMetricSupported,
+            value: formatNumber(locale, launchPlatformCatalog.length),
+          },
+        ]}
+      />
 
-        {!hasAnyConnectedCard ? (
-          <p className="gd-t-meta">{copy.connectedAccountsEmpty}</p>
-        ) : (
-          <div className="conn-hub-list">
-            {spaceshipIds.map((connectionId) => {
-              const reg = spaceshipReg?.connections.find((c) => c.connectionId === connectionId) ?? null;
-              const hub = spaceshipHub?.connections.find((c) => c.connectionId === connectionId) ?? null;
-              const name = spaceshipIds.length === 1 ? "Spaceship" : `Spaceship · ${connectionId.slice(0, 8)}`;
-              const overallState = reg?.state === "active" || hub?.state === "active"
-                ? "active"
-                : reg?.state === "prepared" || hub?.state === "prepared"
-                  ? "prepared"
-                  : "revoked";
-              const stateBadge = overallState === "active"
-                ? copy.spaceshipRegistrarActive
-                : overallState === "prepared"
-                  ? copy.spaceshipRegistrarPrepared
-                  : copy.spaceshipRegistrarRevoked;
-              const canRefreshReg = writable && !busyAction && spaceshipReg !== null && spaceshipReg.laneState === "ready" && spaceshipReg.observeQualified && spaceshipReg.observeEntitled && reg !== null && reg.state !== "revoked";
-              const canRefreshHub = writable && !busyAction && spaceshipHub !== null && spaceshipHub.laneState === "ready" && spaceshipHub.observeQualified && spaceshipHub.observeEntitled && hub !== null && hub.state !== "revoked";
-              const spErr = spaceshipReg && spaceshipReg.laneState !== "busy" && spaceshipReg.lastOperation?.outcome !== "confirmed"
-                ? inventoryOutcomeMessage(copy, "spaceshipRegistrar", spaceshipReg.lastOperation)
-                : null;
-              const shErr = spaceshipHub && spaceshipHub.laneState !== "busy" && spaceshipHub.lastOperation?.outcome !== "confirmed"
-                ? inventoryOutcomeMessage(copy, "sellerHub", spaceshipHub.lastOperation)
-                : null;
-              const laneBlocked = (spaceshipReg?.laneState === "blocked") || (spaceshipHub?.laneState === "blocked");
-
-              return (
-                <div key={`spaceship-${connectionId}`} className="conn-hub-card">
-                  <div className="conn-hub-card-head">
-                    <div className="conn-hub-card-title">
-                      <strong>{name}</strong>
-                      <Badge tone={overallState === "active" ? "success" : overallState === "prepared" ? "warning" : "neutral"} mono={false}>
-                        {stateBadge}
-                      </Badge>
-                    </div>
-                    {writable ? (
-                      <div className="conn-hub-actions">
-                        {overallState === "revoked" ? (
-                          <Button
-                            type="button"
-                            size="sm"
-                            disabled={busyAction || laneBlocked}
-                            aria-label={`${copy.spaceshipRegistrarCleanup} ${name}`}
-                            onClick={() => {
-                              const port = reg ? ports.spaceship : ports.sellerhub;
-                              if (port) runAction(() => port.submit({ schemaVersion: 1, action: "revoke", connectionId }));
-                            }}
-                          >
-                            {copy.spaceshipRegistrarCleanup}
-                          </Button>
-                        ) : (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            disabled={busyAction || laneBlocked}
-                            aria-label={`${copy.spaceshipRegistrarDisconnect} ${name}`}
-                            onClick={() => setDisconnectTarget({
-                              kind: "spaceship",
-                              connectionId,
-                              name,
-                              useSellerHub: reg === null,
-                            })}
-                          >
-                            {copy.spaceshipRegistrarDisconnect}
-                          </Button>
-                        )}
-                      </div>
-                    ) : null}
-                  </div>
-                  <div className="conn-hub-roles">
-                    <div className="conn-hub-role-row">
-                      <div className="conn-hub-role-meta">
-                        <Tag>{copy.roleRegistrarShort}</Tag>
-                        {reg === null ? (
-                          <span>{fill(copy.statusRoleMissingScope, { role: copy.roleRegistrarShort })}</span>
-                        ) : (
-                          <>
-                            <span>
-                              {reg.lastScan === null
-                                ? copy.spaceshipRegistrarNeverScanned
-                                : copy.spaceshipRegistrarCounts
-                                    .replace("{observed}", formatNumber(locale, reg.lastScan.observed))
-                                    .replace("{imported}", formatNumber(locale, reg.lastScan.imported))
-                                    .replace("{skipped}", formatNumber(locale, reg.lastScan.skipped))}
-                            </span>
-                            {reg.lastScan ? <span className="conn-hub-time">{formatUtc(locale, reg.lastScan.completedAt)}</span> : null}
-                          </>
-                        )}
-                      </div>
-                      {writable && reg && reg.state !== "revoked" ? (
-                        <Button
-                          type="button"
-                          size="sm"
-                          disabled={!canRefreshReg}
-                          aria-label={`${copy.spaceshipRegistrarRefresh} ${name}`}
-                          onClick={() => ports.spaceship && runAction(() => ports.spaceship!.submit({ schemaVersion: 1, action: "refresh", connectionId }))}
-                        >
-                          {copy.spaceshipRegistrarRefresh}
-                        </Button>
-                      ) : null}
-                    </div>
-                    <div className="conn-hub-role-row">
-                      <div className="conn-hub-role-meta">
-                        <Tag>{copy.roleMarketplaceShort}</Tag>
-                        {hub === null ? (
-                          <span>{fill(copy.statusRoleMissingScope, { role: "SellerHub" })}</span>
-                        ) : (
-                          <>
-                            <span>
-                              {hub.lastScan === null
-                                ? copy.spaceshipRegistrarNeverScanned
-                                : copy.spaceshipRegistrarCounts
-                                    .replace("{observed}", formatNumber(locale, hub.lastScan.observed))
-                                    .replace("{imported}", formatNumber(locale, hub.lastScan.imported))
-                                    .replace("{skipped}", formatNumber(locale, hub.lastScan.skipped))}
-                            </span>
-                            {hub.lastScan ? <span className="conn-hub-time">{formatUtc(locale, hub.lastScan.completedAt)}</span> : null}
-                          </>
-                        )}
-                      </div>
-                      {writable && hub && hub.state !== "revoked" ? (
-                        <Button
-                          type="button"
-                          size="sm"
-                          disabled={!canRefreshHub}
-                          aria-label={`${copy.sellerHubRefresh} ${name}`}
-                          onClick={() => ports.sellerhub && runAction(() => ports.sellerhub!.submit({ schemaVersion: 1, action: "refresh", connectionId }))}
-                        >
-                          {copy.sellerHubRefresh}
-                        </Button>
-                      ) : null}
-                    </div>
-                  </div>
-                  {spErr ? <Banner tone="warning" title={spErr} /> : null}
-                  {shErr ? <Banner tone="warning" title={shErr} /> : null}
-                </div>
-              );
-            })}
-
-            {hasCloudflareZoneCard && cfStatus !== null && cfStatus.connectionRef !== null ? (
-              <div className="conn-hub-card">
-                <div className="conn-hub-card-head">
-                  <div className="conn-hub-card-title">
-                    <strong>{cfStatus.displayLabel || "Cloudflare"}</strong>
-                    <Tag>{copy.cloudflareModeZone}</Tag>
-                    {cfStatus.registrar !== null ? <Tag>{copy.roleRegistrarShort}</Tag> : null}
-                    <Badge tone={cfStatus.state === "ready" ? "success" : "warning"} mono={false}>
-                      {cfStatus.state === "ready" ? copy.connected : copy[cloudflareNoticeCopyKey[cfNotice]]}
-                    </Badge>
-                  </div>
-                  {writable ? (
-                    <div className="conn-hub-actions">
-                      {cfStatus.registrar !== null ? (
-                        <Button
-                          type="button"
-                          size="sm"
-                          disabled={busyAction || cfStatus.state !== "ready"}
-                          onClick={() => runAction(() => ports.cloudflare.refreshRegistrar(cfStatus.connectionRef!))}
-                        >
-                          {copy.cloudflareRegistrarRefresh}
-                        </Button>
-                      ) : null}
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        disabled={busyAction || !cfStatus.qualified || !cfStatus.capturable || cfNotice === "busy" || cfNotice === "blocked"}
-                        onClick={() => setDisconnectTarget({
-                          kind: "cloudflare_zone",
-                          connectionRef: cfStatus.connectionRef!,
-                          name: cfStatus.displayLabel || "Cloudflare",
-                        })}
-                      >
-                        {copy.afternicDisconnect}
-                      </Button>
-                    </div>
-                  ) : null}
-                </div>
-                <p className="gd-t-meta">{copy[cloudflareNoticeCopyKey[cfNotice]]}</p>
-                {cfStatus.registrar ? (
-                  <div className="conn-hub-role-meta">
-                    <span>
-                      {cfStatus.registrar.lastScan === null
-                        ? copy.cloudflareRegistrarNeverScanned
-                        : copy.cloudflareRegistrarCounts
-                            .replace("{observed}", formatNumber(locale, cfStatus.registrar.lastScan.observed))
-                            .replace("{imported}", formatNumber(locale, cfStatus.registrar.lastScan.imported))
-                            .replace("{skipped}", formatNumber(locale, cfStatus.registrar.lastScan.skipped))}
-                    </span>
-                    {cfStatus.registrar.lastScan ? (
-                      <span className="conn-hub-time">{formatUtc(locale, cfStatus.registrar.lastScan.completedAt)}</span>
-                    ) : null}
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-
-            {snap?.retirementCandidates.map((candidate) => (
-              <div key={`cf-retire-${candidate.connectionRef}`} className="conn-hub-card">
-                <div className="conn-hub-card-head">
-                  <div className="conn-hub-card-title">
-                    <strong>{candidate.displayLabel}</strong>
-                    <Badge tone="warning" mono={false}>{copy.cloudflareCleanupTitle}</Badge>
-                  </div>
-                  {writable ? (
-                    <Button
-                      type="button"
-                      size="sm"
-                      disabled={busyAction || !(cfStatus?.capturable ?? false) || cfStatus?.state === "busy" || cfStatus?.state === "blocked"}
-                      onClick={() => {
-                        if (candidate.action === "retire") setCfRetireConfirm(candidate);
-                        else void runCloudflareRetirement(candidate);
-                      }}
-                    >
-                      {{
-                        retire: copy.cloudflareCleanupAction,
-                        retry_retirement: copy.cloudflareCleanupRetry,
-                        retry_revoke: copy.cloudflareRevokeRetry,
-                      }[candidate.action]}
-                    </Button>
-                  ) : null}
-                </div>
-                <p className="gd-t-meta">
-                  {{
-                    retire: copy.cloudflareCleanupReason,
-                    retry_retirement: copy.cloudflareCleanupPending,
-                    retry_revoke: copy.cloudflareRevokeRetryReason,
-                  }[candidate.action]}
-                </p>
-              </div>
-            ))}
-
-            {renderStandardCards(
-              "Cloudflare",
-              "registrar",
-              "cloudflareRegistrarAccount",
-              copy.cloudflareRegistrarAccountRefresh,
-              ports.cloudflareRegistrarAccount,
-              snap?.cloudflareRegistrarAccount ?? null,
-            )}
-
-            {afternicSt?.connections.map((conn) => {
-              const stateText = {
-                prepared: copy.afternicPrepared,
-                active: copy.afternicActive,
-                remediation_required: copy.afternicRemediation,
-                revoked: copy.afternicRevoked,
-              }[conn.state];
-              const canScanAf = writable
-                && !busyAction
-                && afternicSt.laneState === "ready"
-                && afternicSt.observeEntitled
-                && (afternicSt.observeQualified || afternicSt.controlledAcceptance !== null)
-                && (afternicSt.controlledAcceptance === null || afternicSt.controlledAcceptance.connectionId === conn.connectionId)
-                && (conn.state === "active" || conn.state === "prepared");
-              const opMsg = afternicSt.laneState !== "busy" && afternicSt.laneState !== "recovering"
-                ? afternicOutcomeMessage(copy, afternicSt.lastOperation)
-                : null;
-              return (
-                <div key={`afternic-${conn.connectionId}`} className="conn-hub-card">
-                  <div className="conn-hub-card-head">
-                    <div className="conn-hub-card-title">
-                      <strong>Afternic · {conn.displayLabel}</strong>
-                      <Tag>{copy.roleMarketplaceShort}</Tag>
-                      <Badge tone={conn.state === "active" ? "success" : conn.state === "revoked" ? "neutral" : "warning"} mono={false}>
-                        {stateText}
-                      </Badge>
-                    </div>
-                    {writable ? (
-                      <div className="conn-hub-actions">
-                        {canScanAf ? (
-                          <Button
-                            type="button"
-                            size="sm"
-                            aria-label={`${copy.afternicScan} ${conn.displayLabel}`}
-                            onClick={() => runAction(() => ports.afternic.refresh(conn.connectionId))}
-                          >
-                            {copy.afternicScan}
-                          </Button>
-                        ) : null}
-                        {conn.purgePending || conn.state === "revoked" ? (
-                          <Button
-                            type="button"
-                            size="sm"
-                            disabled={busyAction || afternicSt.laneState === "busy"}
-                            aria-label={`${copy.afternicRetryCleanup} ${conn.displayLabel}`}
-                            onClick={() => runAction(() => ports.afternic.revoke(conn.connectionId))}
-                          >
-                            {copy.afternicRetryCleanup}
-                          </Button>
-                        ) : (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            disabled={busyAction || afternicSt.laneState === "busy"}
-                            aria-label={`${copy.afternicDisconnect} ${conn.displayLabel}`}
-                            onClick={() => setDisconnectTarget({
-                              kind: "afternic",
-                              connectionId: conn.connectionId,
-                              name: `Afternic · ${conn.displayLabel}`,
-                            })}
-                          >
-                            {copy.afternicDisconnect}
-                          </Button>
-                        )}
-                      </div>
-                    ) : null}
-                  </div>
-                  <div className="conn-hub-role-meta">
-                    {conn.lastScan === null ? (
-                      <span>{copy.afternicNeverScanned}</span>
-                    ) : (
-                      <>
-                        <span>
-                          {copy.afternicInventoryCount.replace("{count}", formatNumber(locale, conn.lastScan.observed))}
-                          {" · "}
-                          {copy.afternicImportedCount.replace("{count}", formatNumber(locale, conn.lastScan.imported))}
-                        </span>
-                        <span className="conn-hub-time">{formatUtc(locale, conn.lastScan.completedAt)}</span>
-                      </>
-                    )}
-                  </div>
-                  {conn.lastScan && conn.lastScan.skippedDeleted > 0 ? (
-                    <p className="gd-t-meta">{copy.afternicSkippedDeleted.replace("{count}", formatNumber(locale, conn.lastScan.skippedDeleted))}</p>
-                  ) : null}
-                  {conn.state === "remediation_required" ? <p className="gd-t-meta">{copy.afternicReconnectHelp}</p> : null}
-                  {opMsg ? <Banner tone="warning" title={opMsg} /> : null}
-                </div>
-              );
-            })}
-
-            {renderStandardCards("Porkbun", "registrar", "porkbunRegistrar", copy.porkbunRefresh, ports.porkbun, snap?.porkbun ?? null)}
-            {renderStandardCards("GoDaddy", "registrar", "godaddyRegistrar", copy.godaddyRefresh, ports.godaddy, snap?.godaddy ?? null)}
-            {renderStandardCards(copy.aliyunRegistrarName, "registrar", "aliyunRegistrar", copy.aliyunRefresh, ports.aliyun, snap?.aliyun ?? null)}
-            {renderStandardCards("Atom", "marketplace", "atomMarketplace", copy.atomMarketplaceRefresh, ports.atom, snap?.atom ?? null)}
-            {renderStandardCards("Sedo", "marketplace", "sedoMarketplace", copy.sedoMarketplaceRefresh, ports.sedo, snap?.sedo ?? null)}
-          </div>
-        )}
-      </Panel>
-
-      <Panel
-        title={copy.platformDirectoryTitle}
-        actions={<span className="gd-t-meta">{copy.platformDirectorySubtitle}</span>}
-      >
-        <div className="conn-hub-filters" role="group" aria-label={copy.platformDirectoryTitle}>
+      <div className="conn-hub-bar">
+        <div className="conn-hub-filters" role="group" aria-label={copy.platformsTitle}>
           {filterButtons.map((filter) => (
             <button
               key={filter.id}
@@ -1213,47 +1343,60 @@ export function ConnectionsHub({ locale, writable, ports, revision = 0, onChange
             </button>
           ))}
         </div>
-        <div className="conn-hub-grid">
-          {filteredDirectory.map((entry) => {
-            const avail = platformAvailability(entry);
-            const badge = !entry.implemented
-              ? <Badge mono={false}>{copy.statusPlanned}</Badge>
-              : avail.configuredCount > 0
-                ? <Badge tone="success" mono={false}>{copy.statusConnectedBadge}</Badge>
-                : avail.connectable
-                  ? <Badge tone="gold" mono={false}>{copy.statusConnectable}</Badge>
-                  : <Badge tone="warning" mono={false}>{copy.statusRestricted}</Badge>;
-            return (
-              <div
-                key={entry.platform}
-                className={`conn-hub-platform${entry.implemented ? "" : " conn-hub-platform--muted"}`}
-              >
-                <div>
-                  <div className="conn-hub-platform-head">
-                    <strong>{entry.platform === "aliyun" ? copy.aliyunRegistrarName : entry.displayName}</strong>
-                    {badge}
+        <div className="conn-hub-bar-actions">
+          {writable && onRunOnboarding !== undefined ? (
+            <Button type="button" size="sm" variant="secondary" onClick={onRunOnboarding}>
+              {copy.rerunOnboarding}
+            </Button>
+          ) : null}
+          <Button type="button" size="sm" disabled={busyAction} onClick={() => setPollTick((v) => v + 1)}>
+            {copy.afternicRefreshStatus}
+          </Button>
+        </div>
+      </div>
+
+      <p className="gd-t-meta">{copy.platformsSubtitle}</p>
+      {actionNotice ? <Banner tone="warning" title={actionNotice} /> : null}
+
+      <div className="platform-channel-list">
+        {filteredDirectory.map(([entry, avail]) => {
+          const channel = renderChannelContent(entry);
+          const displayName = entry.platform === "aliyun" ? copy.aliyunRegistrarName : entry.displayName;
+          const countLabel = avail.configuredCount === 1
+            ? copy.platformsAccountCountSingle
+            : fill(copy.platformsAccountCount, { count: formatNumber(locale, avail.configuredCount) });
+          return (
+            <section
+              key={entry.platform}
+              aria-label={displayName}
+              className={`platform-channel${avail.configuredCount > 0 ? " platform-channel--active" : ""}${entry.implemented ? "" : " platform-channel--planned"}`}
+            >
+              <div className="platform-channel-head">
+                <div className="platform-channel-id">
+                  <span className="platform-channel-mark" aria-hidden="true">{platformMonograms[entry.platform]}</span>
+                  <div className="platform-channel-meta">
+                    <strong className="platform-channel-name">{displayName}</strong>
+                    <div className="platform-channel-tags">
+                      {entry.productRoles.map((role) => (
+                        <Tag key={role}>{roleTagLabel(copy, role)}</Tag>
+                      ))}
+                    </div>
+                    {avail.configuredCount > 0 ? (
+                      <Badge tone="success" mono={false}>{countLabel}</Badge>
+                    ) : null}
                   </div>
-                  <div className="conn-hub-platform-tags">
-                    {entry.productRoles.map((role) => (
-                      <Tag key={role}>{roleTagLabel(copy, role)}</Tag>
-                    ))}
-                  </div>
-                  <p className="gd-t-meta conn-hub-platform-caveat">
-                    {avail.reason ?? copy[entry.caveatKey]}
-                  </p>
                 </div>
-                <div className="conn-hub-platform-foot">
-                  <span className="gd-t-meta">
-                    {entry.implemented
-                      ? fill(copy.implementedCapabilitiesCount, { count: formatNumber(locale, entry.implementedCount) })
-                      : fill(copy.plannedCapabilitiesCount, { count: formatNumber(locale, entry.officialPendingCount + entry.privatePlannedCount) })}
-                  </span>
-                  {writable && avail.connectable ? (
+                <div className="platform-channel-head-actions">
+                  {!entry.implemented ? (
+                    <Badge mono={false}>{copy.platformsPlannedBadge}</Badge>
+                  ) : snap === null ? (
+                    <Badge mono={false}>{copy.statusLoading}</Badge>
+                  ) : writable && avail.connectable ? (
                     <Button
                       type="button"
                       size="sm"
-                      variant="primary"
-                      aria-label={`${copy.connectAction} ${entry.displayName}`}
+                      variant={avail.configuredCount === 0 ? "primary" : "secondary"}
+                      aria-label={fill(copy.platformsAddAccountAria, { platform: displayName })}
                       onClick={() => setConnectSession({
                         platform: entry.platform,
                         mode: cfZoneConnectable || !cfRegConnectable ? "zone" : "registrar_account",
@@ -1263,15 +1406,36 @@ export function ConnectionsHub({ locale, writable, ports, revision = 0, onChange
                         rejected: false,
                       })}
                     >
-                      {copy.connectAction}
+                      {copy.platformsAddAccount}
                     </Button>
+                  ) : writable && avail.configuredCount === 0 ? (
+                    <Badge tone="warning" mono={false}>{copy.statusRestricted}</Badge>
                   ) : null}
                 </div>
               </div>
-            );
-          })}
-        </div>
-      </Panel>
+
+              {channel.notices}
+
+              {channel.rows.length > 0 ? (
+                <div className="platform-channel-accounts">
+                  {channel.rows}
+                </div>
+              ) : (
+                <div className="platform-channel-empty">
+                  <span className="platform-channel-empty-note">
+                    {channel.hasOwnNotice ? copy[entry.caveatKey] : (avail.reason ?? copy[entry.caveatKey])}
+                  </span>
+                  {entry.implemented ? null : (
+                    <span className="platform-channel-empty-count">
+                      {fill(copy.plannedCapabilitiesCount, { count: formatNumber(locale, entry.officialPendingCount + entry.privatePlannedCount) })}
+                    </span>
+                  )}
+                </div>
+              )}
+            </section>
+          );
+        })}
+      </div>
 
       <ConnectPrepareDialog
         locale={locale}
@@ -1297,7 +1461,7 @@ export function ConnectionsHub({ locale, writable, ports, revision = 0, onChange
         footer={disconnectTarget === null ? null : (
           <>
             <Button type="button" onClick={() => setDisconnectTarget(null)}>{copy.cancel}</Button>
-            <Button type="button" variant="primary" onClick={confirmDisconnect}>{copy.disconnectConfirmAction}</Button>
+            <Button type="button" variant="danger" onClick={confirmDisconnect}>{copy.disconnectConfirmAction}</Button>
           </>
         )}
       >
@@ -1317,7 +1481,7 @@ export function ConnectionsHub({ locale, writable, ports, revision = 0, onChange
         footer={(
           <>
             <Button type="button" onClick={() => setCfRetireConfirm(null)}>{copy.cancel}</Button>
-            <Button type="button" variant="primary" onClick={() => { if (cfRetireConfirm) void runCloudflareRetirement(cfRetireConfirm); }}>
+            <Button type="button" variant="danger" onClick={() => { if (cfRetireConfirm) void runCloudflareRetirement(cfRetireConfirm); }}>
               {copy.cloudflareCleanupConfirmAction}
             </Button>
           </>

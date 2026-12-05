@@ -14,12 +14,14 @@ describe("Checkbox", () => {
 
   it("shows the indeterminate modifier only while unchecked", () => {
     const indeterminateUnchecked = Checkbox({ indeterminate: true, checked: false });
-    const [, boxA] = indeterminateUnchecked.props.children as [any, any];
+    const [inputA, boxA] = indeterminateUnchecked.props.children as [any, any];
     expect(boxA.props.className).toBe("gd-check-box gd-check-box--ind");
+    expect(inputA.props["aria-checked"]).toBe("mixed");
 
     const indeterminateChecked = Checkbox({ indeterminate: true, checked: true });
-    const [, boxB] = indeterminateChecked.props.children as [any, any];
+    const [inputB, boxB] = indeterminateChecked.props.children as [any, any];
     expect(boxB.props.className).toBe("gd-check-box");
+    expect(inputB.props["aria-checked"]).toBeUndefined();
   });
 
   it("applies the disabled modifier and passes disabled to the native input", () => {

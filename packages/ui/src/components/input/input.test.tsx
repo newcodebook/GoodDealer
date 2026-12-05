@@ -3,9 +3,9 @@ import { describe, expect, it, vi } from "vitest";
 import { Input } from "./input";
 
 describe("Input", () => {
-  it("renders a bare field wrapper with no label, error, or hint", () => {
+  it("renders a non-label wrapper when no label is given to avoid nested labels", () => {
     const el = Input({});
-    expect(el.type).toBe("label");
+    expect(el.type).toBe("div");
     expect(el.props.className).toBe("gd-field");
     const [labelEl, wrapEl, hintEl] = el.props.children as [unknown, any, unknown];
     expect(labelEl).toBeFalsy();
@@ -13,19 +13,25 @@ describe("Input", () => {
     expect(wrapEl.props.className).toBe("gd-input-wrap gd-input-wrap--md");
   });
 
-  it("renders the uppercase field label when provided", () => {
+  it("renders the uppercase field label inside a label element when provided", () => {
     const el = Input({ label: "Domain" });
+    expect(el.type).toBe("label");
     const [labelEl] = el.props.children as [any];
     expect(labelEl.type).toBe("span");
     expect(labelEl.props.className).toBe("gd-field-label");
     expect(labelEl.props.children).toBe("Domain");
   });
 
-  it("switches to the error border and shows the error message over the hint", () => {
-    const el = Input({ error: "Required", hint: "Ignored while error is set", size: "lg" });
+  it("switches to the error border, wires aria-invalid/describedby/alert, and prefers error over hint", () => {
+    const el = Input({ id: "dom", error: "Required", hint: "Ignored while error is set", size: "lg" });
     const [, wrapEl, hintEl] = el.props.children as [unknown, any, any];
+    const [, inputEl] = wrapEl.props.children as [unknown, any];
     expect(wrapEl.props.className).toBe("gd-input-wrap gd-input-wrap--lg gd-input-wrap--error");
+    expect(inputEl.props["aria-invalid"]).toBe(true);
+    expect(inputEl.props["aria-describedby"]).toBe("dom-hint");
     expect(hintEl.props.className).toBe("gd-field-hint gd-field-hint--error");
+    expect(hintEl.props.id).toBe("dom-hint");
+    expect(hintEl.props.role).toBe("alert");
     expect(hintEl.props.children).toBe("Required");
   });
 

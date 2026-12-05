@@ -3,16 +3,20 @@ import {
   AppShell,
   CommandMenu,
   IconButton,
+  KeyValueList,
+  KeyValueRow,
   NavigationRail,
   RefreshCwIcon,
   SearchIcon,
   StatusBar,
   StatusDot,
+  ToastRegion,
   Toolbar,
+  XIcon,
   type CommandMenuItem,
   type NavigationRailSection,
+  type ToastItem,
 } from "@gooddealer/ui";
-import keyholeUrl from "@gooddealer/ui/assets/icons/keyhole.svg";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { NativeWindow } from "./native-window";
@@ -23,21 +27,29 @@ export interface DesktopShellProps {
   readonly locale: Locale;
   readonly title: string;
   readonly crumb?: string;
+  readonly onCrumbClick?: () => void;
   readonly navigation: readonly ShellNavigationSection[];
   readonly activeNavigationId?: string;
   readonly onNavigate?: (id: string) => void;
   readonly status: DesktopShellStatus;
   readonly windowFrame: ShellWindowFrame;
   readonly commands?: readonly ShellCommand[];
+  readonly commandQuery?: string;
+  readonly onCommandQueryChange?: (query: string) => void;
   readonly onCommand?: (id: string) => void;
+  readonly shortcuts?: Readonly<Record<string, () => void>>;
+  readonly toasts?: readonly ToastItem[];
+  readonly onDismissToast?: (id: string) => void;
   readonly onRefresh?: () => void;
   readonly banner?: ReactNode;
   readonly children?: ReactNode;
 }
 
-/** Status-bar segments the kit drops first as the window narrows (≥980 / ≥1180). */
-const secondaryWidth = 980;
-const tertiaryWidth = 1180;
+/** Responsive breakpoints aligned with spacing tokens (>= 1080 compact / >= 1320 wide). */
+const compactWidth = 1080;
+const wideWidth = 1320;
+const secondaryWidth = compactWidth;
+const tertiaryWidth = wideWidth;
 
 function useElementWidth<T extends HTMLElement>(): [RefObject<T | null>, number] {
   const ref = useRef<T>(null);
@@ -55,18 +67,32 @@ function useElementWidth<T extends HTMLElement>(): [RefObject<T | null>, number]
   return [ref, width];
 }
 
+function isEditableElement(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  const tag = target.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+  if (target instanceof HTMLElement && target.isContentEditable) return true;
+  return target.closest('[contenteditable="true"]') !== null;
+}
+
 /** Native desktop shell: title bar, rail, command toolbar, and the terminal-style status ledger. */
 export function DesktopShell({
   locale,
   title,
   crumb,
+  onCrumbClick,
   navigation,
   activeNavigationId,
   onNavigate,
   status,
   windowFrame,
   commands = [],
+  commandQuery,
+  onCommandQueryChange,
   onCommand,
+  shortcuts,
+  toasts = [],
+  onDismissToast,
   onRefresh,
   banner,
   children,
@@ -74,18 +100,104 @@ export function DesktopShell({
   const copy = getPresentationCopy(locale, "shell");
   const [rootRef, width] = useElementWidth<HTMLDivElement>();
   const [commandOpen, setCommandOpen] = useState(false);
+  const [telemetryOpen, setTelemetryOpen] = useState(false);
+  const telemetryPopoverRef = useRef<HTMLDivElement>(null);
+  const telemetryTriggerRef = useRef<HTMLButtonElement>(null);
+  const pendingChordRef = useRef<{ readonly key: string; readonly expiresAt: number } | null>(null);
+  const shortcutsRef = useRef(shortcuts);
+  shortcutsRef.current = shortcuts;
+  const commandOpenRef = useRef(commandOpen);
+  commandOpenRef.current = commandOpen;
+  const telemetryOpenRef = useRef(telemetryOpen);
+  telemetryOpenRef.current = telemetryOpen;
+  const onCommandQueryChangeRef = useRef(onCommandQueryChange);
+  onCommandQueryChangeRef.current = onCommandQueryChange;
+  const compact = width < compactWidth;
   const shortcut = windowFrame.platform === "macos" ? copy.commandShortcut : "Ctrl K";
+
+  const closeCommandMenu = () => {
+    setCommandOpen(false);
+    onCommandQueryChangeRef.current?.("");
+  };
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
-        setCommandOpen((open) => !open);
+        pendingChordRef.current = null;
+        setTelemetryOpen(false);
+        setCommandOpen((open) => {
+          if (open) onCommandQueryChangeRef.current?.("");
+          return !open;
+        });
+        return;
+      }
+
+      if (commandOpenRef.current) return;
+
+      if (event.key === "Escape" && telemetryOpenRef.current) {
+        event.preventDefault();
+        setTelemetryOpen(false);
+        return;
+      }
+
+      if (event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
+      if (isEditableElement(event.target)) return;
+      if (event.target instanceof Element && event.target.closest('[role="dialog"]') !== null) return;
+      if (typeof document !== "undefined" && document.querySelector('[role="dialog"]') !== null) return;
+
+      const lower = event.key.toLowerCase();
+      if (pendingChordRef.current !== null) {
+        const chord = pendingChordRef.current;
+        pendingChordRef.current = null;
+        if (Date.now() <= chord.expiresAt) {
+          const handler = shortcutsRef.current?.[`${chord.key}+${lower}`];
+          if (handler !== undefined) {
+            event.preventDefault();
+            handler();
+            return;
+          }
+        }
+      }
+
+      if (event.key === "/") {
+        event.preventDefault();
+        const searchInput = rootRef.current?.querySelector<HTMLInputElement>(
+          "main input[type='search'], main input[data-shortcut-search='true'], main .gd-toolbar input:not([type='checkbox']):not([type='radio'])",
+        );
+        if (searchInput && !searchInput.disabled) {
+          searchInput.focus();
+          searchInput.select();
+          return;
+        }
+        const searchShortcut = shortcutsRef.current?.["/"];
+        if (searchShortcut !== undefined) {
+          searchShortcut();
+          return;
+        }
+        setTelemetryOpen(false);
+        setCommandOpen(true);
+        return;
+      }
+
+      if (lower === "g" && shortcutsRef.current !== undefined && Object.keys(shortcutsRef.current).some((key) => key.startsWith("g+"))) {
+        pendingChordRef.current = { key: "g", expiresAt: Date.now() + 1000 };
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [rootRef]);
+
+  useEffect(() => {
+    if (!telemetryOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (!(event.target instanceof Node)) return;
+      if (telemetryPopoverRef.current?.contains(event.target) || telemetryTriggerRef.current?.contains(event.target)) return;
+      setTelemetryOpen(false);
+    };
+    window.addEventListener("mousedown", onPointerDown);
+    return () => window.removeEventListener("mousedown", onPointerDown);
+  }, [telemetryOpen]);
 
   const railSections: NavigationRailSection[] = navigation.map((section) => ({
     key: section.id,
@@ -104,7 +216,8 @@ export function DesktopShell({
   const commandItems: CommandMenuItem[] = commands.map((command) => ({
     key: command.id,
     label: command.label,
-    textValue: command.label,
+    textValue: command.textValue ?? command.label,
+    ...(command.meta === undefined ? {} : { meta: command.meta }),
     ...(command.icon === undefined ? {} : { icon: command.icon }),
     ...(command.group === undefined ? {} : { group: command.group }),
   }));
@@ -115,21 +228,25 @@ export function DesktopShell({
         locale={locale}
         windowFrame={windowFrame}
         context={`${copy.personalWorkspace} · ${title}`}
-        footer={<ShellStatusBar locale={locale} status={status} width={width} />}
+        footer={(
+          <ShellStatusBar
+            locale={locale}
+            status={status}
+            width={width}
+            telemetryOpen={telemetryOpen}
+            triggerRef={telemetryTriggerRef}
+            onToggleTelemetry={() => setTelemetryOpen((open) => !open)}
+          />
+        )}
       >
         <AppShell
           navigation={(
             <NavigationRail
               sections={railSections}
+              collapsed={compact}
               {...(activeNavigationId === undefined ? {} : { activeKey: activeNavigationId })}
               {...(onNavigate === undefined ? {} : { onSelect: onNavigate })}
               label={copy.mainNavigationLabel}
-              footer={(
-                <div className="gd-desktop-shell-trust">
-                  <img src={keyholeUrl} width="14" height="14" alt="" />
-                  <span>{copy.credentialEncryptedLocally}<br />{copy.credentialNeverUploaded}</span>
-                </div>
-              )}
             />
           )}
           toolbar={(
@@ -137,20 +254,36 @@ export function DesktopShell({
               label={copy.workspaceToolbarLabel}
               left={(
                 <>
-                  <span className="gd-desktop-shell-title">{title}</span>
-                  {crumb === undefined ? null : <span className="gd-desktop-shell-crumb">{crumb}</span>}
+                  {crumb === undefined ? null : (
+                    <>
+                      {onCrumbClick === undefined ? (
+                        <span className="gd-desktop-shell-crumb">{crumb}</span>
+                      ) : (
+                        <button type="button" className="gd-desktop-shell-crumb gd-desktop-shell-crumb--clickable" onClick={onCrumbClick}>{crumb}</button>
+                      )}
+                      <span className="gd-desktop-shell-crumb-sep" aria-hidden="true">/</span>
+                    </>
+                  )}
+                  <h1 className="gd-desktop-shell-title">{title}</h1>
                 </>
               )}
               right={(
                 <>
-                  <button type="button" className="gd-desktop-shell-command" onClick={() => setCommandOpen(true)}>
+                  <button
+                    type="button"
+                    className={`gd-desktop-shell-command${compact ? " gd-desktop-shell-command--compact" : ""}`}
+                    aria-label={copy.searchPlaceholder}
+                    aria-haspopup="dialog"
+                    aria-keyshortcuts={windowFrame.platform === "macos" ? "Meta+K" : "Control+K"}
+                    onClick={() => setCommandOpen(true)}
+                  >
                     <SearchIcon size={13} />
                     <span>{copy.searchPlaceholder}</span>
                     <kbd>{shortcut}</kbd>
                   </button>
                   {onRefresh === undefined ? null : (
                     <IconButton size="sm" label={copy.refreshProvider} onClick={onRefresh}>
-                      <RefreshCwIcon size={14} className={status.sync.activity === "syncing" ? "gd-desktop-shell-spin" : undefined} />
+                      <RefreshCwIcon size={14} className={status.sync.activity === "syncing" ? "gd-spin" : undefined} />
                     </IconButton>
                   )}
                 </>
@@ -161,13 +294,15 @@ export function DesktopShell({
           commandMenu={(
             <CommandMenu
               open={commandOpen}
-              onClose={() => setCommandOpen(false)}
+              onClose={closeCommandMenu}
               items={commandItems}
-              placeholder={copy.searchPlaceholder}
+              {...(commandQuery === undefined ? {} : { query: commandQuery })}
+              {...(onCommandQueryChange === undefined ? {} : { onQueryChange: onCommandQueryChange })}
+              placeholder={copy.commandSearchHint}
               emptyText={copy.noMatchingCommands}
               label={copy.commandMenuLabel}
               onSelect={(item) => {
-                setCommandOpen(false);
+                closeCommandMenu();
                 onCommand?.(item.key);
               }}
             />
@@ -176,11 +311,48 @@ export function DesktopShell({
           {children}
         </AppShell>
       </NativeWindow>
+      {telemetryOpen ? (
+        <TelemetryPopover
+          ref={telemetryPopoverRef}
+          locale={locale}
+          status={status}
+          onClose={() => setTelemetryOpen(false)}
+        />
+      ) : null}
+      <ToastRegion
+        items={toasts}
+        label={copy.toastRegionLabel}
+        dismissLabel={copy.dismiss}
+        {...(onDismissToast === undefined ? {} : { onDismiss: onDismissToast })}
+      />
     </div>
   );
 }
 
-function ShellStatusBar({ locale, status, width }: { readonly locale: Locale; readonly status: DesktopShellStatus; readonly width: number }) {
+function formatLastSyncLabel(locale: Locale, timestamp: string | null): string {
+  if (timestamp === null) return "—";
+  return formatDate(locale, Date.parse(timestamp), {
+    timeStyle: "short",
+    hour12: false,
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  });
+}
+
+function ShellStatusBar({
+  locale,
+  status,
+  width,
+  telemetryOpen,
+  triggerRef,
+  onToggleTelemetry,
+}: {
+  readonly locale: Locale;
+  readonly status: DesktopShellStatus;
+  readonly width: number;
+  readonly telemetryOpen: boolean;
+  readonly triggerRef: RefObject<HTMLButtonElement | null>;
+  readonly onToggleTelemetry: () => void;
+}) {
   const copy = getPresentationCopy(locale, "shell");
   const { sync } = status;
   const showSecondary = width >= secondaryWidth;
@@ -190,22 +362,25 @@ function ShellStatusBar({ locale, status, width }: { readonly locale: Locale; re
     ? copy.deviceOffline
     : sync.transport === "blocked" ? copy.degraded : syncing ? copy.syncing : copy.synced;
   const syncDot = sync.transport === "offline" ? "warning" : sync.transport === "blocked" ? "danger" : "sync";
-  const lastSync = sync.lastReplicationActivityAt === null
-    ? "—"
-    : formatDate(locale, Date.parse(sync.lastReplicationActivityAt), {
-      timeStyle: "short",
-      hour12: false,
-      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-    });
+  const lastSync = formatLastSyncLabel(locale, sync.lastReplicationActivityAt);
 
   const left: ReactNode[] = [
-    <StatusDot key="sync" kind={syncDot} pulse={syncing} size={7} label={syncLabel} />,
+    <button
+      key="telemetry"
+      ref={triggerRef}
+      type="button"
+      className="gd-desktop-shell-telemetry-btn"
+      aria-label={copy.telemetryButtonLabel}
+      aria-expanded={telemetryOpen}
+      onClick={onToggleTelemetry}
+    >
+      <StatusDot kind={syncDot} pulse={syncing} size={7} label={syncLabel} />
+    </button>,
     <span key="unsynced">
       {copy.unsynced} <span className={sync.pendingMutationCount > 0 ? "gd-desktop-shell-pending" : "gd-desktop-shell-faint"}>{formatNumber(locale, sync.pendingMutationCount)}</span>
     </span>,
   ];
   if (showSecondary) left.push(<span key="last" className="gd-desktop-shell-faint">{copy.lastSync}{syncing ? "…" : lastSync}</span>);
-  if (showTertiary) left.push(<span key="rev" className="gd-desktop-shell-faint">{copy.revisionShort} {formatNumber(locale, sync.appliedThroughServerRevision)}</span>);
 
   const right: ReactNode[] = [];
   if (showSecondary && status.providerSummary !== null) {
@@ -217,10 +392,65 @@ function ShellStatusBar({ locale, status, width }: { readonly locale: Locale; re
   }
   right.push(<DeviceSegment key="device" locale={locale} device={status.device} />);
   if (showSecondary && status.peerDevice !== null) right.push(<DeviceSegment key="peer" locale={locale} device={status.peerDevice} />);
-  if (showTertiary && status.leaseEpoch !== null) right.push(<span key="epoch" className="gd-desktop-shell-faint">{copy.epoch} {status.leaseEpoch}</span>);
   if (showTertiary && status.license === "annual") right.push(<span key="license" className="gd-desktop-shell-faint">{copy.annualLicense}</span>);
 
   return <StatusBar left={left} right={right} />;
+}
+
+function TelemetryPopover({
+  ref,
+  locale,
+  status,
+  onClose,
+}: {
+  readonly ref: RefObject<HTMLDivElement | null>;
+  readonly locale: Locale;
+  readonly status: DesktopShellStatus;
+  readonly onClose: () => void;
+}) {
+  const copy = getPresentationCopy(locale, "shell");
+  const { sync } = status;
+  const lastSync = formatLastSyncLabel(locale, sync.lastReplicationActivityAt);
+
+  return (
+    <div
+      ref={ref}
+      className="gd-desktop-shell-telemetry-popover"
+      role="region"
+      aria-label={copy.telemetryHeading}
+    >
+      <div className="gd-desktop-shell-telemetry-head">
+        <h2 className="gd-desktop-shell-telemetry-title">{copy.telemetryHeading}</h2>
+        <IconButton size="sm" label={copy.dismiss} onClick={onClose}>
+          <XIcon size={12} />
+        </IconButton>
+      </div>
+      <KeyValueList>
+        <KeyValueRow
+          label={copy.revisionShort}
+          value={`${copy.revisionShort} ${formatNumber(locale, sync.appliedThroughServerRevision)}`}
+          mono
+        />
+        <KeyValueRow
+          label={copy.epoch}
+          value={status.leaseEpoch === null ? copy.none : `${copy.epoch} ${formatNumber(locale, status.leaseEpoch)}`}
+          mono
+        />
+        <KeyValueRow
+          label={copy.device}
+          value={`${status.device.name} (${status.device.role === "active" ? copy.active : copy.standby})`}
+        />
+        <KeyValueRow label={copy.lastSync.trim()} value={lastSync} mono />
+        {status.providerSummary === null ? null : (
+          <KeyValueRow
+            label={copy.providers}
+            value={`${status.providerSummary.providers} ${copy.providers} · ${status.providerSummary.accounts} ${copy.accountsUnit}`}
+          />
+        )}
+      </KeyValueList>
+      <p className="gd-desktop-shell-telemetry-hint">{copy.shortcutHint}</p>
+    </div>
+  );
 }
 
 function DeviceSegment({ locale, device }: { readonly locale: Locale; readonly device: ShellDevice }) {
