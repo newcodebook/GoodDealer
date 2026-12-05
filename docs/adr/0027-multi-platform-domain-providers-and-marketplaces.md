@@ -38,7 +38,7 @@
 - 一个域名资产可以同时绑定：一个注册商资源、一个 DNS 资源，以及每个平台连接一个当前 Listing。
   同市场多账户分别绑定；Listing 身份包含连接和资源标识摘要。同一连接下，一个远端 Listing 只归属于一个域名。
   已 detached 的旧 Listing 身份保留，新资源可以接替；禁止旧身份与当前身份同时恢复为有效绑定。
-  Registrar/DNS 保持各自单资源唯一性。身份与观察事实分别拥有，本地连接表达平台与角色集合，
+  Registrar 保持单资源唯一性；DNS Zone 绑定按 [ADR-0033](0033-multi-provider-dns-evidence.md) 由注册商委派或用户确认归属，旧绑定置为 detached 并保留后可由新绑定接替，两者不得同时在用。身份与观察事实分别拥有，本地连接表达平台与角色集合，
   schema 由 `local-storage` 以追加迁移维护。
 - Provider 账户 ID、账户别名、凭据、平台原始响应继续只存在本地 Host，不进入 Sync Outbox 或 Cloud
   （[ADR-0016](0016-local-business-database-and-cloud-sync-boundary.md)）；Listing 状态与价格等可同步字段沿用允许字段白名单。

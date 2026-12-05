@@ -198,7 +198,7 @@ Desktop 正常 Query 仍读取本地 SQLCipher。
 - [ ] 注册商委派观察接入后，与 Zone 分配的 nameserver 比对得出委派状态与 NS 异常计数（随注册商能力）（随资产来源平台的注册商观察接入；不限定 Cloudflare）（Porkbun 已在源码组合：[Task Frame](PORKBUN_REGISTRAR_DELEGATION_OBSERVE_TASK_FRAME.md)，Native 只读 `getNs`、迁移 `202611240003` 的只追加委派观察、DNS 健康的委派状态与全工作区 NS 异常计数、设置页“读取委派”入口（1987403，https://github.com/newcodebook/GoodDealer/pull/53）。余项：`registrar.domain.observe` 资格与真实账户验收；其他注册商的委派读取随各自平台阶段）
 - [x] 设置“关于”报告让其他读取失败关闭或变慢的存储坏行计数：非法到期日期（资产库与续费）、非法注册商名称的可用观察（续费变慢，显示时失败）、DNS 绑定或观察无效的资产、无效挂牌观察（销售）、时间非规范的 Outbox 行（历史）；每项计数复用对应读取的校验谓词，设置读取本身不因坏行失败；修复尚不可用并如实说明 https://github.com/newcodebook/GoodDealer/pull/53
 - [x] 设置读取每次全量运行完整性计数（含销售挂牌合并查询，10 万资产约 0.5–2 s）：改为复用销售按数据代缓存或仅在打开“关于”时计数，并纳入 10 万基准计时（同一数据代已有合并成功的销售台面时不再扫描挂牌，提交落在读取期间则不用缓存重读；10 万基准：2 市场冷读 0.72 s、缓存后 0.22 s，8 市场冷读 2.1 s、缓存后 0.23 s；8 市场写入后首次读取与销售首次合并同属下一项的预算问题） https://github.com/newcodebook/GoodDealer/pull/53
-- [ ] DNS Zone 绑定接替与按委派归属（[ADR-0033](../adr/0033-multi-provider-dns-evidence.md)）（暂停：待用户决定是否接受 ADR-0033，它修订 ADR-0027 的 DNS 单资源唯一性。影响：资产已有某平台 Zone 绑定后，DNS 迁到另一平台时只能显示冲突、无法改绑；其余 DNS 组合按现行规则推进，不受影响。可选方案：（A）接受决策 1 与 2，按委派观察、绑定接替、界面确认的顺序实施（推荐）；（B）不支持接替；（C）只按委派判定归属、不支持接替。）
+- [ ] DNS Zone 绑定接替与按委派归属（[ADR-0033](../adr/0033-multi-provider-dns-evidence.md)）（ADR-0033 已于 2026-12-05 接受，按委派观察 → 绑定接替迁移 → 界面确认的顺序排期实施；接替迁移落地前维持现行失败关闭规则。）
 
 ### 3. Cloudflare 路径稳定
 
@@ -270,7 +270,7 @@ Desktop 正常 Query 仍读取本地 SQLCipher。
 - [ ] 私有 Service、合同与负向测试（账户归集已在源码组合：Native 只读 `/domain/listAll`、成对凭据 custody 与三系统掩码输入、Host 库存迁移 `202611240001`、`porkbun:registrar:observe` 授权能力、Tauri 命令与 ProviderLane、设置页面板。余项：资格登记与真实账户验收，以及续费等其他能力；DNS 记录读取见下方单列项；注册局委派读取见阶段 2 委派项）
 - [ ] 逐项能力资格证据（使用沙箱或 `dryRun`）（待实现；按当前策略的能力依赖推进）
 - [ ] 证明框架核心模型未改动（待实现；按当前策略的能力依赖推进）
-- [ ] Porkbun DNS 记录读取（`dns.records.observe`）：[Task Frame](PORKBUN_DNS_RECORDS_OBSERVE_TASK_FRAME.md)；Native 只读 `GET /dns/retrieve/{domain}` 与严格解析已完成（5880f0f）。已按 ADR-0027 现行规则在源码组合：追加迁移 `202611240002` 把 Porkbun 连接角色扩为 dns+registrar 并新增只追加的读取回执；只为该连接最近一次归集中、尚无 Zone 绑定的资产建立 `unverified` 绑定，已有其他平台 Zone 绑定（含已解除）、已有 Cloudflare 观测或首次读取即被告知由其他 nameserver 应答时失败关闭；DNS 健康按绑定连接选取观察并标注来源；证据只留本地；`porkbun:dns:observe` 授权能力与向量；设置页 Porkbun 面板的读取入口在资格认证前显示为不可用（84016b7，https://github.com/newcodebook/GoodDealer/pull/53）。余项：资格登记与真实账户验收（见 Task Frame“真实层”）。改绑另待 [ADR-0033（Proposed）](../adr/0033-multi-provider-dns-evidence.md)
+- [ ] Porkbun DNS 记录读取（`dns.records.observe`）：[Task Frame](PORKBUN_DNS_RECORDS_OBSERVE_TASK_FRAME.md)；Native 只读 `GET /dns/retrieve/{domain}` 与严格解析已完成（5880f0f）。已按 ADR-0027 现行规则在源码组合：追加迁移 `202611240002` 把 Porkbun 连接角色扩为 dns+registrar 并新增只追加的读取回执；只为该连接最近一次归集中、尚无 Zone 绑定的资产建立 `unverified` 绑定，已有其他平台 Zone 绑定（含已解除）、已有 Cloudflare 观测或首次读取即被告知由其他 nameserver 应答时失败关闭；DNS 健康按绑定连接选取观察并标注来源；证据只留本地；`porkbun:dns:observe` 授权能力与向量；设置页 Porkbun 面板的读取入口在资格认证前显示为不可用（84016b7，https://github.com/newcodebook/GoodDealer/pull/53）。余项：资格登记与真实账户验收（见 Task Frame“真实层”）。改绑已由 [ADR-0033](../adr/0033-multi-provider-dns-evidence.md) 接受，待追加迁移实施
 
 ### 7. Spaceship（含 SellerHub）
 

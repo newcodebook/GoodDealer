@@ -1,7 +1,8 @@
 # 架构决策
 
-本目录按主题只保留最终接受的决策。每个主题有一个权威文件；后续修订直接更新其完整有效规则，
-不在正文并列旧方案、备选方案、接受过程或实施日志。编号保留为稳定标识，不要求连续。
+本目录保留已接受决策与明确标记的 Proposed 决策。Accepted 决策按主题各有一个权威文件；后续修订
+直接更新其完整有效规则，不在正文并列旧方案、备选方案、接受过程或实施日志。编号保留为稳定标识，
+不要求连续。Proposed 决策不是当前实现约束，须由用户明确接受后才能进入 Accepted 索引。
 
 `Accepted` 表示目标与约束已确定，不表示功能已经实现、部署或通过资格。当前落地见
 [当前实现](../CURRENT_IMPLEMENTATION.md)，交付顺序见 [路线图](../ROADMAP.md)，平台事实见
@@ -23,7 +24,7 @@
 | [ADR-0028](0028-refused-cloudflare-custody-purge.md) | Cloudflare 凭据清理与连接退役 |
 | [ADR-0029](0029-domain-tombstone-purge-and-re-adding.md) | 域名添加、删除与 generation |
 | [ADR-0032](0032-desktop-device-switch-and-drain-handoff.md) | 设备切换、drain 与无 Lease 的 Standby 会话 |
-| [ADR-0033](0033-multi-provider-dns-evidence.md) | DNS Zone 绑定的接替与按委派归属（Proposed） |
+| [ADR-0033](0033-multi-provider-dns-evidence.md) | DNS Zone 绑定的接替与按委派归属 |
 | [ADR-0034](0034-unified-domain-read-model-and-host-listing-actions.md) | 统一域名读模型与 Host 判定的挂牌操作 |
 | [ADR-0035](0035-unified-provider-connections-hub-and-onboarding.md) | 统一平台连接中心、四步接入流与多平台首次引导 |
 

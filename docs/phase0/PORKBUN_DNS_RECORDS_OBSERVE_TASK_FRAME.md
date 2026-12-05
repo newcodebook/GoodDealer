@@ -1,6 +1,6 @@
 # Porkbun DNS 记录读取
 
-状态：Task Frame。第 1–6 步已在源码完成，按 ADR-0027 现行规则组合（见第 3 步）；Zone 绑定改绑另待 [ADR-0033](../adr/0033-multi-provider-dns-evidence.md)（Proposed）。资格与真实账户验收均未取得。拥有者：root 主目录（PR #53 分支）。台账阶段 6「Porkbun」。
+状态：Task Frame。第 1–6 步已在源码完成，按 ADR-0027 现行规则组合（见第 3 步）；Zone 绑定改绑另待 [ADR-0033](../adr/0033-multi-provider-dns-evidence.md)（已接受，待追加接替迁移实施）。资格与真实账户验收均未取得。拥有者：root 主目录（PR #53 分支）。台账阶段 6「Porkbun」。
 
 **权威依据**
 - [ADR-0027](../adr/0027-multi-platform-domain-providers-and-marketplaces.md)：DNS 角色、最小权限、单资源唯一性。

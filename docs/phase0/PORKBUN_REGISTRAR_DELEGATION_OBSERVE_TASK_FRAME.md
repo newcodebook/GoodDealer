@@ -4,7 +4,7 @@
 
 **权威依据**
 - [ADR-0027](../adr/0027-multi-platform-domain-providers-and-marketplaces.md)：注册商角色、最小权限。
-- [ADR-0033](../adr/0033-multi-provider-dns-evidence.md)（Proposed）：写明“注册商委派观察可以独立推进”。本任务只观察和展示，不改变任何 Zone 绑定的状态，也不实施 ADR-0033 的决策 1、2。
+- [ADR-0033](../adr/0033-multi-provider-dns-evidence.md)（已接受，本任务先交付只读委派观察，不实施决策 1、2 的改绑迁移）：写明“注册商委派观察可以独立推进”。本任务只观察和展示，不改变任何 Zone 绑定的状态，也不实施 ADR-0033 的决策 1、2。
 - [ADR-0024](../adr/0024-capability-qualification.md)
 - [API 核查 · Porkbun](../PROVIDER_API_REVIEW.md#官方合同与当前缺口)
 
