@@ -75,8 +75,10 @@ custody。撤销只撤回 GoodDealer 的 custody 与使用，不会在 Cloudflar
 提示用户到 Cloudflare 删除或轮换该 Token。能力资格认证前生产界面不提供撤销入口。
 真实受控 Zone、目标平台 Keychain 和发行资格同样尚未完成，不能声明客户可用。
 
-`local-storage` 的私有备份边界、GDBK/current-DB restore 和 test-only continuity/rebootstrap 聚合协议
-已有实现。生产 native picker/handle/KEK custody、独立 non-rollbackable anchor、true create-only
+`local-storage` 的私有备份边界、GDBK v1/current-DB restore 和 test-only continuity/rebootstrap 聚合协议
+已有实现，但 v1 的生产 native picker/handle/KEK custody、独立 non-rollbackable anchor、true create-only
 slot-key adapter、safe active-database move detection 与目标平台故障资格尚未完成；生产 rebootstrap plan
 在读取 wire/locks 前拒绝，startup 的固定只读检查发现任何残留即终止 Host 构造，不进入私有测试
-recovery/quarantine 状态机。因此本地数据保护仍不可作为客户可执行旅程；嵌入式浏览器自动化也不可用。
+recovery/quarantine 状态机。GDBK v2 独立备份已实现加密创建、隔离离线查看/导出及授权差异导入，
+并取得 Linux GTK 与源库移除后的离线证据；Windows/macOS 互恢复和 Cloud 恢复的剩余场景仍待完成。
+嵌入式浏览器自动化也不可用。

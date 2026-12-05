@@ -34,7 +34,7 @@ Provider 接入方式按 [ADR-0027](adr/0027-multi-platform-domain-providers-and
 | 字段 | 必须写明的内容 |
 | --- | --- |
 | 目标与允许声明 | 要实现的 [路线图](ROADMAP.md) 能力、可由本地证据支持的精确声明，以及不允许的可用性/发行声明。 |
-| 固定范围与非目标 | 域名 Provider 能力以 ADR-0027 的 capability manifest 为准；当前生产只读观察已组合，DNS/DNSSEC/Registrar/监控写入需逐项接线和资格化；非域名产品、浏览器和多工作区排除。 |
+| 固定范围与非目标 | 域名 Provider 能力以 ADR-0027 的完整 capability manifest 为准；当前已组合只读观察与具名精确写路径，完整 DNS/DNSSEC/Registrar/监控等能力仍需逐项接线和资格化；非域名产品、浏览器和多工作区排除。 |
 | 拥有 runtime 与信任域 | Desktop 展示、最小 Host/秘密保管、Cloud 身份/授权/API、持久化或连接器中的唯一负责人。 |
 | 合同与输入 | 已冻结的公开合同、声明导出、从 `unknown` 验证的位置、服务器端范围来源和错误/脱敏规则。 |
 | 源码现状 | 被检查的入口、当前未组合状态或已知范围缺陷；不得用目标设计替换该快照。 |

@@ -9,11 +9,11 @@
 
 | 类别 | 参考 | 使用方式 |
 | --- | --- | --- |
-| 桌面宿主 | [Tauri](https://tauri.app/) | 评估未来桌面壳、权限和打包边界；当前 Desktop 没有业务命令。 |
+| 桌面宿主 | [Tauri](https://tauri.app/) | 已用于 Desktop 壳、能力专属 command/capability 和受约束 IPC；不证明原生签名或发行资格。 |
 | Rust 安全基础 | [Rust](https://www.rust-lang.org/) 和 [RustSec](https://rustsec.org/) | 评估语言、依赖和安全检查；不证明原生秘密 custody。 |
 | 严格协议 | [Zod](https://zod.dev/) | 支持 TypeScript 的未知输入验证；合同测试不替代业务服务。 |
 | Cloud 数据库 | [PostgreSQL](https://www.postgresql.org/) | 评估未来持久化和租户隔离；M013 目录接入不等于托管 PostgreSQL 18.6 资格。 |
-| 本地数据库 | [SQLite](https://sqlite.org/) 和 [SQLCipher](https://www.zetetic.net/sqlcipher/) | 评估未来本地数据保护；当前备份仍不可用。 |
+| 本地数据库 | [SQLite](https://sqlite.org/) 和 [SQLCipher](https://www.zetetic.net/sqlcipher/) | 已用于本地业务权威与 GDBK v2 隔离离线数据集；GDBK v1 活动库恢复与目标平台故障资格仍未完成。 |
 | 浏览器平台 | [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/) 和 [WKWebView](https://developer.apple.com/documentation/webkit/wkwebview) | 不属于首发；仅在未来新的浏览器 ADR 获批后重新评估。 |
 | 原生 OAuth 回调 | [OpenAI Codex `codex-rs/login`](https://github.com/openai/codex/tree/main/codex-rs/login) 与 [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252) | ADR-0011 的 loopback 回调参照其 `127.0.0.1` 短生命周期回调服务、回调内 PKCE 兑换、state 不匹配不终止登录与只记录布尔值的做法；未引入其代码或依赖。 |
 

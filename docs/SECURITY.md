@@ -12,7 +12,7 @@
 | Secure Host | 公开面包含 Desktop OAuth/授权验证和非秘密 Cloudflare 观察类型；不包含任何备份实现、依赖或桥接。Cloudflare Token、OAuth verifier/refresh token、Credential Fence、Provider wire 和加固 HTTPS Transport 保持私有。 |
 | Desktop | Tauri 公开本地业务、备份和认证命令；备份命令只是有界 raw-wire → 单次 `spawn_blocking` → 脱敏结果的薄适配器，无路径、密钥、SQL、Provider 账号、OAuth URL、token 或 Cloud Repository 参数。 |
 | Local data | SQLCipher 业务表和 secret-free Outbox 原子提交；Provider 账号及密封凭据只写本地且不生成 Mutation。 |
-| Local backup | `gooddealer-local-storage` 的 `DesktopLocalHost` 独占严格 GDBK v1、Backup KEK、allowlisted projection、隔离 candidate、诚实业务恢复及严格 client/IPC 合同；完整 continuity/rebootstrap runtime/custody/database 协议仅在 `cfg(test)` 编译，私有开发 E2E 只证明该协议。生产只保留 fixed-resource residue absence gate，且 native picker/handle、真实 KEK、独立 non-rollbackable anchor、true create-only slot key、safe active-database move detection 和目标平台故障资格未完成，备份、continuity、rebootstrap 均为 `unavailable`。 |
+| Local backup | `gooddealer-local-storage` 的 `DesktopLocalHost` 独占两类边界：GDBK v2 已实现用户恢复材料保护的独立工件、隔离 SQLCipher 离线查看/导出及授权差异导入，并取得 Linux 证据；安装绑定 GDBK v1 的严格容器、Backup KEK、allowlisted projection、隔离 candidate 和诚实业务恢复只有私有开发组合，生产 continuity/rebootstrap 仍为 `unavailable`。Windows/macOS 的 v2 互恢复与 v1 原生 custody/故障资格均未取得。 |
 | Browser | 自动化宿主报告不可用；没有浏览器会话、远程页面桥接或执行组合。 |
 | Cloud | 公共边界含账号激活、Desktop Grant 与账号 billing 路由；另有隔离的 Identity、Desktop OAuth 和支付 webhook 入口。Identity 源码组合注册、邮箱验证/重发、密码登录/恢复、session discovery、服务端退出与加密邮件 outbox；生产邮件、隔离 staging 和公开注册仍未资格化。生产 PostgreSQL 组合从会话推导租户、设备与工作区并失败关闭。 |
 | Release | 未发布请求只能做严格验证，不能产生签名、发行或 Gate 结论。 |
@@ -63,14 +63,27 @@ Transport、Environment、任意 endpoint 或原始 Provider 错误。所有 Pro
 - Linux 构件用 freedesktop Secret Service 托管数据库 key、设备身份与安装绑定、OAuth refresh 和
   本地工作区绑定：强制 DH 加密会话，精确 `{application, service, account}` 属性，重复或锁定条目
   失败关闭，写后逐字节回读。Secret Service 没有按应用访问控制，Linux 的秘密边界等同当前用户
-  会话；Cloudflare 凭据、备份 KEK 与 rebootstrap 写入在 Linux 上保持不可用。详见
+  会话；Cloudflare 凭据与安装绑定 GDBK v1 的 Backup KEK/rebootstrap 写入在 Linux 上保持不可用，
+  GDBK v2 使用用户保管的恢复材料，不依赖该 KEK。详见
   [ADR-0025](adr/0025-linux-secret-service-custody.md)。
 - Desktop Grant/Lease 公钥是签名/notarized 构件内的严格 build-pinned allowlist；两个 purpose 均
   必须存在，未知或被移除的 `kid` 失败关闭。轮换先发布 old+new allowlist，再切 OpenBao key version。
 - 未来秘密操作应使用完整目的与作用域绑定，并在资源边界前后复核相关授权状态。
-- 备份必须使用受封闭的 Host 操作；当前不可用证据不能演化成秘密或恢复权威。
+- 备份必须使用受封闭的 Host 操作；v1 的不可用证据不能演化成秘密或恢复权威，也不能用于否认
+  已独立实现的 v2 离线查看/导出边界。
 
-### 本地备份安全边界
+### GDBK v2 独立备份安全边界
+
+- 用户分别选择 `.gdbk` 工件与 `.gdkey` 恢复材料；恢复材料由 Native 生成并编码为 49 字节 ASCII，
+  以 `GDBK2-` 前缀标识。文件路径、选择器和明文材料不进入 Renderer 或普通持久化。
+- `GDBK\0V2\0` 使用 XChaCha20-Poly1305 与 HKDF-SHA256；manifest 和每个数据帧都以 header 与
+  连续序号作为 AAD。解析在解密和分配前检查精确总长、帧上限、业务投影长度与允许字段。
+- 离线数据集使用独立随机 SQLCipher 密钥，只开放允许业务字段的查看与用户显式 JSON 导出，不装载
+  活动工作区授权、Provider 秘密、执行任务或同步控制状态，也不产生 Outbox 或外部副作用。
+- 在线导入必须在当前 Active 授权下重新预览并确认；常规创建/编辑事务保留墓碑、代次、当前同步
+  水位和已有非空字段。历史备份读取不依赖旧安装的 non-rollbackable anchor。
+
+### GDBK v1 活动库恢复安全边界
 
 - 只接受严格 `GDBK v1` 二进制容器。固定版本/suite、长度、frame 顺序和终止条件必须在解密或
   分配前有界验证；重复、缺失、重排、截断、篡改、尾随字节和未知兼容性全部失败关闭。解析、认证
@@ -111,7 +124,8 @@ create-only slot API；普通 Keychain/upsert 不是单调或 create-only 证据
 生产 plan facade 在读取 wire/locks 前返回同一 `Unavailable`。生产 startup 在 process/directory guard 后、
 数据库/key 副作用前只检查固定 journal/candidate/sidecar/A-B slot 是否全部缺失，任何残留或检查不确定性
 都终止构造，不解析、不修复、不清理，也不发布 live Host。retained-fd 身份/摘要检查不能阻止同
-UID swap-and-swap-back 造成的 SQLite 副作用，因此备份、continuity 与 rebootstrap 都保持 `unavailable`。
+UID swap-and-swap-back 造成的 SQLite 副作用，因此 GDBK v1 活动库备份、continuity 与 rebootstrap
+保持 `unavailable`；这不改变 GDBK v2 独立离线备份的现有边界。
 
 ### 审计
 

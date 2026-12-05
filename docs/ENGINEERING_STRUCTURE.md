@@ -50,7 +50,7 @@ crates/
 | --- | --- | --- | --- |
 | `apps/desktop` | 受限展示、已验证投影、最小 Desktop/Host 适配和用户可见失败状态。 | 只消费已声明的合同；UI 不拥有秘密、租户、持久化、网络或授权；需要的 Tauri command/capability 必须是能力专属且可测试。 | 原生签名/公证和平台观察只限制原生/客户构件声明。 |
 | `apps/cloud` | 服务器端身份、授权、默认工作区范围、同步副本、恢复与作业组合。 | public route 只能在拥有领域、认证、服务器端范围和严格 schema 实际组合后注册；业务副本不能成为 Desktop Repository。 | 托管环境、部署、监控和运行观察只限制已部署服务声明。 |
-| 最小 Host / `secure-host-core` | 秘密 custody 和能力专属本地操作；私有 Cloudflare Service 独占 Provider endpoint/wire、Credential Fence 与加固 HTTPS Transport。 | 不提供通用 bridge、文件/网络/密钥/endpoint 选择面；Provider wire 在 Host 内重建为领域类型；每个新 command/port 都有输入验证、最小权限和负向测试。 | 真实凭据、原生平台和提供商观察只限制外部效果/可用性声明。 |
+| 最小 Host / `secure-host-core` | 秘密 custody 和能力专属本地操作；各平台私有 Service 独占其 endpoint/wire、Credential Fence 与加固 HTTPS Transport。 | 不提供通用 bridge、文件/网络/密钥/endpoint 选择面；Provider wire 在 Host 内重建为领域类型；每个新 command/port 都有输入验证、最小权限和负向测试。 | 真实凭据、原生平台和提供商观察只限制外部效果/可用性声明。 |
 | `packages/protocol` 与 `packages/cloud-client` | tenant-neutral 账号激活、授权 grant、同步 ACK/Cursor/Checkpoint 与恢复 wire、`unknown` 响应解析。 | transport 请求不携带租户、网络、凭据或提供商权威；grant 解析不替代签名验证；Cloud replica 先合并到本地 SQLCipher 才能供 Query 使用。详见[首切片共享合同](FIRST_SLICE_SHARED_CONTRACT.md)。 | 不产生服务、部署或客户路径证据。 |
 | `packages/ui` 与 `packages/i18n` | 无权威的通用展示资源与文案。 | 仅使用 public exports；组件/文案不能决定路由、授权、秘密、网络或副作用。 | gallery、copy 和视觉验证不能成为产品或提供商事实。 |
 | connector 包 | 特定 Cloudflare 非秘密合同和测试资产。 | TypeScript connector 不拥有 Provider 实现、Token 或网络；allowlist、脱敏和只读合同可以本地测试。 | 条款、受控 Zone、速率/移除行为和安全审查才限制真实 Cloudflare 观察声明。 |
@@ -60,11 +60,11 @@ crates/
 
 ## v1 的本地组合规则
 
-v1 的 Provider 目标是域名资产生命周期能力；当前源码已组合的 Provider 能力仍只有 Cloudflare
-API-only Zone/DNS 只读观察，其余 DNS/DNSSEC/Registrar/监控能力必须按具名 capability 逐项接线。
+v1 的 Provider 目标是域名资产生命周期能力；当前源码已组合 Cloudflare、Spaceship、Afternic、Atom、
+GoDaddy、Porkbun、Sedo 与阿里云的部分账户归集或读写路径，其余平台与能力按具名 capability 逐项接线。
+具体平台、客户入口与真实验收状态只维护在 [当前实现](CURRENT_IMPLEMENTATION.md)，本文件不复制能力矩阵。
 这些工作可在相互独立的 Desktop 展示、Host 合同准备、Cloud API 和持久化领域中并行进行，
-但每一条垂直路径都必须满足自己的真实本地依赖。具体验收行在 [验证边界](VERIFICATION.md)，
-本文件不重复能力矩阵。
+但每一条垂直路径都必须满足自己的真实本地依赖。
 
 所有本地组合都满足下列规则：
 
@@ -72,10 +72,9 @@ API-only Zone/DNS 只读观察，其余 DNS/DNSSEC/Registrar/监控能力必须�
    `accountId` 或 `workspaceId`。
 2. 资产路径读写本地 SQLCipher；展示层只能调用具名业务端口，不能直接访问 SQLite。业务事务与
    Sync Outbox 原子提交，Cloud 恢复投影不能被 UI 直接读取。
-3. 当前 Cloudflare 实现为 API Zone/DNS read；其余已接受的域名能力按各自合同继续实现。Token 只在受限本地所有者内；Cloud、普通 TypeScript、
-   日志、错误、审计 payload 和 fixture 都不能接触它。GoodDealer 私有 Service 自主维护 Zone/DNS
-   endpoint、Provider wire、Transport、Credential、authority、错误与能力准入，私有 Provider 类型
-   不得跨出 Host。
+3. Provider 凭据只在受限本地所有者内；Cloud、普通 TypeScript、日志、错误、审计 payload 和 fixture
+   都不能接触它。各平台私有 Service 自主维护 endpoint、Provider wire、Transport、Credential、authority、
+   错误与能力准入，私有 Provider 类型不得跨出 Host。
 4. `brand/` 是视觉参考，绝不作为运行时或设计权威。生产共享 UI 只能从 `@gooddealer/ui` public
    exports、声明的 tokens/assets 和 `@gooddealer/i18n` public exports 消费；没有 `@gooddealer/ui-brand`、
    别名、深层 import 或临时共享 UI 路径。
@@ -102,11 +101,16 @@ manifest 与 capability 为准，Cloud 路由以对应 composition factory 和�
 | `provider.rs` | Provider 本地观察与凭据变更事务协调；实际秘密 custody 和 HTTPS 仍属于 Secure Host。 |
 | `backup_workflow.rs` / `native_backup.rs` | 备份意图、检查、恢复工作流 / 原生文件准入与发布。 |
 | `container.rs` / `source.rs` / `restore.rs` / `continuity.rs` | GDBK 加密容器、业务投影、当前数据库恢复事务与授权连续性。 |
-| `recovery.rs` | Cloud rebootstrap 的 Host 入口；当前生产实现缺口不能被测试组合替代。 |
+| `recovery.rs` | Cloud rebootstrap 的 Host 入口；生产恢复缺口与 GDBK v2 独立备份须分别判定，测试组合不能替代。 |
 | `test_support.rs` / `tests.rs` | 私有测试组合及跨能力故障/并发回归，不是运行时可选后端。 |
 
 这些模块共享同一个 Host 状态，不各自创建数据库 writer。授权转换先发布代次，业务、同步与备份
 仍遵守原有锁顺序和提交栅栏；拆分不增加跨 crate 的数据库、密钥、明文或任意回调接口。
+
+`crates/local-storage/src/provider_admission.rs` 是 Provider 精确执行准入合同的唯一所有者。它签发不可序列化、
+不可克隆的 `ProviderAdmission`，绑定平台、`ProviderExecution`、authority epoch、连接代次与候选/已存凭据
+作用域；`secure-host-core` 只通过各平台私有 Service 的 `admit_provider_execution` 复验，不能直接调用
+`verify` 绕过 Service 清单。完整 capability manifest 继续由协议与 Service 镜像拥有，不承担运行时执行权。
 
 工作区授权采用 `WorkspaceAuthorityVerifier`、`VerifiedWorkspaceAuthority` 与 `WorkspaceAuthorityState`。
 `BackupArtifactState` 只持有工件容器和 Native 发布组合，与工作区授权共享 publication mutex，不能授予执行权。
@@ -118,7 +122,7 @@ manifest 与 capability 为准，Cloud 路由以对应 composition factory 和�
 | --- | --- |
 | `mod.rs` | 数据库 owner、领域类型与私有组合 |
 | `assets.rs` / `reads.rs` | 资产生命周期与本地读投影 |
-| `provider_observations.rs` | 资源绑定、Cloudflare 观察及投影提交 |
+| `provider_observations.rs` | 多平台资源绑定、Provider 观察及投影提交 |
 | `inbox.rs` / `outbox.rs` / `conflicts.rs` | 副本应用、可靠交付、冲突与裁决 |
 | `checkpoint.rs` / `database.rs` | checkpoint 安装、数据库打开/克隆和完整性证明 |
 | `wire.rs` / `repair.rs` | 确定性 wire 验证与编码 / 有界存储修复 |
@@ -129,9 +133,10 @@ manifest 与 capability 为准，Cloud 路由以对应 composition factory 和�
 每个域名/连接最多一个当前 Listing，detached 历史可保留。Registrar/DNS 继续各自单资源约束。
 平台观察仍属于既有 observation 表，不能把绑定当成已验证的外部结果。
 
-Native `provider_credential_orchestrator/mod.rs` 是窄 facade，`cloudflare.rs` 适配现有平台，持久业务判断
-不搬到壳层。`desktop_custody/{macos,linux,unsupported}.rs` 只承载私有 OS 密钥库细节；
-文件身份、加密库所有权与恢复策略仍由 custody owner 管理，Windows 在独立后端完成 handle 语义。
+Native `provider_credential_orchestrator/mod.rs` 是窄 facade，各平台私有适配器承载具名录入与
+custody 工作流，持久业务判断不搬到壳层。`desktop_custody/{macos,linux,unsupported}.rs` 只承载私有 OS
+密钥库细节；文件身份、加密库所有权与恢复策略仍由 custody owner 管理，Windows 在独立后端完成
+handle 语义。
 
 ## Cloud 领域与持久化所有权
 

@@ -2,7 +2,8 @@
 
 产品恢复目标与新边界以 [ADR-0023](adr/0023-business-backup-and-recovery.md)为准：
 独立备份由用户保存并跨机离线恢复，云恢复取得最近成功同步的副本；Windows/macOS 均需完整支持。
-下文 GDBK v1 描述既有安装绑定协议，不是新备份的产品限制，也不表示生产恢复已可用。
+下文先描述已实现的 GDBK v2 独立备份，再描述既有安装绑定 GDBK v1。v1 不是新备份的产品限制，
+其生产活动库恢复仍不可用；Cloud 恢复是第三条独立路径，不能由任一 GDBK 格式替代。
 
 ## GDBK v2 独立备份
 
@@ -12,7 +13,11 @@
 
 离线数据集使用独立随机 SQLCipher 密钥和只读查询。登录、商业授权、旧安装、Provider 账号、秘密、执行任务和当前同步状态均不参与工件认证。可读 JSON 由用户明确选择导出位置。当前字段为域名、备注、标签、组合标识和目标价格。
 
-当前 Active 工作区可以逐域名预览并一次批准新增。在原事务中重新比对当前数据，只对安全可创建的域名写入常规创建 mutation，并保存导入回执。已存在的资产、删除记录和不匹配的历史代次保留。预览随打开的备份会话关闭或放弃，已提交的资产和回执可在重开后读取。历史备份的离线读取仍独立于活动工作区 revision 和授权。
+当前 Active 工作区可以逐域名预览并一次批准新增，或补齐同代次已有资产的空备注、标签与目标价。
+在原事务中重新比对当前数据，只对安全可创建的域名写入常规创建 mutation，并对明确选择的空字段写入
+常规编辑；已有非空字段、删除记录、待确认重新添加和不匹配的历史代次保留。预览随打开的备份会话
+关闭或放弃，已提交的资产和回执可在重开后读取。历史备份的离线读取仍独立于活动工作区 revision
+和授权。
 
 ## 数据分类
 
@@ -24,7 +29,8 @@
 | Provider 凭据与数据库解锁材料 | OS/Host 秘密边界 | 不进入普通持久化、wire、Cloud、日志、错误或审计。 |
 | 脱敏同步副本 | Cloud sync plane | 受租户隔离、保留、导出和显式删除规则约束。 |
 | Provider 观察 | 先写本地业务库 | 只有允许字段可复制，保留来源和时间。 |
-| GDBK v1 备份工件 | 本地受限备份边界 | 只含 allowlisted 业务 root；由安装级 Backup KEK 绑定同一安装/账号/工作区，不能替代日常本地数据库。 |
+| GDBK v2 独立备份工件 | 用户选择的本地文件与独立恢复材料 | 只含 allowlisted 业务投影；不依赖安装、登录或 Cloud，用于隔离离线查看/导出和授权后的差异导入。 |
+| GDBK v1 备份工件 | 本地受限备份边界 | 只含 allowlisted 业务 root；由安装级 Backup KEK 绑定同一安装/账号/工作区，生产活动库恢复尚未资格化。 |
 
 ## 创建与修改
 
@@ -38,6 +44,15 @@
 但不能静默删除本地数据。
 
 ## 备份与恢复
+
+### GDBK v2 独立备份的当前边界
+
+GDBK v2 已从设置、登录/锁定页和本地工作区不可用入口接入。Linux 已取得源库及源密钥移除后的
+隔离恢复、真实 GTK 文件选择和 JSON 导出证据；Windows/macOS 互恢复、原生发布故障与最终构件
+资格仍待验收。Cloud 恢复仍只承诺最近成功同步的允许字段，已有副本替换与无来源 Lease 场景继续
+交付，不能把 GDBK v2 称为 Cloud 恢复或完整灾难恢复。
+
+### GDBK v1 活动库恢复协议
 
 备份源只能是 `gooddealer-local-storage` 的 `DesktopLocalHost` 按固定配置打开并持有的 SQLCipher 连接。调用方不能提供
 数据库路径、密钥、VFS、nonce、key slot 或输出身份。源先生成由新临时 key 加密的一致 SQLCipher
@@ -75,7 +90,8 @@ KEK、独立 non-rollbackable anchor、true create-only slot-key adapter、safe
 plan wire/locks 前返回 `Unavailable`；startup 仅以固定只读 presence gate 接受完全无残留状态，任何已有
 journal/key/candidate/sidecar 或检查不确定性都终止 Host 构造，不解析、不修复、不清理。完整状态机、
 quarantine Host 与恢复执行只在 `cfg(test)`。retained-fd 证据
-不覆盖同 UID swap-and-swap-back SQLite 副作用。因此 GDBK、continuity 与 rebootstrap 均不可用。
+不覆盖同 UID swap-and-swap-back SQLite 副作用。因此 GDBK v1、continuity 与 rebootstrap 的
+生产活动库恢复保持不可用；GDBK v2 的独立离线路径按上文单独判定。
 
 详细源能力约束见 [ADR-0023](adr/0023-business-backup-and-recovery.md)，完整权威边界见
 [ADR-0016](adr/0016-local-business-database-and-cloud-sync-boundary.md)，GDBK 与恢复语义见
