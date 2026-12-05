@@ -2,6 +2,7 @@ use super::{
     BusinessDatabaseError, ConnectionGenerationAdvance, DesktopLocalHost, DesktopLocalHostError,
     DesktopSyncError, DesktopSyncRunAdmission, current_unix_seconds, format_timestamp,
 };
+use crate::{ProviderAdmission, ProviderExecution, ProviderPlatform, ProviderRole};
 
 fn recovery_observation(
     plan: &crate::DesktopCloudflareKeychainPlanData,
@@ -104,7 +105,7 @@ impl DesktopLocalHost {
     pub fn recheck_cloudflare_activation(
         &self,
         activation: &crate::DesktopCloudflareActivationAdmission,
-    ) -> Result<(), DesktopLocalHostError> {
+    ) -> Result<ProviderAdmission, DesktopLocalHostError> {
         self.with_sync_runtime(
             Some(&activation.admission.inner),
             |sync, database, admitted| {
@@ -113,6 +114,15 @@ impl DesktopLocalHost {
                     admitted
                         .ok_or(crate::desktop_sync_runtime::DesktopSyncError::StaleAuthority)?,
                     &activation.connection_hint,
+                )?;
+                activation.admission.admit_provider_execution(
+                    sync,
+                    database,
+                    ProviderPlatform::Cloudflare,
+                    ProviderExecution::DnsObserve,
+                    &[ProviderRole::Dns],
+                    None,
+                    false,
                 )
             },
         )
@@ -380,7 +390,7 @@ impl DesktopLocalHost {
     pub fn recheck_cloudflare_observation(
         &self,
         prepared: &crate::PreparedCloudflareObservation,
-    ) -> Result<(), DesktopLocalHostError> {
+    ) -> Result<ProviderAdmission, DesktopLocalHostError> {
         self.with_sync_runtime(
             Some(&prepared.admission.inner),
             |sync, database, admitted| {
@@ -399,7 +409,18 @@ impl DesktopLocalHost {
                 {
                     return Err(DesktopSyncError::StaleAuthority);
                 }
-                Ok(())
+                let binding = prepared
+                    .stored_credential_binding()
+                    .map_err(|_| DesktopSyncError::StaleAuthority)?;
+                prepared.admission.admit_provider_execution(
+                    sync,
+                    database,
+                    ProviderPlatform::Cloudflare,
+                    ProviderExecution::DnsObserve,
+                    &[ProviderRole::Dns],
+                    Some(binding),
+                    false,
+                )
             },
         )
     }
@@ -450,7 +471,7 @@ impl DesktopLocalHost {
     pub fn recheck_cloudflare_registrar_inventory(
         &self,
         prepared: &crate::PreparedCloudflareRegistrarInventory,
-    ) -> Result<(), DesktopLocalHostError> {
+    ) -> Result<ProviderAdmission, DesktopLocalHostError> {
         self.with_sync_runtime(
             Some(&prepared.admission.inner),
             |sync, database, admitted| {
@@ -458,6 +479,18 @@ impl DesktopLocalHost {
                     database,
                     admitted.ok_or(DesktopSyncError::StaleAuthority)?,
                     &prepared.data,
+                )?;
+                let binding = prepared
+                    .stored_credential_binding()
+                    .map_err(|_| DesktopSyncError::StaleAuthority)?;
+                prepared.admission.admit_provider_execution(
+                    sync,
+                    database,
+                    ProviderPlatform::Cloudflare,
+                    ProviderExecution::RegistrarObserve,
+                    &[ProviderRole::Registrar],
+                    Some(binding),
+                    false,
                 )
             },
         )

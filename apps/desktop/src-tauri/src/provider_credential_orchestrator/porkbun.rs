@@ -5,7 +5,7 @@ use gooddealer_local_storage::{
     DesktopLocalHost, DesktopLocalHostError, DesktopNativeCloudAdmission, DesktopPorkbunConnection,
     DesktopPorkbunConnectionState, DesktopPorkbunDelegationRead, DesktopPorkbunDnsRead,
     DesktopPorkbunDnsRecord, DesktopPorkbunRegistrarStatus, DesktopRegistrationFact,
-    DesktopRegistrationStanding,
+    DesktopRegistrationStanding, ProviderAdmission, ProviderStoredCredentialBinding,
 };
 use gooddealer_secure_host_core::{
     NativePowerCommitGuard, NativePowerGate, PorkbunCapture, PorkbunCredential,
@@ -19,6 +19,19 @@ use std::sync::Arc;
 type Result<T> = std::result::Result<T, ProviderCredentialError>;
 
 struct Slot<'a>(&'a DesktopPorkbunConnection);
+impl Slot<'_> {
+    fn provider_binding(
+        &self,
+    ) -> std::result::Result<ProviderStoredCredentialBinding, PorkbunError> {
+        ProviderStoredCredentialBinding::new(
+            self.0.connection_incarnation().to_owned(),
+            self.0.connection_digest().to_owned(),
+            Some(<Self as PorkbunCredentialPlan>::generation(self)),
+            self.0.public_proof().to_owned(),
+        )
+        .map_err(|_| PorkbunError::AuthorityStale)
+    }
+}
 impl PorkbunCredentialPlan for Slot<'_> {
     fn connection_incarnation(&self) -> &str {
         self.0.connection_incarnation()
@@ -72,46 +85,88 @@ impl Run {
         Ok(held)
     }
 
+    // Purge guards intentionally discard `None`: a durably revoked slot has no Provider
+    // admission, but its exact retirement must still be rechecked before custody deletion.
     fn check(
         &self,
         connection: &DesktopPorkbunConnection,
     ) -> std::result::Result<(), PorkbunError> {
+        self.recheck_connection(connection).map(drop)
+    }
+
+    fn stored_registrar_admission(
+        &self,
+        connection: &DesktopPorkbunConnection,
+    ) -> std::result::Result<ProviderAdmission, PorkbunError> {
+        self.recheck_connection(connection)?
+            .ok_or(PorkbunError::AuthorityStale)
+    }
+
+    fn recheck_connection(
+        &self,
+        connection: &DesktopPorkbunConnection,
+    ) -> std::result::Result<Option<ProviderAdmission>, PorkbunError> {
         drop(self.hold_power()?);
-        self.host
+        let admission = self
+            .host
             .recheck_porkbun_connection(connection)
             .map_err(|_| PorkbunError::AuthorityStale)?;
         drop(self.hold_power()?);
-        Ok(())
+        Ok(admission)
     }
 
     fn check_dns(&self, read: &DesktopPorkbunDnsRead) -> std::result::Result<(), PorkbunError> {
+        self.dns_admission(read).map(drop)
+    }
+
+    fn dns_admission(
+        &self,
+        read: &DesktopPorkbunDnsRead,
+    ) -> std::result::Result<ProviderAdmission, PorkbunError> {
         drop(self.hold_power()?);
-        self.host
+        let admission = self
+            .host
             .recheck_porkbun_dns_read(read)
             .map_err(|_| PorkbunError::AuthorityStale)?;
         drop(self.hold_power()?);
-        Ok(())
+        Ok(admission)
     }
 
     fn check_delegation(
         &self,
         read: &DesktopPorkbunDelegationRead,
     ) -> std::result::Result<(), PorkbunError> {
+        self.delegation_admission(read).map(drop)
+    }
+
+    fn delegation_admission(
+        &self,
+        read: &DesktopPorkbunDelegationRead,
+    ) -> std::result::Result<ProviderAdmission, PorkbunError> {
         drop(self.hold_power()?);
-        self.host
+        let admission = self
+            .host
             .recheck_porkbun_delegation_read(read)
             .map_err(|_| PorkbunError::AuthorityStale)?;
         drop(self.hold_power()?);
-        Ok(())
+        Ok(admission)
     }
 
     fn check_preparation(&self, admission: &DesktopNativeCloudAdmission) -> Result<()> {
+        self.candidate_admission(admission).map(drop)
+    }
+
+    fn candidate_admission(
+        &self,
+        admission: &DesktopNativeCloudAdmission,
+    ) -> Result<ProviderAdmission> {
         drop(self.hold_power().map_err(native_error)?);
-        self.host
+        let provider_admission = self
+            .host
             .recheck_porkbun_connection_preparation(admission)
             .map_err(host_error)?;
         drop(self.hold_power().map_err(native_error)?);
-        Ok(())
+        Ok(provider_admission)
     }
 
     fn commit<T>(
@@ -125,7 +180,7 @@ impl Run {
             .map_err(host_error)
     }
 
-    pub(crate) async fn connect(self: &Arc<Self>) -> Result<()> {
+    pub(crate) async fn connect(self: &Arc<Self>, display_label: String) -> Result<()> {
         if !PorkbunCapture::supported() {
             return Err(ProviderCredentialError::Unavailable);
         }
@@ -145,16 +200,17 @@ impl Run {
         .map_err(|_| ProviderCredentialError::Unavailable)??;
         // A rejected or incomplete first read never creates a durable connection. Once custody
         // confirms the same candidate bytes, the scan can be published without a second request.
+        let provider_admission = self.candidate_admission(&admission)?;
         let registrations = self
-            .scan(&credential, &mut || {
+            .scan(&credential, &provider_admission, None, &mut || {
                 self.check_preparation(&admission)
                     .map_err(|_| PorkbunError::AuthorityStale)
             })
             .await?;
         let publish = Arc::clone(self);
         let connection = tauri::async_runtime::spawn_blocking(move || {
-            let connection =
-                publish.commit(|host| host.prepare_porkbun_connection(admission, "Porkbun"))?;
+            let connection = publish
+                .commit(|host| host.prepare_porkbun_connection(admission, &display_label))?;
             publish_porkbun_credential_guarded(&Slot(&connection), &credential, &mut || {
                 publish.check(&connection)
             })
@@ -189,8 +245,17 @@ impl Run {
         .await
         .map_err(|_| ProviderCredentialError::Unavailable)??;
         let (connection, credential) = work.ok_or(ProviderCredentialError::Keychain)?;
+        let provider_admission = self
+            .stored_registrar_admission(&connection)
+            .map_err(native_error)?;
+        let binding = Slot(&connection).provider_binding().map_err(native_error)?;
         let registrations = self
-            .scan(&credential, &mut || self.check(&connection))
+            .scan(
+                &credential,
+                &provider_admission,
+                Some(&binding),
+                &mut || self.check(&connection),
+            )
             .await?;
         drop(credential);
         self.commit_inventory(connection, registrations).await
@@ -218,12 +283,22 @@ impl Run {
         })
         .await
         .map_err(|_| ProviderCredentialError::Unavailable)??;
+        let provider_admission = self.dns_admission(&read).map_err(native_error)?;
+        let binding = Slot(read.connection())
+            .provider_binding()
+            .map_err(native_error)?;
         let client = PorkbunDnsClient::production().map_err(native_error)?;
         let mut guard = || self.check_dns(&read);
         let observed = tokio::select! {
             biased;
             _ = self.power.wait_for_epoch_change(self.epoch) => Err(PorkbunError::AuthorityStale),
-            result = client.observe(&credential, read.zone(), &mut guard) => result,
+            result = client.observe(
+                &credential,
+                read.zone(),
+                &provider_admission,
+                Some(&binding),
+                &mut guard,
+            ) => result,
         }
         .map_err(native_error)?;
         drop(credential);
@@ -273,12 +348,22 @@ impl Run {
         })
         .await
         .map_err(|_| ProviderCredentialError::Unavailable)??;
+        let provider_admission = self.delegation_admission(&read).map_err(native_error)?;
+        let binding = Slot(read.connection())
+            .provider_binding()
+            .map_err(native_error)?;
         let client = PorkbunRegistrarClient::production().map_err(native_error)?;
         let mut guard = || self.check_delegation(&read);
         let observed = tokio::select! {
             biased;
             _ = self.power.wait_for_epoch_change(self.epoch) => Err(PorkbunError::AuthorityStale),
-            result = client.observe_nameservers(&credential, read.domain(), &mut guard) => result,
+            result = client.observe_nameservers(
+                &credential,
+                read.domain(),
+                &provider_admission,
+                Some(&binding),
+                &mut guard,
+            ) => result,
         }
         .map_err(native_error)?;
         drop(credential);
@@ -325,13 +410,15 @@ impl Run {
     async fn scan(
         &self,
         credential: &PorkbunCredential,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         guard: &mut PorkbunGuard<'_>,
     ) -> Result<Vec<DesktopRegistrationFact>> {
         let client = PorkbunRegistrarClient::production().map_err(native_error)?;
         let registrations = tokio::select! {
             biased;
             _ = self.power.wait_for_epoch_change(self.epoch) => Err(PorkbunError::AuthorityStale),
-            result = client.scan(credential, guard) => result,
+            result = client.scan(credential, admission, expected_binding, guard) => result,
         }
         .map_err(native_error)?;
         Ok(registrations.into_iter().map(registration_fact).collect())

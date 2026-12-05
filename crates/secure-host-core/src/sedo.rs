@@ -1,4 +1,8 @@
 //! Native transport for the official Sedo seller portfolio.
+use crate::provider_services::admit_provider_execution;
+use gooddealer_local_storage::{
+    ProviderAdmission, ProviderExecution, ProviderPlatform, ProviderStoredCredentialBinding,
+};
 use reqwest::{Client, Request, StatusCode, header};
 use std::{collections::BTreeSet, fmt, time::Duration};
 use zeroize::Zeroizing;
@@ -54,6 +58,19 @@ impl fmt::Display for SedoError {
 impl std::error::Error for SedoError {}
 
 pub type SedoGuard<'a> = dyn FnMut() -> Result<(), SedoError> + Send + 'a;
+
+fn verify_inventory_admission(
+    admission: &ProviderAdmission,
+    expected_binding: Option<&ProviderStoredCredentialBinding>,
+) -> Result<(), SedoError> {
+    admit_provider_execution(
+        ProviderPlatform::Sedo,
+        ProviderExecution::MarketplaceObserve,
+        admission,
+        expected_binding,
+    )
+    .map_err(|_| SedoError::AuthorityStale)
+}
 
 pub struct SedoCredential {
     partner_id: Zeroizing<String>,
@@ -152,17 +169,19 @@ impl SedoPortfolioClient {
     pub async fn inventory(
         &self,
         credential: &SedoCredential,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         guard: &mut SedoGuard<'_>,
     ) -> Result<Vec<SedoListing>, SedoError> {
+        verify_inventory_admission(admission, expected_binding)?;
         let mut listings = Vec::new();
         let mut seen = BTreeSet::new();
         // Count requests as well as rows, including the authenticated empty page that completes it.
         for _ in 0..=(MAX_LISTINGS / PAGE_SIZE + 1) {
             guard()?;
-            let response = self
-                .client
-                .execute(self.inventory_request(credential, listings.len())?)
-                .await;
+            let request = self.inventory_request(credential, listings.len())?;
+            verify_inventory_admission(admission, expected_binding)?;
+            let response = self.client.execute(request).await;
             guard()?;
             let bytes =
                 read_inventory_response(response.map_err(|_| SedoError::Unavailable)?, guard)
@@ -271,18 +290,31 @@ async fn read_inventory_response(
 mod tests {
     use super::*;
 
-    #[test]
-    fn builds_the_documented_post_with_no_filters_or_credentials_in_its_url() {
-        let credential = SedoCredential::from_native_fields(
+    fn credential() -> SedoCredential {
+        SedoCredential::from_native_fields(
             Zeroizing::new("1234".into()),
             Zeroizing::new("fixture-key".into()),
             Zeroizing::new("fixture-user".into()),
             Zeroizing::new("p&=?".into()),
         )
-        .unwrap();
+        .unwrap()
+    }
+
+    fn binding() -> ProviderStoredCredentialBinding {
+        ProviderStoredCredentialBinding::new(
+            "fixture-incarnation".to_owned(),
+            "a".repeat(64),
+            Some(1),
+            "fixture-public-proof-kept-in-exact-slot".to_owned(),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn builds_the_documented_post_with_no_filters_or_credentials_in_its_url() {
         let request = SedoPortfolioClient::production()
             .unwrap()
-            .inventory_request(&credential, 100)
+            .inventory_request(&credential(), 100)
             .unwrap();
         assert_eq!(request.method(), reqwest::Method::POST);
         assert_eq!(request.url().as_str(), INVENTORY_URL);
@@ -296,5 +328,85 @@ mod tests {
         assert_eq!(fields["results"], "100");
         assert_eq!(fields["output_method"], "xml");
         assert_eq!(fields["orderby"], "0");
+    }
+
+    #[tokio::test]
+    async fn inventory_requires_exact_sedo_observe_admission_before_guard_or_network() {
+        let client = SedoPortfolioClient::production().unwrap();
+        let credential = credential();
+        let binding = binding();
+        for (admission, expected_binding) in [
+            (
+                ProviderAdmission::for_test(
+                    ProviderPlatform::Atom,
+                    ProviderExecution::MarketplaceObserve,
+                    None,
+                ),
+                None,
+            ),
+            (
+                ProviderAdmission::for_test(
+                    ProviderPlatform::Sedo,
+                    ProviderExecution::RegistrarObserve,
+                    None,
+                ),
+                None,
+            ),
+            (
+                ProviderAdmission::for_test(
+                    ProviderPlatform::Sedo,
+                    ProviderExecution::MarketplaceObserve,
+                    Some(binding.clone()),
+                ),
+                None,
+            ),
+            (
+                ProviderAdmission::for_test(
+                    ProviderPlatform::Sedo,
+                    ProviderExecution::MarketplaceObserve,
+                    None,
+                ),
+                Some(&binding),
+            ),
+        ] {
+            let mut guard_calls = 0;
+            let result = client
+                .inventory(&credential, &admission, expected_binding, &mut || {
+                    guard_calls += 1;
+                    Err(SedoError::AuthorityStale)
+                })
+                .await;
+            assert_eq!(result, Err(SedoError::AuthorityStale));
+            assert_eq!(guard_calls, 0);
+        }
+
+        for (admission, expected_binding) in [
+            (
+                ProviderAdmission::for_test(
+                    ProviderPlatform::Sedo,
+                    ProviderExecution::MarketplaceObserve,
+                    None,
+                ),
+                None,
+            ),
+            (
+                ProviderAdmission::for_test(
+                    ProviderPlatform::Sedo,
+                    ProviderExecution::MarketplaceObserve,
+                    Some(binding.clone()),
+                ),
+                Some(&binding),
+            ),
+        ] {
+            let mut guard_calls = 0;
+            let result = client
+                .inventory(&credential, &admission, expected_binding, &mut || {
+                    guard_calls += 1;
+                    Err(SedoError::AuthorityStale)
+                })
+                .await;
+            assert_eq!(result, Err(SedoError::AuthorityStale));
+            assert_eq!(guard_calls, 1);
+        }
     }
 }

@@ -101,8 +101,8 @@ pub(crate) async fn activate(
     let mut provider = CloudflareProviderClient::production();
     let guard_host = Arc::clone(&host);
     let provider_cancel_fence = Arc::clone(&cancel_fence);
-    let mut provider_guard = || {
-        guard_host
+    let recheck_activation = || {
+        let admission = guard_host
             .recheck_cloudflare_activation(&activation)
             .map_err(|_| CloudflareProviderError::AuthorityStale)?;
         let _power = power
@@ -111,12 +111,14 @@ pub(crate) async fn activate(
         if provider_cancel_fence.is_cancelled() {
             return Err(CloudflareProviderError::AuthorityStale);
         }
-        Ok(())
+        Ok(admission)
     };
+    let admission = recheck_activation().map_err(provider_error)?;
+    let mut provider_guard = || recheck_activation().map(|_| ());
     let observation = tokio::select! {
         biased;
         _ = power.wait_for_epoch_change(epoch) => Err(CloudflareProviderError::AuthorityStale),
-        result = provider.observe_candidate_guarded(&candidate, &mut provider_guard) => result,
+        result = provider.observe_candidate_guarded(&candidate, &admission, None, &mut provider_guard) => result,
     }
     .map_err(provider_error)?;
     let checked = checked_observation(&host, &candidate.zone_binding_digest(), observation)?;
@@ -267,15 +269,26 @@ pub(crate) async fn observe(
     let plan = ForwardedObservationPlan(&prepared);
     let guard_host = Arc::clone(&host);
     let guard_cancel_fence = Arc::clone(&cancel_fence);
+    let recheck_observation = || {
+        if guard_cancel_fence.is_cancelled() {
+            return Err(CloudflareProviderError::AuthorityStale);
+        }
+        guard_host
+            .recheck_cloudflare_observation(&prepared)
+            .map_err(|_| CloudflareProviderError::AuthorityStale)
+    };
+    let admission = recheck_observation().map_err(provider_error)?;
+    let binding = prepared
+        .stored_credential_binding()
+        .map_err(|_| ProviderCredentialError::Host)?;
+    let mut provider_guard = || recheck_observation().map(|_| ());
     let observation = provider
-        .observe_stored_credential_guarded(&plan, &mut || {
-            if guard_cancel_fence.is_cancelled() {
-                return Err(CloudflareProviderError::AuthorityStale);
-            }
-            guard_host
-                .recheck_cloudflare_observation(&prepared)
-                .map_err(|_| CloudflareProviderError::AuthorityStale)
-        })
+        .observe_stored_credential_guarded(
+            &plan,
+            &admission,
+            Some(&binding),
+            &mut provider_guard,
+        )
         .await
         .map_err(provider_error)?;
     let checked = checked_observation(&host, prepared.zone_digest(), observation)?;
@@ -316,19 +329,25 @@ pub(crate) async fn refresh_registrar_inventory(
     }
     let plan = ForwardedRegistrarPlan(&prepared);
     let mut provider = CloudflareProviderClient::production();
-    let mut provider_guard = || {
-        host.recheck_cloudflare_registrar_inventory(&prepared)
+    let recheck_inventory = || {
+        let admission = host
+            .recheck_cloudflare_registrar_inventory(&prepared)
             .map_err(|_| CloudflareProviderError::AuthorityStale)?;
         let _power = hold_registrar_power(&power, epoch, recovering)?;
         if cancel.is_cancelled() {
             return Err(CloudflareProviderError::AuthorityStale);
         }
-        Ok(())
+        Ok(admission)
     };
+    let admission = recheck_inventory().map_err(provider_error)?;
+    let binding = prepared
+        .stored_credential_binding()
+        .map_err(|_| ProviderCredentialError::Host)?;
+    let mut provider_guard = || recheck_inventory().map(|_| ());
     let scanned = tokio::select! {
         biased;
         _ = power.wait_for_epoch_change(epoch) => Err(CloudflareProviderError::AuthorityStale),
-        result = provider.scan_registrations_guarded(&plan, prepared.expected_account_scope_digest(), &mut provider_guard) => result,
+        result = provider.scan_registrations_guarded(&plan, &admission, Some(&binding), prepared.expected_account_scope_digest(), &mut provider_guard) => result,
     }.map_err(|error| match error {
         CloudflareProviderError::InvalidResponse | CloudflareProviderError::ResponseLimit => ProviderCredentialError::ProviderResponseRejected,
         other => provider_error(other),

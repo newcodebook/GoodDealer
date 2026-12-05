@@ -1672,6 +1672,7 @@ dependencies = [
  "futures-util",
  "getrandom 0.4.3",
  "gio",
+ "gooddealer-local-storage",
  "gtk",
  "hmac",
  "keyring-core",

@@ -6,6 +6,7 @@ use super::{
 use crate::{
     BusinessDatabaseError, DesktopNativeCloudAdmission, DesktopRegistrarScanReceipt,
     DesktopRegistrationFact, DesktopSpaceshipConnectionState, DesktopSpaceshipConnectionSummary,
+    ProviderAdmission, ProviderExecution, ProviderPlatform, ProviderRole,
     active_workspace::{
         business::{SpaceshipConnectionSeed, SpaceshipInventoryCommit},
         capability_qualification::{
@@ -183,11 +184,13 @@ impl DesktopLocalHost {
     pub fn recheck_spaceship_connection(
         &self,
         connection: &DesktopSpaceshipConnection,
-    ) -> Result<(), DesktopLocalHostError> {
+    ) -> Result<Option<ProviderAdmission>, DesktopLocalHostError> {
         self.with_sync_runtime(Some(&connection.admission.inner), |sync, database, run| {
             let run = run.ok_or(DesktopSyncError::StaleAuthority)?;
             sync.recheck_sync_run(database, run)?;
-            if connection.seed.state != DesktopSpaceshipConnectionState::Revoked {
+            let provider_allowed =
+                connection.seed.state != DesktopSpaceshipConnectionState::Revoked;
+            if provider_allowed {
                 require_observe(sync, run)?;
                 require_provider_dispatch(database)?;
                 if !connection
@@ -203,7 +206,23 @@ impl DesktopLocalHost {
             if current != connection.seed {
                 return Err(DesktopSyncError::StaleAuthority);
             }
-            Ok(())
+            provider_allowed
+                .then(|| {
+                    connection.admission.admit_provider_execution(
+                        sync,
+                        database,
+                        ProviderPlatform::Spaceship,
+                        ProviderExecution::RegistrarObserve,
+                        &[ProviderRole::Registrar],
+                        Some(super::spaceship_account::spaceship_stored_binding(
+                            connection.connection_incarnation(),
+                            connection.connection_digest(),
+                            connection.public_proof(),
+                        )?),
+                        false,
+                    )
+                })
+                .transpose()
         })
     }
 
@@ -276,8 +295,8 @@ mod tests {
         let unentitled = host("workspace-unentitled", &[]);
         let admission = local.begin_native_cloud_run().unwrap();
         assert_eq!(
-            local.recheck_spaceship_account_preparation(&admission, None),
-            Err(DesktopLocalHostError::CapabilityUnqualified)
+            local.recheck_spaceship_account_preparation(&admission, None).err(),
+            Some(DesktopLocalHostError::CapabilityUnqualified)
         );
 
         let _qualification = test_qualification::qualify(OBSERVE);

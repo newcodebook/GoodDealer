@@ -146,8 +146,8 @@ impl DesktopLocalHost {
             target_installation_stage: Mutex::new(None),
             forced_takeover_runtime: Mutex::default(),
             execution_context_state: Mutex::new(execution_context::ExecutionContextState::default()),
-            transition_requested_epoch: AtomicU64::new(generation),
-            provider_connection_generation: AtomicU64::new(0),
+            transition_requested_epoch: Arc::new(AtomicU64::new(generation)),
+            provider_connection_generation: Arc::new(AtomicU64::new(0)),
             operation_selection: Mutex::new(HostOperationState::default()),
             portable_backup_selection: Mutex::default(),
             authority_publication: Mutex::new(WorkspaceAuthorityState {

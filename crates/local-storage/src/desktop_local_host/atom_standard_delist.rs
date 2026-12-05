@@ -1,11 +1,14 @@
 //! Host admission for preview, confirmation and Native claims on Atom Standard listings.
-use super::{DesktopAtomConnection, RuntimeRestriction, database_error, now, require_observe};
+use super::{
+    DesktopAtomConnection, RuntimeRestriction, database_error, now, require_observe, stored_binding,
+};
 use crate::{
     BusinessDatabaseError, DesktopAtomConnectionState, DesktopAtomListingObservation,
     DesktopAtomStandardDelistApproveRequest, DesktopAtomStandardDelistPreview,
     DesktopAtomStandardDelistPreviewRequest, DesktopAtomStandardDelistStatus,
     DesktopAtomStandardDelistStatusRequest, DesktopLocalHost, DesktopLocalHostError,
-    DesktopNativeCloudAdmission,
+    DesktopNativeCloudAdmission, ProviderAdmission, ProviderExecution, ProviderPlatform,
+    ProviderRole,
     active_workspace::{
         business::{AtomConnectionSeed, AtomStandardDelistWorkSeed, BusinessDatabase},
         capability_qualification::{
@@ -221,7 +224,7 @@ impl DesktopLocalHost {
     pub fn recheck_atom_standard_delist_read(
         &self,
         work: &DesktopAtomStandardDelistWork,
-    ) -> Result<(), DesktopLocalHostError> {
+    ) -> Result<ProviderAdmission, DesktopLocalHostError> {
         let at = now()?;
         self.with_sync_runtime(Some(&work.connection.admission.inner), |sync, db, run| {
             let run = run.ok_or(DesktopSyncError::StaleAuthority)?;
@@ -235,7 +238,16 @@ impl DesktopLocalHost {
             self.require_execution_context(run)?;
             require_exact_slot(db, &work.connection.seed)?;
             db.recheck_atom_standard_delist_read(&work.seed, &at)
-                .map_err(database_error)
+                .map_err(database_error)?;
+            work.connection.admission.admit_provider_execution(
+                sync,
+                db,
+                ProviderPlatform::Atom,
+                ProviderExecution::MarketplaceObserve,
+                &[ProviderRole::Marketplace],
+                Some(stored_binding(&work.connection)?),
+                false,
+            )
         })
     }
 
@@ -308,7 +320,7 @@ impl DesktopLocalHost {
     pub fn recheck_atom_standard_delist_dispatch(
         &self,
         claim: &DesktopAtomStandardDelistClaim,
-    ) -> Result<(), DesktopLocalHostError> {
+    ) -> Result<ProviderAdmission, DesktopLocalHostError> {
         let at = now()?;
         let work = &claim.0;
         self.with_sync_runtime(Some(&work.connection.admission.inner), |sync, db, run| {
@@ -319,7 +331,16 @@ impl DesktopLocalHost {
             require_exact_slot(db, &work.connection.seed)?;
             let context = self.execution_evidence_context(run)?;
             db.recheck_atom_standard_delist_dispatch(&work.seed, &at, &context)
-                .map_err(database_error)
+                .map_err(database_error)?;
+            work.connection.admission.admit_provider_execution(
+                sync,
+                db,
+                ProviderPlatform::Atom,
+                ProviderExecution::MarketplaceListingDelist,
+                &[ProviderRole::Marketplace],
+                Some(stored_binding(&work.connection)?),
+                false,
+            )
         })
     }
 

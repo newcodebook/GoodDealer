@@ -5,11 +5,11 @@
 //! or already bound to this connection; the commit re-checks every one of those.
 use super::{
     DesktopLocalHost, DesktopLocalHostError,
-    porkbun_registrar::{DesktopPorkbunConnection, now},
+    porkbun_registrar::{DesktopPorkbunConnection, now, stored_binding},
 };
 use crate::{
     BusinessDatabaseError, DesktopNativeCloudAdmission, DesktopPorkbunDnsReceipt,
-    DesktopPorkbunDnsRecord,
+    DesktopPorkbunDnsRecord, ProviderAdmission, ProviderExecution, ProviderPlatform, ProviderRole,
     active_workspace::{
         business::PorkbunDnsCommit,
         capability_qualification::{PORKBUN_DNS_OBSERVE, capability_qualified},
@@ -96,7 +96,7 @@ impl DesktopLocalHost {
     pub fn recheck_porkbun_dns_read(
         &self,
         read: &DesktopPorkbunDnsRead,
-    ) -> Result<(), DesktopLocalHostError> {
+    ) -> Result<ProviderAdmission, DesktopLocalHostError> {
         self.with_sync_runtime(
             Some(&read.connection.admission.inner),
             |sync, database, run| {
@@ -106,7 +106,16 @@ impl DesktopLocalHost {
                 require_provider_dispatch(database)?;
                 database
                     .porkbun_dns_preflight(&read.connection.seed, &read.zone)
-                    .map_err(database_error)
+                    .map_err(database_error)?;
+                read.connection.admission.admit_provider_execution(
+                    sync,
+                    database,
+                    ProviderPlatform::Porkbun,
+                    ProviderExecution::DnsObserve,
+                    &[ProviderRole::Dns],
+                    Some(stored_binding(read.connection())?),
+                    false,
+                )
             },
         )
     }
@@ -175,6 +184,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "end-to-end host admission scenario covering qualification, entitlement, and asset inventory"
+    )]
     fn a_read_needs_qualification_entitlement_and_an_inventoried_asset() {
         let directory = crate::test_tempdir::tempdir().unwrap();
         let host = |workspace: &str, capabilities: &[&str]| {
@@ -260,7 +273,15 @@ mod tests {
             .unwrap();
         assert_eq!(read.zone(), ZONE);
         assert_eq!(read.connection().connection_id(), id);
-        local.recheck_porkbun_dns_read(&read).unwrap();
+        let admission = local.recheck_porkbun_dns_read(&read).unwrap();
+        assert!(admission.is_stored());
+        admission
+            .verify(
+                ProviderPlatform::Porkbun,
+                ProviderExecution::DnsObserve,
+                Some(&stored_binding(read.connection()).unwrap()),
+            )
+            .unwrap();
         let receipt = local
             .commit_porkbun_dns_read(&read, &[record()], false)
             .unwrap();

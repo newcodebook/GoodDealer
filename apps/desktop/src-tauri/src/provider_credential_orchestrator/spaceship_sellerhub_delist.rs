@@ -5,7 +5,7 @@ use super::{
 };
 use gooddealer_local_storage::{
     DesktopSellerHubDelistClaim, DesktopSellerHubDelistWork, DesktopSellerHubListingObservation,
-    DesktopSellerHubListingState,
+    DesktopSellerHubListingState, ProviderAdmission,
 };
 use gooddealer_secure_host_core::SpaceshipSellerHubListing;
 
@@ -38,7 +38,19 @@ impl Run {
                 tokio::select! {
                     biased;
                     _ = self.power.wait_for_epoch_change(self.epoch) => Err(SpaceshipError::AuthorityStale),
-                    result = client.observe_sellerhub_listing_for_delist(credential, work.domain(), &mut guard) => result,
+                    result = async {
+                        let binding = Slot(work.connection()).stored_binding()?;
+                        let admission = self.sellerhub_delist_read_admission(&work)?;
+                        client
+                            .observe_sellerhub_listing_for_delist(
+                                credential,
+                                work.domain(),
+                                &admission,
+                                Some(&binding),
+                                &mut guard,
+                            )
+                            .await
+                    } => result,
                 }
             }
             Ok(None) => Err(SpaceshipError::CustodyMismatch),
@@ -79,34 +91,55 @@ impl Run {
             let _ = tokio::select! {
                 biased;
                 _ = self.power.wait_for_epoch_change(self.epoch) => Err(SpaceshipError::AuthorityStale),
-                result = client.send_sellerhub_listing_delete(&credential, claim.domain(), &mut guard) => result,
+                result = async {
+                    let binding = Slot(claim.connection()).stored_binding()?;
+                    let admission = self.sellerhub_delist_dispatch_admission(&claim)?;
+                    client
+                        .send_sellerhub_listing_delete(
+                            &credential,
+                            claim.domain(),
+                            &admission,
+                            Some(&binding),
+                            &mut guard,
+                        )
+                        .await
+                } => result,
             };
         }
         Ok(true)
+    }
+
+    fn sellerhub_delist_read_admission(
+        &self,
+        work: &DesktopSellerHubDelistWork,
+    ) -> std::result::Result<ProviderAdmission, SpaceshipError> {
+        drop(self.hold_power()?);
+        let admission = self
+            .host
+            .recheck_sellerhub_delist_read(work)
+            .map_err(|_| SpaceshipError::AuthorityStale)?;
+        drop(self.hold_power()?);
+        Ok(admission)
     }
 
     fn sellerhub_delist_read_guard(
         &self,
         work: &DesktopSellerHubDelistWork,
     ) -> std::result::Result<(), SpaceshipError> {
-        drop(self.hold_power()?);
-        self.host
-            .recheck_sellerhub_delist_read(work)
-            .map_err(|_| SpaceshipError::AuthorityStale)?;
-        drop(self.hold_power()?);
-        Ok(())
+        self.sellerhub_delist_read_admission(work).map(|_| ())
     }
 
-    fn sellerhub_delist_dispatch_guard(
+    fn sellerhub_delist_dispatch_admission(
         &self,
         claim: &DesktopSellerHubDelistClaim,
-    ) -> std::result::Result<(), SpaceshipError> {
+    ) -> std::result::Result<ProviderAdmission, SpaceshipError> {
         drop(
             self.power
                 .hold_write_epoch(self.epoch)
                 .map_err(|_| SpaceshipError::AuthorityStale)?,
         );
-        self.cancel
+        let admission = self
+            .cancel
             .commit(|| self.host.recheck_sellerhub_delist_dispatch(claim))
             .ok_or(SpaceshipError::AuthorityStale)?
             .map_err(|_| SpaceshipError::AuthorityStale)?;
@@ -118,7 +151,14 @@ impl Run {
         if self.cancel.is_cancelled() {
             return Err(SpaceshipError::AuthorityStale);
         }
-        Ok(())
+        Ok(admission)
+    }
+
+    fn sellerhub_delist_dispatch_guard(
+        &self,
+        claim: &DesktopSellerHubDelistClaim,
+    ) -> std::result::Result<(), SpaceshipError> {
+        self.sellerhub_delist_dispatch_admission(claim).map(|_| ())
     }
 }
 

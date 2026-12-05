@@ -513,6 +513,7 @@ fn insert_scan_request(
 #[serde(rename_all = "camelCase")]
 pub struct DesktopAtomConnectionSummary {
     pub connection_id: String,
+    pub display_label: String,
     pub state: DesktopAtomConnectionState,
     pub scan_pending: bool,
     pub last_scan: Option<DesktopAtomInventoryReceipt>,
@@ -867,7 +868,8 @@ impl BusinessDatabase {
                      AND o.confirmed=1
                    ORDER BY o.entity_id COLLATE BINARY LIMIT ?4
                  )
-               ))) END
+               ))) END,
+               c.display_label
              FROM atom_marketplace_connections s
              JOIN local_provider_connections c USING(workspace_id,connection_id)
              LEFT JOIN atom_marketplace_scans r ON r.workspace_id=s.workspace_id
@@ -888,6 +890,7 @@ impl BusinessDatabase {
                 |row| {
                     Ok(DesktopAtomConnectionSummary {
                         connection_id: row.get(0)?,
+                        display_label: row.get(8)?,
                         state: read_state(row, 1)?,
                         scan_pending: row.get(6)?,
                         last_scan: if let Some(completed_at) = row.get::<_, Option<String>>(5)? {
@@ -907,7 +910,11 @@ impl BusinessDatabase {
             .map_err(storage)?
             .collect::<rusqlite::Result<Vec<_>>>()
             .map_err(storage)?;
-        if summaries.len() > usize::from(super::super::settings::MAX_CONNECTIONS) {
+        if summaries.len() > usize::from(super::super::settings::MAX_CONNECTIONS)
+            || summaries
+                .iter()
+                .any(|summary| !crate::portfolio_projection::valid_connection_label(&summary.display_label))
+        {
             return Err(BusinessDatabaseError::StorageRejected);
         }
         Ok(summaries)

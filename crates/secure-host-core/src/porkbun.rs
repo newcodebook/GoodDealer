@@ -7,6 +7,9 @@
 use std::{fmt, time::Duration};
 
 use futures_util::StreamExt;
+use gooddealer_local_storage::{
+    ProviderAdmission, ProviderExecution, ProviderPlatform, ProviderStoredCredentialBinding,
+};
 use reqwest::{Client, Request, StatusCode, header};
 use zeroize::Zeroizing;
 
@@ -245,15 +248,25 @@ impl PorkbunRegistrarClient {
     pub async fn scan(
         &self,
         credential: &PorkbunCredential,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         guard: &mut PorkbunGuard<'_>,
     ) -> Result<Vec<PorkbunRegistration>, PorkbunError> {
+        verify_admission(
+            admission,
+            ProviderExecution::RegistrarObserve,
+            expected_binding,
+        )?;
         let mut inventory = registrar_wire::InventoryScan::default();
         for page in 0..MAX_PAGES {
             guard()?;
-            let response = self
-                .client
-                .execute(self.request(credential, page * PAGE_SIZE)?)
-                .await;
+            let request = self.request(credential, page * PAGE_SIZE)?;
+            verify_admission(
+                admission,
+                ProviderExecution::RegistrarObserve,
+                expected_binding,
+            )?;
+            let response = self.client.execute(request).await;
             guard()?;
             let body = read_page(response.map_err(|_| PorkbunError::Unavailable)?, guard).await?;
             let more = inventory.accept(&body)?;
@@ -275,10 +288,22 @@ impl PorkbunRegistrarClient {
         &self,
         credential: &PorkbunCredential,
         domain: &str,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         guard: &mut PorkbunGuard<'_>,
     ) -> Result<PorkbunDelegation, PorkbunError> {
+        verify_admission(
+            admission,
+            ProviderExecution::RegistrarObserve,
+            expected_binding,
+        )?;
         let request = self.nameserver_request(credential, domain)?;
         guard()?;
+        verify_admission(
+            admission,
+            ProviderExecution::RegistrarObserve,
+            expected_binding,
+        )?;
         let response = self.client.execute(request).await;
         guard()?;
         let response = response.map_err(|_| PorkbunError::Unavailable)?;
@@ -376,11 +401,16 @@ impl PorkbunDnsClient {
         &self,
         credential: &PorkbunCredential,
         zone: &str,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         guard: &mut PorkbunGuard<'_>,
     ) -> Result<PorkbunDnsZone, PorkbunError> {
+        verify_admission(admission, ProviderExecution::DnsObserve, expected_binding)?;
         let zone = dns_wire::canonical_zone(zone).ok_or(PorkbunError::InputRejected)?;
         guard()?;
-        let response = self.client.execute(self.request(credential, &zone)?).await;
+        let request = self.request(credential, &zone)?;
+        verify_admission(admission, ProviderExecution::DnsObserve, expected_binding)?;
+        let response = self.client.execute(request).await;
         guard()?;
         let response = response.map_err(|_| PorkbunError::Unavailable)?;
         let status = response.status();
@@ -411,6 +441,20 @@ impl PorkbunDnsClient {
             .build()
             .map_err(|_| PorkbunError::InputRejected)
     }
+}
+
+fn verify_admission(
+    admission: &ProviderAdmission,
+    execution: ProviderExecution,
+    expected_binding: Option<&ProviderStoredCredentialBinding>,
+) -> Result<(), PorkbunError> {
+    crate::provider_services::admit_provider_execution(
+        ProviderPlatform::Porkbun,
+        execution,
+        admission,
+        expected_binding,
+    )
+    .map_err(|_| PorkbunError::AuthorityStale)
 }
 
 fn credential_headers(
@@ -490,6 +534,225 @@ async fn read_body(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gooddealer_local_storage::ProviderAdmission;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    fn credential() -> PorkbunCredential {
+        PorkbunCredential {
+            key: Zeroizing::new("pk1_synthetic".into()),
+            secret: Zeroizing::new("sk1_synthetic".into()),
+        }
+    }
+
+    fn stored_binding(incarnation: &str) -> ProviderStoredCredentialBinding {
+        ProviderStoredCredentialBinding::new(
+            incarnation.to_owned(),
+            "a".repeat(64),
+            Some(1),
+            "proof".repeat(10),
+        )
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn registrar_scan_requires_the_exact_candidate_or_stored_admission() {
+        let client = PorkbunRegistrarClient::production().unwrap();
+        let credential = credential();
+        let calls = AtomicUsize::new(0);
+        let mut guard = || {
+            calls.fetch_add(1, Ordering::SeqCst);
+            Err(PorkbunError::CaptureCancelled)
+        };
+        let candidate = ProviderAdmission::for_test(
+            ProviderPlatform::Porkbun,
+            ProviderExecution::RegistrarObserve,
+            None,
+        );
+        let stored = ProviderAdmission::for_test(
+            ProviderPlatform::Porkbun,
+            ProviderExecution::RegistrarObserve,
+            Some(stored_binding("stored-connection")),
+        );
+
+        assert_eq!(
+            client
+                .scan(
+                    &credential,
+                    &ProviderAdmission::for_test(
+                        ProviderPlatform::Porkbun,
+                        ProviderExecution::DnsObserve,
+                        None,
+                    ),
+                    None,
+                    &mut guard,
+                )
+                .await,
+            Err(PorkbunError::AuthorityStale)
+        );
+        assert_eq!(
+            client
+                .scan(
+                    &credential,
+                    &candidate,
+                    Some(&stored_binding("candidate")),
+                    &mut guard
+                )
+                .await,
+            Err(PorkbunError::AuthorityStale)
+        );
+        assert_eq!(
+            client.scan(&credential, &stored, None, &mut guard).await,
+            Err(PorkbunError::AuthorityStale)
+        );
+        assert_eq!(
+            client
+                .scan(
+                    &credential,
+                    &stored,
+                    Some(&stored_binding("other-connection")),
+                    &mut guard,
+                )
+                .await,
+            Err(PorkbunError::AuthorityStale)
+        );
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+
+        assert_eq!(
+            client.scan(&credential, &candidate, None, &mut guard).await,
+            Err(PorkbunError::CaptureCancelled)
+        );
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            client
+                .scan(
+                    &credential,
+                    &stored,
+                    Some(&stored_binding("stored-connection")),
+                    &mut guard,
+                )
+                .await,
+            Err(PorkbunError::CaptureCancelled)
+        );
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn nameserver_observation_requires_a_registrar_admission() {
+        let client = PorkbunRegistrarClient::production().unwrap();
+        let credential = credential();
+        let calls = AtomicUsize::new(0);
+        let mut guard = || {
+            calls.fetch_add(1, Ordering::SeqCst);
+            Err(PorkbunError::CaptureCancelled)
+        };
+        let candidate = ProviderAdmission::for_test(
+            ProviderPlatform::Porkbun,
+            ProviderExecution::RegistrarObserve,
+            None,
+        );
+
+        assert_eq!(
+            client
+                .observe_nameservers(
+                    &credential,
+                    "example.com",
+                    &ProviderAdmission::for_test(
+                        ProviderPlatform::Porkbun,
+                        ProviderExecution::DnsObserve,
+                        None,
+                    ),
+                    None,
+                    &mut guard,
+                )
+                .await,
+            Err(PorkbunError::AuthorityStale)
+        );
+        assert_eq!(
+            client
+                .observe_nameservers(
+                    &credential,
+                    "example.com",
+                    &candidate,
+                    Some(&stored_binding("candidate")),
+                    &mut guard,
+                )
+                .await,
+            Err(PorkbunError::AuthorityStale)
+        );
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        assert_eq!(
+            client
+                .observe_nameservers(&credential, "example.com", &candidate, None, &mut guard)
+                .await,
+            Err(PorkbunError::CaptureCancelled)
+        );
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn dns_observation_requires_the_exact_stored_dns_admission() {
+        let client = PorkbunDnsClient::production().unwrap();
+        let credential = credential();
+        let calls = AtomicUsize::new(0);
+        let mut guard = || {
+            calls.fetch_add(1, Ordering::SeqCst);
+            Err(PorkbunError::CaptureCancelled)
+        };
+        let stored = ProviderAdmission::for_test(
+            ProviderPlatform::Porkbun,
+            ProviderExecution::DnsObserve,
+            Some(stored_binding("stored-connection")),
+        );
+
+        assert_eq!(
+            client
+                .observe(
+                    &credential,
+                    "example.com",
+                    &ProviderAdmission::for_test(
+                        ProviderPlatform::Porkbun,
+                        ProviderExecution::RegistrarObserve,
+                        None,
+                    ),
+                    None,
+                    &mut guard,
+                )
+                .await,
+            Err(PorkbunError::AuthorityStale)
+        );
+        assert_eq!(
+            client
+                .observe(&credential, "example.com", &stored, None, &mut guard)
+                .await,
+            Err(PorkbunError::AuthorityStale)
+        );
+        assert_eq!(
+            client
+                .observe(
+                    &credential,
+                    "example.com",
+                    &stored,
+                    Some(&stored_binding("other-connection")),
+                    &mut guard,
+                )
+                .await,
+            Err(PorkbunError::AuthorityStale)
+        );
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        assert_eq!(
+            client
+                .observe(
+                    &credential,
+                    "example.com",
+                    &stored,
+                    Some(&stored_binding("stored-connection")),
+                    &mut guard,
+                )
+                .await,
+            Err(PorkbunError::CaptureCancelled)
+        );
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
 
     #[test]
     fn only_the_fixed_list_post_carries_sensitive_key_headers() {

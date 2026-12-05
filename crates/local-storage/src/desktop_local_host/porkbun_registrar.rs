@@ -6,6 +6,8 @@ use super::{
 use crate::{
     BusinessDatabaseError, DesktopNativeCloudAdmission, DesktopPorkbunConnectionState,
     DesktopPorkbunConnectionSummary, DesktopRegistrarScanReceipt, DesktopRegistrationFact,
+    ProviderAdmission, ProviderExecution, ProviderPlatform, ProviderRole,
+    ProviderStoredCredentialBinding,
     active_workspace::{
         business::{PorkbunConnectionSeed, PorkbunInventoryCommit},
         capability_qualification::{
@@ -123,6 +125,18 @@ fn require_observe(
     sync.require_provider_capability(run, OBSERVE)
 }
 
+pub(super) fn stored_binding(
+    connection: &DesktopPorkbunConnection,
+) -> Result<ProviderStoredCredentialBinding, DesktopSyncError> {
+    ProviderStoredCredentialBinding::new(
+        connection.connection_incarnation().to_owned(),
+        connection.connection_digest().to_owned(),
+        Some(1),
+        connection.public_proof().to_owned(),
+    )
+    .map_err(|_| DesktopSyncError::StaleAuthority)
+}
+
 impl DesktopLocalHost {
     /// Admits Native capture and a read-only registrar scan before creating a credential slot.
     ///
@@ -131,12 +145,21 @@ impl DesktopLocalHost {
     pub fn recheck_porkbun_connection_preparation(
         &self,
         admission: &DesktopNativeCloudAdmission,
-    ) -> Result<(), DesktopLocalHostError> {
+    ) -> Result<ProviderAdmission, DesktopLocalHostError> {
         self.with_sync_runtime(Some(&admission.inner), |sync, database, run| {
             let run = run.ok_or(DesktopSyncError::StaleAuthority)?;
             sync.recheck_sync_run(database, run)?;
             require_observe(sync, run)?;
-            require_provider_dispatch(database)
+            require_provider_dispatch(database)?;
+            admission.admit_provider_execution(
+                sync,
+                database,
+                ProviderPlatform::Porkbun,
+                ProviderExecution::RegistrarObserve,
+                &[ProviderRole::Registrar],
+                None,
+                false,
+            )
         })
     }
 
@@ -248,18 +271,20 @@ impl DesktopLocalHost {
         Ok(DesktopPorkbunConnection::new(admission, seed))
     }
 
-    /// Rechecks the exact slot immediately before Native operations and after awaits.
+    /// Refuses an expired admission, another connection or a newer scan. A durably revoked
+    /// connection returns `None`; every other accepted connection returns its stored admission.
     ///
     /// # Errors
     /// Refuses an expired admission, another connection or a newer scan.
     pub fn recheck_porkbun_connection(
         &self,
         connection: &DesktopPorkbunConnection,
-    ) -> Result<(), DesktopLocalHostError> {
+    ) -> Result<Option<ProviderAdmission>, DesktopLocalHostError> {
         self.with_sync_runtime(Some(&connection.admission.inner), |sync, database, run| {
             let run = run.ok_or(DesktopSyncError::StaleAuthority)?;
             sync.recheck_sync_run(database, run)?;
-            if connection.seed.state != DesktopPorkbunConnectionState::Revoked {
+            let provider_allowed = connection.seed.state != DesktopPorkbunConnectionState::Revoked;
+            if provider_allowed {
                 require_observe(sync, run)?;
                 require_provider_dispatch(database)?;
                 if !connection
@@ -275,7 +300,19 @@ impl DesktopLocalHost {
             if current != connection.seed {
                 return Err(DesktopSyncError::StaleAuthority);
             }
-            Ok(())
+            provider_allowed
+                .then(|| {
+                    connection.admission.admit_provider_execution(
+                        sync,
+                        database,
+                        ProviderPlatform::Porkbun,
+                        ProviderExecution::RegistrarObserve,
+                        &[ProviderRole::Registrar],
+                        Some(stored_binding(connection)?),
+                        false,
+                    )
+                })
+                .transpose()
         })
     }
 
@@ -400,6 +437,10 @@ mod tests {
     use crate::{BusinessDatabase, LocalDatabaseKey};
 
     #[test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "end-to-end preflight and workspace recheck scenario"
+    )]
     fn preflight_is_read_only_and_refresh_rechecks_the_current_workspace() {
         let directory = crate::test_tempdir::tempdir().unwrap();
         let host = |workspace: &str, capabilities: &[&str]| {
@@ -425,10 +466,10 @@ mod tests {
         let other = host("workspace-other", &[OBSERVE]);
         let unentitled = host("workspace-unentitled", &[]);
         let admission = local.begin_native_cloud_run().unwrap();
-        assert_eq!(
+        assert!(matches!(
             local.recheck_porkbun_connection_preparation(&admission),
             Err(DesktopLocalHostError::CapabilityUnqualified)
-        );
+        ));
 
         let _qualification = test_qualification::qualify(OBSERVE);
         assert!(
@@ -443,8 +484,16 @@ mod tests {
                 .recheck_porkbun_connection_preparation(&admission)
                 .is_err()
         );
-        local
+        let candidate = local
             .recheck_porkbun_connection_preparation(&admission)
+            .unwrap();
+        assert!(!candidate.is_stored());
+        candidate
+            .verify(
+                ProviderPlatform::Porkbun,
+                ProviderExecution::RegistrarObserve,
+                None,
+            )
             .unwrap();
         assert!(
             local
@@ -475,7 +524,25 @@ mod tests {
         let refresh = local
             .resume_porkbun_connection(local.begin_native_cloud_run().unwrap(), id)
             .unwrap();
-        local.recheck_porkbun_connection(&refresh).unwrap();
+        let stored = local.recheck_porkbun_connection(&refresh).unwrap().unwrap();
+        assert!(stored.is_stored());
+        stored
+            .verify(
+                ProviderPlatform::Porkbun,
+                ProviderExecution::RegistrarObserve,
+                Some(&stored_binding(&refresh).unwrap()),
+            )
+            .unwrap();
+
+        let revoked = local
+            .revoke_porkbun_connection(local.begin_native_cloud_run().unwrap(), id)
+            .unwrap();
+        assert!(
+            local
+                .recheck_porkbun_connection(&revoked)
+                .unwrap()
+                .is_none()
+        );
 
         local.enter_security_lock().unwrap();
         assert!(local.commit_porkbun_inventory(&refresh, &[]).is_err());

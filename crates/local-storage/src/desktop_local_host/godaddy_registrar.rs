@@ -6,6 +6,8 @@ use super::{
 use crate::{
     BusinessDatabaseError, DesktopGoDaddyConnectionState, DesktopGoDaddyConnectionSummary,
     DesktopNativeCloudAdmission, DesktopRegistrarScanReceipt, DesktopRegistrationFact,
+    ProviderAdmission, ProviderExecution, ProviderPlatform, ProviderRole,
+    ProviderStoredCredentialBinding,
     active_workspace::{
         business::{GoDaddyConnectionSeed, GoDaddyInventoryCommit},
         capability_qualification::{GODADDY_REGISTRAR_OBSERVE as OBSERVE, capability_qualified},
@@ -111,6 +113,16 @@ fn require_observe(
     sync.require_provider_capability(run, OBSERVE)
 }
 
+fn stored_binding(connection: &DesktopGoDaddyConnection) -> Result<ProviderStoredCredentialBinding, DesktopSyncError> {
+    ProviderStoredCredentialBinding::new(
+        connection.connection_incarnation().to_owned(),
+        connection.connection_digest().to_owned(),
+        Some(1),
+        connection.public_proof().to_owned(),
+    )
+    .map_err(|_| DesktopSyncError::StaleAuthority)
+}
+
 impl DesktopLocalHost {
     /// Admits Native capture and a read-only registrar scan before creating a credential slot.
     ///
@@ -119,12 +131,21 @@ impl DesktopLocalHost {
     pub fn recheck_godaddy_connection_preparation(
         &self,
         admission: &DesktopNativeCloudAdmission,
-    ) -> Result<(), DesktopLocalHostError> {
+    ) -> Result<ProviderAdmission, DesktopLocalHostError> {
         self.with_sync_runtime(Some(&admission.inner), |sync, database, run| {
             let run = run.ok_or(DesktopSyncError::StaleAuthority)?;
             sync.recheck_sync_run(database, run)?;
             require_observe(sync, run)?;
-            require_provider_dispatch(database)
+            require_provider_dispatch(database)?;
+            admission.admit_provider_execution(
+                sync,
+                database,
+                ProviderPlatform::Godaddy,
+                ProviderExecution::RegistrarObserve,
+                &[ProviderRole::Registrar],
+                None,
+                false,
+            )
         })
     }
 
@@ -238,11 +259,12 @@ impl DesktopLocalHost {
     pub fn recheck_godaddy_connection(
         &self,
         connection: &DesktopGoDaddyConnection,
-    ) -> Result<(), DesktopLocalHostError> {
+    ) -> Result<Option<ProviderAdmission>, DesktopLocalHostError> {
         self.with_sync_runtime(Some(&connection.admission.inner), |sync, database, run| {
             let run = run.ok_or(DesktopSyncError::StaleAuthority)?;
             sync.recheck_sync_run(database, run)?;
-            if connection.seed.state != DesktopGoDaddyConnectionState::Revoked {
+            let provider_allowed = connection.seed.state != DesktopGoDaddyConnectionState::Revoked;
+            if provider_allowed {
                 require_observe(sync, run)?;
                 require_provider_dispatch(database)?;
                 if !connection
@@ -258,7 +280,17 @@ impl DesktopLocalHost {
             if current != connection.seed {
                 return Err(DesktopSyncError::StaleAuthority);
             }
-            Ok(())
+            provider_allowed.then(|| {
+                connection.admission.admit_provider_execution(
+                    sync,
+                    database,
+                    ProviderPlatform::Godaddy,
+                    ProviderExecution::RegistrarObserve,
+                    &[ProviderRole::Registrar],
+                    Some(stored_binding(connection)?),
+                    false,
+                )
+            }).transpose()
         })
     }
 
@@ -409,7 +441,9 @@ mod tests {
         let unentitled = host("workspace-unentitled", &[]);
         let admission = local.begin_native_cloud_run().unwrap();
         assert_eq!(
-            local.recheck_godaddy_connection_preparation(&admission),
+            local
+                .recheck_godaddy_connection_preparation(&admission)
+                .map(|_| ()),
             Err(DesktopLocalHostError::CapabilityUnqualified)
         );
 

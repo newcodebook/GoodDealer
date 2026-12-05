@@ -5,7 +5,8 @@ use gooddealer_local_storage::{
     DesktopAtomConnection, DesktopAtomConnectionState, DesktopAtomListingFact,
     DesktopAtomListingObservation, DesktopAtomListingState, DesktopAtomMarketplaceStatus,
     DesktopAtomStandardDelistClaim, DesktopAtomStandardDelistWork, DesktopLocalHost,
-    DesktopLocalHostError, DesktopNativeCloudAdmission,
+    DesktopLocalHostError, DesktopNativeCloudAdmission, ProviderAdmission,
+    ProviderStoredCredentialBinding,
 };
 use gooddealer_secure_host_core::{
     AtomCapture, AtomCredential, AtomCredentialPlan, AtomError, AtomGuard, AtomListing,
@@ -18,6 +19,17 @@ use std::sync::Arc;
 type Result<T> = std::result::Result<T, ProviderCredentialError>;
 
 struct Slot<'a>(&'a DesktopAtomConnection);
+impl Slot<'_> {
+    fn provider_binding(&self) -> std::result::Result<ProviderStoredCredentialBinding, AtomError> {
+        ProviderStoredCredentialBinding::new(
+            self.0.connection_incarnation().to_owned(),
+            self.0.connection_digest().to_owned(),
+            Some(1),
+            self.0.public_proof().to_owned(),
+        )
+        .map_err(|_| AtomError::AuthorityStale)
+    }
+}
 impl AtomCredentialPlan for Slot<'_> {
     fn connection_incarnation(&self) -> &str {
         self.0.connection_incarnation()
@@ -72,21 +84,37 @@ impl Run {
     }
 
     fn check(&self, connection: &DesktopAtomConnection) -> std::result::Result<(), AtomError> {
+        self.provider_admission(connection).map(|_| ())
+    }
+
+    fn provider_admission(
+        &self,
+        connection: &DesktopAtomConnection,
+    ) -> std::result::Result<Option<ProviderAdmission>, AtomError> {
         drop(self.hold_power()?);
-        self.host
+        let admission = self
+            .host
             .recheck_atom_connection(connection)
             .map_err(|_| AtomError::AuthorityStale)?;
         drop(self.hold_power()?);
-        Ok(())
+        Ok(admission)
     }
 
-    fn check_preparation(&self, admission: &DesktopNativeCloudAdmission) -> Result<()> {
+    fn preparation_admission(
+        &self,
+        admission: &DesktopNativeCloudAdmission,
+    ) -> Result<ProviderAdmission> {
         drop(self.hold_power().map_err(native_error)?);
-        self.host
+        let provider_admission = self
+            .host
             .recheck_atom_connection_preparation(admission)
             .map_err(host_error)?;
         drop(self.hold_power().map_err(native_error)?);
-        Ok(())
+        Ok(provider_admission)
+    }
+
+    fn check_preparation(&self, admission: &DesktopNativeCloudAdmission) -> Result<()> {
+        self.preparation_admission(admission).map(|_| ())
     }
 
     fn commit<T>(
@@ -100,7 +128,7 @@ impl Run {
             .map_err(host_error)
     }
 
-    pub(crate) async fn connect(self: &Arc<Self>) -> Result<()> {
+    pub(crate) async fn connect(self: &Arc<Self>, display_label: String) -> Result<()> {
         if !AtomCapture::supported() {
             return Err(ProviderCredentialError::Unavailable);
         }
@@ -120,8 +148,9 @@ impl Run {
         .map_err(|_| ProviderCredentialError::Unavailable)??;
         // A rejected or incomplete first read never creates a durable connection. Once custody
         // confirms the same candidate bytes, the scan can be published without a second request.
+        let provider_admission = self.preparation_admission(&admission)?;
         let inventory = self
-            .scan(&credential, &mut || {
+            .scan(&credential, &provider_admission, None, &mut || {
                 self.check_preparation(&admission)
                     .map_err(|_| AtomError::AuthorityStale)
             })
@@ -129,7 +158,7 @@ impl Run {
         let publish = Arc::clone(self);
         let connection = tauri::async_runtime::spawn_blocking(move || {
             let connection =
-                publish.commit(|host| host.prepare_atom_connection(admission, "Atom"))?;
+                publish.commit(|host| host.prepare_atom_connection(admission, &display_label))?;
             publish_atom_credential_guarded(&Slot(&connection), &credential, &mut || {
                 publish.check(&connection)
             })
@@ -162,8 +191,22 @@ impl Run {
         .await
         .map_err(|_| ProviderCredentialError::Unavailable)??;
         let (connection, credential) = work.ok_or(ProviderCredentialError::Keychain)?;
+        let binding = Slot(&connection).provider_binding().map_err(native_error)?;
+        let provider_admission = self
+            .provider_admission(&connection)
+            .map_err(native_error)?
+            .ok_or(ProviderCredentialError::Host)?;
         let inventory = self
-            .scan(&credential, &mut || self.check(&connection))
+            .scan(
+                &credential,
+                &provider_admission,
+                Some(&binding),
+                &mut || {
+                    self.provider_admission(&connection)?
+                        .ok_or(AtomError::AuthorityStale)
+                        .map(|_| ())
+                },
+            )
             .await?;
         drop(credential);
         self.commit_inventory(connection, inventory).await
@@ -191,13 +234,15 @@ impl Run {
     async fn scan(
         &self,
         credential: &AtomCredential,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         guard: &mut AtomGuard<'_>,
     ) -> Result<AtomSellerInventory> {
         let client = AtomPortfolioClient::production().map_err(native_error)?;
         tokio::select! {
             biased;
             _ = self.power.wait_for_epoch_change(self.epoch) => Err(AtomError::AuthorityStale),
-            result = client.scan(credential, guard) => result,
+            result = client.scan(credential, admission, expected_binding, guard) => result,
         }
         .map_err(native_error)
     }
@@ -275,14 +320,24 @@ impl Run {
         let Some((work, credential)) = next else {
             return Ok(false);
         };
+        let binding = Slot(work.connection())
+            .provider_binding()
+            .map_err(native_error)?;
         let client = AtomPortfolioClient::production().map_err(native_error)?;
         let read = match &credential {
             Ok(Some(credential)) => {
+                let provider_admission = self.delist_read_admission(&work).map_err(native_error)?;
                 let mut guard = || self.delist_read_guard(&work);
                 tokio::select! {
                     biased;
                     _ = self.power.wait_for_epoch_change(self.epoch) => Err(AtomError::AuthorityStale),
-                    result = client.observe_listing(credential, work.domain(), &mut guard) => result,
+                    result = client.observe_listing(
+                        credential,
+                        work.domain(),
+                        &provider_admission,
+                        Some(&binding),
+                        &mut guard,
+                    ) => result,
                 }
             }
             Ok(None) => Err(AtomError::CustodyMismatch),
@@ -312,41 +367,58 @@ impl Run {
         })
         .await
         .map_err(|_| ProviderCredentialError::Unavailable)??;
-        if let (Some(claim), Ok(Some(credential))) = (claim, credential) {
+        if let (Some(claim), Ok(Some(credential))) = (claim, credential)
+            && let Ok(provider_admission) = self.delist_dispatch_admission(&claim)
+        {
             let mut guard = || self.delist_dispatch_guard(&claim);
             // A receipt or interrupted send leaves the same durable, read-only reconciliation work.
             let _ = tokio::select! {
                 biased;
                 _ = self.power.wait_for_epoch_change(self.epoch) => Err(AtomError::AuthorityStale),
-                result = client.send_standard_removal(&credential, claim.domain(), &mut guard) => result,
+                result = client.send_standard_removal(
+                    &credential,
+                    claim.domain(),
+                    &provider_admission,
+                    Some(&binding),
+                    &mut guard,
+                ) => result,
             };
         }
         Ok(true)
+    }
+
+    fn delist_read_admission(
+        &self,
+        work: &DesktopAtomStandardDelistWork,
+    ) -> std::result::Result<ProviderAdmission, AtomError> {
+        drop(self.hold_power()?);
+        let admission = self
+            .host
+            .recheck_atom_standard_delist_read(work)
+            .map_err(|_| AtomError::AuthorityStale)?;
+        drop(self.hold_power()?);
+        Ok(admission)
     }
 
     fn delist_read_guard(
         &self,
         work: &DesktopAtomStandardDelistWork,
     ) -> std::result::Result<(), AtomError> {
-        drop(self.hold_power()?);
-        self.host
-            .recheck_atom_standard_delist_read(work)
-            .map_err(|_| AtomError::AuthorityStale)?;
-        drop(self.hold_power()?);
-        Ok(())
+        self.delist_read_admission(work).map(|_| ())
     }
 
-    fn delist_dispatch_guard(
+    fn delist_dispatch_admission(
         &self,
         claim: &DesktopAtomStandardDelistClaim,
-    ) -> std::result::Result<(), AtomError> {
+    ) -> std::result::Result<ProviderAdmission, AtomError> {
         let check_power = || {
             self.power
                 .hold_write_epoch(self.epoch)
                 .map_err(|_| AtomError::AuthorityStale)
         };
         drop(check_power()?);
-        self.cancel
+        let admission = self
+            .cancel
             .commit(|| self.host.recheck_atom_standard_delist_dispatch(claim))
             .ok_or(AtomError::AuthorityStale)?
             .map_err(|_| AtomError::AuthorityStale)?;
@@ -354,7 +426,14 @@ impl Run {
         if self.cancel.is_cancelled() {
             return Err(AtomError::AuthorityStale);
         }
-        Ok(())
+        Ok(admission)
+    }
+
+    fn delist_dispatch_guard(
+        &self,
+        claim: &DesktopAtomStandardDelistClaim,
+    ) -> std::result::Result<(), AtomError> {
+        self.delist_dispatch_admission(claim).map(|_| ())
     }
 }
 

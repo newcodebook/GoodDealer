@@ -3,7 +3,8 @@
 //! for the whole connection. Each role keeps its own scan admission and publication.
 use super::{DesktopLocalHost, DesktopLocalHostError, current_unix_seconds, format_timestamp};
 use crate::{
-    BusinessDatabaseError, DesktopNativeCloudAdmission,
+    BusinessDatabaseError, DesktopNativeCloudAdmission, ProviderAdmission, ProviderExecution,
+    ProviderPlatform, ProviderRole,
     active_workspace::{
         business::{SpaceshipAccountSeeds, SpaceshipRoles},
         capability_qualification::{
@@ -84,6 +85,20 @@ impl DesktopSpaceshipAccount {
     }
 }
 
+pub(super) fn spaceship_stored_binding(
+    incarnation: &str,
+    digest: &str,
+    proof: &str,
+) -> Result<crate::ProviderStoredCredentialBinding, DesktopSyncError> {
+    crate::ProviderStoredCredentialBinding::new(
+        incarnation.to_owned(),
+        digest.to_owned(),
+        Some(1),
+        proof.to_owned(),
+    )
+    .map_err(|_| DesktopSyncError::StaleAuthority)
+}
+
 fn database_error(error: BusinessDatabaseError) -> DesktopSyncError {
     match error {
         BusinessDatabaseError::MutationStale => DesktopSyncError::StaleAuthority,
@@ -107,6 +122,13 @@ fn require_role(
         return Err(DesktopSyncError::CapabilityUnqualified);
     }
     sync.require_provider_capability(run, capability)
+}
+
+/// Independent candidate admissions for the two roles of one captured Spaceship key.
+pub struct DesktopSpaceshipPreparation {
+    pub roles: SpaceshipRoles,
+    pub registrar: Option<ProviderAdmission>,
+    pub marketplace: Option<ProviderAdmission>,
 }
 
 /// The roles this run may use. With `required`, every listed role must still be admitted;
@@ -138,8 +160,8 @@ fn admitted_roles(
 }
 
 impl DesktopLocalHost {
-    /// Admits Native capture and read-only role probes before creating a credential slot.
-    /// Returns the roles this run may probe; `required` pins an already chosen role set.
+    /// Admits Native capture and independent read-only role probes before creating a credential slot.
+    /// Returns one candidate admission per role this run may probe; `required` pins an already chosen role set.
     ///
     /// # Errors
     /// Refuses stale authority, or a run with no qualified and entitled Spaceship role.
@@ -147,13 +169,35 @@ impl DesktopLocalHost {
         &self,
         admission: &DesktopNativeCloudAdmission,
         required: Option<SpaceshipRoles>,
-    ) -> Result<SpaceshipRoles, DesktopLocalHostError> {
+    ) -> Result<DesktopSpaceshipPreparation, DesktopLocalHostError> {
         self.with_sync_runtime(Some(&admission.inner), |sync, database, run| {
             let run = run.ok_or(DesktopSyncError::StaleAuthority)?;
             sync.recheck_sync_run(database, run)?;
             let roles = admitted_roles(sync, run, required)?;
             require_provider_dispatch(database)?;
-            Ok(roles)
+            let registrar = roles.registrar.then(|| {
+                admission.admit_provider_execution(
+                    sync,
+                    database,
+                    ProviderPlatform::Spaceship,
+                    ProviderExecution::RegistrarObserve,
+                    &[ProviderRole::Registrar],
+                    None,
+                    false,
+                )
+            }).transpose()?;
+            let marketplace = roles.marketplace.then(|| {
+                admission.admit_provider_execution(
+                    sync,
+                    database,
+                    ProviderPlatform::Spaceship,
+                    ProviderExecution::MarketplaceObserve,
+                    &[ProviderRole::Marketplace],
+                    None,
+                    false,
+                )
+            }).transpose()?;
+            Ok(DesktopSpaceshipPreparation { roles, registrar, marketplace })
         })
     }
 

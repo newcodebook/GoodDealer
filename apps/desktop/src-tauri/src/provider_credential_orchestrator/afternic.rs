@@ -11,7 +11,8 @@ use super::ProviderCredentialError;
 use crate::native_cloud_runtime::NativeCloudCancelFence;
 use gooddealer_local_storage::{
     DesktopAfternicConnection, DesktopAfternicListingObservation, DesktopLocalHost,
-    DesktopLocalHostError, DesktopNativeCloudAdmission,
+    DesktopLocalHostError, DesktopNativeCloudAdmission, ProviderAdmission,
+    ProviderStoredCredentialBinding,
 };
 use gooddealer_secure_host_core::{
     AfternicCapture, AfternicCredential, AfternicCredentialPlan, AfternicError, AfternicGuard,
@@ -22,6 +23,19 @@ use gooddealer_secure_host_core::{
 use std::sync::Arc;
 
 pub(super) struct ConnectionPlan<'a>(pub(super) &'a DesktopAfternicConnection);
+impl ConnectionPlan<'_> {
+    pub(super) fn stored_binding(
+        &self,
+    ) -> std::result::Result<ProviderStoredCredentialBinding, AfternicError> {
+        ProviderStoredCredentialBinding::new(
+            self.connection_incarnation().to_owned(),
+            self.connection_digest().to_owned(),
+            Some(self.generation()),
+            self.public_proof().to_owned(),
+        )
+        .map_err(|_| AfternicError::AuthorityStale)
+    }
+}
 impl AfternicCredentialPlan for ConnectionPlan<'_> {
     fn connection_incarnation(&self) -> &str {
         self.0.connection_incarnation()
@@ -51,7 +65,7 @@ impl Run {
         hold_current_power(&self.power, &self.cancel, self.epoch, self.require_ready)
     }
 
-    fn guard(&self, connection: &DesktopAfternicConnection) -> Result<(), AfternicError> {
+    fn admission(&self, connection: &DesktopAfternicConnection) -> Result<ProviderAdmission, AfternicError> {
         recheck_with_power(
             &self.power,
             &self.cancel,
@@ -61,10 +75,14 @@ impl Run {
         )
     }
 
-    fn preparation_guard(
+    fn guard(&self, connection: &DesktopAfternicConnection) -> Result<(), AfternicError> {
+        self.admission(connection).map(|_| ())
+    }
+
+    fn preparation_admission(
         &self,
         admission: &DesktopNativeCloudAdmission,
-    ) -> Result<(), AfternicError> {
+    ) -> Result<ProviderAdmission, AfternicError> {
         recheck_with_power(
             &self.power,
             &self.cancel,
@@ -72,6 +90,13 @@ impl Run {
             self.require_ready,
             || self.host.recheck_afternic_connection_preparation(admission),
         )
+    }
+
+    fn preparation_guard(
+        &self,
+        admission: &DesktopNativeCloudAdmission,
+    ) -> Result<(), AfternicError> {
+        self.preparation_admission(admission).map(|_| ())
     }
 
     fn check(&self) -> Result<(), ProviderCredentialError> {
@@ -98,19 +123,19 @@ fn hold_current_power<'a>(
     Ok(held)
 }
 
-fn recheck_with_power(
+fn recheck_with_power<T>(
     power: &NativePowerGate,
     cancel: &NativeCloudCancelFence,
     epoch: u64,
     require_ready: bool,
-    recheck: impl FnOnce() -> Result<(), DesktopLocalHostError>,
-) -> Result<(), AfternicError> {
+    recheck: impl FnOnce() -> Result<T, DesktopLocalHostError>,
+) -> Result<T, AfternicError> {
     drop(hold_current_power(power, cancel, epoch, require_ready)?);
-    recheck().map_err(|_| AfternicError::AuthorityStale)?;
+    let value = recheck().map_err(|_| AfternicError::AuthorityStale)?;
     // Publication/SQLite can block. Recheck the same power epoch after that wait, without
     // holding the power mutex across custody, capture or a network future.
     drop(hold_current_power(power, cancel, epoch, require_ready)?);
-    Ok(())
+    Ok(value)
 }
 
 pub(crate) async fn connect(
@@ -143,8 +168,17 @@ pub(crate) async fn connect(
     .map_err(|_| ProviderCredentialError::Unavailable)??;
     // The first authenticated read is read-only and keeps the candidate in Native memory.
     // A cancellation, invalid key or incomplete scan cannot consume the one acceptance binding.
-    let listings =
-        scan_inventory(&run, &credential, &mut || run.preparation_guard(&admission)).await?;
+    let provider_admission = run
+        .preparation_admission(&admission)
+        .map_err(native_error)?;
+    let listings = scan_inventory(
+        &run,
+        &credential,
+        &provider_admission,
+        None,
+        &mut || run.preparation_guard(&admission),
+    )
+    .await?;
     let prepare = Arc::clone(&run);
     let connection = tauri::async_runtime::spawn_blocking(move || {
         let _power = prepare.power_guard().map_err(native_error)?;
@@ -252,20 +286,33 @@ async fn scan_and_commit(
     connection: DesktopAfternicConnection,
     credential: AfternicCredential,
 ) -> Result<(), ProviderCredentialError> {
-    let listings = scan_inventory(&run, &credential, &mut || run.guard(&connection)).await?;
+    let binding = ConnectionPlan(&connection)
+        .stored_binding()
+        .map_err(native_error)?;
+    let provider_admission = run.admission(&connection).map_err(native_error)?;
+    let listings = scan_inventory(
+        &run,
+        &credential,
+        &provider_admission,
+        Some(&binding),
+        &mut || run.guard(&connection),
+    )
+    .await?;
     commit_inventory(run, connection, listings).await
 }
 
 async fn scan_inventory(
     run: &Run,
     credential: &AfternicCredential,
+    admission: &ProviderAdmission,
+    expected_binding: Option<&ProviderStoredCredentialBinding>,
     guard: &mut AfternicGuard<'_>,
 ) -> Result<Vec<DesktopAfternicListingObservation>, ProviderCredentialError> {
     let mut provider = AfternicProviderClient::production().map_err(native_error)?;
     let portfolio = tokio::select! {
         biased;
         _ = run.power.wait_for_epoch_change(run.epoch) => Err(AfternicError::AuthorityStale),
-        result = provider.scan(credential, guard) => result,
+        result = provider.scan(credential, admission, expected_binding, guard) => result,
     }
     .map_err(native_error)?;
     guard().map_err(native_error)?;
@@ -572,13 +619,13 @@ mod tests {
         let epoch = power.snapshot().epoch;
         assert_eq!(
             recheck_with_power(&power, &cancel, epoch, false, || {
-                Err(DesktopLocalHostError::AuthorityRejected)
+                Err::<(), _>(DesktopLocalHostError::AuthorityRejected)
             }),
             Err(AfternicError::AuthorityStale)
         );
         monitor.stop();
         assert_eq!(
-            recheck_with_power(&power, &cancel, epoch, false, || {
+            recheck_with_power(&power, &cancel, epoch, false, || -> Result<(), DesktopLocalHostError> {
                 panic!("stale power must reject before Host or custody");
             }),
             Err(AfternicError::AuthorityStale)

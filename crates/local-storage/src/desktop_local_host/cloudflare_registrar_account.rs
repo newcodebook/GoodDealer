@@ -6,6 +6,8 @@ use super::{
 use crate::{
     BusinessDatabase, BusinessDatabaseError, DesktopCloudflareRegistrarAccountState as State,
     DesktopCloudflareRegistrarAccountSummary, DesktopNativeCloudAdmission, DesktopRegistrationFact,
+    ProviderAdmission, ProviderExecution, ProviderPlatform, ProviderRole,
+    ProviderStoredCredentialBinding,
     active_workspace::{
         business::{RegistrarAccountCommit, RegistrarAccountSeed},
         capability_qualification::{CLOUDFLARE_REGISTRAR_OBSERVE as OBSERVE, capability_qualified},
@@ -18,14 +20,26 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::fmt::Write as _;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RegistrarAccountScope {
+    Candidate,
+    Stored,
+    Revoked,
+}
+
 pub struct DesktopCloudflareRegistrarAccount {
     admission: DesktopNativeCloudAdmission,
     seed: RegistrarAccountSeed,
     digest: String,
+    scope: RegistrarAccountScope,
 }
 
 impl DesktopCloudflareRegistrarAccount {
-    fn new(admission: DesktopNativeCloudAdmission, seed: RegistrarAccountSeed) -> Self {
+    fn new(
+        admission: DesktopNativeCloudAdmission,
+        seed: RegistrarAccountSeed,
+        scope: RegistrarAccountScope,
+    ) -> Self {
         let mut hash = Sha256::new();
         hash.update(b"GoodDealer/Cloudflare/RegistrarSlot/v1\0");
         for field in [
@@ -44,6 +58,35 @@ impl DesktopCloudflareRegistrarAccount {
             admission,
             seed,
             digest,
+            scope,
+        }
+    }
+
+    fn stored_credential_binding(
+        &self,
+    ) -> Result<ProviderStoredCredentialBinding, DesktopSyncError> {
+        ProviderStoredCredentialBinding::new(
+            self.seed.incarnation_id.clone(),
+            self.digest.clone(),
+            None,
+            self.seed.credential_proof.clone(),
+        )
+        .map_err(|_| DesktopSyncError::StaleAuthority)
+    }
+
+    /// Exact candidate/stored scope issued by the Host path that created this handle.
+    ///
+    /// # Errors
+    /// Rejects a malformed stored binding instead of weakening it into candidate scope.
+    pub fn expected_credential_binding(
+        &self,
+    ) -> Result<Option<ProviderStoredCredentialBinding>, DesktopLocalHostError> {
+        match self.scope {
+            RegistrarAccountScope::Candidate | RegistrarAccountScope::Revoked => Ok(None),
+            RegistrarAccountScope::Stored => self
+                .stored_credential_binding()
+                .map(Some)
+                .map_err(|_| DesktopLocalHostError::AuthorityRejected),
         }
     }
 
@@ -162,6 +205,7 @@ impl DesktopLocalHost {
     pub fn prepare_cloudflare_registrar_account(
         &self,
         admission: DesktopNativeCloudAdmission,
+        label: &str,
     ) -> Result<DesktopCloudflareRegistrarAccount, DesktopLocalHostError> {
         let at = now()?;
         let seed =
@@ -173,6 +217,7 @@ impl DesktopLocalHost {
                 let seed = business
                     .database_for_backup_mut()
                     .prepare_cloudflare_registrar_account(
+                        label,
                         run.device_id(),
                         run.lease_epoch(),
                         &at,
@@ -182,7 +227,11 @@ impl DesktopLocalHost {
                 business.advance_read_generation_after_sync_commit();
                 Ok(seed)
             })?;
-        Ok(DesktopCloudflareRegistrarAccount::new(admission, seed))
+        Ok(DesktopCloudflareRegistrarAccount::new(
+            admission,
+            seed,
+            RegistrarAccountScope::Candidate,
+        ))
     }
 
     /// Durably accepts an explicit refresh for exactly this device and lease.
@@ -229,23 +278,29 @@ impl DesktopLocalHost {
             current_request(&seed, run)?;
             Ok(seed)
         })?;
-        Ok(DesktopCloudflareRegistrarAccount::new(admission, seed))
+        Ok(DesktopCloudflareRegistrarAccount::new(
+            admission,
+            seed,
+            RegistrarAccountScope::Stored,
+        ))
     }
 
     /// Checks the exact persisted slot and request around Native I/O.
     /// # Errors
     /// Refuses late authority, credential or request replacement.
+    /// Revoked slots return no Provider admission so custody purge can still proceed.
     pub fn recheck_cloudflare_registrar_account(
         &self,
         slot: &DesktopCloudflareRegistrarAccount,
-    ) -> Result<(), DesktopLocalHostError> {
+    ) -> Result<Option<ProviderAdmission>, DesktopLocalHostError> {
         self.with_sync_runtime(Some(&slot.admission.inner), |sync, database, run| {
             let run = run.ok_or(DesktopSyncError::StaleAuthority)?;
-            if slot.seed.state == State::Revoked {
-                sync.recheck_sync_run(database, run)?;
-            } else {
+            let provider_allowed = slot.seed.state != State::Revoked;
+            if provider_allowed {
                 authorize(sync, database, run)?;
                 current_request(&slot.seed, run)?;
+            } else {
+                sync.recheck_sync_run(database, run)?;
             }
             if database
                 .cloudflare_registrar_account(slot.connection_id())
@@ -254,7 +309,25 @@ impl DesktopLocalHost {
             {
                 return Err(DesktopSyncError::StaleAuthority);
             }
-            Ok(())
+            if !provider_allowed {
+                return Ok(None);
+            }
+            let binding = match slot.scope {
+                RegistrarAccountScope::Candidate => None,
+                RegistrarAccountScope::Stored => Some(slot.stored_credential_binding()?),
+                RegistrarAccountScope::Revoked => return Err(DesktopSyncError::StaleAuthority),
+            };
+            slot.admission
+                .admit_provider_execution(
+                    sync,
+                    database,
+                    ProviderPlatform::Cloudflare,
+                    ProviderExecution::RegistrarObserve,
+                    &[ProviderRole::Registrar],
+                    binding,
+                    false,
+                )
+                .map(Some)
         })
     }
 
@@ -317,7 +390,11 @@ impl DesktopLocalHost {
                 business.advance_read_generation_after_sync_commit();
                 Ok(seed)
             })?;
-        Ok(DesktopCloudflareRegistrarAccount::new(admission, seed))
+        Ok(DesktopCloudflareRegistrarAccount::new(
+            admission,
+            seed,
+            RegistrarAccountScope::Revoked,
+        ))
     }
 
     /// Records confirmed absence of the exact retired custody slot.

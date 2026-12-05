@@ -4,12 +4,13 @@ use super::{
     DesktopSellerHubConnection, DesktopSpaceshipConnectionState, DesktopSyncError,
     DesktopSyncRunAdmission, DesktopSyncRuntime, OBSERVE, RuntimeRestriction, Serialize, WRITE,
     capability_qualified, database_error, now, require_observe, require_provider_dispatch,
+    stored_binding,
 };
 use crate::{
     DesktopSellerHubCreateApproval, DesktopSellerHubCreateApproveRequest,
     DesktopSellerHubCreateDetail, DesktopSellerHubCreatePlanSummary, DesktopSellerHubCreatePreview,
     DesktopSellerHubCreatePreviewRequest, DesktopSellerHubCreateStatusRequest,
-    SellerHubCreateReadback,
+    SellerHubCreateReadback, ProviderAdmission, ProviderExecution, ProviderPlatform, ProviderRole,
     active_workspace::{
         business::SellerHubCreateWork,
         capability_qualification::SPACESHIP_MARKETPLACE_CREATE as CREATE,
@@ -55,6 +56,10 @@ impl DesktopSellerHubCreateWork {
 
 pub struct DesktopSellerHubCreateClaim(DesktopSellerHubCreateWork);
 impl DesktopSellerHubCreateClaim {
+    #[must_use]
+    pub fn connection(&self) -> Option<&DesktopSellerHubConnection> {
+        self.0.connection()
+    }
     #[must_use]
     pub fn details(&self) -> (&str, u64) {
         (self.0.domain(), self.0.price_cents())
@@ -218,7 +223,7 @@ impl DesktopLocalHost {
     pub fn recheck_sellerhub_create_read(
         &self,
         work: &DesktopSellerHubCreateWork,
-    ) -> Result<(), DesktopLocalHostError> {
+    ) -> Result<ProviderAdmission, DesktopLocalHostError> {
         self.check_sellerhub_create_io(work, false)
     }
 
@@ -229,7 +234,7 @@ impl DesktopLocalHost {
     pub fn recheck_sellerhub_create_dispatch(
         &self,
         claim: &DesktopSellerHubCreateClaim,
-    ) -> Result<(), DesktopLocalHostError> {
+    ) -> Result<ProviderAdmission, DesktopLocalHostError> {
         self.check_sellerhub_create_io(&claim.0, true)
     }
 
@@ -237,7 +242,7 @@ impl DesktopLocalHost {
         &self,
         work: &DesktopSellerHubCreateWork,
         dispatch: bool,
-    ) -> Result<(), DesktopLocalHostError> {
+    ) -> Result<ProviderAdmission, DesktopLocalHostError> {
         self.with_sync_runtime(Some(&work.admission().inner), |sync, db, run| {
             let run = run.ok_or(DesktopSyncError::StaleAuthority)?;
             sync.recheck_sync_run(db, run)?;
@@ -259,7 +264,20 @@ impl DesktopLocalHost {
                 return Err(DesktopSyncError::StaleAuthority);
             }
             db.check_sellerhub_create_scope(&work.seed, dispatch, &context)
-                .map_err(database_error)
+                .map_err(database_error)?;
+            slot.admission.admit_provider_execution(
+                sync,
+                db,
+                ProviderPlatform::Spaceship,
+                if dispatch {
+                    ProviderExecution::MarketplaceListingCreate
+                } else {
+                    ProviderExecution::MarketplaceObserve
+                },
+                &[ProviderRole::Marketplace],
+                Some(stored_binding(slot)?),
+                false,
+            )
         })
     }
 

@@ -2,9 +2,63 @@
 
 use std::collections::HashSet;
 
+use serde::Deserialize;
 use serde::de::{DeserializeOwned, Deserializer, Error as _, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Value};
 use tauri::ipc::{InvokeBody, Request};
+
+/// Deserializes an explicit `"displayLabel"` string while preserving omission as `None` via
+/// `#[serde(default)]` and rejecting explicit JSON `null`.
+pub(crate) fn deserialize_optional_display_label<'de, D>(
+    deserializer: D,
+) -> Result<Option<String>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    String::deserialize(deserializer).map(Some)
+}
+
+const CONNECTION_LABEL_MAX_UTF16: usize = 120;
+
+fn valid_connection_label(value: &str) -> bool {
+    !value.is_empty()
+        && value.encode_utf16().count() <= CONNECTION_LABEL_MAX_UTF16
+        && !value.chars().any(|character| {
+            character.is_control()
+                || matches!(
+                    character as u32,
+                    0x00ad
+                        | 0x0600..=0x0605
+                        | 0x061c
+                        | 0x06dd
+                        | 0x070f
+                        | 0x0890..=0x0891
+                        | 0x08e2
+                        | 0x180e
+                        | 0x200b..=0x200f
+                        | 0x202a..=0x202e
+                        | 0x2060..=0x2064
+                        | 0x2066..=0x206f
+                        | 0xfeff
+                        | 0xfff9..=0xfffb
+                        | 0x110bd
+                        | 0x110cd
+                        | 0x13430..=0x1343f
+                        | 0x1bca0..=0x1bca3
+                        | 0x1d173..=0x1d17a
+                        | 0xe0001
+                        | 0xe0020..=0xe007f
+                )
+        })
+}
+
+pub(crate) fn resolve_display_label(label: Option<String>, default: &str) -> Result<String, ()> {
+    match label {
+        None => Ok(default.to_owned()),
+        Some(value) if valid_connection_label(&value) => Ok(value),
+        Some(_) => Err(()),
+    }
+}
 
 pub(crate) fn is_provider_connection_uuid(value: &str) -> bool {
     let bytes = value.as_bytes();
@@ -235,5 +289,45 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn optional_display_label_distinguishes_omitted_valid_null_and_invalid() {
+        #[derive(Debug, Deserialize, PartialEq, Eq)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        struct LabelFixture {
+            schema_version: u8,
+            #[serde(default, deserialize_with = "deserialize_optional_display_label")]
+            display_label: Option<String>,
+        }
+
+        let omitted = decode_provider_body::<LabelFixture>(
+            &InvokeBody::Raw(br#"{"schemaVersion":1}"#.to_vec()),
+            1_024,
+        )
+        .unwrap();
+        assert_eq!(omitted.display_label, None);
+        assert_eq!(resolve_display_label(omitted.display_label, "Porkbun"), Ok("Porkbun".to_owned()));
+
+        let custom = decode_provider_body::<LabelFixture>(
+            &InvokeBody::Raw(r#"{"schemaVersion":1,"displayLabel":"主力账号"}"#.as_bytes().to_vec()),
+            1_024,
+        )
+        .unwrap();
+        assert_eq!(
+            resolve_display_label(custom.display_label, "Porkbun"),
+            Ok("主力账号".to_owned())
+        );
+
+        assert!(
+            decode_provider_body::<LabelFixture>(
+                &InvokeBody::Raw(br#"{"schemaVersion":1,"displayLabel":null}"#.to_vec()),
+                1_024,
+            )
+            .is_err()
+        );
+        for bad in ["", "bad\nline", "hide\u{200b}char", &"a".repeat(121)] {
+            assert_eq!(resolve_display_label(Some(bad.to_owned()), "Porkbun"), Err(()));
+        }
     }
 }

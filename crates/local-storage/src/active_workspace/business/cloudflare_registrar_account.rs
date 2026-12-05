@@ -60,6 +60,7 @@ pub(crate) struct RegistrarAccountSeed {
 #[serde(rename_all = "camelCase")]
 pub struct DesktopCloudflareRegistrarAccountSummary {
     pub connection_id: String,
+    pub display_label: String,
     pub state: DesktopCloudflareRegistrarAccountState,
     pub scan_pending: bool,
     pub last_scan: Option<DesktopRegistrarScanReceipt>,
@@ -159,11 +160,15 @@ fn seed(connection: &Connection, workspace: &str, id: &str) -> Result<RegistrarA
 impl BusinessDatabase {
     pub(crate) fn prepare_cloudflare_registrar_account<G>(
         &mut self,
+        label: &str,
         device_id: &str,
         lease_epoch: u64,
         at: &str,
         guard: impl FnOnce() -> Result<G>,
     ) -> Result<RegistrarAccountSeed> {
+        if !crate::portfolio_projection::valid_connection_label(label) {
+            return Err(BusinessDatabaseError::InvalidInput);
+        }
         let id = random_id()?;
         let incarnation = random_id()?;
         let proof = hex_digest(random_id()?.as_bytes());
@@ -186,8 +191,8 @@ impl BusinessDatabase {
             "INSERT INTO local_provider_connections
              (workspace_id,connection_id,provider_kind,display_label,active_credential_changed_at,lifecycle_status,
               capabilities_json,created_at,validation_status,connection_incarnation_id,credential_use_state)
-             VALUES (?1,?2,'cloudflare','Cloudflare Registrar',?3,'invalid','[\"registrar\"]',?3,'unknown',?4,'inactive')",
-            params![workspace,id,at,incarnation],
+             VALUES (?1,?2,'cloudflare',?3,?4,'invalid','[\"registrar\"]',?4,'unknown',?5,'inactive')",
+            params![workspace,id,label,at,incarnation],
         ).map_err(storage)?;
         tx.execute(
             "INSERT INTO cloudflare_registrar_account_slots
@@ -211,7 +216,7 @@ impl BusinessDatabase {
     ) -> Result<Vec<DesktopCloudflareRegistrarAccountSummary>> {
         let mut query = self.store.raw_connection().prepare(&format!(
             "SELECT s.connection_id,s.state,r.observed_count,r.imported_count,r.skipped_count,r.completed_at,
-               coalesce(s.request_device_id=?2 AND s.request_lease_epoch=?3,0)
+               coalesce(s.request_device_id=?2 AND s.request_lease_epoch=?3,0),c.display_label
              {SLOT_VIEW} ORDER BY s.created_at DESC,s.connection_id"
         )).map_err(storage)?;
         let (device_id, epoch) = if let Some((device_id, epoch)) = execution {
@@ -226,6 +231,7 @@ impl BusinessDatabase {
             .query_map(params![self.workspace_id, device_id, epoch], |row| {
                 Ok(DesktopCloudflareRegistrarAccountSummary {
                     connection_id: row.get(0)?,
+                    display_label: row.get(7)?,
                     state: state(row, 1)?,
                     scan_pending: row.get(6)?,
                     last_scan: if let Some(completed_at) = row.get(5)? {
@@ -246,6 +252,7 @@ impl BusinessDatabase {
         if summaries.len() > usize::from(super::super::settings::MAX_CONNECTIONS)
             || summaries.iter().any(|summary| {
                 !is_uuid_v4(&summary.connection_id)
+                    || !crate::portfolio_projection::valid_connection_label(&summary.display_label)
                     || (summary.state == Active && summary.last_scan.is_none())
             })
         {
@@ -466,9 +473,27 @@ mod tests {
     #[test]
     fn account_only_import_is_atomic_and_kept_out_of_zone_admission() {
         let mut db = TestDatabase::open([0x71; 32]);
+        assert!(matches!(
+            db.prepare_cloudflare_registrar_account("", DEVICE, 1, AT, || Ok(())),
+            Err(BusinessDatabaseError::InvalidInput)
+        ));
+        assert!(matches!(
+            db.prepare_cloudflare_registrar_account("Bad\nName", DEVICE, 1, AT, || Ok(())),
+            Err(BusinessDatabaseError::InvalidInput)
+        ));
+        assert!(matches!(
+            db.prepare_cloudflare_registrar_account(&"a".repeat(121), DEVICE, 1, AT, || Ok(())),
+            Err(BusinessDatabaseError::InvalidInput)
+        ));
         let slot = db
-            .prepare_cloudflare_registrar_account(DEVICE, 1, AT, || Ok(()))
+            .prepare_cloudflare_registrar_account("Main CF Registrar", DEVICE, 1, AT, || Ok(()))
             .unwrap();
+        assert_eq!(
+            db.cloudflare_registrar_account_summaries(Some((DEVICE, 1)))
+                .unwrap()[0]
+                .display_label,
+            "Main CF Registrar"
+        );
         assert!(db.cloudflare_provision_seed(&slot.connection_id).is_err());
         let expiry: String = db
             .store
@@ -540,11 +565,11 @@ mod tests {
     fn refresh_recovery_keeps_the_exact_lease_account_and_connection() {
         let mut db = TestDatabase::open([0x79; 32]);
         let slot = db
-            .prepare_cloudflare_registrar_account(DEVICE, 1, AT, || Ok(()))
+            .prepare_cloudflare_registrar_account("Cloudflare Registrar", DEVICE, 1, AT, || Ok(()))
             .unwrap();
         let id = slot.connection_id.clone();
         let other = db
-            .prepare_cloudflare_registrar_account(DEVICE, 1, AT, || Ok(()))
+            .prepare_cloudflare_registrar_account("Cloudflare Registrar", DEVICE, 1, AT, || Ok(()))
             .unwrap();
         let swapped = RegistrarAccountSeed {
             connection_id: other.connection_id,
@@ -597,7 +622,7 @@ mod tests {
         let open = || BusinessDatabase::open(&path, &key, "workspace-local").unwrap();
         let mut db = open();
         let slot = db
-            .prepare_cloudflare_registrar_account(DEVICE, 1, AT, || Ok(()))
+            .prepare_cloudflare_registrar_account("Cloudflare Registrar", DEVICE, 1, AT, || Ok(()))
             .unwrap();
         let id = &slot.connection_id;
         receipt(&mut db, &slot, SCOPE, 1, &[]).unwrap();

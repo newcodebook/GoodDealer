@@ -1013,11 +1013,14 @@ async fn run_provider_operation(
                 result.as_ref().map(|()| "confirmed"),
             ))
         }
-        ProviderOperation::SpaceshipConnect => {
+        ProviderOperation::SpaceshipConnect { display_label } => {
             let run = Arc::new(spaceship::Run::new(host, cancel_fence, power, false));
             Some(ProviderOperationRecord::of(
                 "spaceship_connect",
-                run.connect().await.as_ref().map(|()| "confirmed"),
+                run.connect(display_label)
+                    .await
+                    .as_ref()
+                    .map(|()| "confirmed"),
             ))
         }
         ProviderOperation::SpaceshipRefresh { connection_id } => {
@@ -1060,11 +1063,14 @@ async fn run_provider_operation(
                     .map(|()| "confirmed"),
             ))
         }
-        ProviderOperation::AliyunConnect => {
+        ProviderOperation::AliyunConnect { display_label } => {
             let run = Arc::new(aliyun::Run::new(host, cancel_fence, power, false));
             Some(ProviderOperationRecord::of(
                 "aliyun_connect",
-                run.connect().await.as_ref().map(|()| "confirmed"),
+                run.connect(display_label)
+                    .await
+                    .as_ref()
+                    .map(|()| "confirmed"),
             ))
         }
         ProviderOperation::AliyunRefresh { connection_id } => {
@@ -1087,11 +1093,14 @@ async fn run_provider_operation(
                     .map(|()| "confirmed"),
             ))
         }
-        ProviderOperation::GoDaddyConnect => {
+        ProviderOperation::GoDaddyConnect { display_label } => {
             let run = Arc::new(godaddy::Run::new(host, cancel_fence, power, false));
             Some(ProviderOperationRecord::of(
                 "godaddy_connect",
-                run.connect().await.as_ref().map(|()| "confirmed"),
+                run.connect(display_label)
+                    .await
+                    .as_ref()
+                    .map(|()| "confirmed"),
             ))
         }
         ProviderOperation::GoDaddyRefresh { connection_id } => {
@@ -1114,11 +1123,14 @@ async fn run_provider_operation(
                     .map(|()| "confirmed"),
             ))
         }
-        ProviderOperation::PorkbunConnect => {
+        ProviderOperation::PorkbunConnect { display_label } => {
             let run = Arc::new(porkbun::Run::new(host, cancel_fence, power, false));
             Some(ProviderOperationRecord::of(
                 "porkbun_connect",
-                run.connect().await.as_ref().map(|()| "confirmed"),
+                run.connect(display_label)
+                    .await
+                    .as_ref()
+                    .map(|()| "confirmed"),
             ))
         }
         ProviderOperation::PorkbunRefresh { connection_id } => {
@@ -1167,11 +1179,14 @@ async fn run_provider_operation(
                     .map(|()| "confirmed"),
             ))
         }
-        ProviderOperation::AtomConnect => {
+        ProviderOperation::AtomConnect { display_label } => {
             let run = Arc::new(atom::Run::new(host, cancel_fence, power, false));
             Some(ProviderOperationRecord::of(
                 "atom_connect",
-                run.connect().await.as_ref().map(|()| "confirmed"),
+                run.connect(display_label)
+                    .await
+                    .as_ref()
+                    .map(|()| "confirmed"),
             ))
         }
         ProviderOperation::AtomRefresh { connection_id } => {
@@ -1194,11 +1209,14 @@ async fn run_provider_operation(
                     .map(|()| "confirmed"),
             ))
         }
-        ProviderOperation::SedoConnect => {
+        ProviderOperation::SedoConnect { display_label } => {
             let run = Arc::new(sedo::Run::new(host, cancel_fence, power, false));
             Some(ProviderOperationRecord::of(
                 "sedo_connect",
-                run.connect().await.as_ref().map(|()| "confirmed"),
+                run.connect(display_label)
+                    .await
+                    .as_ref()
+                    .map(|()| "confirmed"),
             ))
         }
         ProviderOperation::SedoRefresh { connection_id } => {
@@ -1235,7 +1253,7 @@ async fn run_provider_operation(
                 result.as_ref().map(|()| "confirmed"),
             ))
         }
-        ProviderOperation::CloudflareRegistrarAccountConnect => {
+        ProviderOperation::CloudflareRegistrarAccountConnect { display_label } => {
             let run = Arc::new(cloudflare_registrar_account::Run::new(
                 host,
                 cancel_fence,
@@ -1244,7 +1262,10 @@ async fn run_provider_operation(
             ));
             Some(ProviderOperationRecord::of(
                 "cloudflare_registrar_account_connect",
-                run.connect().await.as_ref().map(|()| "confirmed"),
+                run.connect(display_label)
+                    .await
+                    .as_ref()
+                    .map(|()| "confirmed"),
             ))
         }
         ProviderOperation::CloudflareRegistrarAccountRefresh { connection_id } => {

@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use super::{
     BusinessDatabase, DesktopBusinessRuntime, DesktopLocalHost, DesktopLocalHostError,
     DesktopRuntimeState, DesktopSyncCommitGuard, DesktopSyncError, DesktopSyncRejectBatch,
@@ -45,8 +47,17 @@ impl DesktopLocalHost {
     pub fn begin_native_cloud_run(
         &self,
     ) -> Result<crate::DesktopNativeCloudAdmission, DesktopLocalHostError> {
-        self.begin_sync_run()
-            .map(|inner| crate::DesktopNativeCloudAdmission { inner })
+        self.begin_sync_run().map(|inner| crate::DesktopNativeCloudAdmission {
+            inner,
+            provider_liveness: self.provider_liveness(),
+        })
+    }
+
+    fn provider_liveness(&self) -> crate::provider_admission::ProviderLiveness {
+        crate::provider_admission::ProviderLiveness::new(
+            Arc::clone(&self.transition_requested_epoch),
+            Arc::clone(&self.provider_connection_generation),
+        )
     }
 
     /// Admits a purpose-bounded Cloud read. A Standby device needs no business database to
@@ -93,7 +104,10 @@ impl DesktopLocalHost {
             super::hex_digest(&current.digest),
             epoch,
         );
-        Ok(crate::DesktopNativeCloudAdmission { inner })
+        Ok(crate::DesktopNativeCloudAdmission {
+            inner,
+            provider_liveness: self.provider_liveness(),
+        })
     }
 
     /// Admits only target installation controls while a signed server Active identity awaits
@@ -137,6 +151,7 @@ impl DesktopLocalHost {
                     super::hex_digest(&current.digest),
                     epoch,
                 ),
+                provider_liveness: self.provider_liveness(),
             });
         }
         drop(authority);
@@ -155,8 +170,10 @@ impl DesktopLocalHost {
         admission: &crate::DesktopNativeCloudAdmission,
     ) -> Result<(), DesktopLocalHostError> {
         let now = current_unix_seconds().map_err(|_| DesktopLocalHostError::AuthorityRejected)?;
+        let (provider_authority_epoch, _) = admission.provider_liveness.snapshot();
         if self.transition_requested_epoch.load(Ordering::Acquire)
             != admission.inner.authority_epoch
+            || provider_authority_epoch != admission.inner.authority_epoch
             || now < admission.inner.trusted_time_floor
             || now >= admission.inner.execute_before
         {

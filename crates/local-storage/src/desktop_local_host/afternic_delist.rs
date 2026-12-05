@@ -1,5 +1,5 @@
 //! Purpose-specific Afternic parent-plan facade; credentials and HTTP remain in Native/Core.
-use super::afternic::{DesktopAfternicConnection, handle};
+use super::afternic::{DesktopAfternicConnection, handle, stored_binding};
 use super::{DesktopLocalHost, DesktopLocalHostError, current_unix_seconds, format_timestamp};
 use crate::active_workspace::business::{
     AfternicDelistWorkSeed, DesktopAfternicDelistApproveRequest, DesktopAfternicDelistPlan,
@@ -9,7 +9,10 @@ use crate::active_workspace::business::{
 };
 use crate::active_workspace::capability_qualification::capability_qualified;
 use crate::desktop_sync_runtime::{DesktopSyncError, DesktopSyncRunAdmission, DesktopSyncRuntime};
-use crate::{BusinessDatabaseError, DesktopNativeCloudAdmission};
+use crate::{
+    BusinessDatabaseError, DesktopNativeCloudAdmission, ProviderAdmission, ProviderExecution,
+    ProviderPlatform, ProviderRole,
+};
 const OBSERVE: &str = "afternic:marketplace:observe";
 const WRITE: &str = "afternic:marketplace:write";
 
@@ -21,6 +24,7 @@ pub struct DesktopAfternicDelistWork {
 /// Issued only to the transaction that durably wins queued -> running; never recreated on restart.
 pub struct DesktopAfternicDelistClaim {
     work: DesktopAfternicDelistWork,
+    provider_admission: ProviderAdmission,
 }
 impl std::fmt::Debug for DesktopAfternicDelistWork {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -50,6 +54,10 @@ impl DesktopAfternicDelistClaim {
     #[must_use]
     pub const fn connection(&self) -> &DesktopAfternicConnection {
         &self.work.connection
+    }
+    #[must_use]
+    pub const fn provider_admission(&self) -> &ProviderAdmission {
+        &self.provider_admission
     }
     #[must_use]
     pub fn domain(&self) -> &str {
@@ -305,24 +313,29 @@ impl DesktopLocalHost {
     pub fn recheck_afternic_delist_work(
         &self,
         work: &DesktopAfternicDelistWork,
-    ) -> Result<(), DesktopLocalHostError> {
+    ) -> Result<ProviderAdmission, DesktopLocalHostError> {
         self.with_sync_runtime(
             Some(&work.connection.admission.inner),
             |sync, database, run| {
                 let run = run.ok_or(DesktopSyncError::StaleAuthority)?;
-                admitted(
-                    self,
-                    sync,
-                    run,
-                    database,
-                    work.seed.kind == DesktopAfternicDelistWorkKind::Preflight,
-                )?;
+                let write = work.seed.kind == DesktopAfternicDelistWorkKind::Preflight;
+                admitted(self, sync, run, database, write)?;
                 database
                     .admit_afternic_provider(&work.connection.seed)
                     .map_err(database_error)?;
                 database
                     .recheck_afternic_delist_work(&work.seed)
-                    .map_err(database_error)
+                    .map_err(database_error)?;
+                let controlled_acceptance = self.afternic_acceptance_context(run, write)?.is_some();
+                work.connection.admission.admit_provider_execution(
+                    sync,
+                    database,
+                    ProviderPlatform::Afternic,
+                    ProviderExecution::MarketplaceObserve,
+                    &[ProviderRole::Marketplace],
+                    Some(stored_binding(&work.connection)?),
+                    controlled_acceptance,
+                )
             },
         )
     }
@@ -339,7 +352,7 @@ impl DesktopLocalHost {
         observation: Option<DesktopAfternicListingObservation>,
     ) -> Result<Option<DesktopAfternicDelistClaim>, DesktopLocalHostError> {
         let at = now()?;
-        let claimed = self.with_sync_business_write(
+        let provider_admission = self.with_sync_business_write(
             &work.connection.admission.inner,
             |sync, business, run, guard| {
                 admitted(self, sync, run, business.database_for_backup(), true)?;
@@ -365,12 +378,26 @@ impl DesktopLocalHost {
                         },
                     )
                     .map_err(database_error)?;
+                let provider_admission = claimed.then(|| {
+                    work.connection.admission.admit_provider_execution(
+                        sync,
+                        business.database_for_backup(),
+                        ProviderPlatform::Afternic,
+                        ProviderExecution::MarketplaceListingDelist,
+                        &[ProviderRole::Marketplace],
+                        Some(stored_binding(&work.connection)?),
+                        self.afternic_acceptance_context(run, true)?.is_some(),
+                    )
+                }).transpose()?;
                 business.advance_read_generation_after_sync_commit();
-                Ok(claimed)
+                Ok(provider_admission)
             },
         )?;
         work.seed.kind = DesktopAfternicDelistWorkKind::Reconcile;
-        Ok(claimed.then_some(DesktopAfternicDelistClaim { work }))
+        Ok(provider_admission.map(|provider_admission| DesktopAfternicDelistClaim {
+            work,
+            provider_admission,
+        }))
     }
     /// Checks current write admission for a one-shot mutation claim around every DELETE await.
     /// # Errors
@@ -378,7 +405,7 @@ impl DesktopLocalHost {
     pub fn recheck_afternic_delist_claim(
         &self,
         claim: &DesktopAfternicDelistClaim,
-    ) -> Result<(), DesktopLocalHostError> {
+    ) -> Result<ProviderAdmission, DesktopLocalHostError> {
         self.with_sync_runtime(
             Some(&claim.work.connection.admission.inner),
             |sync, database, run| {
@@ -399,7 +426,16 @@ impl DesktopLocalHost {
                     .map_err(database_error)?;
                 database
                     .recheck_afternic_delist_work(&claim.work.seed)
-                    .map_err(database_error)
+                    .map_err(database_error)?;
+                claim.work.connection.admission.admit_provider_execution(
+                    sync,
+                    database,
+                    ProviderPlatform::Afternic,
+                    ProviderExecution::MarketplaceListingDelist,
+                    &[ProviderRole::Marketplace],
+                    Some(stored_binding(&claim.work.connection)?),
+                    self.afternic_acceptance_context(run, true)?.is_some(),
+                )
             },
         )
     }

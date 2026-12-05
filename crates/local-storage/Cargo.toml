@@ -10,6 +10,8 @@ default = []
 afternic-controlled-acceptance = []
 # Debug-only: treats every Provider capability as qualified (ADR-0027 development qualification).
 development-qualification = []
+# Debug-only constructor used by Secure Host transport tests; never enable in production builds.
+provider-admission-test-support = []
 
 [dependencies]
 base64 = "=0.22.1"

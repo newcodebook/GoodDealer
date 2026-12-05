@@ -37,6 +37,8 @@ Service 之间不直接调用、不共享凭据。
 
 十二个平台的 Service 骨架位于 `crates/secure-host-core/src/provider_services/`，每个平台一个模块，`IMPLEMENTED` 列出本地已实现、待资格的能力，必须与协议 manifest 的 `qualification_pending` 条目一致（协议测试 `domain-provider-host-mirror.test.ts` 校验）。修改协议 manifest 的已实现清单时同步修改对应模块。
 
+完整 capability manifest 与运行时精确执行是两个边界：manifest 记录完整能力为何不可执行；Host 签发的 `ProviderAdmission` 只授权一个精确 `ProviderExecution`，并绑定平台、authority epoch、连接代次和候选/已存凭据作用域。`secure-host-core` 的具名 Service 在每次 Provider I/O 前复验该准入，因此完整 Listing 管理仍可显示未实现，而一次已实现的 Listing 变更能在取得资格后独立运行。
+
 ### 连接器所有权
 
 - 每个提供商连接由具体连接器领域拥有，公开最小、严格的请求、响应和错误合同。
@@ -62,7 +64,7 @@ Desktop 已组合用户触发的原生 Token 激活、状态、观察、本地�
 registrar/dns/marketplace/acquisition 角色，覆盖 ADR-0027“完整域名能力目录”的全部能力）、每平台 capability manifest 骨架
 （十二个平台 × 全部目录能力，逐项写明不可执行原因：`platform_facts_pending`；Cloudflare、GoDaddy、Porkbun、Spaceship、阿里云、Atom 与 Sedo 只读观察，以及 Spaceship SellerHub 一口价变更的
 `qualification_pending`；以及已按当日官方文档逐项核对的平台（目前为 Porkbun、Spaceship、Cloudflare、Afternic、Atom、Sedo、阿里云与易名）的 `implementation_pending`（官方提供、尚未实现）与
-`official_api_absent`（官方 API 无端点，按 ADR-0027 列入私有适配器清单），没有可执行状态）与单项资金确认引用已定义，仍不可执行；Provider-specific 最小权限及未知结果
+`official_api_absent`（官方 API 无端点，按 ADR-0027 列入私有适配器清单）。manifest 本身没有可执行状态；精确执行由 Host admission、Service 准入与资格登记共同决定。单项资金确认引用已定义，仍不可执行；Provider-specific 最小权限及未知结果
 对账资格尚需逐项确证。
 Afternic 的原生库存已通过真实 Linux 开发账户读取。Spaceship Registrar 已通过 Native 连接、设置页、ProviderLane 和单 SQLCipher writer 组合完整归集，使用独立签名权益及资格。阿里云按相同客户入口组合同一批量资产事务，采用独立 ACS3 签名及 Native 托管。GoDaddy 用自己的 PAT 槽和官方 v3 读取作用域，复用原 Registrar 资产事务。Porkbun 用自己的 API key 对槽和官方 v3 `listAll` 只读请求，复用同一资产事务；同一连接另以 `dns/retrieve` 只读读取单个 Zone 的记录，写入本地 DNS 证据与 `unverified` Zone 绑定（`porkbun:dns:observe`，未取得资格）；并以 `domain/getNs` 只读读取注册局委派，写入只追加的本地委派观察，DNS 健康据此与 Zone 分配的 nameserver 比对（沿用 `porkbun:registrar:observe` 授权与资格，未取得资格）。各平台实测与发行状态见 [当前实现](CURRENT_IMPLEMENTATION.md)。
 Atom 使用官方卖家库存、精确详情和 Standard 下架接口。设置页读取持久库存，批量页读取签名确认和逐域名对账结果。原生专属托管和 Listing 绑定沿用各自所有者。实际账户、认证缺席及目标系统资格仍待验收。

@@ -23,6 +23,10 @@ use crate::active_workspace::business::{
 use crate::active_workspace::capability_qualification::{
     CLOUDFLARE_DNS_OBSERVE, CLOUDFLARE_REGISTRAR_OBSERVE,
 };
+use crate::provider_admission::{
+    ProviderAdmission, ProviderExecution, ProviderLiveness, ProviderPlatform, ProviderRole,
+    ProviderStoredCredentialBinding,
+};
 use crate::{
     BusinessDatabase, BusinessDatabaseError, ClaimedCloudflareDnsProjection, ClaimedSyncMutation,
     CloudflareCredentialEnvelopeKind, CloudflareCredentialOperationKind,
@@ -181,6 +185,7 @@ enum NativeCloudRole {
 /// `DesktopLocalHost`, but cannot clone, serialize, deserialize or construct its authority.
 pub struct DesktopNativeCloudAdmission {
     pub(crate) inner: DesktopSyncRunAdmission,
+    pub(crate) provider_liveness: ProviderLiveness,
 }
 
 impl DesktopNativeCloudAdmission {
@@ -200,6 +205,32 @@ impl DesktopNativeCloudAdmission {
 
     pub(crate) fn workspace_id(&self) -> &str {
         &self.inner.workspace_id
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "internal Host admission bridge forwards exact execution authority parameters"
+    )]
+    pub(crate) fn admit_provider_execution(
+        &self,
+        sync: &DesktopSyncRuntime,
+        database: &BusinessDatabase,
+        platform: ProviderPlatform,
+        execution: ProviderExecution,
+        declared_roles: &[ProviderRole],
+        credential_binding: Option<ProviderStoredCredentialBinding>,
+        afternic_controlled_acceptance: bool,
+    ) -> Result<ProviderAdmission, DesktopSyncError> {
+        sync.admit_provider_execution(
+            database,
+            &self.inner,
+            platform,
+            execution,
+            declared_roles,
+            credential_binding,
+            afternic_controlled_acceptance,
+            &self.provider_liveness,
+        )
     }
 }
 
@@ -392,6 +423,65 @@ impl DesktopSyncRuntime {
             return Err(DesktopSyncError::Blocked);
         }
         Ok(())
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "internal Host admission bridge forwards exact execution authority parameters"
+    )]
+    pub(crate) fn admit_provider_execution(
+        &self,
+        database: &BusinessDatabase,
+        admission: &DesktopSyncRunAdmission,
+        platform: ProviderPlatform,
+        execution: ProviderExecution,
+        declared_roles: &[ProviderRole],
+        credential_binding: Option<ProviderStoredCredentialBinding>,
+        afternic_controlled_acceptance: bool,
+        liveness: &ProviderLiveness,
+    ) -> Result<ProviderAdmission, DesktopSyncError> {
+        self.recheck_sync_run(database, admission)?;
+        let role = execution.role();
+        if declared_roles
+            .iter()
+            .enumerate()
+            .any(|(index, declared)| declared_roles[..index].contains(declared))
+            || !declared_roles.contains(&role)
+        {
+            return Err(DesktopSyncError::Blocked);
+        }
+        let Some(qualifications) = execution.qualifications(platform) else {
+            return Err(DesktopSyncError::CapabilityUnqualified);
+        };
+        let Some(signed_capabilities) = execution.signed_capabilities(platform) else {
+            return Err(DesktopSyncError::CapabilityUnqualified);
+        };
+        if afternic_controlled_acceptance {
+            if platform != ProviderPlatform::Afternic
+                || !execution.permits_afternic_controlled_acceptance()
+            {
+                return Err(DesktopSyncError::Blocked);
+            }
+        } else {
+            for qualification in qualifications {
+                require_qualified(qualification)?;
+            }
+        }
+        for capability in signed_capabilities {
+            self.require_provider_capability(admission, capability)?;
+        }
+        let (authority_epoch, connection_generation) = liveness.snapshot();
+        if authority_epoch != admission.authority_epoch {
+            return Err(DesktopSyncError::StaleAuthority);
+        }
+        Ok(ProviderAdmission::issue(
+            platform,
+            execution,
+            authority_epoch,
+            connection_generation,
+            liveness.clone(),
+            credential_binding,
+        ))
     }
 
     pub(crate) fn read_cloudflare_retirement_candidates(
@@ -2196,6 +2286,197 @@ mod tests {
                 Err(DesktopSyncError::Blocked)
             );
         }
+    }
+
+    #[test]
+    fn provider_execution_admission_requires_role_qualification_and_live_authority() {
+        let (_directory, database) = database("workspace-local");
+        let runtime = runtime();
+        let admitted = runtime.begin_sync_run(&database).unwrap();
+        let authority_epoch = Arc::new(AtomicU64::new(1));
+        let liveness =
+            ProviderLiveness::new(Arc::clone(&authority_epoch), Arc::new(AtomicU64::new(0)));
+
+        assert_eq!(
+            runtime
+                .admit_provider_execution(
+                    &database,
+                    &admitted,
+                    ProviderPlatform::Cloudflare,
+                    ProviderExecution::DnsObserve,
+                    &[ProviderRole::Registrar],
+                    None,
+                    false,
+                    &liveness,
+                )
+                .map(|_| ()),
+            Err(DesktopSyncError::Blocked)
+        );
+        assert_eq!(
+            runtime
+                .admit_provider_execution(
+                    &database,
+                    &admitted,
+                    ProviderPlatform::Cloudflare,
+                    ProviderExecution::DnsObserve,
+                    &[ProviderRole::Dns],
+                    None,
+                    false,
+                    &liveness,
+                )
+                .map(|_| ()),
+            Err(DesktopSyncError::CapabilityUnqualified)
+        );
+
+        let _qualified =
+            crate::active_workspace::capability_qualification::test_qualification::qualify(
+                CLOUDFLARE_DNS_OBSERVE,
+            );
+        assert_eq!(
+            runtime
+                .admit_provider_execution(
+                    &database,
+                    &admitted,
+                    ProviderPlatform::Cloudflare,
+                    ProviderExecution::DnsObserve,
+                    &[ProviderRole::Dns, ProviderRole::Dns],
+                    None,
+                    false,
+                    &liveness,
+                )
+                .map(|_| ()),
+            Err(DesktopSyncError::Blocked)
+        );
+        let provider = runtime
+            .admit_provider_execution(
+                &database,
+                &admitted,
+                ProviderPlatform::Cloudflare,
+                ProviderExecution::DnsObserve,
+                &[ProviderRole::Dns],
+                None,
+                false,
+                &liveness,
+            )
+            .unwrap();
+        provider
+            .verify(
+                ProviderPlatform::Cloudflare,
+                ProviderExecution::DnsObserve,
+                None,
+            )
+            .unwrap();
+        authority_epoch.store(2, AtomicOrdering::Release);
+        assert_eq!(
+            provider.verify(
+                ProviderPlatform::Cloudflare,
+                ProviderExecution::DnsObserve,
+                None,
+            ),
+            Err(crate::ProviderAdmissionError::AuthorityStale)
+        );
+    }
+
+    #[test]
+    fn provider_execution_admission_requires_the_signed_commercial_capability() {
+        let (_directory, database) = database("workspace-local");
+        let runtime = DesktopSyncRuntime::new(
+            "workspace-local".to_owned(),
+            "device-local".to_owned(),
+            7,
+            0,
+            i64::MAX,
+            AUTHORITY_DIGEST.to_owned(),
+            1,
+            Vec::new(),
+        )
+        .unwrap();
+        let admitted = runtime.begin_sync_run(&database).unwrap();
+        let liveness =
+            ProviderLiveness::new(Arc::new(AtomicU64::new(1)), Arc::new(AtomicU64::new(0)));
+        let _qualified =
+            crate::active_workspace::capability_qualification::test_qualification::qualify(
+                CLOUDFLARE_DNS_OBSERVE,
+            );
+        assert_eq!(
+            runtime
+                .admit_provider_execution(
+                    &database,
+                    &admitted,
+                    ProviderPlatform::Cloudflare,
+                    ProviderExecution::DnsObserve,
+                    &[ProviderRole::Dns],
+                    None,
+                    false,
+                    &liveness,
+                )
+                .map(|_| ()),
+            Err(DesktopSyncError::Blocked)
+        );
+    }
+
+    #[test]
+    fn afternic_controlled_acceptance_cannot_cover_ownership_review() {
+        let (_directory, database) = database("workspace-local");
+        let runtime = DesktopSyncRuntime::new(
+            "workspace-local".to_owned(),
+            "device-local".to_owned(),
+            7,
+            0,
+            i64::MAX,
+            AUTHORITY_DIGEST.to_owned(),
+            1,
+            vec![
+                "afternic:marketplace:observe".to_owned(),
+                "afternic:marketplace:write".to_owned(),
+            ],
+        )
+        .unwrap();
+        let admitted = runtime.begin_sync_run(&database).unwrap();
+        let liveness =
+            ProviderLiveness::new(Arc::new(AtomicU64::new(1)), Arc::new(AtomicU64::new(0)));
+        runtime
+            .admit_provider_execution(
+                &database,
+                &admitted,
+                ProviderPlatform::Afternic,
+                ProviderExecution::MarketplaceListingCreate,
+                &[ProviderRole::Marketplace],
+                None,
+                true,
+                &liveness,
+            )
+            .unwrap();
+        assert_eq!(
+            runtime
+                .admit_provider_execution(
+                    &database,
+                    &admitted,
+                    ProviderPlatform::Afternic,
+                    ProviderExecution::MarketplaceOwnershipReview,
+                    &[ProviderRole::Marketplace],
+                    None,
+                    true,
+                    &liveness,
+                )
+                .map(|_| ()),
+            Err(DesktopSyncError::Blocked)
+        );
+        assert_eq!(
+            runtime
+                .admit_provider_execution(
+                    &database,
+                    &admitted,
+                    ProviderPlatform::Afternic,
+                    ProviderExecution::MarketplaceOwnershipReview,
+                    &[ProviderRole::Marketplace],
+                    None,
+                    false,
+                    &liveness,
+                )
+                .map(|_| ()),
+            Err(DesktopSyncError::CapabilityUnqualified)
+        );
     }
 
     #[test]

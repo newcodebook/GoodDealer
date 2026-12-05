@@ -9,7 +9,7 @@ use gooddealer_local_storage::{
     DesktopAfternicListingPlanClaim, DesktopAfternicListingPlanWork,
     DesktopAfternicListingWriteAction, DesktopAfternicListingWriteClaim,
     DesktopAfternicListingWritePatch, DesktopAfternicListingWriteWork,
-    DesktopAfternicListingWriteWorkKind, DesktopLocalHost,
+    DesktopAfternicListingWriteWorkKind, DesktopLocalHost, ProviderAdmission,
 };
 use gooddealer_secure_host_core::{
     AfternicCredential, AfternicError, AfternicListingFields, AfternicListingIntent,
@@ -80,6 +80,12 @@ enum Claim {
     ListingPlan(DesktopAfternicListingPlanClaim),
 }
 impl Claim {
+    fn connection(&self) -> &DesktopAfternicConnection {
+        match self {
+            Self::ListingWrite(claim) => claim.connection(),
+            Self::ListingPlan(claim) => claim.connection(),
+        }
+    }
     fn intent(&self) -> Option<AfternicListingIntent> {
         match self {
             Self::ListingWrite(claim) => Some(approved_intent(
@@ -112,7 +118,7 @@ impl Run {
     {
         hold_current_power(&self.power, &self.cancel, self.epoch, write)
     }
-    fn work_guard(&self, work: &Work) -> std::result::Result<(), AfternicError> {
+    fn work_admission(&self, work: &Work) -> std::result::Result<ProviderAdmission, AfternicError> {
         recheck_with_power(
             &self.power,
             &self.cancel,
@@ -124,7 +130,13 @@ impl Run {
             },
         )
     }
-    fn claim_guard(&self, claim: &Claim) -> std::result::Result<(), AfternicError> {
+    fn work_guard(&self, work: &Work) -> std::result::Result<(), AfternicError> {
+        self.work_admission(work).map(|_| ())
+    }
+    fn claim_admission(
+        &self,
+        claim: &Claim,
+    ) -> std::result::Result<ProviderAdmission, AfternicError> {
         recheck_with_power(
             &self.power,
             &self.cancel,
@@ -135,6 +147,9 @@ impl Run {
                 Claim::ListingPlan(claim) => self.host.recheck_afternic_listing_plan_claim(claim),
             },
         )
+    }
+    fn claim_guard(&self, claim: &Claim) -> std::result::Result<(), AfternicError> {
+        self.claim_admission(claim).map(|_| ())
     }
 }
 fn hold_current_power<'a>(
@@ -155,22 +170,22 @@ fn hold_current_power<'a>(
     }
     Ok(guard)
 }
-fn recheck_with_power(
+fn recheck_with_power<T>(
     power: &NativePowerGate,
     cancel: &NativeCloudCancelFence,
     epoch: u64,
     write: bool,
     host_recheck: impl FnOnce() -> std::result::Result<
-        (),
+        T,
         gooddealer_local_storage::DesktopLocalHostError,
     >,
-) -> std::result::Result<(), AfternicError> {
+) -> std::result::Result<T, AfternicError> {
     drop(hold_current_power(power, cancel, epoch, write)?);
-    host_recheck().map_err(|_| AfternicError::AuthorityStale)?;
+    let value = host_recheck().map_err(|_| AfternicError::AuthorityStale)?;
     // The Host can wait for publication/SQLite locks. A pause or cancellation during that wait
     // must be seen by the last transport guard before it starts another request.
     drop(hold_current_power(power, cancel, epoch, write)?);
-    Ok(())
+    Ok(value)
 }
 
 /// True wakes this same Provider lane for another due item. No second runner or write retry exists.
@@ -313,7 +328,11 @@ async fn preflight_and_write(
         let outcome = tokio::select! {
             biased;
             _ = run.power.wait_for_epoch_change(run.epoch) => Err(AfternicError::AuthorityStale),
-            result = provider.execute(credential, &intent, &mut guard) => result,
+            result = async {
+                let binding = ConnectionPlan(claim.connection()).stored_binding()?;
+                let admission = run.claim_admission(&claim)?;
+                provider.execute(credential, &intent, &admission, Some(&binding), &mut guard).await
+            } => result,
         };
         if let Err(error @ AfternicError::RateLimited { .. }) = outcome {
             // Honor the server's retry window before the first reconciliation GET. Deferring
@@ -377,11 +396,13 @@ async fn exact_get(
     credential: &AfternicCredential,
 ) -> std::result::Result<Option<DesktopAfternicListingObservation>, AfternicError> {
     let domains = [work.domain().to_owned()];
+    let binding = ConnectionPlan(work.connection()).stored_binding()?;
+    let admission = run.work_admission(work)?;
     let mut guard = || run.work_guard(work);
     let mut result = tokio::select! {
         biased;
         _ = run.power.wait_for_epoch_change(run.epoch) => return Err(AfternicError::AuthorityStale),
-        result = provider.observe(credential, &domains, &mut guard) => result?,
+        result = provider.observe(credential, &domains, &admission, Some(&binding), &mut guard) => result?,
     };
     if result.len() != 1 {
         return Err(AfternicError::ProtocolRejected);

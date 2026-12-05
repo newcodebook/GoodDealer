@@ -4,7 +4,8 @@ use crate::native_cloud_runtime::NativeCloudCancelFence;
 use gooddealer_local_storage::{
     DesktopCloudflareRegistrarAccount, DesktopCloudflareRegistrarAccountState,
     DesktopCloudflareRegistrarAccountStatus, DesktopLocalHost, DesktopLocalHostError,
-    DesktopRegistrationFact, DesktopRegistrationStanding,
+    DesktopRegistrationFact, DesktopRegistrationStanding, ProviderAdmission,
+    ProviderStoredCredentialBinding,
 };
 use gooddealer_secure_host_core::{
     CloudflareProviderClient, CloudflareProviderError, CloudflareRegistrarCredential as Credential,
@@ -68,16 +69,31 @@ impl Run {
         Ok(held)
     }
 
+    fn provider_check(
+        &self,
+        connection: &DesktopCloudflareRegistrarAccount,
+    ) -> std::result::Result<
+        (ProviderAdmission, Option<ProviderStoredCredentialBinding>),
+        Fault,
+    > {
+        drop(self.hold_power()?);
+        let admission = self
+            .host
+            .recheck_cloudflare_registrar_account(connection)
+            .map_err(|_| Fault::AuthorityStale)?
+            .ok_or(Fault::AuthorityStale)?;
+        let binding = connection
+            .expected_credential_binding()
+            .map_err(|_| Fault::AuthorityStale)?;
+        drop(self.hold_power()?);
+        Ok((admission, binding))
+    }
+
     fn check(
         &self,
         connection: &DesktopCloudflareRegistrarAccount,
     ) -> std::result::Result<(), Fault> {
-        drop(self.hold_power()?);
-        self.host
-            .recheck_cloudflare_registrar_account(connection)
-            .map_err(|_| Fault::AuthorityStale)?;
-        drop(self.hold_power()?);
-        Ok(())
+        self.provider_check(connection).map(|_| ())
     }
 
     fn commit<T>(
@@ -91,14 +107,17 @@ impl Run {
             .map_err(host_error)
     }
 
-    pub(crate) async fn connect(self: &Arc<Self>) -> Result<()> {
+    pub(crate) async fn connect(self: &Arc<Self>, display_label: String) -> Result<()> {
         if !Credential::capture_supported() {
             return Err(ProviderCredentialError::Unavailable);
         }
         let run = Arc::clone(self);
         let (connection, credential) = tauri::async_runtime::spawn_blocking(move || {
             let connection = run.commit(|host| {
-                host.prepare_cloudflare_registrar_account(host.begin_native_cloud_run()?)
+                host.prepare_cloudflare_registrar_account(
+                    host.begin_native_cloud_run()?,
+                    &display_label,
+                )
             })?;
             let mut guard = || run.check(&connection);
             match Credential::capture_guarded(&mut guard) {
@@ -195,6 +214,7 @@ impl Run {
         connection: &DesktopCloudflareRegistrarAccount,
         credential: &Credential,
     ) -> Result<CloudflareRegistrationInventory> {
+        let (admission, binding) = self.provider_check(connection).map_err(native_error)?;
         let mut client = CloudflareProviderClient::production();
         let mut guard = || {
             self.check(connection)
@@ -204,7 +224,7 @@ impl Run {
             biased;
             _ = self.power.wait_for_epoch_change(self.epoch) => Err(CloudflareProviderError::AuthorityStale),
             result = client.scan_account_registrations_guarded(
-                credential, connection.connection_digest(), connection.expected_account_digest(), &mut guard,
+                credential, &admission, binding.as_ref(), connection.connection_digest(), connection.expected_account_digest(), &mut guard,
             ) => result,
         }
         .map_err(|error| match error {

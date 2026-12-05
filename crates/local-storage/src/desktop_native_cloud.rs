@@ -14,7 +14,8 @@ use crate::{
     CloudflareCredentialPreparation, CloudflareCredentialWitness,
     CloudflareDnsProjectionAcknowledgement, CloudflareDnsRecordWrite, DesktopLocalHost,
     DesktopLocalHostError, DesktopNativeCloudAdmission, NativeCheckpointDescriptor,
-    SYNC_MUTATION_WIRE_SCHEMA_VERSION, SyncMutationAcknowledgement, serialize_sync_push_request,
+    ProviderStoredCredentialBinding, SYNC_MUTATION_WIRE_SCHEMA_VERSION, SyncMutationAcknowledgement,
+    serialize_sync_push_request,
 };
 
 const MAX_SYNC_PULL_REQUEST_BYTES: usize = 2 * 1024;
@@ -444,6 +445,22 @@ impl PreparedCloudflareObservation {
     pub fn public_proof(&self) -> &str {
         &self.public_proof
     }
+
+    /// Exact non-secret stored credential identity admitted for Provider execution.
+    ///
+    /// # Errors
+    /// Rejects a malformed Host-owned binding instead of weakening admission.
+    pub fn stored_credential_binding(
+        &self,
+    ) -> Result<ProviderStoredCredentialBinding, DesktopLocalHostError> {
+        ProviderStoredCredentialBinding::new(
+            self.connection_incarnation_id.clone(),
+            self.connection_digest.clone(),
+            Some(self.generation),
+            self.public_proof.clone(),
+        )
+        .map_err(|_| DesktopLocalHostError::AuthorityRejected)
+    }
 }
 
 /// Unserializable admission for one complete Cloudflare account inventory and its commit.
@@ -497,6 +514,22 @@ impl PreparedCloudflareRegistrarInventory {
     #[must_use]
     pub const fn has_pending_scan(&self) -> bool {
         self.data.request_id.is_some()
+    }
+
+    /// Exact non-secret stored credential identity admitted for Registrar observation.
+    ///
+    /// # Errors
+    /// Rejects a malformed Host-owned binding instead of weakening admission.
+    pub fn stored_credential_binding(
+        &self,
+    ) -> Result<ProviderStoredCredentialBinding, DesktopLocalHostError> {
+        ProviderStoredCredentialBinding::new(
+            self.connection_incarnation_id().to_owned(),
+            self.connection_digest().to_owned(),
+            Some(self.generation()),
+            self.public_proof().to_owned(),
+        )
+        .map_err(|_| DesktopLocalHostError::AuthorityRejected)
     }
 }
 
@@ -2867,8 +2900,8 @@ mod tests {
         assert!(host.recheck_cloudflare_observation(&prepared).is_ok());
         drop(qualified);
         assert_eq!(
-            host.recheck_cloudflare_observation(&prepared),
-            Err(DesktopLocalHostError::CapabilityUnqualified)
+            host.recheck_cloudflare_observation(&prepared).err(),
+            Some(DesktopLocalHostError::CapabilityUnqualified)
         );
         let _qualified = qualify(CLOUDFLARE_DNS_OBSERVE);
         host.prepare_cloudflare_revocation(host.begin_native_cloud_run().unwrap(), &connection)
@@ -3122,8 +3155,8 @@ mod tests {
         assert_ne!(pending.data.request_id, previous_epoch.data.request_id);
         drop(qualified);
         assert_eq!(
-            local.recheck_cloudflare_registrar_inventory(&pending),
-            Err(DesktopLocalHostError::CapabilityUnqualified)
+            local.recheck_cloudflare_registrar_inventory(&pending).err(),
+            Some(DesktopLocalHostError::CapabilityUnqualified)
         );
         let _qualified = qualify(CLOUDFLARE_REGISTRAR_OBSERVE);
         local

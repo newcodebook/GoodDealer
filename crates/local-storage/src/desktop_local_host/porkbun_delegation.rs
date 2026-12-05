@@ -6,10 +6,11 @@
 //! both. It never touches a Zone binding.
 use super::{
     DesktopLocalHost, DesktopLocalHostError,
-    porkbun_registrar::{DesktopPorkbunConnection, now},
+    porkbun_registrar::{DesktopPorkbunConnection, now, stored_binding},
 };
 use crate::{
     BusinessDatabaseError, DesktopNativeCloudAdmission, DesktopPorkbunDelegationReceipt,
+    ProviderAdmission, ProviderExecution, ProviderPlatform, ProviderRole,
     active_workspace::{
         business::PorkbunDelegationCommit,
         capability_qualification::{PORKBUN_REGISTRAR_OBSERVE, capability_qualified},
@@ -96,7 +97,7 @@ impl DesktopLocalHost {
     pub fn recheck_porkbun_delegation_read(
         &self,
         read: &DesktopPorkbunDelegationRead,
-    ) -> Result<(), DesktopLocalHostError> {
+    ) -> Result<ProviderAdmission, DesktopLocalHostError> {
         self.with_sync_runtime(
             Some(&read.connection.admission.inner),
             |sync, database, run| {
@@ -106,7 +107,16 @@ impl DesktopLocalHost {
                 require_provider_dispatch(database)?;
                 database
                     .porkbun_delegation_preflight(&read.connection.seed, &read.domain)
-                    .map_err(database_error)
+                    .map_err(database_error)?;
+                read.connection.admission.admit_provider_execution(
+                    sync,
+                    database,
+                    ProviderPlatform::Porkbun,
+                    ProviderExecution::RegistrarObserve,
+                    &[ProviderRole::Registrar],
+                    Some(stored_binding(read.connection())?),
+                    false,
+                )
             },
         )
     }
@@ -205,7 +215,15 @@ mod tests {
             .admit_porkbun_delegation_read(host.begin_native_cloud_run().unwrap(), &id, DOMAIN)
             .unwrap();
         assert_eq!(read.domain(), DOMAIN);
-        host.recheck_porkbun_delegation_read(&read).unwrap();
+        let admission = host.recheck_porkbun_delegation_read(&read).unwrap();
+        assert!(admission.is_stored());
+        admission
+            .verify(
+                ProviderPlatform::Porkbun,
+                ProviderExecution::RegistrarObserve,
+                Some(&stored_binding(read.connection()).unwrap()),
+            )
+            .unwrap();
         let receipt = host
             .commit_porkbun_delegation_read(&read, &["ns1.example.net".to_owned()])
             .unwrap();

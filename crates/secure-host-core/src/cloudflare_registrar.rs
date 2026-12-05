@@ -3,9 +3,10 @@
 use super::{
     API_PREFIX, CloudflareCredentialObservationPlan, CloudflareProviderClient,
     CloudflareProviderError, CloudflareProviderGuard, CloudflareRegistrarCredential,
-    canonicalize_timestamp, is_control_or_format, is_lower_hex_id, load_observation_credential,
-    normalize_fqdn, parse_bounded_json,
+    admit_cloudflare_execution, canonicalize_timestamp, is_control_or_format, is_lower_hex_id,
+    load_observation_credential, normalize_fqdn, parse_bounded_json,
 };
+use gooddealer_local_storage::{ProviderAdmission, ProviderExecution, ProviderStoredCredentialBinding};
 use ring::hmac;
 use serde::Deserialize;
 use std::{collections::BTreeSet, fmt, fmt::Write as _};
@@ -154,13 +155,22 @@ impl CloudflareProviderClient {
     pub async fn scan_account_registrations_guarded(
         &mut self,
         credential: &CloudflareRegistrarCredential,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         connection_digest: &str,
         expected_account_digest: Option<&str>,
         guard: &mut CloudflareProviderGuard<'_>,
     ) -> Result<CloudflareRegistrationInventory, CloudflareProviderError> {
+        admit_cloudflare_execution(
+            admission,
+            ProviderExecution::RegistrarObserve,
+            expected_binding,
+        )?;
         self.scan_account_registrations(
             credential.account_id(),
             credential.token(),
+            admission,
+            expected_binding,
             connection_digest,
             expected_account_digest,
             guard,
@@ -178,9 +188,16 @@ impl CloudflareProviderClient {
     pub async fn scan_registrations_guarded(
         &mut self,
         plan: &(impl CloudflareCredentialObservationPlan + ?Sized),
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         expected_account_digest: Option<&str>,
         guard: &mut CloudflareProviderGuard<'_>,
     ) -> Result<CloudflareRegistrationInventory, CloudflareProviderError> {
+        admit_cloudflare_execution(
+            admission,
+            ProviderExecution::RegistrarObserve,
+            expected_binding,
+        )?;
         let credential = load_observation_credential(plan, guard)?;
         let token = credential
             .token()
@@ -188,6 +205,8 @@ impl CloudflareProviderClient {
         self.scan_registrations(
             credential.zone_id(),
             token,
+            admission,
+            expected_binding,
             plan.connection_digest(),
             expected_account_digest,
             guard,
@@ -195,21 +214,39 @@ impl CloudflareProviderClient {
         .await
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "ProviderAdmission and expected credential binding travel explicitly with each Cloudflare request"
+    )]
     pub(super) async fn scan_registrations(
         &mut self,
         zone_id: &str,
         token: &str,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         connection_digest: &str,
         expected_account_digest: Option<&str>,
         guard: &mut CloudflareProviderGuard<'_>,
     ) -> Result<CloudflareRegistrationInventory, CloudflareProviderError> {
+        admit_cloudflare_execution(
+            admission,
+            ProviderExecution::RegistrarObserve,
+            expected_binding,
+        )?;
         let invalid = CloudflareProviderError::InvalidResponse;
         guard()?;
         if !is_lower_hex_id(zone_id) || token.is_empty() || token.len() > 4096 {
             return Err(CloudflareProviderError::InvalidInput);
         }
         let zone = self
-            .request_raw_zone::<ZoneAccount>(zone_id, token, guard)
+            .request_raw_zone::<ZoneAccount>(
+                zone_id,
+                token,
+                ProviderExecution::RegistrarObserve,
+                admission,
+                expected_binding,
+                guard,
+            )
             .await?;
         let account = zone.account.ok_or(invalid)?;
         if !is_lower_hex_id(&account.id) {
@@ -218,6 +255,8 @@ impl CloudflareProviderClient {
         self.scan_account_registrations(
             &account.id,
             token,
+            admission,
+            expected_binding,
             connection_digest,
             expected_account_digest,
             guard,
@@ -225,14 +264,25 @@ impl CloudflareProviderClient {
         .await
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "ProviderAdmission and expected credential binding travel explicitly with each Cloudflare request"
+    )]
     async fn scan_account_registrations(
         &mut self,
         account_id: &str,
         token: &str,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         connection_digest: &str,
         expected_account_digest: Option<&str>,
         guard: &mut CloudflareProviderGuard<'_>,
     ) -> Result<CloudflareRegistrationInventory, CloudflareProviderError> {
+        admit_cloudflare_execution(
+            admission,
+            ProviderExecution::RegistrarObserve,
+            expected_binding,
+        )?;
         guard()?;
         // The receipt stores a slot-specific commitment, not a reusable account identifier.
         let key = hmac::Key::new(hmac::HMAC_SHA256, token.as_bytes());
@@ -253,7 +303,7 @@ impl CloudflareProviderClient {
             return Err(CloudflareProviderError::InvalidResponse);
         }
         let mut registrations = self
-            .read_registration_pages(account_id, token, guard)
+            .read_registration_pages(account_id, token, admission, expected_binding, guard)
             .await?;
         registrations.sort_unstable_by(|a, b| a.domain.cmp(&b.domain));
         guard()?;
@@ -267,6 +317,8 @@ impl CloudflareProviderClient {
         &mut self,
         account_id: &str,
         token: &str,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         guard: &mut CloudflareProviderGuard<'_>,
     ) -> Result<Vec<CloudflareRegistration>, CloudflareProviderError> {
         let invalid = CloudflareProviderError::InvalidResponse;
@@ -284,7 +336,15 @@ impl CloudflareProviderClient {
                     .finish();
             }
             let body = self
-                .request_at_provider(&path, &query, token, guard)
+                .request_at_provider(
+                    &path,
+                    &query,
+                    token,
+                    ProviderExecution::RegistrarObserve,
+                    admission,
+                    expected_binding,
+                    guard,
+                )
                 .await?;
             let page: RegistrationPage = parse_bounded_json(&body)?;
             let count = page.result.len();

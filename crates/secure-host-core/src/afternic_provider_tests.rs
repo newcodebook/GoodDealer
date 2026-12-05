@@ -58,6 +58,21 @@ fn credential() -> AfternicCredential {
 fn listing(domain: &str) -> Value {
     json!({"name":domain,"createdAt":"2026-11-18T00:00:00Z","updatedAt":"2026-11-18T00:00:01Z","listStatus":"ACTIVE","buynowPrice":1_000_000_000,"floorPrice":900_000_000,"minbidPrice":20_000_000,"hidden":false})
 }
+fn admission(
+    execution: ProviderExecution,
+    binding: Option<ProviderStoredCredentialBinding>,
+) -> ProviderAdmission {
+    ProviderAdmission::for_test(ProviderPlatform::Afternic, execution, binding)
+}
+fn stored_binding() -> ProviderStoredCredentialBinding {
+    ProviderStoredCredentialBinding::new(
+        "fixture-incarnation".to_owned(),
+        "a".repeat(64),
+        Some(1),
+        "fixture-public-proof-0123456789abcdef".to_owned(),
+    )
+    .expect("stored binding")
+}
 #[expect(
     clippy::needless_pass_by_value,
     clippy::unnecessary_wraps,
@@ -87,7 +102,15 @@ async fn scan_returns_only_a_complete_ordered_portfolio_on_fixed_my_paths() {
             json!({"domains":second,"pagination":{"total":51,"next":format!("{ORIGIN}{DOMAIN_PATH}?offset=100&limit=50&order=NAME_ASC")}}),
         ),
     ]);
-    let portfolio = client.scan(&credential(), &mut || Ok(())).await.unwrap();
+    let portfolio = client
+        .scan(
+            &credential(),
+            &admission(ProviderExecution::MarketplaceObserve, None),
+            None,
+            &mut || Ok(()),
+        )
+        .await
+        .unwrap();
     assert_eq!(portfolio.listings.len(), 51);
     let sent = sent.lock().unwrap();
     assert_eq!(sent.len(), 2);
@@ -111,7 +134,14 @@ async fn inventory_accepts_observed_zero_lease_period_without_loosening_other_va
             200,
             json!({"domains":[row],"pagination":{"total":1}}),
         )]);
-        let observed = client.scan(&credential(), &mut || Ok(())).await;
+        let observed = client
+            .scan(
+                &credential(),
+                &admission(ProviderExecution::MarketplaceObserve, None),
+                None,
+                &mut || Ok(()),
+            )
+            .await;
         assert_eq!(observed.is_ok(), valid, "lease period {period}");
     }
 }
@@ -137,7 +167,12 @@ async fn hostile_pagination_never_controls_the_next_request() {
         )]);
         assert_eq!(
             client
-                .scan(&credential(), &mut || Ok(()))
+                .scan(
+                    &credential(),
+                    &admission(ProviderExecution::MarketplaceObserve, None),
+                    None,
+                    &mut || Ok(())
+                )
                 .await
                 .unwrap_err(),
             AfternicError::ProtocolRejected
@@ -160,7 +195,12 @@ async fn terminal_next_link_still_requires_fixed_origin_and_expected_offset() {
         )]);
         assert_eq!(
             client
-                .scan(&credential(), &mut || Ok(()))
+                .scan(
+                    &credential(),
+                    &admission(ProviderExecution::MarketplaceObserve, None),
+                    None,
+                    &mut || Ok(())
+                )
                 .await
                 .unwrap_err(),
             AfternicError::ProtocolRejected
@@ -176,7 +216,17 @@ async fn incomplete_duplicate_and_changing_scans_are_not_asset_absence() {
         json!({"domains":[],"pagination":{}}),
     ] {
         let (mut client, _) = client(vec![response(200, wire)]);
-        assert!(client.scan(&credential(), &mut || Ok(())).await.is_err());
+        assert!(
+            client
+                .scan(
+                    &credential(),
+                    &admission(ProviderExecution::MarketplaceObserve, None),
+                    None,
+                    &mut || Ok(())
+                )
+                .await
+                .is_err()
+        );
     }
     let first = (0..50)
         .map(|i| listing(&format!("a{i:02}.test")))
@@ -193,7 +243,12 @@ async fn incomplete_duplicate_and_changing_scans_are_not_asset_absence() {
     ]);
     assert_eq!(
         client
-            .scan(&credential(), &mut || Ok(()))
+            .scan(
+                &credential(),
+                &admission(ProviderExecution::MarketplaceObserve, None),
+                None,
+                &mut || Ok(())
+            )
             .await
             .unwrap_err(),
         AfternicError::ProtocolRejected
@@ -201,6 +256,7 @@ async fn incomplete_duplicate_and_changing_scans_are_not_asset_absence() {
 }
 #[tokio::test]
 async fn observe_matches_exact_domains_and_only_resource_not_found_means_absent() {
+    let obs = admission(ProviderExecution::MarketplaceObserve, None);
     let (mut c, _) = client(vec![
         response(200, listing("a.test")),
         response(404, json!({"code":"RESOURCE_NOT_FOUND"})),
@@ -209,6 +265,8 @@ async fn observe_matches_exact_domains_and_only_resource_not_found_means_absent(
         .observe(
             &credential(),
             &["a.test".to_owned(), "b.test".to_owned()],
+            &obs,
+            None,
             &mut || Ok(()),
         )
         .await
@@ -221,7 +279,7 @@ async fn observe_matches_exact_domains_and_only_resource_not_found_means_absent(
     ] {
         let (mut c, _) = client(vec![answer]);
         assert!(
-            c.observe(&credential(), &["a.test".to_owned()], &mut || Ok(()))
+            c.observe(&credential(), &["a.test".to_owned()], &obs, None, &mut || Ok(()))
                 .await
                 .is_err()
         );
@@ -231,6 +289,8 @@ async fn observe_matches_exact_domains_and_only_resource_not_found_means_absent(
         c.observe(
             &credential(),
             &["a.test".to_owned(), "a.test".to_owned()],
+            &obs,
+            None,
             &mut || Ok(())
         )
         .await
@@ -283,21 +343,33 @@ async fn writes_are_per_domain_and_patch_contains_only_approved_fields() {
             body: vec![],
         }),
     ]);
-    for intent in [
-        AfternicListingIntent::Create {
-            domain: "a.test".into(),
-            fields: fields.clone(),
-        },
-        AfternicListingIntent::Update {
-            domain: "a.test".into(),
-            fields,
-        },
-        AfternicListingIntent::Remove {
-            domain: "a.test".into(),
-        },
+    let binding = stored_binding();
+    for (intent, execution) in [
+        (
+            AfternicListingIntent::Create {
+                domain: "a.test".into(),
+                fields: fields.clone(),
+            },
+            ProviderExecution::MarketplaceListingCreate,
+        ),
+        (
+            AfternicListingIntent::Update {
+                domain: "a.test".into(),
+                fields,
+            },
+            ProviderExecution::MarketplacePriceWrite,
+        ),
+        (
+            AfternicListingIntent::Remove {
+                domain: "a.test".into(),
+            },
+            ProviderExecution::MarketplaceListingDelist,
+        ),
     ] {
+        let gate = admission(execution, Some(binding.clone()));
         assert_eq!(
-            c.execute(&credential(), &intent, &mut || Ok(())).await,
+            c.execute(&credential(), &intent, &gate, Some(&binding), &mut || Ok(()))
+                .await,
             Ok(AfternicWriteOutcome::AcceptedPendingVerification)
         );
     }
@@ -318,11 +390,14 @@ async fn ownership_review_reactivation_sends_only_one_exact_domain_and_checks_it
     let intent = AfternicListingIntent::ReactivateOwnershipReview {
         domain: "a.test".into(),
     };
+    let gate = admission(ProviderExecution::MarketplaceOwnershipReview, None);
     let credential = credential();
     for code in [200, 204] {
         let (mut provider, sent) = client(vec![response(200, json!({"a.test": {"code": code}}))]);
         assert_eq!(
-            provider.execute(&credential, &intent, &mut || Ok(())).await,
+            provider
+                .execute(&credential, &intent, &gate, None, &mut || Ok(()))
+                .await,
             Ok(AfternicWriteOutcome::AcceptedPendingVerification)
         );
         let requests = sent.lock().unwrap();
@@ -350,7 +425,9 @@ async fn ownership_review_reactivation_sends_only_one_exact_domain_and_checks_it
             body: body.as_bytes().to_vec(),
         })]);
         assert_eq!(
-            provider.execute(&credential, &intent, &mut || Ok(())).await,
+            provider
+                .execute(&credential, &intent, &gate, None, &mut || Ok(()))
+                .await,
             Err(AfternicError::OutcomeUnknown),
             "{body}"
         );
@@ -364,6 +441,8 @@ async fn ownership_review_reactivation_sends_only_one_exact_domain_and_checks_it
                 &AfternicListingIntent::ReactivateOwnershipReview {
                     domain: "a.test/?injected".into(),
                 },
+                &gate,
+                None,
                 &mut || Ok(())
             )
             .await,
@@ -374,6 +453,7 @@ async fn ownership_review_reactivation_sends_only_one_exact_domain_and_checks_it
 
 #[tokio::test]
 async fn uncertain_write_outcomes_never_retry_and_do_not_become_success() {
+    let gate = admission(ProviderExecution::MarketplaceListingWrite, None);
     for answer in [
         Err(AfternicError::OutcomeUnknown),
         response(503, json!({"code":"DEPENDENCY_ISSUE"})),
@@ -393,7 +473,8 @@ async fn uncertain_write_outcomes_never_retry_and_do_not_become_success() {
             },
         };
         assert_eq!(
-            c.execute(&credential(), &intent, &mut || Ok(())).await,
+            c.execute(&credential(), &intent, &gate, None, &mut || Ok(()))
+                .await,
             Err(AfternicError::OutcomeUnknown)
         );
         assert_eq!(sent.lock().unwrap().len(), 1);
@@ -424,14 +505,22 @@ async fn authority_change_after_send_discards_read_and_marks_mutation_unknown() 
                 &AfternicListingIntent::Remove {
                     domain: "a.test".into(),
                 },
+                &admission(ProviderExecution::MarketplaceListingDelist, None),
+                None,
                 &mut guard,
             )
             .await
             .map(|_| ())
         } else {
-            c.observe(&credential(), &["a.test".into()], &mut guard)
-                .await
-                .map(|_| ())
+            c.observe(
+                &credential(),
+                &["a.test".into()],
+                &admission(ProviderExecution::MarketplaceObserve, None),
+                None,
+                &mut guard,
+            )
+            .await
+            .map(|_| ())
         };
         assert_eq!(
             result,
@@ -574,8 +663,10 @@ async fn fixed_https_transport_sends_real_requests_and_never_replays_an_uncertai
     let mut client = AfternicProviderClient {
         transport: Box::new(HttpTransport { client: http }),
     };
+    let obs = admission(ProviderExecution::MarketplaceObserve, None);
+    let write = admission(ProviderExecution::MarketplaceListingWrite, None);
     let observed = client
-        .observe(&credential(), &["a.test".into()], &mut || Ok(()))
+        .observe(&credential(), &["a.test".into()], &obs, None, &mut || Ok(()))
         .await
         .unwrap();
     assert_eq!(observed[0].listing.as_ref().unwrap().domain, "a.test");
@@ -589,13 +680,15 @@ async fn fixed_https_transport_sends_real_requests_and_never_replays_an_uncertai
                     ..Default::default()
                 },
             },
+            &write,
+            None,
             &mut || Ok(()),
         )
         .await;
     assert_eq!(outcome, Err(AfternicError::OutcomeUnknown));
     assert_eq!(
         client
-            .observe(&credential(), &["a.test".into()], &mut || Ok(()))
+            .observe(&credential(), &["a.test".into()], &obs, None, &mut || Ok(()))
             .await,
         Err(AfternicError::RateLimited {
             retry_after_seconds: 180
@@ -684,4 +777,138 @@ fn rate_limit_hints_are_bounded_and_never_shortened_or_silently_ignored() {
         require_status(&malformed, &[200], false),
         Err(AfternicError::ProtocolRejected)
     );
+}
+
+#[tokio::test]
+async fn admission_rejects_wrong_platform_execution_or_binding_for_reads() {
+    let binding = stored_binding();
+    let other_binding = ProviderStoredCredentialBinding::new(
+        "other-incarnation".to_owned(),
+        "b".repeat(64),
+        Some(2),
+        "other-public-proof-0123456789abcdef".to_owned(),
+    )
+    .unwrap();
+    let wrong_platform = ProviderAdmission::for_test(
+        ProviderPlatform::Spaceship,
+        ProviderExecution::MarketplaceObserve,
+        None,
+    );
+    let wrong_execution = admission(ProviderExecution::MarketplaceListingWrite, None);
+    let candidate_only = admission(ProviderExecution::MarketplaceObserve, None);
+    let bound_observe = admission(ProviderExecution::MarketplaceObserve, Some(binding.clone()));
+
+    let (mut c, sent) = client(vec![]);
+    for gate in [&wrong_platform, &wrong_execution, &candidate_only] {
+        assert_eq!(
+            c.scan(&credential(), gate, Some(&binding), &mut || Ok(()))
+                .await
+                .unwrap_err(),
+            AfternicError::AuthorityStale
+        );
+        assert_eq!(
+            c.observe(
+                &credential(),
+                &["a.test".into()],
+                gate,
+                Some(&binding),
+                &mut || Ok(())
+            )
+            .await
+            .unwrap_err(),
+            AfternicError::AuthorityStale
+        );
+    }
+    assert_eq!(
+        c.scan(&credential(), &bound_observe, None, &mut || Ok(()))
+            .await
+            .unwrap_err(),
+        AfternicError::AuthorityStale
+    );
+    assert_eq!(
+        c.observe(
+            &credential(),
+            &["a.test".into()],
+            &bound_observe,
+            Some(&other_binding),
+            &mut || Ok(())
+        )
+        .await
+        .unwrap_err(),
+        AfternicError::AuthorityStale
+    );
+    assert!(sent.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn admission_rejects_mismatched_intent_execution_or_binding_for_writes() {
+    let binding = stored_binding();
+    let other_binding = ProviderStoredCredentialBinding::new(
+        "other-incarnation".to_owned(),
+        "b".repeat(64),
+        Some(2),
+        "other-public-proof-0123456789abcdef".to_owned(),
+    )
+    .unwrap();
+    let price_only_write = AfternicListingIntent::Update {
+        domain: "a.test".into(),
+        fields: AfternicListingFields {
+            buynow_price: Some(1_000_000_000),
+            ..Default::default()
+        },
+    };
+    let hidden_write = AfternicListingIntent::Update {
+        domain: "a.test".into(),
+        fields: AfternicListingFields {
+            hidden: Some(true),
+            ..Default::default()
+        },
+    };
+    let price_gate = admission(
+        ProviderExecution::MarketplacePriceWrite,
+        Some(binding.clone()),
+    );
+    let listing_gate = admission(
+        ProviderExecution::MarketplaceListingWrite,
+        Some(binding.clone()),
+    );
+
+    let (mut c, sent) = client(vec![]);
+    assert_eq!(
+        c.execute(
+            &credential(),
+            &price_only_write,
+            &listing_gate,
+            Some(&binding),
+            &mut || Ok(())
+        )
+        .await
+        .unwrap_err(),
+        AfternicError::AuthorityStale
+    );
+    assert_eq!(
+        c.execute(
+            &credential(),
+            &hidden_write,
+            &price_gate,
+            Some(&binding),
+            &mut || Ok(())
+        )
+        .await
+        .unwrap_err(),
+        AfternicError::AuthorityStale
+    );
+    assert_eq!(
+        c.execute(
+            &credential(),
+            &hidden_write,
+            &listing_gate,
+            Some(&other_binding),
+            &mut || Ok(())
+        )
+        .await
+        .unwrap_err(),
+        AfternicError::AuthorityStale
+    );
+    assert!(sent.lock().unwrap().is_empty());
 }

@@ -2,6 +2,9 @@
 //! and raw Provider responses are private to this Native service.
 
 use futures_util::StreamExt;
+use gooddealer_local_storage::{
+    ProviderAdmission, ProviderExecution, ProviderPlatform, ProviderStoredCredentialBinding,
+};
 use reqwest::{Client, Request, StatusCode, header};
 use std::{fmt, time::Duration};
 use zeroize::Zeroizing;
@@ -73,6 +76,20 @@ impl std::error::Error for SpaceshipError {}
 
 pub type SpaceshipGuard<'a> = dyn FnMut() -> Result<(), SpaceshipError> + Send + 'a;
 
+fn verify_admission(
+    admission: &ProviderAdmission,
+    execution: ProviderExecution,
+    expected_binding: Option<&ProviderStoredCredentialBinding>,
+) -> Result<(), SpaceshipError> {
+    crate::provider_services::admit_provider_execution(
+        ProviderPlatform::Spaceship,
+        execution,
+        admission,
+        expected_binding,
+    )
+    .map_err(|_| SpaceshipError::AuthorityStale)
+}
+
 pub struct SpaceshipCredential {
     key: Zeroizing<String>,
     secret: Zeroizing<String>,
@@ -133,12 +150,16 @@ impl SpaceshipClient {
     pub async fn scan_registrations(
         &self,
         credential: &SpaceshipCredential,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         guard: &mut SpaceshipGuard<'_>,
     ) -> Result<Vec<SpaceshipRegistration>, SpaceshipError> {
+        verify_admission(admission, ProviderExecution::RegistrarObserve, expected_binding)?;
         let mut inventory = InventoryScan::default();
         loop {
             guard()?;
             let request = self.registrar_request(credential, inventory.offset())?;
+            verify_admission(admission, ProviderExecution::RegistrarObserve, expected_binding)?;
             let body = self.fetch_page(request, MAX_REGISTRAR_BODY, guard).await?;
             let complete = inventory.accept(&body)?;
             guard()?;
@@ -155,12 +176,16 @@ impl SpaceshipClient {
     pub async fn scan_sellerhub_listings(
         &self,
         credential: &SpaceshipCredential,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         guard: &mut SpaceshipGuard<'_>,
     ) -> Result<Vec<SpaceshipSellerHubListing>, SpaceshipError> {
+        verify_admission(admission, ProviderExecution::MarketplaceObserve, expected_binding)?;
         let mut inventory = SellerHubScan::default();
         loop {
             guard()?;
             let request = self.sellerhub_request(credential, inventory.offset())?;
+            verify_admission(admission, ProviderExecution::MarketplaceObserve, expected_binding)?;
             let body = self.fetch_page(request, MAX_SELLERHUB_BODY, guard).await?;
             let complete = inventory.accept(&body)?;
             guard()?;
@@ -179,10 +204,14 @@ impl SpaceshipClient {
         &self,
         credential: &SpaceshipCredential,
         domain: &str,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         guard: &mut SpaceshipGuard<'_>,
     ) -> Result<SpaceshipSellerHubListing, SpaceshipError> {
+        verify_admission(admission, ProviderExecution::MarketplaceObserve, expected_binding)?;
         guard()?;
         let request = self.sellerhub_listing_request(credential, domain)?;
+        verify_admission(admission, ProviderExecution::MarketplaceObserve, expected_binding)?;
         let body = self
             .fetch_page(request, MAX_SELLERHUB_LISTING_BODY, guard)
             .await?;
@@ -203,15 +232,20 @@ impl SpaceshipClient {
         &self,
         credential: &SpaceshipCredential,
         domain: &str,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         guard: &mut SpaceshipGuard<'_>,
     ) -> Result<Option<SpaceshipSellerHubListing>, SpaceshipError> {
+        verify_admission(admission, ProviderExecution::MarketplaceObserve, expected_binding)?;
         match self
-            .observe_sellerhub_listing(credential, domain, guard)
+            .observe_sellerhub_listing(credential, domain, admission, expected_binding, guard)
             .await
         {
             Ok(listing) => Ok(Some(listing)),
             Err(SpaceshipError::ProtocolRejected) => {
-                let listings = self.scan_sellerhub_listings(credential, guard).await?;
+                let listings = self
+                    .scan_sellerhub_listings(credential, admission, expected_binding, guard)
+                    .await?;
                 prove_sellerhub_delist_absence(domain, &listings)
             }
             Err(error) => Err(error),
@@ -229,11 +263,15 @@ impl SpaceshipClient {
         credential: &SpaceshipCredential,
         domain: &str,
         cents: u64,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         guard: &mut SpaceshipGuard<'_>,
     ) -> Result<(), SpaceshipError> {
+        verify_admission(admission, ProviderExecution::MarketplacePriceWrite, expected_binding)?;
         guard()?;
         let request = self.sellerhub_bin_request(credential, domain, cents)?;
         guard()?;
+        verify_admission(admission, ProviderExecution::MarketplacePriceWrite, expected_binding)?;
         let body = self
             .fetch_page(request, MAX_SELLERHUB_LISTING_BODY, guard)
             .await?;
@@ -252,11 +290,15 @@ impl SpaceshipClient {
         credential: &SpaceshipCredential,
         domain: &str,
         cents: u64,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         guard: &mut SpaceshipGuard<'_>,
     ) -> Result<(), SpaceshipError> {
+        verify_admission(admission, ProviderExecution::MarketplaceListingCreate, expected_binding)?;
         guard()?;
         let request = self.sellerhub_create_request(credential, domain, cents)?;
         guard()?;
+        verify_admission(admission, ProviderExecution::MarketplaceListingCreate, expected_binding)?;
         let body = self
             .fetch_json(
                 request,
@@ -279,11 +321,15 @@ impl SpaceshipClient {
         &self,
         credential: &SpaceshipCredential,
         domain: &str,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         guard: &mut SpaceshipGuard<'_>,
     ) -> Result<(), SpaceshipError> {
+        verify_admission(admission, ProviderExecution::MarketplaceListingDelist, expected_binding)?;
         guard()?;
         let request = self.sellerhub_delete_request(credential, domain)?;
         guard()?;
+        verify_admission(admission, ProviderExecution::MarketplaceListingDelist, expected_binding)?;
         let response = self
             .client
             .execute(request)
@@ -322,10 +368,13 @@ impl SpaceshipClient {
         credential: &SpaceshipCredential,
         domain: &str,
         cents: u64,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         guard: &mut SpaceshipGuard<'_>,
     ) -> Result<SpaceshipSellerHubCreateObservation, SpaceshipError> {
+        verify_admission(admission, ProviderExecution::MarketplaceObserve, expected_binding)?;
         let listing = self
-            .observe_sellerhub_listing(credential, domain, guard)
+            .observe_sellerhub_listing(credential, domain, admission, expected_binding, guard)
             .await?;
         Ok(sellerhub_wire::observe_create(&listing, cents))
     }
@@ -338,10 +387,14 @@ impl SpaceshipClient {
     pub async fn read_sellerhub_txt_verification_options(
         &self,
         credential: &SpaceshipCredential,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         guard: &mut SpaceshipGuard<'_>,
     ) -> Result<Vec<SpaceshipSellerHubTxtOption>, SpaceshipError> {
+        verify_admission(admission, ProviderExecution::MarketplaceObserve, expected_binding)?;
         guard()?;
         let request = self.get(credential, SELLERHUB_VERIFICATION.to_owned())?;
+        verify_admission(admission, ProviderExecution::MarketplaceObserve, expected_binding)?;
         let body = self
             .fetch_page(
                 request,

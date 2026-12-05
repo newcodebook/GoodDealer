@@ -1,7 +1,10 @@
 //! Closed Atom seller portfolio intents. Account identity and secrets are confined to the Native service.
 use crate::{
     native_cloud_runtime::NativeCloudCoordinator,
-    provider_ipc::{decode_provider_request, is_provider_connection_uuid},
+    provider_ipc::{
+        decode_provider_request, deserialize_optional_display_label, is_provider_connection_uuid,
+        resolve_display_label,
+    },
     provider_lane::{ProviderOperation, ProviderStatus, ProviderSubmission},
 };
 use gooddealer_local_storage::{DesktopAtomMarketplaceStatus, DesktopLocalHost};
@@ -19,6 +22,8 @@ use tauri::State;
 enum Intent {
     Connect {
         schema_version: u8,
+        #[serde(default, deserialize_with = "deserialize_optional_display_label")]
+        display_label: Option<String>,
     },
     Refresh {
         schema_version: u8,
@@ -33,7 +38,13 @@ enum Intent {
 impl Intent {
     fn operation(self) -> Result<ProviderOperation, &'static str> {
         match self {
-            Self::Connect { schema_version: 1 } => Ok(ProviderOperation::AtomConnect),
+            Self::Connect {
+                schema_version: 1,
+                display_label,
+            } => Ok(ProviderOperation::AtomConnect {
+                display_label: resolve_display_label(display_label, "Atom")
+                    .map_err(|()| "ATOM_INPUT_REJECTED")?,
+            }),
             Self::Refresh {
                 schema_version: 1,
                 connection_id,
@@ -58,7 +69,7 @@ pub(crate) async fn atom_marketplace_submit(
     cloud: State<'_, Arc<NativeCloudCoordinator>>,
 ) -> Result<(), &'static str> {
     let intent: Intent =
-        decode_provider_request(&request, 512).map_err(|_| "ATOM_INPUT_REJECTED")?;
+        decode_provider_request(&request, 1_024).map_err(|_| "ATOM_INPUT_REJECTED")?;
     let operation = intent.operation()?;
     let submission = if let ProviderOperation::AtomRefresh { connection_id } = &operation {
         cloud.submit_atom_inventory_refresh(&host, connection_id)
@@ -132,16 +143,27 @@ mod tests {
     fn rejects_arbitrary_fields_old_versions_and_noncanonical_connections() {
         let parse = |wire: &str| -> Result<ProviderOperation, &'static str> {
             let intent: Intent =
-                decode_provider_body(&InvokeBody::Raw(wire.as_bytes().to_vec()), 512)
+                decode_provider_body(&InvokeBody::Raw(wire.as_bytes().to_vec()), 1_024)
                     .map_err(|_| "wire")?;
             intent.operation()
         };
         assert_eq!(
             parse(r#"{"action":"connect","schemaVersion":1}"#),
-            Ok(ProviderOperation::AtomConnect)
+            Ok(ProviderOperation::AtomConnect {
+                display_label: "Atom".into()
+            })
+        );
+        assert_eq!(
+            parse(r#"{"action":"connect","schemaVersion":1,"displayLabel":"Atom Store"}"#),
+            Ok(ProviderOperation::AtomConnect {
+                display_label: "Atom Store".into()
+            })
         );
         assert!(parse(r#"{"action":"refresh","schemaVersion":1,"connectionId":"11111111-1111-4111-a111-111111111111"}"#).is_ok());
         for input in [
+            r#"{"action":"connect","schemaVersion":1,"displayLabel":""}"#,
+            r#"{"action":"connect","schemaVersion":1,"displayLabel":null}"#,
+            &format!(r#"{{"action":"connect","schemaVersion":1,"displayLabel":"{}"}}"#, "a".repeat(121)),
             r#"{"action":"connect","schemaVersion":1,"apiKey":"refuse"}"#,
             r#"{"action":"connect","schemaVersion":1,"url":"https://example.test"}"#,
             r#"{"action":"connect","schemaVersion":1,"schemaVersion":1}"#,

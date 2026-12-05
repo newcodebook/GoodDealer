@@ -4,11 +4,22 @@
 //! `IMPLEMENTED` must equal the protocol manifest's locally implemented capabilities for this
 //! platform; the protocol test `domain-provider-host-mirror.test.ts` holds the two together.
 
-use super::{PlatformService, ProviderCapability};
+use super::{PlatformService, ProviderCapability, ProviderUnavailableReason as Reason};
 
 pub(super) struct AliyunService;
 
 impl PlatformService for AliyunService {
     const IMPLEMENTED: &'static [ProviderCapability] =
         &[ProviderCapability::RegistrarDomainObserve];
+    const DEFAULT_REASON: Reason = Reason::ImplementationPending;
+    const CHECKED_FACTS: &'static [(ProviderCapability, Reason)] = &[
+        (ProviderCapability::MarketplaceListingObserve, Reason::OfficialApiAbsent),
+        (ProviderCapability::MarketplaceListingManage, Reason::OfficialApiAbsent),
+        (ProviderCapability::MarketplacePriceManage, Reason::OfficialApiAbsent),
+        (ProviderCapability::MarketplaceSalesObserve, Reason::OfficialApiAbsent),
+        (ProviderCapability::MarketplaceSaleAuthCodeDeliver, Reason::OfficialApiAbsent),
+        (ProviderCapability::MarketplaceOwnershipVerify, Reason::OfficialApiAbsent),
+        (ProviderCapability::MarketplaceMonitor, Reason::OfficialApiAbsent),
+        (ProviderCapability::AcquisitionBid, Reason::OfficialApiAbsent),
+    ];
 }

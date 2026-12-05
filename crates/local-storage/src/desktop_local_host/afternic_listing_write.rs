@@ -1,5 +1,5 @@
 //! Purpose-specific Afternic parent-plan facade; credentials and HTTP remain in Native/Core.
-use super::afternic::{DesktopAfternicConnection, handle};
+use super::afternic::{DesktopAfternicConnection, handle, stored_binding};
 use super::{DesktopLocalHost, DesktopLocalHostError, current_unix_seconds, format_timestamp};
 use crate::active_workspace::business::{
     AfternicListingWriteWorkSeed, DesktopAfternicListingObservation,
@@ -9,7 +9,10 @@ use crate::active_workspace::business::{
 };
 use crate::active_workspace::capability_qualification::capability_qualified;
 use crate::desktop_sync_runtime::{DesktopSyncError, DesktopSyncRunAdmission, DesktopSyncRuntime};
-use crate::{BusinessDatabaseError, DesktopNativeCloudAdmission};
+use crate::{
+    BusinessDatabaseError, DesktopNativeCloudAdmission, ProviderAdmission, ProviderExecution,
+    ProviderPlatform, ProviderRole,
+};
 const OBSERVE: &str = "afternic:marketplace:observe";
 const WRITE: &str = "afternic:marketplace:write";
 
@@ -21,6 +24,7 @@ pub struct DesktopAfternicListingWriteWork {
 /// Issued only to the transaction that durably wins queued -> running; never recreated on restart.
 pub struct DesktopAfternicListingWriteClaim {
     work: DesktopAfternicListingWriteWork,
+    provider_admission: ProviderAdmission,
 }
 impl std::fmt::Debug for DesktopAfternicListingWriteWork {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -60,6 +64,10 @@ impl DesktopAfternicListingWriteClaim {
         &self.work.connection
     }
     #[must_use]
+    pub const fn provider_admission(&self) -> &ProviderAdmission {
+        &self.provider_admission
+    }
+    #[must_use]
     pub fn domain(&self) -> &str {
         self.work.domain()
     }
@@ -89,6 +97,23 @@ fn admitted(
 ) -> Result<(), DesktopSyncError> {
     host.admit_afternic_access(sync, run, database, write, false)?;
     host.require_afternic_acceptance_plans(run, database, None, write)
+}
+fn mutation_execution(
+    action: crate::DesktopAfternicListingWriteAction,
+    fields: &crate::DesktopAfternicListingWritePatch,
+) -> ProviderExecution {
+    match action {
+        crate::DesktopAfternicListingWriteAction::Create => ProviderExecution::MarketplaceListingCreate,
+        crate::DesktopAfternicListingWriteAction::Update
+            if fields.hidden.is_none()
+                && (fields.buynow_price_micro_usd.is_some()
+                    || fields.floor_price_micro_usd.is_some()
+                    || fields.minbid_price_micro_usd.is_some()) =>
+        {
+            ProviderExecution::MarketplacePriceWrite
+        }
+        crate::DesktopAfternicListingWriteAction::Update => ProviderExecution::MarketplaceListingWrite,
+    }
 }
 
 impl DesktopLocalHost {
@@ -323,24 +348,29 @@ impl DesktopLocalHost {
     pub fn recheck_afternic_listing_write_work(
         &self,
         work: &DesktopAfternicListingWriteWork,
-    ) -> Result<(), DesktopLocalHostError> {
+    ) -> Result<ProviderAdmission, DesktopLocalHostError> {
         self.with_sync_runtime(
             Some(&work.connection.admission.inner),
             |sync, database, run| {
                 let run = run.ok_or(DesktopSyncError::StaleAuthority)?;
-                admitted(
-                    self,
-                    sync,
-                    run,
-                    database,
-                    work.seed.kind == DesktopAfternicListingWriteWorkKind::Preflight,
-                )?;
+                let write = work.seed.kind == DesktopAfternicListingWriteWorkKind::Preflight;
+                admitted(self, sync, run, database, write)?;
                 database
                     .admit_afternic_provider(&work.connection.seed)
                     .map_err(database_error)?;
                 database
                     .recheck_afternic_listing_write_work(&work.seed)
-                    .map_err(database_error)
+                    .map_err(database_error)?;
+                let controlled_acceptance = self.afternic_acceptance_context(run, write)?.is_some();
+                work.connection.admission.admit_provider_execution(
+                    sync,
+                    database,
+                    ProviderPlatform::Afternic,
+                    ProviderExecution::MarketplaceObserve,
+                    &[ProviderRole::Marketplace],
+                    Some(stored_binding(&work.connection)?),
+                    controlled_acceptance,
+                )
             },
         )
     }
@@ -357,7 +387,7 @@ impl DesktopLocalHost {
         observation: Option<DesktopAfternicListingObservation>,
     ) -> Result<Option<DesktopAfternicListingWriteClaim>, DesktopLocalHostError> {
         let at = now()?;
-        let claimed = self.with_sync_business_write(
+        let provider_admission = self.with_sync_business_write(
             &work.connection.admission.inner,
             |sync, business, run, guard| {
                 admitted(self, sync, run, business.database_for_backup(), true)?;
@@ -383,12 +413,26 @@ impl DesktopLocalHost {
                         },
                     )
                     .map_err(database_error)?;
+                let provider_admission = claimed.then(|| {
+                    work.connection.admission.admit_provider_execution(
+                        sync,
+                        business.database_for_backup(),
+                        ProviderPlatform::Afternic,
+                        mutation_execution(work.seed.frozen.action, &work.seed.frozen.changes),
+                        &[ProviderRole::Marketplace],
+                        Some(stored_binding(&work.connection)?),
+                        self.afternic_acceptance_context(run, true)?.is_some(),
+                    )
+                }).transpose()?;
                 business.advance_read_generation_after_sync_commit();
-                Ok(claimed)
+                Ok(provider_admission)
             },
         )?;
         work.seed.kind = DesktopAfternicListingWriteWorkKind::Reconcile;
-        Ok(claimed.then_some(DesktopAfternicListingWriteClaim { work }))
+        Ok(provider_admission.map(|provider_admission| DesktopAfternicListingWriteClaim {
+            work,
+            provider_admission,
+        }))
     }
     /// Checks current write admission for a one-shot mutation claim around every POST/PATCH await.
     /// # Errors
@@ -396,7 +440,7 @@ impl DesktopLocalHost {
     pub fn recheck_afternic_listing_write_claim(
         &self,
         claim: &DesktopAfternicListingWriteClaim,
-    ) -> Result<(), DesktopLocalHostError> {
+    ) -> Result<ProviderAdmission, DesktopLocalHostError> {
         self.with_sync_runtime(
             Some(&claim.work.connection.admission.inner),
             |sync, database, run| {
@@ -417,7 +461,19 @@ impl DesktopLocalHost {
                     .map_err(database_error)?;
                 database
                     .recheck_afternic_listing_write_work(&claim.work.seed)
-                    .map_err(database_error)
+                    .map_err(database_error)?;
+                claim.work.connection.admission.admit_provider_execution(
+                    sync,
+                    database,
+                    ProviderPlatform::Afternic,
+                    mutation_execution(
+                        claim.work.seed.frozen.action,
+                        &claim.work.seed.frozen.changes,
+                    ),
+                    &[ProviderRole::Marketplace],
+                    Some(stored_binding(&claim.work.connection)?),
+                    self.afternic_acceptance_context(run, true)?.is_some(),
+                )
             },
         )
     }

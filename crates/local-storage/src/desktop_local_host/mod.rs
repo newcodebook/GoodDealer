@@ -53,7 +53,7 @@ use native_backup::DevelopmentNativeBackup;
 use native_backup::{AdmittedBackupHandle, NativeBackupComposition};
 
 use std::fmt;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -739,11 +739,11 @@ pub struct DesktopLocalHost {
     target_installation_stage: Mutex<Option<target_installation::PreparedInstallationPublication>>,
     forced_takeover_runtime: Mutex<forced_takeover::Runtime>,
     /// Published before any authority transition waits for the operation lock.
-    transition_requested_epoch: AtomicU64,
+    transition_requested_epoch: Arc<AtomicU64>,
     /// Advances on both sides of every Cloudflare connection create and backup restore, the only
     /// production writers that can replace the connection rows; see
     /// [`Self::provider_connection_generation`].
-    provider_connection_generation: AtomicU64,
+    provider_connection_generation: Arc<AtomicU64>,
     /// Lock order begins here for every backup selection or operation.
     operation_selection: Mutex<HostOperationState>,
     portable_backup_selection: Mutex<portable_backup::Selection>,
@@ -801,8 +801,8 @@ impl DesktopLocalHost {
             installation_context_gate: std::sync::atomic::AtomicBool::new(false),
             target_installation_stage: Mutex::new(None),
             forced_takeover_runtime: Mutex::default(),
-            transition_requested_epoch: AtomicU64::new(0),
-            provider_connection_generation: AtomicU64::new(0),
+            transition_requested_epoch: Arc::new(AtomicU64::new(0)),
+            provider_connection_generation: Arc::new(AtomicU64::new(0)),
             operation_selection: Mutex::new(HostOperationState::default()),
             portable_backup_selection: Mutex::default(),
             authority_publication: Mutex::new(WorkspaceAuthorityState::default()),

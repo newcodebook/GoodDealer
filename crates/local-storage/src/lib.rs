@@ -146,6 +146,7 @@ mod migrations;
 mod rebootstrap_runtime;
 
 mod portfolio_projection;
+mod provider_admission;
 mod sqlcipher_key_sql;
 mod sqlcipher_process_policy;
 
@@ -242,7 +243,9 @@ pub use desktop_local_host::porkbun_registrar::{
 pub use desktop_local_host::sedo_marketplace::{
     DesktopSedoConnection, DesktopSedoMarketplaceStatus,
 };
-pub use desktop_local_host::spaceship_account::DesktopSpaceshipAccount;
+pub use desktop_local_host::spaceship_account::{
+    DesktopSpaceshipAccount, DesktopSpaceshipPreparation,
+};
 pub use desktop_local_host::spaceship_registrar::{
     DesktopSpaceshipConnection, DesktopSpaceshipRegistrarStatus,
 };
@@ -263,6 +266,10 @@ pub(crate) use portfolio_projection::DomainAssetProjectionRow;
 pub use portfolio_projection::{
     AssetLibraryReadSnapshot, AssetLibraryRow, AssetLibraryWindow, DomainDetailAsset,
     DomainDetailReadSnapshot, Money, PortfolioReadFreshness,
+};
+pub use provider_admission::{
+    ProviderAdmission, ProviderAdmissionError, ProviderExecution, ProviderPlatform, ProviderRole,
+    ProviderStoredCredentialBinding,
 };
 
 pub use application_root::{DesktopApplicationRoot, DesktopApplicationRootError};

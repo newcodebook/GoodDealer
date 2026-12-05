@@ -10,18 +10,20 @@ import {
 
 /**
  * The per-platform Services in `secure-host-core` mirror this package's Provider inventory
- * (catalog, platforms, each Service's implemented list). Rust cannot import the protocol, so these
- * tests read the Rust sources and hold the mirror to the protocol.
+ * (catalog, platforms, each Service's implemented list and checked facts). Rust cannot import the
+ * protocol, so these tests read the Rust sources and hold the mirror to the protocol.
  */
 const repository = fileURLToPath(new URL("../../../", import.meta.url));
 const services = `${repository}crates/secure-host-core/src/provider_services/`;
+const admission = `${repository}crates/local-storage/src/provider_admission.rs`;
+const launchPlatforms = `${repository}crates/local-storage/src/active_workspace/launch_platforms.rs`;
 
 /** Rust source without its test module, where an independent oracle may spell values out. */
 function source(path: string): string {
   return readFileSync(path, "utf8").replace(/#\[cfg\(test\)\]\s*mod tests \{[\s\S]*$/u, "");
 }
 
-const snake = (variant: string) => variant.replace(/(?<=[a-z])(?=[A-Z])/gu, "_").toLowerCase();
+const snake = (variant: string) => variant.replace(/([a-z0-9])([A-Z])/gu, "$1_$2").toLowerCase();
 
 function serviceCatalog() {
   const text = source(`${services}mod.rs`);
@@ -33,11 +35,39 @@ function serviceCatalog() {
   }));
 }
 
-/** `Self::Variant => "kind"` pairs from `ProviderPlatform::kind`, in source order. */
+/** `ProviderPlatform` variants paired with `LAUNCH_PLATFORMS` in the shared local-storage contract. */
 function servicePlatforms() {
-  const text = source(`${services}mod.rs`);
-  const body = /pub\(crate\) fn kind\(self\) -> &'static str \{([\s\S]*?)\n {4}\}/u.exec(text)?.[1] ?? "";
-  return [...body.matchAll(/Self::(\w+) => "([^"]+)"/gu)].map((match) => ({ variant: match[1]!, kind: match[2]! }));
+  const text = source(admission);
+  const body = /pub const fn kind\(self\) -> &'static str \{([\s\S]*?)\n {4}\}/u.exec(text)?.[1]?.trim() ?? "";
+  expect(text).toContain("#[repr(usize)]\npub enum ProviderPlatform {");
+  expect(body).toBe("LAUNCH_PLATFORMS[self as usize]");
+  const variantsBody = /pub enum ProviderPlatform \{([^}]*)\}/u.exec(text)?.[1] ?? "";
+  const variants = [...variantsBody.matchAll(/(\w+),/gu)].map((match) => match[1]!);
+  const kindsBody =
+    /pub\(crate\) const LAUNCH_PLATFORMS: \[&str; \d+\] = \[([\s\S]*?)\];/u.exec(source(launchPlatforms))?.[1] ?? "";
+  const kinds = [...kindsBody.matchAll(/"([^"]+)"/gu)].map((match) => match[1]!);
+  expect(variants.length).toBe(kinds.length);
+  return variants.map((variant, index) => {
+    const kind = kinds[index]!;
+    const expectedKind = variant === "TwentyTwoCn" ? "22cn" : variant.toLowerCase();
+    expect(expectedKind).toBe(kind);
+    return { variant, kind };
+  });
+}
+
+function serviceManifest(variant: string) {
+  const text = source(`${services}${snake(variant)}.rs`);
+  const implementedBody = /const IMPLEMENTED: &'static \[ProviderCapability\] =\s*&\[([^\]]*)\];/u.exec(text)?.[1];
+  const defaultReason = /const DEFAULT_REASON: Reason = Reason::(\w+);/u.exec(text)?.[1] ?? "PlatformFactsPending";
+  const checkedBody = /const CHECKED_FACTS: &'static \[\(ProviderCapability, Reason\)\] =\s*&\[([\s\S]*?)\n {4}\];/u.exec(text)?.[1] ?? "";
+  return {
+    implementedBody,
+    defaultReason,
+    checked: [...checkedBody.matchAll(/\(ProviderCapability::(\w+), Reason::(\w+)\)/gu)].map((match) => ({
+      variant: match[1]!,
+      reason: snake(match[2]!),
+    })),
+  };
 }
 
 describe("Host Provider Services mirror the protocol inventory", () => {
@@ -51,7 +81,7 @@ describe("Host Provider Services mirror the protocol inventory", () => {
 
   it("platforms: one Service per launch platform, in the protocol's order", () => {
     const text = source(`${services}mod.rs`);
-    const variants = /pub\(crate\) enum ProviderPlatform \{([^}]*)\}/u.exec(text)?.[1] ?? "";
+    const variants = /pub enum ProviderPlatform \{([^}]*)\}/u.exec(source(admission))?.[1] ?? "";
     const platforms = servicePlatforms();
     expect(platforms.map((platform) => platform.kind)).toEqual(launchPlatformKindSchema.options);
     expect([...variants.matchAll(/(\w+),/gu)].map((match) => match[1])).toEqual(platforms.map((platform) => platform.variant));
@@ -64,20 +94,31 @@ describe("Host Provider Services mirror the protocol inventory", () => {
     }
   });
 
-  it("each Service implements exactly what the manifest says is implemented locally", () => {
+  it("each Service mirrors every implemented entry and unavailable reason", () => {
     const byVariant = new Map(serviceCatalog().map((entry) => [entry.variant, entry.id]));
     for (const { variant, kind } of servicePlatforms()) {
-      const list = /const IMPLEMENTED: &'static \[ProviderCapability\] =\s*&\[([^\]]*)\];/u
-        .exec(source(`${services}${snake(variant)}.rs`))?.[1];
-      expect(list, kind).toBeDefined();
-      const implemented = [...(list ?? "").matchAll(/ProviderCapability::(\w+)/gu)]
+      const manifest = serviceManifest(variant);
+      expect(manifest.implementedBody, kind).toBeDefined();
+      expect(manifest.defaultReason, kind).toBeDefined();
+      const implemented = [...(manifest.implementedBody ?? "").matchAll(/ProviderCapability::(\w+)/gu)]
         .map((match) => byVariant.get(match[1]!));
-      // Every listed item must be spelled `ProviderCapability::X`, so none escapes the comparison.
-      expect(implemented.length, kind).toBe((list ?? "").split(",").filter((item) => item.trim() !== "").length);
+      expect(implemented.length, kind).toBe((manifest.implementedBody ?? "").split(",").filter((item) => item.trim() !== "").length);
       expect(implemented.sort(), kind).toEqual(domainProviderCapabilityManifest
         .filter((entry) => entry.platform === kind && entry.reason === "qualification_pending")
         .map((entry) => entry.capabilityId)
         .sort());
+
+      const checked = new Map(manifest.checked.map((entry) => [byVariant.get(entry.variant), entry.reason]));
+      expect(checked.size, kind).toBe(manifest.checked.length);
+      for (const entry of domainProviderCapabilityManifest.filter((candidate) => candidate.platform === kind)) {
+        const expected = implemented.includes(entry.capabilityId)
+          ? "qualification_pending"
+          : checked.get(entry.capabilityId) ?? snake(manifest.defaultReason!);
+        expect({ execution: entry.execution, reason: entry.reason }, `${kind} ${entry.capabilityId}`).toEqual({
+          execution: "not_executable",
+          reason: expected,
+        });
+      }
     }
   });
 });

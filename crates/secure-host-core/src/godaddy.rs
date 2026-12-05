@@ -3,6 +3,9 @@
 use std::{fmt, time::Duration};
 
 use futures_util::StreamExt;
+use gooddealer_local_storage::{
+    ProviderAdmission, ProviderExecution, ProviderPlatform, ProviderStoredCredentialBinding,
+};
 use reqwest::{Client, Request, StatusCode, header};
 use zeroize::Zeroizing;
 
@@ -192,16 +195,26 @@ impl GoDaddyRegistrarClient {
     pub async fn scan(
         &self,
         credential: &GoDaddyCredential,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         guard: &mut GoDaddyGuard<'_>,
     ) -> Result<Vec<GoDaddyRegistration>, GoDaddyError> {
+        verify_admission(
+            admission,
+            ProviderExecution::RegistrarObserve,
+            expected_binding,
+        )?;
         let mut inventory = registrar_wire::InventoryScan::default();
         let mut cursor: Option<Zeroizing<String>> = None;
         for _ in 0..MAX_PAGES {
             guard()?;
-            let response = self
-                .client
-                .execute(self.request(credential, cursor.as_ref().map(|token| token.as_str()))?)
-                .await;
+            let request = self.request(credential, cursor.as_ref().map(|token| token.as_str()))?;
+            verify_admission(
+                admission,
+                ProviderExecution::RegistrarObserve,
+                expected_binding,
+            )?;
+            let response = self.client.execute(request).await;
             guard()?;
             let body = read_page(response.map_err(|_| GoDaddyError::Unavailable)?, guard).await?;
             cursor = inventory.accept(&body)?;
@@ -268,16 +281,18 @@ impl GoDaddyDnsClient {
         &self,
         credential: &GoDaddyCredential,
         zone: &str,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         guard: &mut GoDaddyGuard<'_>,
     ) -> Result<GoDaddyDnsZone, GoDaddyError> {
+        verify_admission(admission, ProviderExecution::DnsObserve, expected_binding)?;
         let zone = dns_wire::canonical_zone(zone).ok_or(GoDaddyError::InputRejected)?;
         let mut scan = dns_wire::ZoneScan::new(zone.clone());
         for page in 1..=MAX_DNS_PAGES {
             guard()?;
-            let response = self
-                .client
-                .execute(self.request(credential, &zone, page)?)
-                .await;
+            let request = self.request(credential, &zone, page)?;
+            verify_admission(admission, ProviderExecution::DnsObserve, expected_binding)?;
+            let response = self.client.execute(request).await;
             guard()?;
             let response = response.map_err(|_| GoDaddyError::Unavailable)?;
             if response.status() == StatusCode::NOT_FOUND {
@@ -325,6 +340,20 @@ fn dns_records_path(zone: &str) -> Result<String, GoDaddyError> {
         .filter(|canonical| canonical == zone)
         .map(|zone| format!("{DNS_ZONES_PATH}/{zone}/dns-records"))
         .ok_or(GoDaddyError::InputRejected)
+}
+
+fn verify_admission(
+    admission: &ProviderAdmission,
+    execution: ProviderExecution,
+    expected_binding: Option<&ProviderStoredCredentialBinding>,
+) -> Result<(), GoDaddyError> {
+    crate::provider_services::admit_provider_execution(
+        ProviderPlatform::Godaddy,
+        execution,
+        admission,
+        expected_binding,
+    )
+    .map_err(|_| GoDaddyError::AuthorityStale)
 }
 
 fn authorization(credential: &GoDaddyCredential) -> Result<header::HeaderValue, GoDaddyError> {
@@ -436,5 +465,73 @@ mod tests {
             );
         }
         assert_eq!(MAX_DNS_PAGES, 11);
+    }
+
+    #[tokio::test]
+    async fn registrar_scan_rejects_execution_and_binding_substitution_before_network() {
+        let token = GoDaddyCredential(Zeroizing::new("synthetic-PAT".into()));
+        let client = GoDaddyRegistrarClient::production().unwrap();
+        let wrong_execution = ProviderAdmission::for_test(
+            ProviderPlatform::Godaddy,
+            ProviderExecution::DnsObserve,
+            None,
+        );
+        assert_eq!(
+            client
+                .scan(&token, &wrong_execution, None, &mut || Ok(()))
+                .await
+                .unwrap_err(),
+            GoDaddyError::AuthorityStale,
+        );
+
+        let binding = ProviderStoredCredentialBinding::new(
+            "connection-incarnation".into(),
+            "a".repeat(64),
+            Some(1),
+            "proof".repeat(10),
+        )
+        .unwrap();
+        let stored = ProviderAdmission::for_test(
+            ProviderPlatform::Godaddy,
+            ProviderExecution::RegistrarObserve,
+            Some(binding.clone()),
+        );
+        assert_eq!(
+            client
+                .scan(&token, &stored, None, &mut || Ok(()))
+                .await
+                .unwrap_err(),
+            GoDaddyError::AuthorityStale,
+        );
+        let candidate = ProviderAdmission::for_test(
+            ProviderPlatform::Godaddy,
+            ProviderExecution::RegistrarObserve,
+            None,
+        );
+        assert_eq!(
+            client
+                .scan(&token, &candidate, Some(&binding), &mut || Ok(()))
+                .await
+                .unwrap_err(),
+            GoDaddyError::AuthorityStale,
+        );
+    }
+
+    #[tokio::test]
+    async fn dns_observe_rejects_execution_substitution_before_network() {
+        let token = GoDaddyCredential(Zeroizing::new("synthetic-PAT".into()));
+        let client = GoDaddyDnsClient::production().unwrap();
+        let admission = ProviderAdmission::for_test(
+            ProviderPlatform::Godaddy,
+            ProviderExecution::RegistrarObserve,
+            None,
+        );
+        assert_eq!(
+            client
+                .observe(&token, "example.com", &admission, None, &mut || Ok(()))
+                .await
+                .unwrap_err(),
+            GoDaddyError::AuthorityStale,
+        );
     }
 }

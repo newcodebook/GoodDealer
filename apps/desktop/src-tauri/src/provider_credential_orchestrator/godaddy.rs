@@ -4,7 +4,7 @@ use crate::native_cloud_runtime::NativeCloudCancelFence;
 use gooddealer_local_storage::{
     DesktopGoDaddyConnection, DesktopGoDaddyConnectionState, DesktopGoDaddyRegistrarStatus,
     DesktopLocalHost, DesktopLocalHostError, DesktopNativeCloudAdmission, DesktopRegistrationFact,
-    DesktopRegistrationStanding,
+    DesktopRegistrationStanding, ProviderAdmission, ProviderStoredCredentialBinding,
 };
 use gooddealer_secure_host_core::{
     GoDaddyCapture, GoDaddyCredential, GoDaddyCredentialPlan, GoDaddyError, GoDaddyGuard,
@@ -29,6 +29,20 @@ impl GoDaddyCredentialPlan for Slot<'_> {
     }
     fn public_proof(&self) -> &str {
         self.0.public_proof()
+    }
+}
+
+impl Slot<'_> {
+    fn provider_binding(
+        &self,
+    ) -> std::result::Result<ProviderStoredCredentialBinding, GoDaddyError> {
+        ProviderStoredCredentialBinding::new(
+            self.connection_incarnation().to_owned(),
+            self.connection_digest().to_owned(),
+            Some(self.generation()),
+            self.public_proof().to_owned(),
+        )
+        .map_err(|_| GoDaddyError::AuthorityStale)
     }
 }
 
@@ -74,21 +88,33 @@ impl Run {
         &self,
         connection: &DesktopGoDaddyConnection,
     ) -> std::result::Result<(), GoDaddyError> {
+        self.provider_admission(connection).map(|_| ())
+    }
+
+    fn provider_admission(
+        &self,
+        connection: &DesktopGoDaddyConnection,
+    ) -> std::result::Result<Option<ProviderAdmission>, GoDaddyError> {
         drop(self.hold_power()?);
-        self.host
+        let admission = self
+            .host
             .recheck_godaddy_connection(connection)
             .map_err(|_| GoDaddyError::AuthorityStale)?;
         drop(self.hold_power()?);
-        Ok(())
+        Ok(admission)
     }
 
-    fn check_preparation(&self, admission: &DesktopNativeCloudAdmission) -> Result<()> {
+    fn preparation_admission(
+        &self,
+        admission: &DesktopNativeCloudAdmission,
+    ) -> Result<ProviderAdmission> {
         drop(self.hold_power().map_err(native_error)?);
-        self.host
+        let provider_admission = self
+            .host
             .recheck_godaddy_connection_preparation(admission)
             .map_err(host_error)?;
         drop(self.hold_power().map_err(native_error)?);
-        Ok(())
+        Ok(provider_admission)
     }
 
     fn commit<T>(
@@ -102,17 +128,18 @@ impl Run {
             .map_err(host_error)
     }
 
-    pub(crate) async fn connect(self: &Arc<Self>) -> Result<()> {
+    pub(crate) async fn connect(self: &Arc<Self>, display_label: String) -> Result<()> {
         if !GoDaddyCapture::supported() {
             return Err(ProviderCredentialError::Unavailable);
         }
         let capture = Arc::clone(self);
         let (admission, credential) = tauri::async_runtime::spawn_blocking(move || {
             let admission = capture.host.begin_native_cloud_run().map_err(host_error)?;
-            capture.check_preparation(&admission)?;
+            capture.preparation_admission(&admission)?;
             let credential = GoDaddyCapture::capture_guarded(&mut || {
                 capture
-                    .check_preparation(&admission)
+                    .preparation_admission(&admission)
+                    .map(|_| ())
                     .map_err(|_| GoDaddyError::AuthorityStale)
             })
             .map_err(native_error)?;
@@ -122,16 +149,18 @@ impl Run {
         .map_err(|_| ProviderCredentialError::Unavailable)??;
         // A rejected or incomplete first read never creates a durable connection. Once custody
         // confirms the same candidate bytes, the scan can be published without a second request.
+        let provider_admission = self.preparation_admission(&admission)?;
         let registrations = self
-            .scan(&credential, &mut || {
-                self.check_preparation(&admission)
+            .scan(&credential, &provider_admission, None, &mut || {
+                self.preparation_admission(&admission)
+                    .map(|_| ())
                     .map_err(|_| GoDaddyError::AuthorityStale)
             })
             .await?;
         let publish = Arc::clone(self);
         let connection = tauri::async_runtime::spawn_blocking(move || {
-            let connection =
-                publish.commit(|host| host.prepare_godaddy_connection(admission, "GoDaddy"))?;
+            let connection = publish
+                .commit(|host| host.prepare_godaddy_connection(admission, &display_label))?;
             publish_godaddy_credential_guarded(&Slot(&connection), &credential, &mut || {
                 publish.check(&connection)
             })
@@ -166,8 +195,22 @@ impl Run {
         .await
         .map_err(|_| ProviderCredentialError::Unavailable)??;
         let (connection, credential) = work.ok_or(ProviderCredentialError::Keychain)?;
+        let binding = Slot(&connection).provider_binding().map_err(native_error)?;
+        let Some(provider_admission) = self.provider_admission(&connection).map_err(native_error)?
+        else {
+            return Err(ProviderCredentialError::Host);
+        };
         let registrations = self
-            .scan(&credential, &mut || self.check(&connection))
+            .scan(
+                &credential,
+                &provider_admission,
+                Some(&binding),
+                &mut || {
+                    self.provider_admission(&connection)?
+                        .ok_or(GoDaddyError::AuthorityStale)
+                        .map(|_| ())
+                },
+            )
             .await?;
         drop(credential);
         self.commit_inventory(connection, registrations).await
@@ -198,13 +241,15 @@ impl Run {
     async fn scan(
         &self,
         credential: &GoDaddyCredential,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         guard: &mut GoDaddyGuard<'_>,
     ) -> Result<Vec<DesktopRegistrationFact>> {
         let client = GoDaddyRegistrarClient::production().map_err(native_error)?;
         let registrations = tokio::select! {
             biased;
             _ = self.power.wait_for_epoch_change(self.epoch) => Err(GoDaddyError::AuthorityStale),
-            result = client.scan(credential, guard) => result,
+            result = client.scan(credential, admission, expected_binding, guard) => result,
         }
         .map_err(native_error)?;
         Ok(registrations.into_iter().map(registration_fact).collect())

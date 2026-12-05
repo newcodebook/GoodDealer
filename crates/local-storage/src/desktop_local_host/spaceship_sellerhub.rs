@@ -8,7 +8,8 @@ use crate::{
     DesktopSellerHubBinApproveRequest, DesktopSellerHubBinPlan, DesktopSellerHubBinPlanSummary,
     DesktopSellerHubBinPreviewRequest, DesktopSellerHubBinStatusRequest,
     DesktopSellerHubConnectionSummary, DesktopSellerHubListingFact, DesktopSellerHubScanReceipt,
-    DesktopSpaceshipConnectionState,
+    DesktopSpaceshipConnectionState, ProviderAdmission, ProviderExecution, ProviderPlatform,
+    ProviderRole, ProviderStoredCredentialBinding,
     active_workspace::{
         business::{SellerHubBinWorkSeed, SellerHubConnectionSeed, SellerHubInventoryCommit},
         capability_qualification::{
@@ -150,6 +151,16 @@ fn now() -> Result<String, DesktopLocalHostError> {
     Ok(format_timestamp(
         current_unix_seconds().map_err(|_| DesktopLocalHostError::AuthorityRejected)?,
     ))
+}
+
+fn stored_binding(
+    connection: &DesktopSellerHubConnection,
+) -> Result<ProviderStoredCredentialBinding, DesktopSyncError> {
+    super::spaceship_account::spaceship_stored_binding(
+        connection.connection_incarnation(),
+        connection.connection_digest(),
+        connection.public_proof(),
+    )
 }
 
 fn require_observe(
@@ -295,7 +306,7 @@ impl DesktopLocalHost {
     pub fn recheck_sellerhub_bin_read(
         &self,
         work: &DesktopSellerHubBinWork,
-    ) -> Result<(), DesktopLocalHostError> {
+    ) -> Result<ProviderAdmission, DesktopLocalHostError> {
         self.with_sync_runtime(Some(&work.connection.admission.inner), |sync, db, run| {
             let run = run.ok_or(DesktopSyncError::StaleAuthority)?;
             sync.recheck_sync_run(db, run)?;
@@ -316,7 +327,16 @@ impl DesktopLocalHost {
                 return Err(DesktopSyncError::StaleAuthority);
             }
             db.recheck_sellerhub_bin_read(&work.seed)
-                .map_err(database_error)
+                .map_err(database_error)?;
+            work.connection.admission.admit_provider_execution(
+                sync,
+                db,
+                ProviderPlatform::Spaceship,
+                ProviderExecution::MarketplaceObserve,
+                &[ProviderRole::Marketplace],
+                Some(stored_binding(&work.connection)?),
+                false,
+            )
         })
     }
 
@@ -392,7 +412,7 @@ impl DesktopLocalHost {
     pub fn recheck_sellerhub_bin_dispatch(
         &self,
         claim: &DesktopSellerHubBinClaim,
-    ) -> Result<(), DesktopLocalHostError> {
+    ) -> Result<ProviderAdmission, DesktopLocalHostError> {
         let work = &claim.0;
         let at = now()?;
         self.with_sync_runtime(Some(&work.connection.admission.inner), |sync, db, run| {
@@ -402,7 +422,16 @@ impl DesktopLocalHost {
             require_provider_dispatch(db)?;
             let context = self.execution_evidence_context(run)?;
             db.recheck_sellerhub_bin_dispatch(&work.seed, &at, &context)
-                .map_err(database_error)
+                .map_err(database_error)?;
+            work.connection.admission.admit_provider_execution(
+                sync,
+                db,
+                ProviderPlatform::Spaceship,
+                ProviderExecution::MarketplacePriceWrite,
+                &[ProviderRole::Marketplace],
+                Some(stored_binding(&work.connection)?),
+                false,
+            )
         })
     }
 
@@ -558,11 +587,13 @@ impl DesktopLocalHost {
     pub fn recheck_sellerhub_connection(
         &self,
         connection: &DesktopSellerHubConnection,
-    ) -> Result<(), DesktopLocalHostError> {
+    ) -> Result<Option<ProviderAdmission>, DesktopLocalHostError> {
         self.with_sync_runtime(Some(&connection.admission.inner), |sync, database, run| {
             let run = run.ok_or(DesktopSyncError::StaleAuthority)?;
             sync.recheck_sync_run(database, run)?;
-            if connection.seed.state != DesktopSpaceshipConnectionState::Revoked {
+            let provider_allowed =
+                connection.seed.state != DesktopSpaceshipConnectionState::Revoked;
+            if provider_allowed {
                 require_observe(sync, run)?;
                 require_provider_dispatch(database)?;
                 if !connection
@@ -578,7 +609,23 @@ impl DesktopLocalHost {
             if current != connection.seed {
                 return Err(DesktopSyncError::StaleAuthority);
             }
-            Ok(())
+            provider_allowed
+                .then(|| {
+                    connection.admission.admit_provider_execution(
+                        sync,
+                        database,
+                        ProviderPlatform::Spaceship,
+                        ProviderExecution::MarketplaceObserve,
+                        &[ProviderRole::Marketplace],
+                        Some(super::spaceship_account::spaceship_stored_binding(
+                            connection.connection_incarnation(),
+                            connection.connection_digest(),
+                            connection.public_proof(),
+                        )?),
+                        false,
+                    )
+                })
+                .transpose()
         })
     }
 

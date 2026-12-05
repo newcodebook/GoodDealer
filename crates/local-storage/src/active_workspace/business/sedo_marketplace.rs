@@ -104,6 +104,7 @@ fn insert_scan_request(
 #[serde(rename_all = "camelCase")]
 pub struct DesktopSedoMarketplaceConnectionSummary {
     pub connection_id: String,
+    pub display_label: String,
     pub state: DesktopSedoConnectionState,
     pub scan_pending: bool,
     pub last_scan: Option<DesktopSedoMarketplaceScanReceipt>,
@@ -471,7 +472,7 @@ impl BusinessDatabase {
                  SELECT 1 FROM sedo_marketplace_pending_scans p
                  WHERE p.workspace_id=s.workspace_id AND p.connection_id=s.connection_id
                    AND p.incarnation_id=s.incarnation_id AND p.device_id=?2 AND p.lease_epoch=?3
-               )
+               ),c.display_label
              FROM sedo_marketplace_connections s
              JOIN local_provider_connections c USING(workspace_id,connection_id)
              LEFT JOIN sedo_marketplace_scans r ON r.workspace_id=s.workspace_id
@@ -485,6 +486,7 @@ impl BusinessDatabase {
             .query_map(params![self.workspace_id, device_id, lease_epoch], |row| {
                 Ok(DesktopSedoMarketplaceConnectionSummary {
                     connection_id: row.get(0)?,
+                    display_label: row.get(7)?,
                     state: read_state(row, 1)?,
                     scan_pending: row.get(6)?,
                     last_scan: if let Some(completed_at) = row.get::<_, Option<String>>(5)? {
@@ -502,7 +504,11 @@ impl BusinessDatabase {
             .map_err(storage)?
             .collect::<rusqlite::Result<Vec<_>>>()
             .map_err(storage)?;
-        if summaries.len() > usize::from(super::super::settings::MAX_CONNECTIONS) {
+        if summaries.len() > usize::from(super::super::settings::MAX_CONNECTIONS)
+            || summaries
+                .iter()
+                .any(|summary| !crate::portfolio_projection::valid_connection_label(&summary.display_label))
+        {
             return Err(BusinessDatabaseError::StorageRejected);
         }
         Ok(summaries)

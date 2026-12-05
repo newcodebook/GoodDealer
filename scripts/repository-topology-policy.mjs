@@ -464,6 +464,12 @@ export const repositoryTopology = Object.freeze([
       publicEntrypoint("lib", "src/lib.rs"),
       publicEntrypoint("public-surface-test", "tests/public_surface.rs"),
     ],
+    rustDependencies: [
+      rustDependency(
+        "gooddealer-local-storage",
+        "Verifies the local authority's opaque Provider execution admission contract.",
+      ),
+    ],
     externalDependencies: [
       "base64",
       // ADR-0006: fixed NSWorkspace sleep/wake notifications only.

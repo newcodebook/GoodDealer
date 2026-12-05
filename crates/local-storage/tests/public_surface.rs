@@ -9,7 +9,8 @@ use gooddealer_local_storage::{
     DesktopHostAuthorizationStatus, DesktopLocalBusinessState, DesktopLocalBusinessStatus,
     DesktopLocalHost, DesktopLocalHostError, DesktopVerifiedBackupArtifact,
     DomainAssetMutationReceipt, DomainDetailAsset, DomainDetailReadSnapshot, Money,
-    PortfolioReadFreshness,
+    PortfolioReadFreshness, ProviderAdmission, ProviderAdmissionError, ProviderExecution,
+    ProviderPlatform, ProviderRole, ProviderStoredCredentialBinding,
 };
 
 fn name<T>() {}
@@ -48,6 +49,12 @@ fn dependent_crate_can_name_only_the_reviewed_local_host_contract() {
     name::<DesktopConflictCenterView>();
     name::<DesktopConflictFreshness>();
     name::<DesktopConflict>();
+    name::<ProviderAdmission>();
+    name::<ProviderAdmissionError>();
+    name::<ProviderExecution>();
+    name::<ProviderPlatform>();
+    name::<ProviderRole>();
+    name::<ProviderStoredCredentialBinding>();
 }
 
 #[test]
@@ -62,6 +69,7 @@ fn rebootstrap_backends_fakes_capabilities_and_evidence_are_not_root_exports() {
         "pub mod rebootstrap_runtime",
         "pub use desktop_custody",
         "pub use rebootstrap_runtime",
+        "ProviderLiveness",
     ] {
         assert!(
             !public_surface.contains(forbidden),

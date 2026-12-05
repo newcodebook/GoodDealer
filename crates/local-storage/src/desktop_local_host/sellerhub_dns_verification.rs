@@ -1,16 +1,17 @@
 //! Native admission for a supplemental `SellerHub` DNS TXT approval.
 use super::{
     DesktopLocalHost, DesktopLocalHostError, DesktopNativeCloudAdmission,
-    DesktopSellerHubConnection, DesktopSyncError, DesktopSyncRunAdmission, DesktopSyncRuntime,
-    Serialize, capability_qualified, database_error, now, require_observe,
-    require_provider_dispatch,
+    DesktopSellerHubConnection, DesktopSpaceshipConnectionState, DesktopSyncError,
+    DesktopSyncRunAdmission, DesktopSyncRuntime, Serialize, capability_qualified, database_error,
+    now, require_observe, require_provider_dispatch, stored_binding,
 };
 pub use crate::active_workspace::business::sellerhub_dns_verification::{
     SellerHubDnsApproveRequest, SellerHubDnsObservation, SellerHubDnsPreview, SellerHubDnsProgress,
     SellerHubDnsRecord, SellerHubDnsRecordProgress, SellerHubDnsRequest,
 };
 use crate::{
-    BusinessDatabaseError, PreparedCloudflareObservation,
+    BusinessDatabaseError, PreparedCloudflareObservation, ProviderAdmission, ProviderExecution,
+    ProviderPlatform, ProviderRole,
     active_workspace::{
         business::sellerhub_dns_verification::{
             DNS_WRITE, SellerHubDnsClaim, SellerHubDnsTarget, SellerHubDnsWork,
@@ -162,7 +163,7 @@ impl DesktopLocalHost {
     pub fn recheck_sellerhub_dns_target(
         &self,
         target: &DesktopSellerHubDnsTarget,
-    ) -> Result<(), DesktopLocalHostError> {
+    ) -> Result<ProviderAdmission, DesktopLocalHostError> {
         self.with_sync_runtime(Some(&target.sellerhub.admission.inner), |sync, db, run| {
             let run = run.ok_or(DesktopSyncError::StaleAuthority)?;
             sync.recheck_sync_run(db, run)?;
@@ -176,7 +177,24 @@ impl DesktopLocalHost {
             if current != target.target {
                 return Err(DesktopSyncError::StaleAuthority);
             }
-            Ok(())
+            let slot = db
+                .sellerhub_connection(&target.target.sellerhub_connection)
+                .map_err(database_error)?;
+            if slot.state != DesktopSpaceshipConnectionState::Active
+                || slot.incarnation_id != target.sellerhub.connection_incarnation()
+                || slot.credential_proof != target.sellerhub.public_proof()
+            {
+                return Err(DesktopSyncError::StaleAuthority);
+            }
+            target.sellerhub.admission.admit_provider_execution(
+                sync,
+                db,
+                ProviderPlatform::Spaceship,
+                ProviderExecution::MarketplaceObserve,
+                &[ProviderRole::Marketplace],
+                Some(stored_binding(&target.sellerhub)?),
+                false,
+            )
         })
     }
 
@@ -402,7 +420,7 @@ impl DesktopLocalHost {
         {
             return Err(DesktopLocalHostError::AuthorityRejected);
         }
-        self.recheck_sellerhub_dns_work(work)?;
+        let _ = self.recheck_sellerhub_dns_work(work)?;
         Ok(prepared)
     }
 
@@ -413,7 +431,7 @@ impl DesktopLocalHost {
     pub fn recheck_sellerhub_dns_work(
         &self,
         work: &DesktopSellerHubDnsWork,
-    ) -> Result<(), DesktopLocalHostError> {
+    ) -> Result<Option<ProviderAdmission>, DesktopLocalHostError> {
         self.with_sync_runtime(Some(&work.admission().inner), |sync, db, run| {
             let run = run.ok_or(DesktopSyncError::StaleAuthority)?;
             sync.recheck_sync_run(db, run)?;
@@ -424,7 +442,30 @@ impl DesktopLocalHost {
             require_provider_dispatch(db)?;
             let context = self.execution_evidence_context(run)?;
             db.check_sellerhub_dns_work(&work.work, &context)
-                .map_err(database_error)
+                .map_err(database_error)?;
+            let Some(slot) = work.sellerhub() else {
+                return Ok(None);
+            };
+            let current = db
+                .sellerhub_connection(&work.work.target.sellerhub_connection)
+                .map_err(database_error)?;
+            if current.state != DesktopSpaceshipConnectionState::Active
+                || current.incarnation_id != slot.connection_incarnation()
+                || current.credential_proof != slot.public_proof()
+            {
+                return Err(DesktopSyncError::StaleAuthority);
+            }
+            slot.admission
+                .admit_provider_execution(
+                    sync,
+                    db,
+                    ProviderPlatform::Spaceship,
+                    ProviderExecution::MarketplaceObserve,
+                    &[ProviderRole::Marketplace],
+                    Some(stored_binding(slot)?),
+                    false,
+                )
+                .map(Some)
         })
     }
 
@@ -473,11 +514,12 @@ impl DesktopLocalHost {
     /// Checks the one committed Native dispatch immediately around the network call.
     ///
     /// # Errors
-    /// Refuses an old Lease, changed proof, or withdrawn qualification.
+    /// Refuses an old Lease, changed proof, withdrawn qualification, or invalid DNS binding.
     pub fn recheck_sellerhub_dns_dispatch(
         &self,
         claim: &DesktopSellerHubDnsClaim,
-    ) -> Result<(), DesktopLocalHostError> {
+        prepared: &PreparedCloudflareObservation,
+    ) -> Result<ProviderAdmission, DesktopLocalHostError> {
         self.with_sync_runtime(Some(&claim.admission.inner), |sync, db, run| {
             let run = run.ok_or(DesktopSyncError::StaleAuthority)?;
             sync.recheck_sync_run(db, run)?;
@@ -486,7 +528,19 @@ impl DesktopLocalHost {
             require_provider_dispatch(db)?;
             let context = self.execution_evidence_context(run)?;
             db.check_sellerhub_dns_dispatch(&claim.claim, &context)
-                .map_err(database_error)
+                .map_err(database_error)?;
+            let binding = prepared
+                .stored_credential_binding()
+                .map_err(|_| DesktopSyncError::StaleAuthority)?;
+            claim.admission.admit_provider_execution(
+                sync,
+                db,
+                ProviderPlatform::Cloudflare,
+                ProviderExecution::DnsVerificationTxtWrite,
+                &[ProviderRole::Dns],
+                Some(binding),
+                false,
+            )
         })
     }
 

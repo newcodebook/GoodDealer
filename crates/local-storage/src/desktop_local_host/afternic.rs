@@ -5,7 +5,10 @@ use crate::active_workspace::business::{
 };
 use crate::active_workspace::capability_qualification::capability_qualified;
 use crate::desktop_sync_runtime::DesktopSyncError;
-use crate::{BusinessDatabaseError, DesktopNativeCloudAdmission};
+use crate::{
+    BusinessDatabaseError, DesktopNativeCloudAdmission, ProviderAdmission, ProviderExecution,
+    ProviderPlatform, ProviderRole, ProviderStoredCredentialBinding,
+};
 use sha2::{Digest, Sha256};
 
 const OBSERVE: &str = "afternic:marketplace:observe";
@@ -55,6 +58,17 @@ fn database_error(error: BusinessDatabaseError) -> DesktopSyncError {
         _ => DesktopSyncError::StorageRejected,
     }
 }
+pub(super) fn stored_binding(
+    connection: &DesktopAfternicConnection,
+) -> Result<ProviderStoredCredentialBinding, DesktopSyncError> {
+    ProviderStoredCredentialBinding::new(
+        connection.connection_incarnation().to_owned(),
+        connection.connection_digest().to_owned(),
+        Some(connection.generation()),
+        connection.public_proof().to_owned(),
+    )
+    .map_err(|_| DesktopSyncError::StaleAuthority)
+}
 fn now() -> Result<String, DesktopLocalHostError> {
     Ok(format_timestamp(
         current_unix_seconds().map_err(|_| DesktopLocalHostError::AuthorityRejected)?,
@@ -95,10 +109,11 @@ impl DesktopLocalHost {
     pub fn recheck_afternic_connection_preparation(
         &self,
         admission: &DesktopNativeCloudAdmission,
-    ) -> Result<(), DesktopLocalHostError> {
+    ) -> Result<ProviderAdmission, DesktopLocalHostError> {
         self.with_sync_runtime(Some(&admission.inner), |sync, database, run| {
             let run = run.ok_or(DesktopSyncError::StaleAuthority)?;
             self.admit_afternic_access(sync, run, database, false, true)?;
+            let controlled_acceptance = self.afternic_acceptance_context(run, false)?.is_some();
             if let Some(evidence) = self.afternic_acceptance_context(run, false)? {
                 let scope = database
                     .afternic_controlled_acceptance(&evidence, true)
@@ -107,7 +122,15 @@ impl DesktopLocalHost {
                     return Err(DesktopSyncError::StaleAuthority);
                 }
             }
-            Ok(())
+            admission.admit_provider_execution(
+                sync,
+                database,
+                ProviderPlatform::Afternic,
+                ProviderExecution::MarketplaceObserve,
+                &[ProviderRole::Marketplace],
+                None,
+                controlled_acceptance,
+            )
         })
     }
 
@@ -185,7 +208,7 @@ impl DesktopLocalHost {
     pub fn recheck_afternic_connection(
         &self,
         connection: &DesktopAfternicConnection,
-    ) -> Result<(), DesktopLocalHostError> {
+    ) -> Result<ProviderAdmission, DesktopLocalHostError> {
         if !["prepared", "active"].contains(&connection.seed.publication_state.as_str()) {
             return Err(DesktopLocalHostError::AuthorityRejected);
         }
@@ -201,7 +224,17 @@ impl DesktopLocalHost {
             )?;
             database
                 .admit_afternic_provider(&connection.seed)
-                .map_err(database_error)
+                .map_err(database_error)?;
+            let controlled_acceptance = self.afternic_acceptance_context(run, false)?.is_some();
+            connection.admission.admit_provider_execution(
+                sync,
+                database,
+                ProviderPlatform::Afternic,
+                ProviderExecution::MarketplaceObserve,
+                &[ProviderRole::Marketplace],
+                Some(stored_binding(connection)?),
+                controlled_acceptance,
+            )
         })
     }
 

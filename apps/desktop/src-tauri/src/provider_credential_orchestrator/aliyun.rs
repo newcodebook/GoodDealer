@@ -4,7 +4,7 @@ use crate::native_cloud_runtime::NativeCloudCancelFence;
 use gooddealer_local_storage::{
     DesktopAliyunConnection, DesktopAliyunConnectionState, DesktopAliyunRegistrarStatus,
     DesktopLocalHost, DesktopLocalHostError, DesktopNativeCloudAdmission, DesktopRegistrationFact,
-    DesktopRegistrationStanding,
+    DesktopRegistrationStanding, ProviderAdmission, ProviderStoredCredentialBinding,
 };
 use gooddealer_secure_host_core::{
     AliyunCapture, AliyunCredential, AliyunCredentialPlan, AliyunError, AliyunGuard,
@@ -17,6 +17,17 @@ use std::sync::Arc;
 type Result<T> = std::result::Result<T, ProviderCredentialError>;
 
 struct Slot<'a>(&'a DesktopAliyunConnection);
+impl Slot<'_> {
+    fn stored_binding(&self) -> std::result::Result<ProviderStoredCredentialBinding, AliyunError> {
+        ProviderStoredCredentialBinding::new(
+            self.connection_incarnation().to_owned(),
+            self.connection_digest().to_owned(),
+            Some(self.generation()),
+            self.public_proof().to_owned(),
+        )
+        .map_err(|_| AliyunError::AuthorityStale)
+    }
+}
 impl AliyunCredentialPlan for Slot<'_> {
     fn connection_incarnation(&self) -> &str {
         self.0.connection_incarnation()
@@ -71,21 +82,38 @@ impl Run {
     }
 
     fn check(&self, connection: &DesktopAliyunConnection) -> std::result::Result<(), AliyunError> {
-        drop(self.hold_power()?);
-        self.host
-            .recheck_aliyun_connection(connection)
-            .map_err(|_| AliyunError::AuthorityStale)?;
-        drop(self.hold_power()?);
+        drop(self.provider_admission(connection)?);
         Ok(())
     }
 
-    fn check_preparation(&self, admission: &DesktopNativeCloudAdmission) -> Result<()> {
+    fn provider_admission(
+        &self,
+        connection: &DesktopAliyunConnection,
+    ) -> std::result::Result<Option<ProviderAdmission>, AliyunError> {
+        drop(self.hold_power()?);
+        let admission = self
+            .host
+            .recheck_aliyun_connection(connection)
+            .map_err(|_| AliyunError::AuthorityStale)?;
+        drop(self.hold_power()?);
+        Ok(admission)
+    }
+
+    fn preparation_admission(
+        &self,
+        admission: &DesktopNativeCloudAdmission,
+    ) -> Result<ProviderAdmission> {
         drop(self.hold_power().map_err(native_error)?);
-        self.host
+        let provider_admission = self
+            .host
             .recheck_aliyun_connection_preparation(admission)
             .map_err(host_error)?;
         drop(self.hold_power().map_err(native_error)?);
-        Ok(())
+        Ok(provider_admission)
+    }
+
+    fn check_preparation(&self, admission: &DesktopNativeCloudAdmission) -> Result<()> {
+        self.preparation_admission(admission).map(|_| ())
     }
 
     fn commit<T>(
@@ -99,7 +127,7 @@ impl Run {
             .map_err(host_error)
     }
 
-    pub(crate) async fn connect(self: &Arc<Self>) -> Result<()> {
+    pub(crate) async fn connect(self: &Arc<Self>, display_label: String) -> Result<()> {
         if !AliyunCapture::supported() {
             return Err(ProviderCredentialError::Unavailable);
         }
@@ -119,16 +147,17 @@ impl Run {
         .map_err(|_| ProviderCredentialError::Unavailable)??;
         // A rejected or incomplete first read never creates a durable connection. Once custody
         // confirms the same candidate bytes, the scan can be published without a second request.
+        let provider_admission = self.preparation_admission(&admission)?;
         let registrations = self
-            .scan(&credential, &mut || {
+            .scan(&credential, &provider_admission, None, &mut || {
                 self.check_preparation(&admission)
                     .map_err(|_| AliyunError::AuthorityStale)
             })
             .await?;
         let publish = Arc::clone(self);
         let connection = tauri::async_runtime::spawn_blocking(move || {
-            let connection = publish
-                .commit(|host| host.prepare_aliyun_connection(admission, "Alibaba Cloud"))?;
+            let connection =
+                publish.commit(|host| host.prepare_aliyun_connection(admission, &display_label))?;
             publish_aliyun_credential_guarded(&Slot(&connection), &credential, &mut || {
                 publish.check(&connection)
             })
@@ -162,8 +191,22 @@ impl Run {
         .await
         .map_err(|_| ProviderCredentialError::Unavailable)??;
         let (connection, credential) = work.ok_or(ProviderCredentialError::Keychain)?;
+        let binding = Slot(&connection).stored_binding().map_err(native_error)?;
+        let Some(provider_admission) = self.provider_admission(&connection).map_err(native_error)?
+        else {
+            return Err(ProviderCredentialError::Host);
+        };
         let registrations = self
-            .scan(&credential, &mut || self.check(&connection))
+            .scan(
+                &credential,
+                &provider_admission,
+                Some(&binding),
+                &mut || {
+                    self.provider_admission(&connection)?
+                        .ok_or(AliyunError::AuthorityStale)
+                        .map(|_| ())
+                },
+            )
             .await?;
         drop(credential);
         self.commit_inventory(connection, registrations).await
@@ -191,13 +234,15 @@ impl Run {
     async fn scan(
         &self,
         credential: &AliyunCredential,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         guard: &mut AliyunGuard<'_>,
     ) -> Result<Vec<DesktopRegistrationFact>> {
         let client = AliyunRegistrarClient::production().map_err(native_error)?;
         let registrations = tokio::select! {
             biased;
             _ = self.power.wait_for_epoch_change(self.epoch) => Err(AliyunError::AuthorityStale),
-            result = client.scan(credential, guard) => result,
+            result = client.scan(credential, admission, expected_binding, guard) => result,
         }
         .map_err(native_error)?;
         Ok(registrations.into_iter().map(registration_fact).collect())

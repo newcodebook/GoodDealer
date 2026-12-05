@@ -8,7 +8,8 @@ use crate::native_cloud_runtime::NativeCloudCancelFence;
 use gooddealer_local_storage::{
     DesktopLocalHost, DesktopLocalHostError, DesktopNativeCloudAdmission, DesktopRegistrationFact,
     DesktopRegistrationStanding, DesktopSpaceshipAccount, DesktopSpaceshipConnection,
-    DesktopSpaceshipConnectionState, DesktopSpaceshipRegistrarStatus, SpaceshipRoles,
+    DesktopSpaceshipConnectionState, DesktopSpaceshipRegistrarStatus, DesktopSpaceshipPreparation,
+    ProviderAdmission, ProviderStoredCredentialBinding, SpaceshipRoles,
 };
 use gooddealer_secure_host_core::{
     NativePowerCommitGuard, NativePowerGate, SpaceshipCapture, SpaceshipClient,
@@ -21,6 +22,17 @@ use std::sync::Arc;
 type Result<T> = std::result::Result<T, ProviderCredentialError>;
 
 struct Slot<'a>(&'a DesktopSpaceshipConnection);
+impl Slot<'_> {
+    fn stored_binding(&self) -> std::result::Result<ProviderStoredCredentialBinding, SpaceshipError> {
+        ProviderStoredCredentialBinding::new(
+            self.connection_incarnation().to_owned(),
+            self.connection_digest().to_owned(),
+            Some(self.generation()),
+            self.public_proof().to_owned(),
+        )
+        .map_err(|_| SpaceshipError::AuthorityStale)
+    }
+}
 impl SpaceshipCredentialPlan for Slot<'_> {
     fn connection_incarnation(&self) -> &str {
         self.0.connection_incarnation()
@@ -105,12 +117,21 @@ impl Run {
         &self,
         connection: &DesktopSpaceshipConnection,
     ) -> std::result::Result<(), SpaceshipError> {
+        drop(self.provider_admission(connection)?);
+        Ok(())
+    }
+
+    fn provider_admission(
+        &self,
+        connection: &DesktopSpaceshipConnection,
+    ) -> std::result::Result<Option<ProviderAdmission>, SpaceshipError> {
         drop(self.hold_power()?);
-        self.host
+        let admission = self
+            .host
             .recheck_spaceship_connection(connection)
             .map_err(|_| SpaceshipError::AuthorityStale)?;
         drop(self.hold_power()?);
-        Ok(())
+        Ok(admission)
     }
 
     fn check_account(
@@ -129,14 +150,14 @@ impl Run {
         &self,
         admission: &DesktopNativeCloudAdmission,
         required: Option<SpaceshipRoles>,
-    ) -> Result<SpaceshipRoles> {
+    ) -> Result<DesktopSpaceshipPreparation> {
         drop(self.hold_power().map_err(native_error)?);
-        let roles = self
+        let preparation = self
             .host
             .recheck_spaceship_account_preparation(admission, required)
             .map_err(host_error)?;
         drop(self.hold_power().map_err(native_error)?);
-        Ok(roles)
+        Ok(preparation)
     }
 
     fn commit<T>(
@@ -150,18 +171,20 @@ impl Run {
             .map_err(host_error)
     }
 
-    pub(crate) async fn connect(self: &Arc<Self>) -> Result<()> {
+    pub(crate) async fn connect(self: &Arc<Self>, display_label: String) -> Result<()> {
         if !SpaceshipCapture::supported() {
             return Err(ProviderCredentialError::Unavailable);
         }
         let capture = Arc::clone(self);
         let (admission, offered, credential) = tauri::async_runtime::spawn_blocking(move || {
             let admission = capture.host.begin_native_cloud_run().map_err(host_error)?;
-            let offered = capture.check_preparation(&admission, None)?;
+            let offered = capture
+                .check_preparation(&admission, None)
+                .map(|preparation| preparation.roles)?;
             let credential = SpaceshipCapture::capture_guarded(&mut || {
                 capture
                     .check_preparation(&admission, Some(offered))
-                    .map(drop)
+                    .map(|_| ())
                     .map_err(|_| SpaceshipError::AuthorityStale)
             })
             .map_err(native_error)?;
@@ -174,16 +197,23 @@ impl Run {
         // and once custody confirms those bytes their scans publish without a second request.
         let mut guard = || {
             self.check_preparation(&admission, Some(offered))
-                .map(drop)
+                .map(|_| ())
                 .map_err(|_| SpaceshipError::AuthorityStale)
         };
+        let preparation = self.check_preparation(&admission, Some(offered))?;
         let registrations = if offered.registrar {
-            proven(self.scan(&credential, &mut guard).await)?
+            let admission = preparation
+                .registrar
+                .ok_or(ProviderCredentialError::Host)?;
+            proven(self.scan(&credential, &admission, None, &mut guard).await)?
         } else {
             None
         };
         let listings = if offered.marketplace {
-            proven(self.sellerhub_scan(&credential, &mut guard).await)?
+            let admission = preparation
+                .marketplace
+                .ok_or(ProviderCredentialError::Host)?;
+            proven(self.sellerhub_scan(&credential, &admission, None, &mut guard).await)?
         } else {
             None
         };
@@ -197,7 +227,7 @@ impl Run {
         let publish = Arc::clone(self);
         let id = tauri::async_runtime::spawn_blocking(move || {
             let account = publish
-                .commit(|host| host.prepare_spaceship_account(admission, "Spaceship", roles))?;
+                .commit(|host| host.prepare_spaceship_account(admission, &display_label, roles))?;
             publish_spaceship_credential_guarded(&AccountSlot(&account), &credential, &mut || {
                 publish.check_account(&account)
             })
@@ -253,8 +283,17 @@ impl Run {
         .await
         .map_err(|_| ProviderCredentialError::Unavailable)??;
         let (connection, credential) = work.ok_or(ProviderCredentialError::Keychain)?;
+        let binding = Slot(&connection).stored_binding().map_err(native_error)?;
+        let provider_admission = self
+            .provider_admission(&connection)
+            .map_err(native_error)?
+            .ok_or(ProviderCredentialError::Host)?;
         let registrations = self
-            .scan(&credential, &mut || self.check(&connection))
+            .scan(&credential, &provider_admission, Some(&binding), &mut || {
+                self.provider_admission(&connection)?
+                    .ok_or(SpaceshipError::AuthorityStale)
+                    .map(|_| ())
+            })
             .await
             .map_err(native_error)?;
         drop(credential);
@@ -282,13 +321,15 @@ impl Run {
     async fn scan(
         &self,
         credential: &SpaceshipCredential,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         guard: &mut SpaceshipGuard<'_>,
     ) -> std::result::Result<Vec<DesktopRegistrationFact>, SpaceshipError> {
         let client = SpaceshipClient::production()?;
         let registrations = tokio::select! {
             biased;
             _ = self.power.wait_for_epoch_change(self.epoch) => Err(SpaceshipError::AuthorityStale),
-            result = client.scan_registrations(credential, guard) => result,
+            result = client.scan_registrations(credential, admission, expected_binding, guard) => result,
         }?;
         Ok(registrations.into_iter().map(registration_fact).collect())
     }

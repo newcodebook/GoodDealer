@@ -7,7 +7,7 @@ use super::{
 use gooddealer_local_storage::{
     DesktopSellerHubBinClaim, DesktopSellerHubBinWork, DesktopSellerHubConnection,
     DesktopSellerHubListingFact, DesktopSellerHubListingState, DesktopSellerHubStatus,
-    DesktopSpaceshipConnectionState,
+    DesktopSpaceshipConnectionState, ProviderAdmission, ProviderStoredCredentialBinding,
 };
 use gooddealer_secure_host_core::{SpaceshipSellerHubListing, SpaceshipSellerHubStatus};
 
@@ -21,6 +21,17 @@ mod creation;
 mod delist;
 
 struct Slot<'a>(&'a DesktopSellerHubConnection);
+impl Slot<'_> {
+    fn stored_binding(&self) -> std::result::Result<ProviderStoredCredentialBinding, SpaceshipError> {
+        ProviderStoredCredentialBinding::new(
+            self.connection_incarnation().to_owned(),
+            self.connection_digest().to_owned(),
+            Some(self.generation()),
+            self.public_proof().to_owned(),
+        )
+        .map_err(|_| SpaceshipError::AuthorityStale)
+    }
+}
 impl SpaceshipCredentialPlan for Slot<'_> {
     fn connection_incarnation(&self) -> &str {
         self.0.connection_incarnation()
@@ -41,12 +52,21 @@ impl Run {
         &self,
         connection: &DesktopSellerHubConnection,
     ) -> std::result::Result<(), SpaceshipError> {
+        drop(self.sellerhub_admission(connection)?);
+        Ok(())
+    }
+
+    fn sellerhub_admission(
+        &self,
+        connection: &DesktopSellerHubConnection,
+    ) -> std::result::Result<Option<ProviderAdmission>, SpaceshipError> {
         drop(self.hold_power()?);
-        self.host
+        let admission = self
+            .host
             .recheck_sellerhub_connection(connection)
             .map_err(|_| SpaceshipError::AuthorityStale)?;
         drop(self.hold_power()?);
-        Ok(())
+        Ok(admission)
     }
 
     pub(super) async fn sellerhub_resume(
@@ -85,8 +105,17 @@ impl Run {
         .await
         .map_err(|_| ProviderCredentialError::Unavailable)??;
         let (connection, credential) = work.ok_or(ProviderCredentialError::Keychain)?;
+        let binding = Slot(&connection).stored_binding().map_err(native_error)?;
+        let provider_admission = self
+            .sellerhub_admission(&connection)
+            .map_err(native_error)?
+            .ok_or(ProviderCredentialError::Host)?;
         let listings = self
-            .sellerhub_scan(&credential, &mut || self.sellerhub_check(&connection))
+            .sellerhub_scan(&credential, &provider_admission, Some(&binding), &mut || {
+                self.sellerhub_admission(&connection)?
+                    .ok_or(SpaceshipError::AuthorityStale)
+                    .map(|_| ())
+            })
             .await
             .map_err(native_error)?;
         drop(credential);
@@ -96,13 +125,15 @@ impl Run {
     pub(super) async fn sellerhub_scan(
         &self,
         credential: &SpaceshipCredential,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         guard: &mut SpaceshipGuard<'_>,
     ) -> std::result::Result<Vec<DesktopSellerHubListingFact>, SpaceshipError> {
         let client = SpaceshipClient::production()?;
         let listings = tokio::select! {
             biased;
             _ = self.power.wait_for_epoch_change(self.epoch) => Err(SpaceshipError::AuthorityStale),
-            result = client.scan_sellerhub_listings(credential, guard) => result,
+            result = client.scan_sellerhub_listings(credential, admission, expected_binding, guard) => result,
         }?;
         Ok(listings.into_iter().map(listing_fact).collect())
     }
@@ -163,7 +194,19 @@ impl Run {
                 tokio::select! {
                     biased;
                     _ = self.power.wait_for_epoch_change(self.epoch) => Err(SpaceshipError::AuthorityStale),
-                    result = client.observe_sellerhub_listing(credential, work.domain(), &mut guard) => result,
+                    result = async {
+                        let binding = Slot(work.connection()).stored_binding()?;
+                        let admission = self.sellerhub_bin_read_admission(&work)?;
+                        client
+                            .observe_sellerhub_listing(
+                                credential,
+                                work.domain(),
+                                &admission,
+                                Some(&binding),
+                                &mut guard,
+                            )
+                            .await
+                    } => result,
                 }
             }
             Ok(None) => Err(SpaceshipError::CustodyMismatch),
@@ -178,15 +221,26 @@ impl Run {
             .sellerhub_commit_bin_read(work, observation, retry)
             .await?;
         if let (Some(claim), Ok(Some(credential))) = (claim, credential) {
-            let (_, domain, cents) = claim.details();
+            let (connection, domain, cents) = claim.details();
             // Every outcome leaves the durable attempt in the same read-only reconciliation stage.
             let mut guard = || self.sellerhub_bin_dispatch_guard(&claim);
             let _ = tokio::select! {
                 biased;
                 _ = self.power.wait_for_epoch_change(self.epoch) => Err(SpaceshipError::AuthorityStale),
-                result = client.send_sellerhub_bin_price(
-                    &credential, domain, cents, &mut guard
-                ) => result,
+                result = async {
+                    let binding = Slot(connection).stored_binding()?;
+                    let admission = self.sellerhub_bin_dispatch_admission(&claim)?;
+                    client
+                        .send_sellerhub_bin_price(
+                            &credential,
+                            domain,
+                            cents,
+                            &admission,
+                            Some(&binding),
+                            &mut guard,
+                        )
+                        .await
+                } => result,
             };
         }
         Ok(true)
@@ -222,28 +276,37 @@ impl Run {
         .map_err(|_| ProviderCredentialError::Unavailable)?
     }
 
+    fn sellerhub_bin_read_admission(
+        &self,
+        work: &DesktopSellerHubBinWork,
+    ) -> std::result::Result<ProviderAdmission, SpaceshipError> {
+        drop(self.hold_power()?);
+        let admission = self
+            .host
+            .recheck_sellerhub_bin_read(work)
+            .map_err(|_| SpaceshipError::AuthorityStale)?;
+        drop(self.hold_power()?);
+        Ok(admission)
+    }
+
     fn sellerhub_bin_read_guard(
         &self,
         work: &DesktopSellerHubBinWork,
     ) -> std::result::Result<(), SpaceshipError> {
-        drop(self.hold_power()?);
-        self.host
-            .recheck_sellerhub_bin_read(work)
-            .map_err(|_| SpaceshipError::AuthorityStale)?;
-        drop(self.hold_power()?);
-        Ok(())
+        self.sellerhub_bin_read_admission(work).map(|_| ())
     }
 
-    fn sellerhub_bin_dispatch_guard(
+    fn sellerhub_bin_dispatch_admission(
         &self,
         claim: &DesktopSellerHubBinClaim,
-    ) -> std::result::Result<(), SpaceshipError> {
+    ) -> std::result::Result<ProviderAdmission, SpaceshipError> {
         drop(
             self.power
                 .hold_write_epoch(self.epoch)
                 .map_err(|_| SpaceshipError::AuthorityStale)?,
         );
-        self.cancel
+        let admission = self
+            .cancel
             .commit(|| self.host.recheck_sellerhub_bin_dispatch(claim))
             .ok_or(SpaceshipError::AuthorityStale)?
             .map_err(|_| SpaceshipError::AuthorityStale)?;
@@ -255,7 +318,14 @@ impl Run {
         if self.cancel.is_cancelled() {
             return Err(SpaceshipError::AuthorityStale);
         }
-        Ok(())
+        Ok(admission)
+    }
+
+    fn sellerhub_bin_dispatch_guard(
+        &self,
+        claim: &DesktopSellerHubBinClaim,
+    ) -> std::result::Result<(), SpaceshipError> {
+        self.sellerhub_bin_dispatch_admission(claim).map(|_| ())
     }
 
     async fn sellerhub_resume_pending_scan(self: &Arc<Self>) -> Result<()> {

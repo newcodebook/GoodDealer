@@ -9,6 +9,8 @@ use super::{PlatformService, ProviderCapability};
 pub(super) struct GodaddyService;
 
 impl PlatformService for GodaddyService {
-    const IMPLEMENTED: &'static [ProviderCapability] =
-        &[ProviderCapability::RegistrarDomainObserve];
+    const IMPLEMENTED: &'static [ProviderCapability] = &[
+        ProviderCapability::RegistrarDomainObserve,
+        ProviderCapability::DnsRecordsObserve,
+    ];
 }

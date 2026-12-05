@@ -2,8 +2,14 @@
 //! SHA-256 0f384f5f33abd5bdbaff47a9cc8290ae2d20db27c92b5ca64b9386797da0d48b.
 //! Provider URLs, authentication, and response bodies never become a public forwarding API.
 
-use crate::{afternic_credentials::AfternicCredential, afternic_wire};
+use crate::{
+    afternic_credentials::AfternicCredential, afternic_wire,
+    provider_services::admit_provider_execution,
+};
 use futures_util::StreamExt;
+use gooddealer_local_storage::{
+    ProviderAdmission, ProviderExecution, ProviderPlatform, ProviderStoredCredentialBinding,
+};
 use reqwest::{Client, Method, header};
 use serde::Serialize;
 use std::{
@@ -65,6 +71,46 @@ impl fmt::Display for AfternicError {
 }
 impl std::error::Error for AfternicError {}
 pub type AfternicGuard<'a> = dyn FnMut() -> Result<(), AfternicError> + Send + 'a;
+
+fn verify_admission(
+    admission: &ProviderAdmission,
+    execution: ProviderExecution,
+    expected_binding: Option<&ProviderStoredCredentialBinding>,
+) -> Result<(), AfternicError> {
+    admit_provider_execution(
+        ProviderPlatform::Afternic,
+        execution,
+        admission,
+        expected_binding,
+    )
+    .map_err(|_| AfternicError::AuthorityStale)
+}
+
+const fn intent_execution(intent: &AfternicListingIntent) -> ProviderExecution {
+    match intent {
+        AfternicListingIntent::Create { .. } => ProviderExecution::MarketplaceListingCreate,
+        AfternicListingIntent::Update { fields, .. }
+            if fields.hidden.is_none()
+                && (fields.buynow_price.is_some()
+                    || fields.floor_price.is_some()
+                    || fields.minbid_price.is_some()) =>
+        {
+            ProviderExecution::MarketplacePriceWrite
+        }
+        AfternicListingIntent::Update { .. } => ProviderExecution::MarketplaceListingWrite,
+        AfternicListingIntent::Remove { .. } => ProviderExecution::MarketplaceListingDelist,
+        AfternicListingIntent::ReactivateOwnershipReview { .. } => {
+            ProviderExecution::MarketplaceOwnershipReview
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct AdmissionCheck<'a> {
+    admission: &'a ProviderAdmission,
+    execution: ProviderExecution,
+    expected_binding: Option<&'a ProviderStoredCredentialBinding>,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -164,8 +210,16 @@ impl AfternicProviderClient {
     pub async fn scan(
         &mut self,
         credential: &AfternicCredential,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         guard: &mut AfternicGuard<'_>,
     ) -> Result<AfternicPortfolio, AfternicError> {
+        let check = AdmissionCheck {
+            admission,
+            execution: ProviderExecution::MarketplaceObserve,
+            expected_binding,
+        };
+        verify_admission(check.admission, check.execution, check.expected_binding)?;
         let mut listings = Vec::new();
         let mut names = BTreeSet::new();
         let mut total = None;
@@ -177,6 +231,7 @@ impl AfternicProviderClient {
                     Request::read(format!(
                         "{DOMAIN_PATH}?offset={offset}&limit={PAGE_SIZE}&order=NAME_ASC"
                     )),
+                    check,
                     guard,
                 )
                 .await?;
@@ -214,8 +269,16 @@ impl AfternicProviderClient {
         &mut self,
         credential: &AfternicCredential,
         domains: &[String],
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         guard: &mut AfternicGuard<'_>,
     ) -> Result<Vec<AfternicDomainObservation>, AfternicError> {
+        let check = AdmissionCheck {
+            admission,
+            execution: ProviderExecution::MarketplaceObserve,
+            expected_binding,
+        };
+        verify_admission(check.admission, check.execution, check.expected_binding)?;
         if domains.is_empty()
             || domains.len() > 500
             || domains.iter().any(|domain| !valid_domain(domain))
@@ -229,6 +292,7 @@ impl AfternicProviderClient {
                 .request(
                     credential,
                     Request::read(format!("{DOMAIN_PATH}/{domain}")),
+                    check,
                     guard,
                 )
                 .await?;
@@ -260,10 +324,18 @@ impl AfternicProviderClient {
         &mut self,
         credential: &AfternicCredential,
         intent: &AfternicListingIntent,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         guard: &mut AfternicGuard<'_>,
     ) -> Result<AfternicWriteOutcome, AfternicError> {
+        let check = AdmissionCheck {
+            admission,
+            execution: intent_execution(intent),
+            expected_binding,
+        };
+        verify_admission(check.admission, check.execution, check.expected_binding)?;
         let (request, domain, statuses) = prepare_intent(intent)?;
-        let response = self.request(credential, request, guard).await?;
+        let response = self.request(credential, request, check, guard).await?;
         require_status(&response, statuses, true)?;
         if matches!(
             intent,
@@ -290,8 +362,10 @@ impl AfternicProviderClient {
         &mut self,
         credential: &AfternicCredential,
         request: Request,
+        check: AdmissionCheck<'_>,
         guard: &mut AfternicGuard<'_>,
     ) -> Result<Response, AfternicError> {
+        verify_admission(check.admission, check.execution, check.expected_binding)?;
         guard()?;
         let mutation = request.method != Method::GET;
         let result = self.transport.send(request, credential, guard).await;

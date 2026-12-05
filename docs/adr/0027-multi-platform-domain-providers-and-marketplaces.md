@@ -204,19 +204,23 @@ Cloudflare 观察的 401/403 统一表示凭据被拒绝，不据此区分失效
 **预先建立各自的 `secure-host-core` 私有 Service 骨架**，让后续能力按平台在固定位置落地，而不是每个
 平台第一次接入时临时决定结构。骨架的边界：
 
-- 骨架位于 `secure-host-core` 的 `provider_services`：每个平台一个私有模块，持有逐能力 manifest 并经唯一的
-  准入入口按连接声明的角色和 manifest 拒绝；未核实的能力一律为 unavailable，并写明原因
-  （`platform_facts_pending`、`qualification_pending`）。HTTPS origin、凭据形态与错误分类在该平台事实
-  核实后写入同一模块或其 Native transport，不凭推测预填。
-- 骨架不含可执行的 Provider 请求路径；能力只有在 [API 核查](../PROVIDER_API_REVIEW.md) 写入平台事实、
-  实现并逐项取得资格（ADR-0024）后才变为可用。UI 对骨架能力显示不可用及原因。
+- 骨架位于 `secure-host-core` 的 `provider_services`：每个平台一个私有模块，持有逐完整能力的 manifest，
+  并按连接声明的角色、完整能力状态和精确 `ProviderExecution` 拒绝；未核实的能力一律为 unavailable，
+  并写明原因（`platform_facts_pending`、`implementation_pending`、`official_api_absent`、
+  `qualification_pending`）。HTTPS origin、凭据形态与错误分类在该平台事实核实后写入同一模块或其 Native
+  transport，不凭推测预填。
+- 完整 capability manifest 没有可执行状态；运行时准入是更窄的精确执行，例如 DNS 管理中的 SellerHub
+  验证 TXT 写入，或 Listing 管理中的一次 Afternic 变更。完整能力可以仍为 `implementation_pending`，
+  而已实现的精确执行可在取得资格后运行。UI 对完整骨架能力仍显示不可用及原因。
+- `local-storage` 独占签发不可序列化、不可克隆的 `ProviderAdmission`，绑定平台、精确执行、authority epoch、
+  连接代次和候选/已存凭据作用域；`secure-host-core` 的具名 Service 在每次 Provider I/O 前经
+  `admit_provider_execution` 复验。传输层不能直接调用 `verify` 绕过 Service 的精确执行清单。
 - 不因此引入通用 Provider 代理、通用 HTTP IPC、工作流或规则引擎；共用机制仍只限上文所列。
 - 骨架、空 manifest 与模块测试不计为平台交付或资格，进度记录仍按真实客户旅程和真实账号验收区分。
-- 临时例外（2026-11-24）：骨架准入入口在可构造准入值之前不能放行任何能力，因此已实现的平台 Native transport
-  （Cloudflare、Spaceship、阿里云、GoDaddy、Porkbun、Atom、Sedo、Afternic）仍由 Desktop 直接组合，执行门是 Host
-  资格登记（ADR-0024）与授权能力，而不是骨架入口；这些能力在 manifest 中保持 `qualification_pending`。在骨架准入
-  可构造之前新增的 transport 沿用同一方式，并须同步 manifest 与 `IMPLEMENTED`。移除条件：使准入值可构造的那次变更
-  必须把上述全部直接组合迁到 `admit_provider_capability` 之后。
+- 临时例外（2026-11-24，2026-11-29 已收敛）：在 `ProviderAdmission` 可构造之前，已实现的平台 Native
+  transport 曾由 Desktop 直接组合，执行门是 Host 资格登记（ADR-0024）与授权能力。现在所有已实现的
+  Provider transport 均经精确执行准入；完整能力 manifest 仍独立记录未实现或未资格状态，不再存在
+  直接绕过 Service 准入的运行时路径。
 
 ## 验收与证据
 

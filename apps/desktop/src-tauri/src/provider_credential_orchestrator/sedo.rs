@@ -4,7 +4,7 @@ use crate::native_cloud_runtime::NativeCloudCancelFence;
 use gooddealer_local_storage::{
     DesktopLocalHost, DesktopLocalHostError, DesktopNativeCloudAdmission, DesktopSedoConnection,
     DesktopSedoConnectionState, DesktopSedoCurrency, DesktopSedoMarketplaceListingFact,
-    DesktopSedoMarketplaceStatus,
+    DesktopSedoMarketplaceStatus, ProviderAdmission, ProviderStoredCredentialBinding,
 };
 use gooddealer_secure_host_core::{
     NativePowerCommitGuard, NativePowerGate, SedoCapture, SedoCredential, SedoCredentialPlan,
@@ -16,6 +16,19 @@ use std::sync::Arc;
 type Result<T> = std::result::Result<T, ProviderCredentialError>;
 
 struct Slot<'a>(&'a DesktopSedoConnection);
+
+impl Slot<'_> {
+    fn provider_binding(&self) -> std::result::Result<ProviderStoredCredentialBinding, SedoError> {
+        ProviderStoredCredentialBinding::new(
+            self.0.connection_incarnation().to_owned(),
+            self.0.connection_digest().to_owned(),
+            Some(self.generation()),
+            self.0.public_proof().to_owned(),
+        )
+        .map_err(|_| SedoError::AuthorityStale)
+    }
+}
+
 impl SedoCredentialPlan for Slot<'_> {
     fn connection_incarnation(&self) -> &str {
         self.0.connection_incarnation()
@@ -69,22 +82,48 @@ impl Run {
         Ok(held)
     }
 
-    fn check(&self, connection: &DesktopSedoConnection) -> std::result::Result<(), SedoError> {
+    fn check(
+        &self,
+        connection: &DesktopSedoConnection,
+    ) -> std::result::Result<Option<ProviderAdmission>, SedoError> {
         drop(self.hold_power()?);
-        self.host
+        let admission = self
+            .host
             .recheck_sedo_connection(connection)
             .map_err(|_| SedoError::AuthorityStale)?;
         drop(self.hold_power()?);
+        Ok(admission)
+    }
+
+    // `None` is reserved for revoked-slot purge and never authorizes Provider I/O.
+    fn stored_admission(
+        &self,
+        connection: &DesktopSedoConnection,
+    ) -> std::result::Result<ProviderAdmission, SedoError> {
+        self.check(connection)?.ok_or(SedoError::AuthorityStale)
+    }
+
+    fn check_revoked(
+        &self,
+        connection: &DesktopSedoConnection,
+    ) -> std::result::Result<(), SedoError> {
+        if self.check(connection)?.is_some() {
+            return Err(SedoError::AuthorityStale);
+        }
         Ok(())
     }
 
-    fn check_preparation(&self, admission: &DesktopNativeCloudAdmission) -> Result<()> {
+    fn preparation_admission(
+        &self,
+        admission: &DesktopNativeCloudAdmission,
+    ) -> Result<ProviderAdmission> {
         drop(self.hold_power().map_err(native_error)?);
-        self.host
+        let provider_admission = self
+            .host
             .recheck_sedo_connection_preparation(admission)
             .map_err(host_error)?;
         drop(self.hold_power().map_err(native_error)?);
-        Ok(())
+        Ok(provider_admission)
     }
 
     fn commit<T>(
@@ -98,38 +137,41 @@ impl Run {
             .map_err(host_error)
     }
 
-    pub(crate) async fn connect(self: &Arc<Self>) -> Result<()> {
+    pub(crate) async fn connect(self: &Arc<Self>, display_label: String) -> Result<()> {
         if !SedoCapture::supported() {
             return Err(ProviderCredentialError::Unavailable);
         }
         let capture = Arc::clone(self);
-        let (admission, credential) = tauri::async_runtime::spawn_blocking(move || {
-            let admission = capture.host.begin_native_cloud_run().map_err(host_error)?;
-            capture.check_preparation(&admission)?;
-            let credential = SedoCapture::capture_guarded(&mut || {
-                capture
-                    .check_preparation(&admission)
-                    .map_err(|_| SedoError::AuthorityStale)
+        let (admission, provider_admission, credential) =
+            tauri::async_runtime::spawn_blocking(move || {
+                let admission = capture.host.begin_native_cloud_run().map_err(host_error)?;
+                let provider_admission = capture.preparation_admission(&admission)?;
+                let credential = SedoCapture::capture_guarded(&mut || {
+                    capture
+                        .preparation_admission(&admission)
+                        .map(|_| ())
+                        .map_err(|_| SedoError::AuthorityStale)
+                })
+                .map_err(native_error)?;
+                Ok::<_, ProviderCredentialError>((admission, provider_admission, credential))
             })
-            .map_err(native_error)?;
-            Ok::<_, ProviderCredentialError>((admission, credential))
-        })
-        .await
-        .map_err(|_| ProviderCredentialError::Unavailable)??;
+            .await
+            .map_err(|_| ProviderCredentialError::Unavailable)??;
         // A rejected or incomplete first read never creates a durable connection. Once custody
         // confirms the same candidate bytes, the scan can be published without a second request.
         let inventory = self
-            .scan(&credential, &mut || {
-                self.check_preparation(&admission)
+            .scan(&credential, &provider_admission, None, &mut || {
+                self.preparation_admission(&admission)
+                    .map(|_| ())
                     .map_err(|_| SedoError::AuthorityStale)
             })
             .await?;
         let publish = Arc::clone(self);
         let connection = tauri::async_runtime::spawn_blocking(move || {
             let connection =
-                publish.commit(|host| host.prepare_sedo_connection(admission, "Sedo"))?;
+                publish.commit(|host| host.prepare_sedo_connection(admission, &display_label))?;
             publish_sedo_credential_guarded(&Slot(&connection), &credential, &mut || {
-                publish.check(&connection)
+                publish.stored_admission(&connection).map(|_| ())
             })
             .map_err(native_error)?;
             Ok::<_, ProviderCredentialError>(connection)
@@ -144,11 +186,16 @@ impl Run {
         let work = tauri::async_runtime::spawn_blocking(move || {
             let connection = run
                 .commit(|host| host.resume_sedo_connection(host.begin_native_cloud_run()?, &id))?;
-            let credential =
-                load_sedo_credential_guarded(&Slot(&connection), &mut || run.check(&connection))
-                    .map_err(native_error)?;
+            let credential = load_sedo_credential_guarded(&Slot(&connection), &mut || {
+                run.stored_admission(&connection).map(|_| ())
+            })
+            .map_err(native_error)?;
             match credential {
-                Some(credential) => Ok(Some((connection, credential))),
+                Some(credential) => {
+                    let provider_admission =
+                        run.stored_admission(&connection).map_err(native_error)?;
+                    Ok(Some((connection, credential, provider_admission)))
+                }
                 None if connection.is_prepared() => {
                     let retired = run.commit(|host| host.abandon_sedo_preparation(connection))?;
                     run.purge_and_confirm(&retired)?;
@@ -159,9 +206,16 @@ impl Run {
         })
         .await
         .map_err(|_| ProviderCredentialError::Unavailable)??;
-        let (connection, credential) = work.ok_or(ProviderCredentialError::Keychain)?;
+        let (connection, credential, provider_admission) =
+            work.ok_or(ProviderCredentialError::Keychain)?;
+        let binding = Slot(&connection).provider_binding().map_err(native_error)?;
         let inventory = self
-            .scan(&credential, &mut || self.check(&connection))
+            .scan(
+                &credential,
+                &provider_admission,
+                Some(&binding),
+                &mut || self.stored_admission(&connection).map(|_| ()),
+            )
             .await?;
         drop(credential);
         self.commit_inventory(connection, inventory).await
@@ -181,7 +235,7 @@ impl Run {
     }
 
     fn purge_and_confirm(&self, connection: &DesktopSedoConnection) -> Result<()> {
-        purge_sedo_credential_guarded(&Slot(connection), &mut || self.check(connection))
+        purge_sedo_credential_guarded(&Slot(connection), &mut || self.check_revoked(connection))
             .map_err(native_error)?;
         self.commit(|host| host.confirm_sedo_purge(connection))
     }
@@ -189,13 +243,15 @@ impl Run {
     async fn scan(
         &self,
         credential: &SedoCredential,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         guard: &mut SedoGuard<'_>,
     ) -> Result<Vec<SedoListing>> {
         let client = SedoPortfolioClient::production().map_err(native_error)?;
         tokio::select! {
             biased;
             _ = self.power.wait_for_epoch_change(self.epoch) => Err(SedoError::AuthorityStale),
-            result = client.inventory(credential, guard) => result,
+            result = client.inventory(credential, admission, expected_binding, guard) => result,
         }
         .map_err(native_error)
     }

@@ -4,6 +4,9 @@
 use std::{collections::BTreeMap, fmt, time::Duration};
 
 use futures_util::StreamExt;
+use gooddealer_local_storage::{
+    ProviderAdmission, ProviderExecution, ProviderPlatform, ProviderStoredCredentialBinding,
+};
 use reqwest::{Client, Request, StatusCode, header};
 use zeroize::Zeroizing;
 
@@ -66,6 +69,20 @@ impl fmt::Display for AtomError {
 impl std::error::Error for AtomError {}
 
 pub type AtomGuard<'a> = dyn FnMut() -> Result<(), AtomError> + Send + 'a;
+
+fn verify_admission(
+    admission: &ProviderAdmission,
+    execution: ProviderExecution,
+    expected_binding: Option<&ProviderStoredCredentialBinding>,
+) -> Result<(), AtomError> {
+    crate::provider_services::admit_provider_execution(
+        ProviderPlatform::Atom,
+        execution,
+        admission,
+        expected_binding,
+    )
+    .map_err(|_| AtomError::AuthorityStale)
+}
 
 pub struct AtomCredential {
     user_id: Zeroizing<String>,
@@ -160,10 +177,22 @@ impl AtomPortfolioClient {
     pub async fn scan(
         &self,
         credential: &AtomCredential,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         guard: &mut AtomGuard<'_>,
     ) -> Result<AtomSellerInventory, AtomError> {
-        let mut listings = self.scan_portfolio(credential, false, guard).await?;
-        let standard_scan_checked = match self.scan_portfolio(credential, true, guard).await {
+        verify_admission(
+            admission,
+            ProviderExecution::MarketplaceObserve,
+            expected_binding,
+        )?;
+        let mut listings = self
+            .scan_portfolio(credential, false, admission, expected_binding, guard)
+            .await?;
+        let standard_scan_checked = match self
+            .scan_portfolio(credential, true, admission, expected_binding, guard)
+            .await
+        {
             Ok(standard) => standard_inventory_matches(&listings, &standard),
             Err(
                 error @ (AtomError::AuthorityStale
@@ -195,10 +224,24 @@ impl AtomPortfolioClient {
         &self,
         credential: &AtomCredential,
         domain: &str,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         guard: &mut AtomGuard<'_>,
     ) -> Result<AtomListing, AtomError> {
+        verify_admission(
+            admission,
+            ProviderExecution::MarketplaceObserve,
+            expected_binding,
+        )?;
         let (is_json, body) = self
-            .request_exact(credential, domain, DomainEndpoint::Details, guard)
+            .request_exact(
+                credential,
+                domain,
+                DomainEndpoint::Details,
+                admission,
+                expected_binding,
+                guard,
+            )
             .await?;
         let listing =
             portfolio_wire::parse_exact_listing(require_inventory_json(is_json, &body)?, domain)?;
@@ -215,10 +258,24 @@ impl AtomPortfolioClient {
         &self,
         credential: &AtomCredential,
         domain: &str,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         guard: &mut AtomGuard<'_>,
     ) -> Result<(), AtomError> {
+        verify_admission(
+            admission,
+            ProviderExecution::MarketplaceListingDelist,
+            expected_binding,
+        )?;
         let (is_json, body) = self
-            .request_exact(credential, domain, DomainEndpoint::RemoveStandard, guard)
+            .request_exact(
+                credential,
+                domain,
+                DomainEndpoint::RemoveStandard,
+                admission,
+                expected_binding,
+                guard,
+            )
             .await?;
         portfolio_wire::require_remove_acknowledgement(require_inventory_json(is_json, &body)?)?;
         guard()
@@ -235,13 +292,22 @@ impl AtomPortfolioClient {
         credential: &AtomCredential,
         domain: &str,
         price_whole_usd: u64,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         guard: &mut AtomGuard<'_>,
     ) -> Result<(), AtomError> {
+        verify_admission(
+            admission,
+            ProviderExecution::MarketplaceListingWrite,
+            expected_binding,
+        )?;
         let (is_json, body) = self
             .request_exact(
                 credential,
                 domain,
                 DomainEndpoint::AddStandard { price_whole_usd },
+                admission,
+                expected_binding,
                 guard,
             )
             .await?;
@@ -254,10 +320,18 @@ impl AtomPortfolioClient {
         credential: &AtomCredential,
         domain: &str,
         endpoint: DomainEndpoint,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         guard: &mut AtomGuard<'_>,
     ) -> Result<(bool, Zeroizing<Vec<u8>>), AtomError> {
         guard()?;
         let request = self.exact_request(credential, domain, endpoint)?;
+        let execution = match endpoint {
+            DomainEndpoint::Details => ProviderExecution::MarketplaceObserve,
+            DomainEndpoint::RemoveStandard => ProviderExecution::MarketplaceListingDelist,
+            DomainEndpoint::AddStandard { .. } => ProviderExecution::MarketplaceListingWrite,
+        };
+        verify_admission(admission, execution, expected_binding)?;
         let response = self.client.execute(request).await;
         guard()?;
         read_page(response.map_err(|_| AtomError::Unavailable)?, guard).await
@@ -309,6 +383,8 @@ impl AtomPortfolioClient {
         &self,
         credential: &AtomCredential,
         standard_only: bool,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         guard: &mut AtomGuard<'_>,
     ) -> Result<Vec<AtomListing>, AtomError> {
         let mut scan = portfolio_wire::PortfolioScan::default();
@@ -316,10 +392,13 @@ impl AtomPortfolioClient {
             guard()?;
             // Never log or forward a reqwest Request, Response or Error here. Even their
             // Debug representations can contain the credentials used by this official API.
-            let response = self
-                .client
-                .execute(self.request(credential, page, standard_only)?)
-                .await;
+            let request = self.request(credential, page, standard_only)?;
+            verify_admission(
+                admission,
+                ProviderExecution::MarketplaceObserve,
+                expected_binding,
+            )?;
+            let response = self.client.execute(request).await;
             guard()?;
             let response = response.map_err(|_| AtomError::Unavailable)?;
             let (json, body) = read_page(response, guard).await?;
@@ -643,5 +722,116 @@ mod tests {
             Err(AtomError::ProtocolRejected)
         );
         assert_eq!(require_inventory_json(true, b"[]"), Ok(b"[]".as_slice()));
+    }
+
+    #[tokio::test]
+    async fn network_methods_reject_wrong_execution_before_guard_or_network() {
+        let credential = AtomCredential {
+            user_id: Zeroizing::new("123".into()),
+            token: Zeroizing::new("synthetic".into()),
+        };
+        let client = AtomPortfolioClient::production().unwrap();
+        let observe = ProviderAdmission::for_test(
+            ProviderPlatform::Atom,
+            ProviderExecution::MarketplaceObserve,
+            None,
+        );
+        let delist = ProviderAdmission::for_test(
+            ProviderPlatform::Atom,
+            ProviderExecution::MarketplaceListingDelist,
+            None,
+        );
+        let mut guard_called = false;
+
+        assert!(matches!(
+            client
+                .scan(&credential, &delist, None, &mut || {
+                    guard_called = true;
+                    Ok(())
+                })
+                .await,
+            Err(AtomError::AuthorityStale)
+        ));
+        assert!(matches!(
+            client
+                .observe_listing(&credential, "example.test", &delist, None, &mut || {
+                    guard_called = true;
+                    Ok(())
+                })
+                .await,
+            Err(AtomError::AuthorityStale)
+        ));
+        assert!(matches!(
+            client
+                .send_standard_removal(&credential, "example.test", &observe, None, &mut || {
+                    guard_called = true;
+                    Ok(())
+                })
+                .await,
+            Err(AtomError::AuthorityStale)
+        ));
+        assert!(matches!(
+            client
+                .send_standard_listing(
+                    &credential,
+                    "example.test",
+                    2500,
+                    &observe,
+                    None,
+                    &mut || {
+                        guard_called = true;
+                        Ok(())
+                    },
+                )
+                .await,
+            Err(AtomError::AuthorityStale)
+        ));
+        assert!(!guard_called);
+    }
+
+    #[tokio::test]
+    async fn stored_observation_rejects_binding_substitution_before_guard_or_network() {
+        let credential = AtomCredential {
+            user_id: Zeroizing::new("123".into()),
+            token: Zeroizing::new("synthetic".into()),
+        };
+        let client = AtomPortfolioClient::production().unwrap();
+        let binding = ProviderStoredCredentialBinding::new(
+            "connection-incarnation".to_owned(),
+            "a".repeat(64),
+            Some(1),
+            "proof".repeat(10),
+        )
+        .unwrap();
+        let other_binding = ProviderStoredCredentialBinding::new(
+            "other-incarnation".to_owned(),
+            "b".repeat(64),
+            Some(1),
+            "proof".repeat(10),
+        )
+        .unwrap();
+        let admission = ProviderAdmission::for_test(
+            ProviderPlatform::Atom,
+            ProviderExecution::MarketplaceObserve,
+            Some(binding),
+        );
+        let mut guard_called = false;
+
+        assert!(matches!(
+            client
+                .observe_listing(
+                    &credential,
+                    "example.test",
+                    &admission,
+                    Some(&other_binding),
+                    &mut || {
+                        guard_called = true;
+                        Ok(())
+                    },
+                )
+                .await,
+            Err(AtomError::AuthorityStale)
+        ));
+        assert!(!guard_called);
     }
 }

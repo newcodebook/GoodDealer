@@ -3,9 +3,10 @@ use super::{
     API_PREFIX, CloudflareCredentialObservationPlan, CloudflareProviderClient,
     CloudflareProviderError, CloudflareProviderGuard, CloudflareProviderObservation,
     CloudflareProviderOperation, CloudflareProviderRequest, CloudflareProviderZoneStatus,
-    CloudflareRecordType, ORIGIN, RawRecord, checked_response, load_observation_credential,
-    normalize_fqdn, parse_bounded_json, validate_page, validate_record,
+    CloudflareRecordType, ORIGIN, RawRecord, admit_cloudflare_execution, checked_response,
+    load_observation_credential, normalize_fqdn, parse_bounded_json, validate_page, validate_record,
 };
+use gooddealer_local_storage::{ProviderAdmission, ProviderExecution, ProviderStoredCredentialBinding};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
@@ -283,12 +284,17 @@ impl CloudflareProviderClient {
     pub async fn read_verification_txt_guarded(
         &mut self,
         plan: &(impl CloudflareCredentialObservationPlan + ?Sized),
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         record: &CloudflareVerificationTxt,
         delegation: &CloudflareVerificationDelegation,
         guard: &mut CloudflareProviderGuard<'_>,
     ) -> Result<CloudflareVerificationTxtPresence, CloudflareProviderError> {
+        admit_cloudflare_execution(admission, ProviderExecution::DnsObserve, expected_binding)?;
         self.read_verification_match_guarded(
             plan,
+            admission,
+            expected_binding,
             VerificationMatch::Record(record),
             delegation,
             guard,
@@ -300,15 +306,22 @@ impl CloudflareProviderClient {
     ///
     /// # Errors
     /// Rejects stale authority, invalid targets and incomplete DNS responses.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "ProviderAdmission and expected credential binding travel explicitly with each Cloudflare verification request"
+    )]
     pub async fn read_verification_digest_guarded(
         &mut self,
         plan: &(impl CloudflareCredentialObservationPlan + ?Sized),
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         zone: &str,
         owner: &str,
         digest: &str,
         delegation: &CloudflareVerificationDelegation,
         guard: &mut CloudflareProviderGuard<'_>,
     ) -> Result<CloudflareVerificationTxtPresence, CloudflareProviderError> {
+        admit_cloudflare_execution(admission, ProviderExecution::DnsObserve, expected_binding)?;
         let relative = if zone == owner {
             "@"
         } else {
@@ -327,6 +340,8 @@ impl CloudflareProviderClient {
         }
         self.read_verification_match_guarded(
             plan,
+            admission,
+            expected_binding,
             VerificationMatch::Digest {
                 zone,
                 owner,
@@ -341,17 +356,29 @@ impl CloudflareProviderClient {
     async fn read_verification_match_guarded(
         &mut self,
         plan: &(impl CloudflareCredentialObservationPlan + ?Sized),
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         target: VerificationMatch<'_>,
         delegation: &CloudflareVerificationDelegation,
         guard: &mut CloudflareProviderGuard<'_>,
     ) -> Result<CloudflareVerificationTxtPresence, CloudflareProviderError> {
+        admit_cloudflare_execution(admission, ProviderExecution::DnsObserve, expected_binding)?;
         let credential = load_observation_credential(plan, guard)?;
         let token = credential
             .token()
             .ok_or(CloudflareProviderError::InvalidInput)?;
         let zone_id = credential.zone_id();
         let (zone_name, _) = target.location();
-        let zone = self.request_zone(zone_id, token, guard).await?;
+        let zone = self
+            .request_zone(
+                zone_id,
+                token,
+                ProviderExecution::DnsObserve,
+                admission,
+                expected_binding,
+                guard,
+            )
+            .await?;
         if zone.name != zone_name || zone.status != CloudflareProviderZoneStatus::Active {
             return Err(CloudflareProviderError::InvalidInput);
         }
@@ -359,8 +386,15 @@ impl CloudflareProviderClient {
         {
             return Ok(CloudflareVerificationTxtPresence::DelegationMismatch);
         }
-        self.read_matching_verification_records(zone_id, token, target, guard)
-            .await
+        self.read_matching_verification_records(
+            zone_id,
+            token,
+            admission,
+            expected_binding,
+            target,
+            guard,
+        )
+        .await
     }
 
     #[cfg(test)]
@@ -368,12 +402,16 @@ impl CloudflareProviderClient {
         &mut self,
         zone_id: &str,
         token: &str,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         record: &CloudflareVerificationTxt,
         guard: &mut CloudflareProviderGuard<'_>,
     ) -> Result<CloudflareVerificationTxtPresence, CloudflareProviderError> {
         self.read_matching_verification_records(
             zone_id,
             token,
+            admission,
+            expected_binding,
             VerificationMatch::Record(record),
             guard,
         )
@@ -384,6 +422,8 @@ impl CloudflareProviderClient {
         &mut self,
         zone_id: &str,
         token: &str,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         target: VerificationMatch<'_>,
         guard: &mut CloudflareProviderGuard<'_>,
     ) -> Result<CloudflareVerificationTxtPresence, CloudflareProviderError> {
@@ -394,7 +434,16 @@ impl CloudflareProviderClient {
         let mut present = false;
         loop {
             let envelope = self
-                .request_records(zone_id, token, CloudflareRecordType::TXT, page, guard)
+                .request_records(
+                    zone_id,
+                    token,
+                    CloudflareRecordType::TXT,
+                    page,
+                    ProviderExecution::DnsObserve,
+                    admission,
+                    expected_binding,
+                    guard,
+                )
                 .await?;
             validate_page(&envelope, page, total)?;
             total = Some(envelope.result_info.total_count);
@@ -427,10 +476,17 @@ impl CloudflareProviderClient {
     pub async fn add_verification_txt_guarded(
         &mut self,
         plan: &(impl CloudflareCredentialObservationPlan + ?Sized),
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         record: &CloudflareVerificationTxt,
         delegation: &CloudflareVerificationDelegation,
         guard: &mut CloudflareProviderGuard<'_>,
     ) -> Result<(), CloudflareProviderError> {
+        admit_cloudflare_execution(
+            admission,
+            ProviderExecution::DnsVerificationTxtWrite,
+            expected_binding,
+        )?;
         if record.zone != delegation.zone {
             return Err(CloudflareProviderError::InvalidInput);
         }
@@ -441,6 +497,8 @@ impl CloudflareProviderClient {
         self.add_verification_txt_for_zone(
             credential.zone_id(),
             token,
+            admission,
+            expected_binding,
             record,
             &delegation.nameservers,
             guard,
@@ -448,29 +506,65 @@ impl CloudflareProviderClient {
         .await
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "ProviderAdmission and expected credential binding travel explicitly with each Cloudflare verification request"
+    )]
     pub(super) async fn add_verification_txt_for_zone(
         &mut self,
         zone_id: &str,
         token: &str,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         record: &CloudflareVerificationTxt,
         delegated_nameservers: &[String],
         guard: &mut CloudflareProviderGuard<'_>,
     ) -> Result<(), CloudflareProviderError> {
-        self.require_verification_zone(zone_id, token, record, Some(delegated_nameservers), guard)
-            .await?;
-        self.send_verification_txt(zone_id, token, record, guard)
-            .await
+        admit_cloudflare_execution(
+            admission,
+            ProviderExecution::DnsVerificationTxtWrite,
+            expected_binding,
+        )?;
+        self.require_verification_zone(
+            zone_id,
+            token,
+            ProviderExecution::DnsVerificationTxtWrite,
+            admission,
+            expected_binding,
+            record,
+            Some(delegated_nameservers),
+            guard,
+        )
+        .await?;
+        self.send_verification_txt(
+            zone_id,
+            token,
+            admission,
+            expected_binding,
+            record,
+            guard,
+        )
+        .await
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "ProviderAdmission and expected credential binding travel explicitly with each Cloudflare verification request"
+    )]
     async fn require_verification_zone(
         &mut self,
         zone_id: &str,
         token: &str,
+        execution: ProviderExecution,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         record: &CloudflareVerificationTxt,
         delegated_nameservers: Option<&[String]>,
         guard: &mut CloudflareProviderGuard<'_>,
     ) -> Result<(), CloudflareProviderError> {
-        let zone = self.request_zone(zone_id, token, guard).await?;
+        let zone = self
+            .request_zone(zone_id, token, execution, admission, expected_binding, guard)
+            .await?;
         if zone.name != record.zone
             || zone.status != CloudflareProviderZoneStatus::Active
             || delegated_nameservers.is_some_and(|expected| {
@@ -486,6 +580,8 @@ impl CloudflareProviderClient {
         &mut self,
         zone_id: &str,
         token: &str,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         record: &CloudflareVerificationTxt,
         guard: &mut CloudflareProviderGuard<'_>,
     ) -> Result<(), CloudflareProviderError> {
@@ -499,6 +595,11 @@ impl CloudflareProviderClient {
             authorization: Zeroizing::new(format!("Bearer {token}")),
         };
         guard()?;
+        admit_cloudflare_execution(
+            admission,
+            ProviderExecution::DnsVerificationTxtWrite,
+            expected_binding,
+        )?;
         let response = self.transport.execute(request, guard).await?;
         guard()?;
         let receipt: CreateTxtReceipt = parse_bounded_json(&checked_response(response)?)?;
@@ -527,6 +628,8 @@ impl CloudflareVerificationDelegation {
     /// Rejects stale authority, invalid zone names, or incomplete and mismatched DNS responses.
     pub async fn observe_guarded(
         zone: &str,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         guard: &mut CloudflareProviderGuard<'_>,
     ) -> Result<Self, CloudflareProviderError> {
         use futures_util::StreamExt;
@@ -534,6 +637,7 @@ impl CloudflareVerificationDelegation {
         use std::time::Duration;
 
         const RESPONSE_LIMIT: usize = 8192;
+        admit_cloudflare_execution(admission, ProviderExecution::DnsObserve, expected_binding)?;
         guard()?;
         if normalize_fqdn(zone).is_none() {
             return Err(CloudflareProviderError::InvalidInput);
@@ -548,6 +652,7 @@ impl CloudflareVerificationDelegation {
             .build()
             .map_err(|_| CloudflareProviderError::Transport)?;
         guard()?;
+        admit_cloudflare_execution(admission, ProviderExecution::DnsObserve, expected_binding)?;
         let response = client
             .get(format!(
                 "https://cloudflare-dns.com/dns-query?name={zone}&type=NS"

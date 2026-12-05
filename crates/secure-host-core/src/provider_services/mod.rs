@@ -1,27 +1,18 @@
-//! ADR-0027 "平台 Service 骨架": one private Service per launch platform behind one admission entry.
+//! ADR-0027 platform Services: one private Service per launch platform behind one admission entry.
 //!
 //! Each platform's Service owns that platform's endpoints, wire parsing, authentication and
-//! network authority, reachable only through [`admit_provider_capability`]; nothing here is a
-//! generic Provider proxy. Where a platform already has a Native transport (for example
-//! `crate::atom`, `crate::sedo`), its Service module names it; the four platforms without one
-//! (Dynadot, 易名, Namecheap, 22.cn) have only their manifest.
+//! network authority. Native transports reach it only through [`admit_provider_execution`], which
+//! verifies the local authority's opaque admission immediately before Provider I/O. Nothing here is
+//! a generic Provider proxy.
 //!
-//! The skeleton admits nothing. [`ProviderAdmission`] has no value, so `admit_provider_capability`
-//! cannot return `Ok` and no caller can hold an admission until a reviewed change adds an
-//! executable manifest state. That change must also take the Host qualification register's verdict
-//! (`local-storage`'s `capability_qualification`) as an input here, so a Service and the register
-//! must both agree before a capability runs (ADR-0024).
+//! The catalog manifest and the exact execution boundary are deliberately separate. A transport may
+//! implement one narrow execution while the complete catalog capability remains unavailable; for
+//! example Cloudflare verification TXT writes do not implement `dns.records.manage`, and Afternic
+//! ownership review does not implement `marketplace.ownership.verify`.
 //!
-//! Temporary exception (ADR-0027 "平台 Service 骨架"): the implemented platform transports
-//! (Cloudflare Zone/DNS and Registrar observation, Spaceship Registrar and `SellerHub`, 阿里云, `GoDaddy`, Porkbun, Atom, Sedo
-//! and Afternic) are composed directly by Desktop under their own qualification or
-//! controlled-acceptance gates, not through this admission. Each moves behind
-//! `admit_provider_capability` in the change that makes an admission constructible; until then
-//! this skeleton describes them but does not gate them.
-//!
-//! The catalog and the platforms mirror `@gooddealer/protocol/domain-providers`; the protocol
-//! test `domain-provider-host-mirror.test.ts` pins ids, roles, effects, platforms and every
-//! Service's implemented list to it.
+//! The catalog and the platforms mirror `@gooddealer/protocol/domain-providers`; the protocol test
+//! `domain-provider-host-mirror.test.ts` pins ids, roles, effects, platforms, implemented lists and
+//! every unavailable reason.
 
 mod afternic;
 mod aliyun;
@@ -36,68 +27,9 @@ mod sedo;
 mod spaceship;
 mod twenty_two_cn;
 
-/// ADR-0027's twelve launch platforms, in the protocol's order. No other platform has a Service.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ProviderPlatform {
-    TwentyTwoCn,
-    Afternic,
-    Aliyun,
-    Atom,
-    Cloudflare,
-    Dynadot,
-    Ename,
-    Godaddy,
-    Namecheap,
-    Porkbun,
-    Sedo,
-    Spaceship,
-}
-
-impl ProviderPlatform {
-    /// Every launch platform, in the protocol's order.
-    pub(crate) const ALL: [Self; 12] = [
-        Self::TwentyTwoCn,
-        Self::Afternic,
-        Self::Aliyun,
-        Self::Atom,
-        Self::Cloudflare,
-        Self::Dynadot,
-        Self::Ename,
-        Self::Godaddy,
-        Self::Namecheap,
-        Self::Porkbun,
-        Self::Sedo,
-        Self::Spaceship,
-    ];
-
-    /// The protocol's platform kind.
-    #[must_use]
-    pub(crate) fn kind(self) -> &'static str {
-        match self {
-            Self::TwentyTwoCn => "22cn",
-            Self::Afternic => "afternic",
-            Self::Aliyun => "aliyun",
-            Self::Atom => "atom",
-            Self::Cloudflare => "cloudflare",
-            Self::Dynadot => "dynadot",
-            Self::Ename => "ename",
-            Self::Godaddy => "godaddy",
-            Self::Namecheap => "namecheap",
-            Self::Porkbun => "porkbun",
-            Self::Sedo => "sedo",
-            Self::Spaceship => "spaceship",
-        }
-    }
-}
-
-/// The four platform roles a connection may declare (ADR-0027 section 3).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ProviderRole {
-    Registrar,
-    Dns,
-    Marketplace,
-    Acquisition,
-}
+pub(crate) use gooddealer_local_storage::{
+    ProviderAdmission, ProviderExecution, ProviderPlatform, ProviderRole, ProviderStoredCredentialBinding,
+};
 
 /// What running a capability does. Every financial capability needs the user's per-item
 /// confirmation of a Host quote (ADR-0024, ADR-0027 section 7); no standing authorisation replaces it.
@@ -378,6 +310,7 @@ impl ProviderCapability {
     }
 
     /// The one role that may run this capability.
+    #[cfg(test)]
     #[must_use]
     pub(crate) fn role(self) -> ProviderRole {
         self.entry().2
@@ -404,47 +337,42 @@ impl ProviderCapability {
 pub(crate) enum ProviderUnavailableReason {
     /// The platform's facts for this capability are not yet checked in its ADR-0027 phase.
     PlatformFactsPending,
-    /// Implemented locally; awaiting its ADR-0024 qualification.
+    /// The official API offers the complete capability; it is not implemented locally.
+    ImplementationPending,
+    /// The official API has no endpoint for the complete capability on the checked date.
+    OfficialApiAbsent,
+    /// The complete capability is implemented locally; awaiting its ADR-0024 qualification.
     QualificationPending,
 }
 
-/// Why a Service refused admission. Closed: a caller cannot learn more than this.
+/// Why a Service refused one exact Provider execution. Closed: no credential detail escapes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ProviderAdmissionRefusal {
-    /// The connection does not declare the capability's role: a credential held for one role is
-    /// never used for another role's capability.
-    RoleNotDeclared,
-    /// The connection's declared roles are malformed (a role listed twice), so they are not trusted.
-    RolesRejected,
-    /// The manifest marks the capability not executable on this platform.
+    /// The exact execution has no reviewed Service entry on this platform.
     NotExecutable(ProviderUnavailableReason),
+    /// The local authority's admission was absent, stale, or for another execution/credential.
+    AdmissionRejected,
 }
-
-/// Proof that a Service admitted one capability. It has no value: no capability is executable,
-/// so no admission can exist.
-#[derive(Debug)]
-pub(crate) struct ProviderAdmission {
-    #[allow(
-        dead_code,
-        reason = "uninhabited: its only purpose is that no value exists"
-    )]
-    never: Never,
-}
-
-#[derive(Debug)]
-enum Never {}
 
 /// One platform's private Service and its manifest.
 trait PlatformService {
-    /// Capabilities implemented locally on this platform; all of them await qualification.
+    /// Complete catalog capabilities implemented locally on this platform.
     const IMPLEMENTED: &'static [ProviderCapability];
 
-    /// The manifest state of one capability. There is no executable state.
+    /// Manifest reason when a checked platform has no more specific override.
+    const DEFAULT_REASON: ProviderUnavailableReason = ProviderUnavailableReason::PlatformFactsPending;
+
+    /// Checked official facts that differ from the platform default.
+    const CHECKED_FACTS: &'static [(ProviderCapability, ProviderUnavailableReason)] = &[];
+
     fn manifest(capability: ProviderCapability) -> ProviderUnavailableReason {
         if Self::IMPLEMENTED.contains(&capability) {
             ProviderUnavailableReason::QualificationPending
         } else {
-            ProviderUnavailableReason::PlatformFactsPending
+            Self::CHECKED_FACTS
+                .iter()
+                .find(|(candidate, _)| *candidate == capability)
+                .map_or(Self::DEFAULT_REASON, |(_, reason)| *reason)
         }
     }
 }
@@ -478,45 +406,100 @@ pub(crate) fn provider_capability_unavailable_reason(
     manifest(platform, capability)
 }
 
-/// The only entry to a platform Service. A connection's declared roles are checked first, so a
-/// credential held for one role is refused for another role's capability before any manifest is
-/// consulted; then the platform's manifest refuses every capability, because none is executable.
+fn capability_for_execution(execution: ProviderExecution) -> ProviderCapability {
+    match execution {
+        ProviderExecution::RegistrarObserve => C::RegistrarDomainObserve,
+        ProviderExecution::ZoneObserve => C::ZoneObserve,
+        ProviderExecution::DnsObserve => C::DnsRecordsObserve,
+        ProviderExecution::DnsVerificationTxtWrite => C::DnsRecordsManage,
+        ProviderExecution::MarketplaceObserve => C::MarketplaceListingObserve,
+        ProviderExecution::MarketplacePriceWrite => C::MarketplacePriceManage,
+        ProviderExecution::MarketplaceListingCreate
+        | ProviderExecution::MarketplaceListingDelist
+        | ProviderExecution::MarketplaceListingWrite => C::MarketplaceListingManage,
+        ProviderExecution::MarketplaceOwnershipReview => C::MarketplaceOwnershipVerify,
+    }
+}
+
+fn execution_unavailable_reason(
+    platform: ProviderPlatform,
+    execution: ProviderExecution,
+) -> Option<ProviderUnavailableReason> {
+    use ProviderExecution::{
+        DnsObserve, DnsVerificationTxtWrite, MarketplaceListingCreate, MarketplaceListingDelist,
+        MarketplaceListingWrite, MarketplaceObserve, MarketplaceOwnershipReview,
+        MarketplacePriceWrite, RegistrarObserve, ZoneObserve,
+    };
+    let executable = match platform {
+        ProviderPlatform::Cloudflare => matches!(
+            execution,
+            RegistrarObserve | ZoneObserve | DnsObserve | DnsVerificationTxtWrite
+        ),
+        ProviderPlatform::Spaceship => matches!(
+            execution,
+            RegistrarObserve
+                | MarketplaceObserve
+                | MarketplacePriceWrite
+                | MarketplaceListingCreate
+                | MarketplaceListingDelist
+        ),
+        ProviderPlatform::Afternic => matches!(
+            execution,
+            MarketplaceObserve
+                | MarketplacePriceWrite
+                | MarketplaceListingCreate
+                | MarketplaceListingDelist
+                | MarketplaceListingWrite
+                | MarketplaceOwnershipReview
+        ),
+        ProviderPlatform::Atom => matches!(
+            execution,
+            MarketplaceObserve | MarketplaceListingDelist | MarketplaceListingWrite
+        ),
+        ProviderPlatform::Sedo => matches!(execution, MarketplaceObserve),
+        ProviderPlatform::Aliyun => matches!(execution, RegistrarObserve),
+        ProviderPlatform::Godaddy => matches!(execution, RegistrarObserve | DnsObserve),
+        ProviderPlatform::Porkbun => matches!(execution, RegistrarObserve | DnsObserve),
+        ProviderPlatform::TwentyTwoCn
+        | ProviderPlatform::Dynadot
+        | ProviderPlatform::Ename
+        | ProviderPlatform::Namecheap => false,
+    };
+    if executable {
+        None
+    } else {
+        Some(manifest(platform, capability_for_execution(execution)))
+    }
+}
+
+/// Verifies the local authority's opaque admission for one exact Service execution.
 ///
 /// # Errors
-///
-/// Always: `RolesRejected` for a role listed twice, `RoleNotDeclared` when the connection does not
-/// declare the capability's role, otherwise `NotExecutable` with the manifest's reason.
-pub(crate) fn admit_provider_capability(
+/// Rejects an execution without a reviewed Service entry or any stale/mismatched admission.
+pub(crate) fn admit_provider_execution(
     platform: ProviderPlatform,
-    capability: ProviderCapability,
-    connection_roles: &[ProviderRole],
-) -> Result<ProviderAdmission, ProviderAdmissionRefusal> {
-    if connection_roles
-        .iter()
-        .enumerate()
-        .any(|(index, role)| connection_roles[..index].contains(role))
-    {
-        return Err(ProviderAdmissionRefusal::RolesRejected);
+    execution: ProviderExecution,
+    admission: &ProviderAdmission,
+    expected_binding: Option<&ProviderStoredCredentialBinding>,
+) -> Result<(), ProviderAdmissionRefusal> {
+    if let Some(reason) = execution_unavailable_reason(platform, execution) {
+        return Err(ProviderAdmissionRefusal::NotExecutable(reason));
     }
-    if !connection_roles.contains(&capability.role()) {
-        return Err(ProviderAdmissionRefusal::RoleNotDeclared);
-    }
-    Err(ProviderAdmissionRefusal::NotExecutable(manifest(
-        platform, capability,
-    )))
+    admission
+        .verify(platform, execution, expected_binding)
+        .map_err(|_| ProviderAdmissionRefusal::AdmissionRejected)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const ROLES: [ProviderRole; 4] = [Registrar, Dns, Marketplace, Acquisition];
-
     #[test]
     fn the_catalog_lists_every_variant_once_in_declaration_order() {
         for (index, entry) in CATALOG.iter().enumerate() {
             assert_eq!(entry.0 as usize, index, "{}", entry.1);
             assert_eq!(ProviderCapability::ALL[index], entry.0);
+            assert_eq!(entry.0.role(), entry.2);
             assert_eq!(ProviderCapability::from_id(entry.1), Some(entry.0));
         }
         let mut ids = CATALOG.iter().map(|entry| entry.1).collect::<Vec<_>>();
@@ -535,81 +518,108 @@ mod tests {
     }
 
     #[test]
-    fn no_platform_admits_any_capability_for_any_role_set() {
-        for platform in ProviderPlatform::ALL {
-            for capability in ProviderCapability::ALL {
-                let reason = provider_capability_unavailable_reason(platform, capability);
-                // Independent oracle for the protocol manifest's locally implemented entries.
-                let implemented = match platform {
-                    ProviderPlatform::Cloudflare => matches!(
-                        capability,
-                        C::RegistrarDomainObserve | C::ZoneObserve | C::DnsRecordsObserve
-                    ),
-                    ProviderPlatform::Porkbun => {
-                        matches!(capability, C::RegistrarDomainObserve | C::DnsRecordsObserve)
-                    }
-                    ProviderPlatform::Spaceship => matches!(
-                        capability,
-                        C::RegistrarDomainObserve
-                            | C::MarketplaceListingObserve
-                            | C::MarketplacePriceManage
-                    ),
-                    ProviderPlatform::Aliyun | ProviderPlatform::Godaddy => {
-                        capability == C::RegistrarDomainObserve
-                    }
-                    ProviderPlatform::Atom | ProviderPlatform::Sedo => {
-                        capability == C::MarketplaceListingObserve
-                    }
-                    _ => false,
-                };
-                let expected = if implemented {
-                    ProviderUnavailableReason::QualificationPending
-                } else {
-                    ProviderUnavailableReason::PlatformFactsPending
-                };
-                assert_eq!(reason, expected, "{platform:?} {}", capability.id());
-                assert!(matches!(
-                    admit_provider_capability(platform, capability, &ROLES),
-                    Err(ProviderAdmissionRefusal::NotExecutable(found)) if found == reason
-                ));
-                assert_eq!(
-                    admit_provider_capability(platform, capability, &[]).unwrap_err(),
-                    ProviderAdmissionRefusal::RoleNotDeclared
-                );
-            }
-        }
+    fn manifest_distinguishes_all_four_unavailable_reasons() {
+        assert_eq!(
+            provider_capability_unavailable_reason(ProviderPlatform::Godaddy, C::ZoneObserve),
+            ProviderUnavailableReason::PlatformFactsPending
+        );
+        assert_eq!(
+            provider_capability_unavailable_reason(ProviderPlatform::Spaceship, C::ZoneObserve),
+            ProviderUnavailableReason::ImplementationPending
+        );
+        assert_eq!(
+            provider_capability_unavailable_reason(ProviderPlatform::Afternic, C::MarketplaceOwnershipVerify),
+            ProviderUnavailableReason::OfficialApiAbsent
+        );
+        assert_eq!(
+            provider_capability_unavailable_reason(ProviderPlatform::Atom, C::MarketplaceListingObserve),
+            ProviderUnavailableReason::QualificationPending
+        );
     }
 
     #[test]
-    fn a_credential_held_for_one_role_is_refused_for_every_other_role() {
-        for platform in ProviderPlatform::ALL {
-            for capability in ProviderCapability::ALL {
-                for held in ROLES {
-                    let refusal =
-                        admit_provider_capability(platform, capability, &[held]).unwrap_err();
-                    if held == capability.role() {
-                        assert!(matches!(
-                            refusal,
-                            ProviderAdmissionRefusal::NotExecutable(_)
-                        ));
-                    } else {
-                        assert_eq!(
-                            refusal,
-                            ProviderAdmissionRefusal::RoleNotDeclared,
-                            "{platform:?} {} via {held:?}",
-                            capability.id()
-                        );
-                    }
-                }
-            }
-        }
+    fn narrow_execution_admission_does_not_mark_the_complete_capability_executable() {
+        let admission = ProviderAdmission::for_test(
+            ProviderPlatform::Cloudflare,
+            ProviderExecution::DnsVerificationTxtWrite,
+            None,
+        );
+        admit_provider_execution(
+            ProviderPlatform::Cloudflare,
+            ProviderExecution::DnsVerificationTxtWrite,
+            &admission,
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            provider_capability_unavailable_reason(ProviderPlatform::Cloudflare, C::DnsRecordsManage),
+            ProviderUnavailableReason::ImplementationPending
+        );
+    }
+
+    #[test]
+    fn afternic_create_is_an_exact_execution_without_completing_listing_management() {
+        let admission = ProviderAdmission::for_test(
+            ProviderPlatform::Afternic,
+            ProviderExecution::MarketplaceListingCreate,
+            None,
+        );
+        admit_provider_execution(
+            ProviderPlatform::Afternic,
+            ProviderExecution::MarketplaceListingCreate,
+            &admission,
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            provider_capability_unavailable_reason(
+                ProviderPlatform::Afternic,
+                C::MarketplaceListingManage,
+            ),
+            ProviderUnavailableReason::ImplementationPending
+        );
+    }
+
+    #[test]
+    fn execution_boundary_rejects_substitution_and_stale_or_wrong_scope_admissions() {
+        let admission = ProviderAdmission::for_test(
+            ProviderPlatform::Spaceship,
+            ProviderExecution::MarketplaceObserve,
+            None,
+        );
+        assert_eq!(
+            admit_provider_execution(
+                ProviderPlatform::Spaceship,
+                ProviderExecution::MarketplaceListingDelist,
+                &admission,
+                None,
+            ),
+            Err(ProviderAdmissionRefusal::AdmissionRejected)
+        );
+        assert_eq!(
+            admit_provider_execution(
+                ProviderPlatform::Atom,
+                ProviderExecution::MarketplaceObserve,
+                &admission,
+                None,
+            ),
+            Err(ProviderAdmissionRefusal::AdmissionRejected)
+        );
+        assert!(matches!(
+            admit_provider_execution(
+                ProviderPlatform::Sedo,
+                ProviderExecution::MarketplaceListingDelist,
+                &admission,
+                None,
+            ),
+            Err(ProviderAdmissionRefusal::NotExecutable(_))
+        ));
     }
 
     #[test]
     fn platform_kinds_are_the_protocol_launch_platforms_in_order() {
-        let kinds = ProviderPlatform::ALL.map(ProviderPlatform::kind);
         assert_eq!(
-            kinds,
+            ProviderPlatform::ALL.map(ProviderPlatform::kind),
             [
                 "22cn",
                 "afternic",
@@ -624,19 +634,6 @@ mod tests {
                 "sedo",
                 "spaceship",
             ]
-        );
-    }
-
-    #[test]
-    fn a_role_listed_twice_is_rejected_before_anything_else() {
-        assert_eq!(
-            admit_provider_capability(
-                ProviderPlatform::Cloudflare,
-                C::ZoneObserve,
-                &[Dns, Registrar, Dns]
-            )
-            .unwrap_err(),
-            ProviderAdmissionRefusal::RolesRejected
         );
     }
 

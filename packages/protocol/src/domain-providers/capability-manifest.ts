@@ -8,13 +8,12 @@ import {
 import { launchPlatformKindSchema, type LaunchPlatformKind } from "./launch-platforms";
 
 /**
- * ADR-0027 per-platform capability manifest. It states, for every launch platform and
- * every catalog capability that has a role, why that capability cannot run there. It has no
- * executable state: the ADR-0027 fields an executable entry needs (minimal permission, risk,
- * idempotency, asynchronous result, unknown-outcome reconciliation, compensation, qualification
- * evidence) come only from that platform's phase, checked against the official documentation of
- * that day, and the first qualified entry must extend this schema rather than reuse it. The Host
- * qualification register stays the only authority on what may execute.
+ * ADR-0027 per-platform full-capability manifest. It states, for every launch platform and every
+ * catalog capability that has a role, why that full capability cannot run there. Entries are
+ * deliberately non-executable: a Host may admit a narrower exact Provider execution while the full
+ * capability remains pending. The executable boundary is the Host-owned `ProviderExecution` and
+ * its opaque admission, not this catalog manifest; the Host qualification register remains the
+ * authority on whether an admitted execution may run.
  */
 export const DOMAIN_PROVIDER_CAPABILITY_MANIFEST_VERSION = 1 as const;
 
@@ -45,19 +44,18 @@ export type DomainProviderUnavailableReason = z.infer<typeof domainProviderUnava
 export type DomainProviderManifestEntry = z.infer<typeof domainProviderManifestEntrySchema>;
 
 /**
- * Locally implemented capabilities awaiting qualification include Cloudflare's registration,
- * Zone and DNS observation, Spaceship, Alibaba Cloud, GoDaddy and Porkbun registration observation,
- * Porkbun DNS record observation, Spaceship SellerHub listing observation and BIN price changes,
- * and Atom seller inventory.
- * docs/CONNECTORS.md records what the Host implements, and the matching `secure-host-core`
- * `provider_services` module's `IMPLEMENTED` list mirrors it; both must change with this list; the Host qualification register, not this list, decides what may run.
- * Every other entry waits on its platform's facts.
+ * Full catalog capabilities that are locally implemented and awaiting qualification. This is not
+ * the runtime execution allowlist: the Host may admit a narrower exact execution while the full
+ * capability remains pending here, such as a verification-TXT write inside DNS management or an
+ * Afternic listing mutation inside listing management. `secure-host-core`'s private
+ * `provider_services` modules mirror these entries, and the Host qualification register remains the
+ * authority on whether an admitted execution may run.
  */
 const implemented: Readonly<Partial<Record<LaunchPlatformKind, readonly DomainProviderCapabilityId[]>>> = {
   cloudflare: ["registrar.domain.observe", "zone.observe", "dns.records.observe"],
   spaceship: ["registrar.domain.observe", "marketplace.listing.observe", "marketplace.price.manage"],
   aliyun: ["registrar.domain.observe"],
-  godaddy: ["registrar.domain.observe"],
+  godaddy: ["registrar.domain.observe", "dns.records.observe"],
   porkbun: ["registrar.domain.observe", "dns.records.observe"],
   atom: ["marketplace.listing.observe"],
   sedo: ["marketplace.listing.observe"],
@@ -159,8 +157,8 @@ const checkedFacts: Readonly<Partial<Record<LaunchPlatformKind, CheckedFacts>>> 
   // registrar or DNS host (GoDaddy is its own platform), and it has no buyer, bid or backorder API.
   // Ownership challenges for a listing held by another account are fetched and triggered only on
   // the website; the API can only resubmit a listing under review, so ownership verification is
-  // absent. The Native listing transport runs under a controlled-acceptance gate, not as an
-  // implemented Service capability, so nothing here is counted as implemented.
+  // absent. The Native transport implements exact listing reads and mutations behind the Host's
+  // execution admission, but the full listing-management capability remains pending.
   afternic: {
     "registrar.domain.observe": "official_api_absent",
     "registrar.register": "official_api_absent",
@@ -204,8 +202,9 @@ const checkedFacts: Readonly<Partial<Record<LaunchPlatformKind, CheckedFacts>>> 
   // code. Purchases go through the Partnership API (hold, confirm order, transfer auth code), a
   // reseller channel for a partner's own customers: how Atom is paid is not described, and buying
   // for GoodDealer's own user needs a partner grant the docs do not cover. There are no auction or
-  // backorder endpoints. The implemented Standard delisting and the
-  // not yet composed Standard creation do not make listing management implemented.
+  // backorder endpoints. Exact inventory observation and Standard delisting are implemented
+  // behind Host execution admission; Standard creation is not yet composed, so listing management
+  // as a whole stays pending.
   atom: {
     "registrar.domain.observe": "implementation_pending",
     "registrar.register": "implementation_pending",
@@ -368,8 +367,8 @@ const checkedFacts: Readonly<Partial<Record<LaunchPlatformKind, CheckedFacts>>> 
   // 2026-11-24. Spaceship has no separate Zone resource: hosted DNS is per domain, so Zone
   // observation reads the domain's nameservers and record list. DNSSEC has no endpoint. A
   // SellerHub sale is delivered outside the API, which has no delivery endpoint.
-  // SellerHub fixed-price creation is implemented, but delisting is not, so listing management
-  // as a whole stays pending.
+  // SellerHub fixed-price creation and delisting are implemented behind Host execution admission,
+  // but listing management as a whole stays pending.
   // `acquisition.purchase` covers only a buyer-initiated SafePay escrow for a named domain;
   // there is no auction, backorder or public aftermarket search, so their monitoring is absent.
   spaceship: {

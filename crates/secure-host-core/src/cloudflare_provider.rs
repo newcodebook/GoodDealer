@@ -13,6 +13,9 @@ use std::{
 };
 
 use futures_util::StreamExt;
+use gooddealer_local_storage::{
+    ProviderAdmission, ProviderExecution, ProviderStoredCredentialBinding,
+};
 use reqwest::{Client, StatusCode, header};
 use serde::Deserialize;
 use serde_json::Value;
@@ -20,6 +23,7 @@ use zeroize::Zeroizing;
 
 use crate::{
     cloudflare_capture::CloudflareCandidate, cloudflare_keychain::CloudflareCredentialState,
+    provider_services::admit_provider_execution,
 };
 
 #[path = "cloudflare_registrar.rs"]
@@ -49,6 +53,20 @@ const MAX_PAGES_PER_TYPE: u16 = 9;
 const MAX_REQUESTS: usize = 37;
 const MAX_JSON_DEPTH: usize = 32;
 const MAX_JSON_NODES: usize = 8192;
+
+pub(super) fn admit_cloudflare_execution(
+    admission: &ProviderAdmission,
+    execution: ProviderExecution,
+    expected_binding: Option<&ProviderStoredCredentialBinding>,
+) -> Result<(), CloudflareProviderError> {
+    admit_provider_execution(
+        crate::provider_services::ProviderPlatform::Cloudflare,
+        execution,
+        admission,
+        expected_binding,
+    )
+    .map_err(|_| CloudflareProviderError::AuthorityStale)
+}
 
 /// Closed Cloudflare endpoint set for Zone details and DNS record listing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -225,14 +243,26 @@ impl CloudflareProviderClient {
         &mut self,
         zone_id: &str,
         token: &str,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         guard: &mut CloudflareProviderGuard<'_>,
     ) -> Result<CloudflareProviderObservation, CloudflareProviderError> {
+        admit_cloudflare_execution(admission, ProviderExecution::DnsObserve, expected_binding)?;
         guard()?;
         if !is_lower_hex_id(zone_id) || token.is_empty() || token.len() > 4096 {
             return Err(CloudflareProviderError::InvalidInput);
         }
         guard()?;
-        let zone = self.request_zone(zone_id, token, guard).await?;
+        let zone = self
+            .request_zone(
+                zone_id,
+                token,
+                ProviderExecution::DnsObserve,
+                admission,
+                expected_binding,
+                guard,
+            )
+            .await?;
         guard()?;
         let mut records = Vec::new();
         let mut identities = HashSet::new();
@@ -246,7 +276,16 @@ impl CloudflareProviderClient {
                 }
                 guard()?;
                 let envelope = self
-                    .request_records(zone_id, token, record_type, page, guard)
+                    .request_records(
+                        zone_id,
+                        token,
+                        record_type,
+                        page,
+                        ProviderExecution::DnsObserve,
+                        admission,
+                        expected_binding,
+                        guard,
+                    )
                     .await?;
                 guard()?;
                 requests += 1;
@@ -289,10 +328,19 @@ impl CloudflareProviderClient {
     pub async fn observe_candidate_guarded(
         &mut self,
         candidate: &CloudflareCandidate,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         guard: &mut CloudflareProviderGuard<'_>,
     ) -> Result<CloudflareProviderObservation, CloudflareProviderError> {
-        self.observe(candidate.zone_id(), candidate.token(), guard)
-            .await
+        admit_cloudflare_execution(admission, ProviderExecution::DnsObserve, expected_binding)?;
+        self.observe(
+            candidate.zone_id(),
+            candidate.token(),
+            admission,
+            expected_binding,
+            guard,
+        )
+        .await
     }
 
     /// Loads and observes a credential with an injected Host authority/deadline guard.
@@ -304,25 +352,40 @@ impl CloudflareProviderClient {
     pub async fn observe_stored_credential_guarded<Plan>(
         &mut self,
         plan: &Plan,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         guard: &mut CloudflareProviderGuard<'_>,
     ) -> Result<CloudflareProviderObservation, CloudflareProviderError>
     where
         Plan: CloudflareCredentialObservationPlan + ?Sized,
     {
+        admit_cloudflare_execution(admission, ProviderExecution::DnsObserve, expected_binding)?;
         let credential = load_observation_credential(plan, guard)?;
         let token = credential
             .token()
             .ok_or(CloudflareProviderError::InvalidInput)?;
-        self.observe(credential.zone_id(), token, guard).await
+        self.observe(
+            credential.zone_id(),
+            token,
+            admission,
+            expected_binding,
+            guard,
+        )
+        .await
     }
 
     async fn request_zone(
         &mut self,
         zone_id: &str,
         token: &str,
+        execution: ProviderExecution,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         guard: &mut CloudflareProviderGuard<'_>,
     ) -> Result<CloudflareProviderZone, CloudflareProviderError> {
-        let zone = self.request_raw_zone(zone_id, token, guard).await?;
+        let zone = self
+            .request_raw_zone(zone_id, token, execution, admission, expected_binding, guard)
+            .await?;
         project_zone(zone)
     }
 
@@ -330,11 +393,22 @@ impl CloudflareProviderClient {
         &mut self,
         zone_id: &str,
         token: &str,
+        execution: ProviderExecution,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         guard: &mut CloudflareProviderGuard<'_>,
     ) -> Result<RawZone<Account>, CloudflareProviderError> {
         guard()?;
         let body = self
-            .request(CloudflareEndpoint::ZoneDetails, zone_id, token, guard)
+            .request(
+                CloudflareEndpoint::ZoneDetails,
+                zone_id,
+                token,
+                execution,
+                admission,
+                expected_binding,
+                guard,
+            )
             .await?;
         guard()?;
         let envelope: ZoneEnvelope<Account> = parse_bounded_json(&body)?;
@@ -348,12 +422,19 @@ impl CloudflareProviderClient {
         Ok(envelope.result)
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "ProviderAdmission and expected credential binding travel explicitly with each Cloudflare request"
+    )]
     async fn request_records(
         &mut self,
         zone_id: &str,
         token: &str,
         record_type: CloudflareRecordType,
         page: u16,
+        execution: ProviderExecution,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         guard: &mut CloudflareProviderGuard<'_>,
     ) -> Result<RecordsEnvelope, CloudflareProviderError> {
         guard()?;
@@ -362,6 +443,9 @@ impl CloudflareProviderClient {
                 CloudflareEndpoint::ListDnsRecords { record_type, page },
                 zone_id,
                 token,
+                execution,
+                admission,
+                expected_binding,
                 guard,
             )
             .await?;
@@ -369,28 +453,52 @@ impl CloudflareProviderClient {
         parse_bounded_json(&body)
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "ProviderAdmission and expected credential binding travel explicitly with each Cloudflare request"
+    )]
     async fn request(
         &mut self,
         endpoint: CloudflareEndpoint,
         zone_id: &str,
         token: &str,
+        execution: ProviderExecution,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         guard: &mut CloudflareProviderGuard<'_>,
     ) -> Result<Vec<u8>, CloudflareProviderError> {
         let path_and_query = endpoint.path_and_query(zone_id);
         let (path, query) = path_and_query
             .split_once('?')
             .map_or((path_and_query.as_str(), ""), |(p, q)| (p, q));
-        self.request_at_provider(path, query, token, guard).await
+        self.request_at_provider(
+            path,
+            query,
+            token,
+            execution,
+            admission,
+            expected_binding,
+            guard,
+        )
+        .await
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "ProviderAdmission and expected credential binding travel explicitly with each Cloudflare request"
+    )]
     async fn request_at_provider(
         &mut self,
         path: &str,
         query: &str,
         token: &str,
+        execution: ProviderExecution,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         guard: &mut CloudflareProviderGuard<'_>,
     ) -> Result<Vec<u8>, CloudflareProviderError> {
         guard()?;
+        admit_cloudflare_execution(admission, execution, expected_binding)?;
         let response = self
             .transport
             .execute(
@@ -1046,6 +1154,7 @@ pub(crate) struct RawRecord {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gooddealer_local_storage::ProviderPlatform;
     use std::sync::{Arc, Mutex};
     use tokio::runtime::Builder;
 
@@ -1166,6 +1275,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "end-to-end verification TXT claim and readback scenario"
+    )]
     fn cloudflare_verification_txt_claimed_post_and_get_have_distinct_effects() {
         let account_value = "fixture-challenge";
         let record =
@@ -1205,11 +1318,20 @@ mod tests {
                 .map(|response| serde_json::to_vec(&response).unwrap()),
         );
         let rt = runtime();
+        let read_admission =
+            ProviderAdmission::for_test(ProviderPlatform::Cloudflare, ProviderExecution::DnsObserve, None);
+        let write_admission = ProviderAdmission::for_test(
+            ProviderPlatform::Cloudflare,
+            ProviderExecution::DnsVerificationTxtWrite,
+            None,
+        );
         let mut guard = || Ok(());
         assert_eq!(
             rt.block_on(client.read_verification_txt_records(
                 ZONE_ID,
                 "fixture-key",
+                &read_admission,
+                None,
                 &record,
                 &mut guard
             )),
@@ -1220,6 +1342,8 @@ mod tests {
             rt.block_on(client.add_verification_txt_for_zone(
                 ZONE_ID,
                 "fixture-key",
+                &write_admission,
+                None,
                 &record,
                 &other_delegation,
                 &mut guard,
@@ -1229,6 +1353,8 @@ mod tests {
         rt.block_on(client.add_verification_txt_for_zone(
             ZONE_ID,
             "fixture-key",
+            &write_admission,
+            None,
             &record,
             &nameservers,
             &mut guard,
@@ -1238,6 +1364,8 @@ mod tests {
             rt.block_on(client.read_verification_txt_records(
                 ZONE_ID,
                 "fixture-key",
+                &read_admission,
+                None,
                 &record,
                 &mut guard
             )),
@@ -1270,9 +1398,16 @@ mod tests {
         )
         .unwrap();
         let (mut client, requests) = registrar_response_client([registrar_page(&[], "")]);
+        let admission = ProviderAdmission::for_test(
+            ProviderPlatform::Cloudflare,
+            ProviderExecution::RegistrarObserve,
+            None,
+        );
         let inventory = runtime()
             .block_on(client.scan_account_registrations_guarded(
                 &credential,
+                &admission,
+                None,
                 REGISTRAR_CONNECTION,
                 None,
                 &mut || Ok(()),
@@ -1281,6 +1416,8 @@ mod tests {
         assert!(inventory.registrations.is_empty());
         let result = runtime().block_on(client.scan_account_registrations_guarded(
             &other,
+            &admission,
+            None,
             REGISTRAR_CONNECTION,
             Some(&inventory.account_digest),
             &mut || Ok(()),
@@ -1311,10 +1448,17 @@ mod tests {
             registrar_page(&[pending], ""),
         ];
         let (mut client, requests) = registrar_client(&account, pages);
+        let admission = ProviderAdmission::for_test(
+            ProviderPlatform::Cloudflare,
+            ProviderExecution::RegistrarObserve,
+            None,
+        );
         let inventory = runtime()
             .block_on(client.scan_registrations(
                 ZONE_ID,
                 "private-token",
+                &admission,
+                None,
                 REGISTRAR_CONNECTION,
                 None,
                 &mut || Ok(()),
@@ -1361,9 +1505,16 @@ mod tests {
         let duplicate = format!(r#"{{"id":"{ZONE_ID}","id":"{ACCOUNT_ID}"}}"#);
         for (zone_account, expected) in [(account, Some(zero_digest.as_str())), (duplicate, None)] {
             let (mut client, requests) = registrar_client(&zone_account, vec![]);
+            let admission = ProviderAdmission::for_test(
+                ProviderPlatform::Cloudflare,
+                ProviderExecution::RegistrarObserve,
+                None,
+            );
             let result = runtime().block_on(client.scan_registrations(
                 ZONE_ID,
                 "private-token",
+                &admission,
+                None,
                 REGISTRAR_CONNECTION,
                 expected,
                 &mut || Ok(()),
@@ -1402,9 +1553,16 @@ mod tests {
             vec![next, registrar_page(&[other], "next")],
         ] {
             let (mut client, _) = registrar_client(&account, pages);
+            let admission = ProviderAdmission::for_test(
+                ProviderPlatform::Cloudflare,
+                ProviderExecution::RegistrarObserve,
+                None,
+            );
             let result = runtime().block_on(client.scan_registrations(
                 ZONE_ID,
                 "private-token",
+                &admission,
+                None,
                 REGISTRAR_CONNECTION,
                 None,
                 &mut || Ok(()),
@@ -1420,6 +1578,11 @@ mod tests {
     fn registrar_checks_admission_after_the_last_response_before_returning_inventory() {
         let account = format!(r#"{{"id":"{ACCOUNT_ID}"}}"#);
         let (mut client, requests) = registrar_client(&account, vec![registrar_page(&[], "")]);
+        let admission = ProviderAdmission::for_test(
+            ProviderPlatform::Cloudflare,
+            ProviderExecution::RegistrarObserve,
+            None,
+        );
         let mut guard = || {
             if requests.lock().expect("requests").len() < 2 {
                 Ok(())
@@ -1430,6 +1593,8 @@ mod tests {
         let result = runtime().block_on(client.scan_registrations(
             ZONE_ID,
             "private-token",
+            &admission,
+            None,
             REGISTRAR_CONNECTION,
             None,
             &mut guard,
@@ -1498,11 +1663,18 @@ mod tests {
             requests: Arc::clone(&requests),
         };
         let mut client = CloudflareProviderClient::with_transport(transport);
+        let admission = ProviderAdmission::for_test(
+            ProviderPlatform::Cloudflare,
+            ProviderExecution::DnsObserve,
+            None,
+        );
         let mut guard = || Ok(());
         let observation = runtime()
             .block_on(client.observe(
                 "0123456789abcdef0123456789abcdef",
                 "super-secret-token",
+                &admission,
+                None,
                 &mut guard,
             ))
             .expect("observation");
@@ -1529,6 +1701,11 @@ mod tests {
 
     #[test]
     fn status_and_size_failures_are_closed_and_classified() {
+        let admission = ProviderAdmission::for_test(
+            ProviderPlatform::Cloudflare,
+            ProviderExecution::DnsObserve,
+            None,
+        );
         for status in [408, 425, 429, 500, 503] {
             let transport = ScriptTransport {
                 responses: vec![CloudflareProviderResponse {
@@ -1541,7 +1718,7 @@ mod tests {
             let mut client = CloudflareProviderClient::with_transport(transport);
             let mut guard = || Ok(());
             let error = runtime()
-                .block_on(client.observe("0123456789abcdef0123456789abcdef", "token", &mut guard))
+                .block_on(client.observe("0123456789abcdef0123456789abcdef", "token", &admission, None, &mut guard))
                 .expect_err("status should fail");
             assert_eq!(error, CloudflareProviderError::Retryable);
         }
@@ -1566,7 +1743,7 @@ mod tests {
             let mut client = CloudflareProviderClient::with_transport(transport);
             let mut guard = || Ok(());
             let error = runtime()
-                .block_on(client.observe("0123456789abcdef0123456789abcdef", "token", &mut guard))
+                .block_on(client.observe("0123456789abcdef0123456789abcdef", "token", &admission, None, &mut guard))
                 .expect_err("status should fail");
             assert_eq!(error, expected);
         }
@@ -1581,7 +1758,13 @@ mod tests {
         let mut client = CloudflareProviderClient::with_transport(transport);
         let mut guard = || Ok(());
         let error = runtime()
-            .block_on(client.observe("0123456789abcdef0123456789abcdef", "token", &mut guard))
+            .block_on(client.observe(
+                "0123456789abcdef0123456789abcdef",
+                "token",
+                &admission,
+                None,
+                &mut guard,
+            ))
             .expect_err("oversized response should fail");
         assert_eq!(error, CloudflareProviderError::ResponseLimit);
 
@@ -1602,7 +1785,7 @@ mod tests {
             let mut client = CloudflareProviderClient::with_transport(transport);
             let mut guard = || Ok(());
             let error = runtime()
-                .block_on(client.observe("0123456789abcdef0123456789abcdef", "token", &mut guard))
+                .block_on(client.observe("0123456789abcdef0123456789abcdef", "token", &admission, None, &mut guard))
                 .expect_err("wrong or missing content type should fail");
             assert_eq!(error, CloudflareProviderError::Deterministic);
         }
@@ -1634,8 +1817,19 @@ mod tests {
             }
         };
         let mut client = CloudflareProviderClient::with_transport(transport);
+        let admission = ProviderAdmission::for_test(
+            ProviderPlatform::Cloudflare,
+            ProviderExecution::DnsObserve,
+            None,
+        );
         let error = runtime()
-            .block_on(client.observe("0123456789abcdef0123456789abcdef", "token", &mut guard))
+            .block_on(client.observe(
+                "0123456789abcdef0123456789abcdef",
+                "token",
+                &admission,
+                None,
+                &mut guard,
+            ))
             .expect_err("stale authority after the record await must stop observation");
         assert_eq!(error, CloudflareProviderError::AuthorityStale);
         assert_eq!(requests.lock().unwrap().len(), 2);

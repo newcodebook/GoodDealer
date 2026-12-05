@@ -48,7 +48,9 @@ pub(crate) enum ProviderOperation {
     AfternicRevoke {
         connection_id: String,
     },
-    SpaceshipConnect,
+    SpaceshipConnect {
+        display_label: String,
+    },
     SpaceshipRefresh {
         connection_id: String,
     },
@@ -61,21 +63,27 @@ pub(crate) enum ProviderOperation {
     SellerHubRevoke {
         connection_id: String,
     },
-    AliyunConnect,
+    AliyunConnect {
+        display_label: String,
+    },
     AliyunRefresh {
         connection_id: String,
     },
     AliyunRevoke {
         connection_id: String,
     },
-    GoDaddyConnect,
+    GoDaddyConnect {
+        display_label: String,
+    },
     GoDaddyRefresh {
         connection_id: String,
     },
     GoDaddyRevoke {
         connection_id: String,
     },
-    PorkbunConnect,
+    PorkbunConnect {
+        display_label: String,
+    },
     PorkbunRefresh {
         connection_id: String,
     },
@@ -92,7 +100,9 @@ pub(crate) enum ProviderOperation {
         connection_id: String,
         entity_id: String,
     },
-    AtomConnect,
+    AtomConnect {
+        display_label: String,
+    },
     AtomRefresh {
         connection_id: String,
     },
@@ -109,14 +119,18 @@ pub(crate) enum ProviderOperation {
     CloudflareRegistrarRefresh {
         connection_id: String,
     },
-    SedoConnect,
+    SedoConnect {
+        display_label: String,
+    },
     SedoRefresh {
         connection_id: String,
     },
     SedoRevoke {
         connection_id: String,
     },
-    CloudflareRegistrarAccountConnect,
+    CloudflareRegistrarAccountConnect {
+        display_label: String,
+    },
     CloudflareRegistrarAccountRefresh {
         connection_id: String,
     },
@@ -179,13 +193,13 @@ impl ProviderOperation {
             Self::AtomStandardDelistStep => "atom:standard-delist",
             Self::SellerHubDelistStep => "spaceship:sellerhub-delist",
             Self::AfternicConnect { .. } => "afternic:new-connection",
-            Self::SpaceshipConnect => "spaceship:new-connection",
-            Self::AliyunConnect => "aliyun:new-connection",
-            Self::GoDaddyConnect => "godaddy:new-connection",
-            Self::PorkbunConnect => "porkbun:new-connection",
-            Self::AtomConnect => "atom:new-connection",
-            Self::SedoConnect => "sedo:new-connection",
-            Self::CloudflareRegistrarAccountConnect => "cloudflare-registrar:new-connection",
+            Self::SpaceshipConnect { .. } => "spaceship:new-connection",
+            Self::AliyunConnect { .. } => "aliyun:new-connection",
+            Self::GoDaddyConnect { .. } => "godaddy:new-connection",
+            Self::PorkbunConnect { .. } => "porkbun:new-connection",
+            Self::AtomConnect { .. } => "atom:new-connection",
+            Self::SedoConnect { .. } => "sedo:new-connection",
+            Self::CloudflareRegistrarAccountConnect { .. } => "cloudflare-registrar:new-connection",
             Self::AfternicRefresh { connection_id } | Self::AfternicRevoke { connection_id } => {
                 connection_id
             }
@@ -271,12 +285,12 @@ pub(crate) struct ProviderRecoveryOutcome {
 impl ProviderRecoveryOutcome {
     fn for_operation(self, operation: &ProviderOperation) -> ProviderRecovery {
         match operation {
-            ProviderOperation::CloudflareRegistrarAccountConnect
+            ProviderOperation::CloudflareRegistrarAccountConnect { .. }
             | ProviderOperation::CloudflareRegistrarAccountRefresh { .. }
             | ProviderOperation::CloudflareRegistrarAccountRevoke { .. } => {
                 self.cloudflare_registrar_account
             }
-            ProviderOperation::SpaceshipConnect
+            ProviderOperation::SpaceshipConnect { .. }
             | ProviderOperation::SpaceshipRefresh { .. }
             | ProviderOperation::SpaceshipRevoke { .. } => self.spaceship,
             ProviderOperation::SellerHubDnsStep | ProviderOperation::SellerHubDnsPreview(_) => {
@@ -289,22 +303,22 @@ impl ProviderRecoveryOutcome {
             | ProviderOperation::SellerHubDelistStep
             | ProviderOperation::SellerHubRefresh { .. }
             | ProviderOperation::SellerHubRevoke { .. } => self.sellerhub,
-            ProviderOperation::AliyunConnect
+            ProviderOperation::AliyunConnect { .. }
             | ProviderOperation::AliyunRefresh { .. }
             | ProviderOperation::AliyunRevoke { .. } => self.aliyun,
-            ProviderOperation::GoDaddyConnect
+            ProviderOperation::GoDaddyConnect { .. }
             | ProviderOperation::GoDaddyRefresh { .. }
             | ProviderOperation::GoDaddyRevoke { .. } => self.godaddy,
-            ProviderOperation::PorkbunConnect
+            ProviderOperation::PorkbunConnect { .. }
             | ProviderOperation::PorkbunRefresh { .. }
             | ProviderOperation::PorkbunRevoke { .. }
             | ProviderOperation::PorkbunDnsObserve { .. }
             | ProviderOperation::PorkbunDelegationObserve { .. } => self.porkbun,
             ProviderOperation::AtomStandardDelistStep
-            | ProviderOperation::AtomConnect
+            | ProviderOperation::AtomConnect { .. }
             | ProviderOperation::AtomRefresh { .. }
             | ProviderOperation::AtomRevoke { .. } => self.atom,
-            ProviderOperation::SedoConnect
+            ProviderOperation::SedoConnect { .. }
             | ProviderOperation::SedoRefresh { .. }
             | ProviderOperation::SedoRevoke { .. } => self.sedo,
             operation if operation.is_afternic() => self.afternic,
@@ -411,13 +425,13 @@ impl ProviderAdmissionState {
         match operation {
             ProviderOperation::Activate { .. }
             | ProviderOperation::AfternicConnect { .. }
-            | ProviderOperation::SpaceshipConnect
-            | ProviderOperation::AliyunConnect
-            | ProviderOperation::GoDaddyConnect
-            | ProviderOperation::PorkbunConnect
-            | ProviderOperation::CloudflareRegistrarAccountConnect
-            | ProviderOperation::SedoConnect
-            | ProviderOperation::AtomConnect => {
+            | ProviderOperation::SpaceshipConnect { .. }
+            | ProviderOperation::AliyunConnect { .. }
+            | ProviderOperation::GoDaddyConnect { .. }
+            | ProviderOperation::PorkbunConnect { .. }
+            | ProviderOperation::CloudflareRegistrarAccountConnect { .. }
+            | ProviderOperation::SedoConnect { .. }
+            | ProviderOperation::AtomConnect { .. } => {
                 if rate
                     .last_activation
                     .is_some_and(|last| now.duration_since(last) < ACTIVATION_WINDOW)
@@ -1046,7 +1060,9 @@ mod tests {
             ProviderSubmission::Accepted
         );
         assert_eq!(
-            handle.submit(&ProviderOperation::SpaceshipConnect),
+            handle.submit(&ProviderOperation::SpaceshipConnect {
+                display_label: "Spaceship".into()
+            }),
             ProviderSubmission::Busy
         );
         assert_eq!(
@@ -1313,13 +1329,17 @@ mod tests {
         assert_eq!(handle.submit(&refresh), ProviderSubmission::Busy);
         assert_eq!(handle.submit(&revoke), ProviderSubmission::Accepted);
         assert_eq!(
-            handle.submit(&ProviderOperation::SpaceshipConnect),
+            handle.submit(&ProviderOperation::SpaceshipConnect {
+                display_label: "Spaceship".into()
+            }),
             ProviderSubmission::Busy
         );
         assert_eq!(lane.commands.try_recv().unwrap(), revoke);
         lane.complete(&revoke);
         assert_eq!(
-            handle.submit(&ProviderOperation::SpaceshipConnect),
+            handle.submit(&ProviderOperation::SpaceshipConnect {
+                display_label: "Spaceship".into()
+            }),
             ProviderSubmission::Accepted
         );
     }

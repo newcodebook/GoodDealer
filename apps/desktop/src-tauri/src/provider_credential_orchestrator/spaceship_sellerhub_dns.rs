@@ -5,14 +5,22 @@ use super::{
 };
 use crate::provider_credential_orchestrator::cloudflare::ForwardedObservationPlan;
 use gooddealer_local_storage::{
-    DesktopSellerHubDnsWork, PreparedCloudflareObservation, SellerHubDnsObservation,
-    SellerHubDnsPreview, SellerHubDnsRecord, SellerHubDnsRequest,
+    DesktopSellerHubDnsWork, PreparedCloudflareObservation, ProviderAdmission,
+    ProviderStoredCredentialBinding, SellerHubDnsObservation, SellerHubDnsPreview,
+    SellerHubDnsRecord, SellerHubDnsRequest,
 };
 use gooddealer_secure_host_core::{
     CloudflareProviderClient, CloudflareProviderError, CloudflareVerificationDelegation,
     CloudflareVerificationTxt, CloudflareVerificationTxtPresence, SpaceshipCredential,
     SpaceshipSellerHubTxtOption,
 };
+
+enum TxtReadOutcome {
+    Matched(CloudflareVerificationTxt),
+    OptionsChanged,
+    Unavailable,
+    AuthorityStale,
+}
 
 struct VerificationOption {
     records: Vec<(SellerHubDnsRecord, CloudflareVerificationTxt)>,
@@ -80,6 +88,7 @@ impl Run {
             let credential =
                 load_spaceship_credential_guarded(&Slot(target.sellerhub()), &mut || {
                     run.check_dns_marketplace(|| run.host.recheck_sellerhub_dns_target(&target))
+                        .map(|_| ())
                 })
                 .map_err(native_error)?
                 .ok_or(ProviderCredentialError::Unavailable)?;
@@ -88,12 +97,20 @@ impl Run {
         .await
         .map_err(|_| ProviderCredentialError::Unavailable)??;
         let client = SpaceshipClient::production().map_err(native_error)?;
-        let mut guard =
-            || self.check_dns_marketplace(|| self.host.recheck_sellerhub_dns_target(&target));
+        let binding = Slot(target.sellerhub())
+            .stored_binding()
+            .map_err(native_error)?;
+        let mut guard = || {
+            self.check_dns_marketplace(|| self.host.recheck_sellerhub_dns_target(&target))
+                .map(|_| ())
+        };
         let options = tokio::select! {
             biased;
             _=self.power.wait_for_epoch_change(self.epoch)=>Err(SpaceshipError::AuthorityStale),
-            options=client.read_sellerhub_txt_verification_options(&credential,&mut guard)=>options,
+            options=async {
+                let admission = self.check_dns_marketplace(|| self.host.recheck_sellerhub_dns_target(&target))?;
+                client.read_sellerhub_txt_verification_options(&credential,&admission,Some(&binding),&mut guard).await
+            }=>options,
         }
         .map_err(native_error)?;
         let complete = options
@@ -129,6 +146,7 @@ impl Run {
             let credential = work.sellerhub().and_then(|connection| {
                 load_spaceship_credential_guarded(&Slot(connection), &mut || {
                     run.check_dns_marketplace(|| run.host.recheck_sellerhub_dns_work(&work))
+                        .map(|_| ())
                 })
                 .ok()
                 .flatten()
@@ -162,47 +180,34 @@ impl Run {
         credential: &SpaceshipCredential,
         prepared: PreparedCloudflareObservation,
     ) -> Result<bool> {
-        let client = SpaceshipClient::production().map_err(native_error)?;
-        let mut guard =
-            || self.check_dns_marketplace(|| self.host.recheck_sellerhub_dns_work(&work));
-        let options = tokio::select! {
-            biased;
-            _=self.power.wait_for_epoch_change(self.epoch)=>Err(SpaceshipError::AuthorityStale),
-            options=client.read_sellerhub_txt_verification_options(credential,&mut guard)=>options,
-        };
-        let options = match options {
-            Ok(options) => options,
-            Err(SpaceshipError::AuthorityStale) => return Ok(false),
-            Err(_) => {
+        let txt = match self.read_matching_verification_txt(&work, credential).await? {
+            TxtReadOutcome::Matched(txt) => txt,
+            TxtReadOutcome::OptionsChanged => {
+                return self
+                    .settle_dns(work, SellerHubDnsObservation::OptionsChanged)
+                    .await;
+            }
+            TxtReadOutcome::Unavailable => {
                 return self
                     .settle_dns(work, SellerHubDnsObservation::Unavailable)
                     .await;
             }
-        };
-        let txt = options
-            .iter()
-            .filter_map(|option| VerificationOption::from_provider(work.domain(), option))
-            .find_map(|option| option.matching(&work));
-        let Some(txt) = txt else {
-            return self
-                .settle_dns(work, SellerHubDnsObservation::OptionsChanged)
-                .await;
+            TxtReadOutcome::AuthorityStale => return Ok(false),
         };
 
         let cf_plan = ForwardedObservationPlan(&prepared);
+        let binding = Self::sellerhub_dns_binding(&prepared)
+            .map_err(|_| ProviderCredentialError::Host)?;
         let mut provider = CloudflareProviderClient::production();
-        let mut read_guard = || {
-            self.check_dns_provider(|| {
-                self.host.recheck_sellerhub_dns_work(&work)?;
-                self.host.recheck_cloudflare_observation(&prepared)
-            })
-        };
+        let mut read_guard = || self.check_sellerhub_dns_read(&work, &prepared).map(|_| ());
         let observed = tokio::select! {
             biased;
             _=self.power.wait_for_epoch_change(self.epoch)=>Err(CloudflareProviderError::AuthorityStale),
             result=async {
-                let delegation=CloudflareVerificationDelegation::observe_guarded(work.domain(),&mut read_guard).await?;
-                let read=provider.read_verification_txt_guarded(&cf_plan,&txt,&delegation,&mut read_guard).await?;
+                let admission=self.check_sellerhub_dns_read(&work,&prepared)?;
+                let delegation=CloudflareVerificationDelegation::observe_guarded(work.domain(),&admission,Some(&binding),&mut read_guard).await?;
+                let admission=self.check_sellerhub_dns_read(&work,&prepared)?;
+                let read=provider.read_verification_txt_guarded(&cf_plan,&admission,Some(&binding),&txt,&delegation,&mut read_guard).await?;
                 Ok((read,delegation))
             }=>result,
         };
@@ -230,7 +235,10 @@ impl Run {
         let current = tokio::select! {
             biased;
             _=self.power.wait_for_epoch_change(self.epoch)=>Err(CloudflareProviderError::AuthorityStale),
-            current=CloudflareVerificationDelegation::observe_guarded(work.domain(),&mut read_guard)=>current,
+            current=async {
+                let admission=self.check_sellerhub_dns_read(&work,&prepared)?;
+                CloudflareVerificationDelegation::observe_guarded(work.domain(),&admission,Some(&binding),&mut read_guard).await
+            }=>current,
         };
         match current {
             Ok(current) if current == delegation => {
@@ -248,6 +256,50 @@ impl Run {
         }
     }
 
+    async fn read_matching_verification_txt(
+        self: &Arc<Self>,
+        work: &DesktopSellerHubDnsWork,
+        credential: &SpaceshipCredential,
+    ) -> Result<TxtReadOutcome> {
+        let Some(connection) = work.sellerhub() else {
+            return Ok(TxtReadOutcome::AuthorityStale);
+        };
+        let spaceship_binding = Slot(connection).stored_binding().map_err(native_error)?;
+        let client = SpaceshipClient::production().map_err(native_error)?;
+        let mut guard = || {
+            self.check_dns_marketplace(|| self.host.recheck_sellerhub_dns_work(work))
+                .map(|_| ())
+        };
+        let options = tokio::select! {
+            biased;
+            _=self.power.wait_for_epoch_change(self.epoch)=>Err(SpaceshipError::AuthorityStale),
+            options=async {
+                let admission = self
+                    .check_dns_marketplace(|| self.host.recheck_sellerhub_dns_work(work))?
+                    .ok_or(SpaceshipError::AuthorityStale)?;
+                client
+                    .read_sellerhub_txt_verification_options(
+                        credential,
+                        &admission,
+                        Some(&spaceship_binding),
+                        &mut guard,
+                    )
+                    .await
+            }=>options,
+        };
+        match options {
+            Ok(options) => {
+                let matched = options
+                    .iter()
+                    .filter_map(|option| VerificationOption::from_provider(work.domain(), option))
+                    .find_map(|option| option.matching(work));
+                Ok(matched.map_or(TxtReadOutcome::OptionsChanged, TxtReadOutcome::Matched))
+            }
+            Err(SpaceshipError::AuthorityStale) => Ok(TxtReadOutcome::AuthorityStale),
+            Err(_) => Ok(TxtReadOutcome::Unavailable),
+        }
+    }
+
     async fn send_dns(
         self: &Arc<Self>,
         work: DesktopSellerHubDnsWork,
@@ -256,6 +308,8 @@ impl Run {
         delegation: &CloudflareVerificationDelegation,
     ) -> Result<bool> {
         let cf_plan = ForwardedObservationPlan(&prepared);
+        let binding = Self::sellerhub_dns_binding(&prepared)
+            .map_err(|_| ProviderCredentialError::Host)?;
         let mut provider = CloudflareProviderClient::production();
         let run = Arc::clone(self);
         let claim = tauri::async_runtime::spawn_blocking(move || {
@@ -278,15 +332,30 @@ impl Run {
                     .map_err(|_| CloudflareProviderError::AuthorityStale)?,
             );
             self.check_dns_provider(|| {
-                self.host.recheck_sellerhub_dns_dispatch(&claim)?;
-                self.host.recheck_cloudflare_observation(&prepared)
+                self.host.recheck_sellerhub_dns_dispatch(&claim, &prepared)?;
+                self.host.recheck_cloudflare_observation(&prepared).map(|_| ())
             })
         };
         // A possible dispatch leaves the durable claim in place for a separate read turn.
         let _ = tokio::select! {
             biased;
             _=self.power.wait_for_epoch_change(self.epoch)=>Err(CloudflareProviderError::AuthorityStale),
-            result=provider.add_verification_txt_guarded(&cf_plan,txt,delegation,&mut dispatch_guard)=>result,
+            result=async {
+                let admission = self.check_dns_provider(|| {
+                    self.host.recheck_cloudflare_observation(&prepared)?;
+                    self.host.recheck_sellerhub_dns_dispatch(&claim, &prepared)
+                })?;
+                provider
+                    .add_verification_txt_guarded(
+                        &cf_plan,
+                        &admission,
+                        Some(&binding),
+                        txt,
+                        delegation,
+                        &mut dispatch_guard,
+                    )
+                    .await
+            }=>result,
         };
         Ok(true)
     }
@@ -297,20 +366,19 @@ impl Run {
         prepared: PreparedCloudflareObservation,
     ) -> Result<bool> {
         let cf_plan = ForwardedObservationPlan(&prepared);
+        let binding = Self::sellerhub_dns_binding(&prepared)
+            .map_err(|_| ProviderCredentialError::Host)?;
         let mut provider = CloudflareProviderClient::production();
-        let mut guard = || {
-            self.check_dns_provider(|| {
-                self.host.recheck_sellerhub_dns_work(&work)?;
-                self.host.recheck_cloudflare_observation(&prepared)
-            })
-        };
+        let mut guard = || self.check_sellerhub_dns_read(&work, &prepared).map(|_| ());
         let check = tokio::select! {
             biased;
             _=self.power.wait_for_epoch_change(self.epoch)=>Err(CloudflareProviderError::AuthorityStale),
             result=async {
-                let delegation=CloudflareVerificationDelegation::observe_guarded(work.domain(),&mut guard).await?;
+                let admission=self.check_sellerhub_dns_read(&work,&prepared)?;
+                let delegation=CloudflareVerificationDelegation::observe_guarded(work.domain(),&admission,Some(&binding),&mut guard).await?;
+                let admission=self.check_sellerhub_dns_read(&work,&prepared)?;
                 provider.read_verification_digest_guarded(
-                    &cf_plan,work.domain(),&work.record().owner,&work.record().digest,&delegation,&mut guard,
+                    &cf_plan,&admission,Some(&binding),work.domain(),&work.record().owner,&work.record().digest,&delegation,&mut guard,
                 ).await
             }=>result,
         };
@@ -340,26 +408,45 @@ impl Run {
         Ok(true)
     }
 
-    fn check_dns_marketplace(
+    fn check_sellerhub_dns_read(
         &self,
-        validate: impl FnOnce() -> std::result::Result<
-            (),
-            gooddealer_local_storage::DesktopLocalHostError,
-        >,
-    ) -> std::result::Result<(), SpaceshipError> {
-        drop(self.hold_power()?);
-        validate().map_err(|_| SpaceshipError::AuthorityStale)?;
-        drop(self.hold_power()?);
-        Ok(())
+        work: &DesktopSellerHubDnsWork,
+        prepared: &PreparedCloudflareObservation,
+    ) -> std::result::Result<ProviderAdmission, CloudflareProviderError> {
+        self.check_dns_provider(|| {
+            self.host.recheck_sellerhub_dns_work(work)?;
+            self.host.recheck_cloudflare_observation(prepared)
+        })
     }
 
-    fn check_dns_provider(
+    fn sellerhub_dns_binding(
+        prepared: &PreparedCloudflareObservation,
+    ) -> std::result::Result<ProviderStoredCredentialBinding, CloudflareProviderError> {
+        prepared
+            .stored_credential_binding()
+            .map_err(|_| CloudflareProviderError::AuthorityStale)
+    }
+
+    fn check_dns_marketplace<T>(
         &self,
         validate: impl FnOnce() -> std::result::Result<
-            (),
+            T,
             gooddealer_local_storage::DesktopLocalHostError,
         >,
-    ) -> std::result::Result<(), CloudflareProviderError> {
+    ) -> std::result::Result<T, SpaceshipError> {
+        drop(self.hold_power()?);
+        let checked = validate().map_err(|_| SpaceshipError::AuthorityStale)?;
+        drop(self.hold_power()?);
+        Ok(checked)
+    }
+
+    fn check_dns_provider<T>(
+        &self,
+        validate: impl FnOnce() -> std::result::Result<
+            T,
+            gooddealer_local_storage::DesktopLocalHostError,
+        >,
+    ) -> std::result::Result<T, CloudflareProviderError> {
         self.check_dns_marketplace(validate)
             .map_err(|_| CloudflareProviderError::AuthorityStale)
     }

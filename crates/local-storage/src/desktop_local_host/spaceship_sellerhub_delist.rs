@@ -1,11 +1,15 @@
 //! Host admission for preview, confirmation and Native claims on `SellerHub` listings.
-use super::{DesktopSellerHubConnection, RuntimeRestriction, database_error, now, require_observe};
+use super::{
+    DesktopSellerHubConnection, RuntimeRestriction, database_error, now, require_observe,
+    stored_binding,
+};
 use crate::{
     BusinessDatabaseError, DesktopLocalHost, DesktopLocalHostError, DesktopNativeCloudAdmission,
     DesktopSellerHubDelistApproveRequest, DesktopSellerHubDelistPreview,
     DesktopSellerHubDelistPreviewRequest, DesktopSellerHubDelistStatus,
     DesktopSellerHubDelistStatusRequest, DesktopSellerHubListingObservation,
-    DesktopSpaceshipConnectionState,
+    DesktopSpaceshipConnectionState, ProviderAdmission, ProviderExecution, ProviderPlatform,
+    ProviderRole,
     active_workspace::{
         business::{
             BusinessDatabase, DesktopSellerHubListingRead, SellerHubConnectionSeed,
@@ -53,6 +57,10 @@ impl DesktopSellerHubDelistWork {
 pub struct DesktopSellerHubDelistClaim(DesktopSellerHubDelistWork);
 
 impl DesktopSellerHubDelistClaim {
+    #[must_use]
+    pub fn connection(&self) -> &DesktopSellerHubConnection {
+        self.0.connection()
+    }
     #[must_use]
     pub fn domain(&self) -> &str {
         self.0.domain()
@@ -224,7 +232,7 @@ impl DesktopLocalHost {
     pub fn recheck_sellerhub_delist_read(
         &self,
         work: &DesktopSellerHubDelistWork,
-    ) -> Result<(), DesktopLocalHostError> {
+    ) -> Result<ProviderAdmission, DesktopLocalHostError> {
         let at = now()?;
         self.with_sync_runtime(Some(&work.connection.admission.inner), |sync, db, run| {
             let run = run.ok_or(DesktopSyncError::StaleAuthority)?;
@@ -238,7 +246,16 @@ impl DesktopLocalHost {
             self.require_execution_context(run)?;
             require_exact_slot(db, &work.connection.seed)?;
             db.recheck_sellerhub_delist_listing_read(&work.seed, &at)
-                .map_err(database_error)
+                .map_err(database_error)?;
+            work.connection.admission.admit_provider_execution(
+                sync,
+                db,
+                ProviderPlatform::Spaceship,
+                ProviderExecution::MarketplaceObserve,
+                &[ProviderRole::Marketplace],
+                Some(stored_binding(&work.connection)?),
+                false,
+            )
         })
     }
 
@@ -323,7 +340,7 @@ impl DesktopLocalHost {
     pub fn recheck_sellerhub_delist_dispatch(
         &self,
         claim: &DesktopSellerHubDelistClaim,
-    ) -> Result<(), DesktopLocalHostError> {
+    ) -> Result<ProviderAdmission, DesktopLocalHostError> {
         let at = now()?;
         let work = &claim.0;
         self.with_sync_runtime(Some(&work.connection.admission.inner), |sync, db, run| {
@@ -334,7 +351,16 @@ impl DesktopLocalHost {
             require_exact_slot(db, &work.connection.seed)?;
             let context = self.execution_evidence_context(run)?;
             db.recheck_sellerhub_delist_listing_dispatch(&work.seed, &at, &context)
-                .map_err(database_error)
+                .map_err(database_error)?;
+            work.connection.admission.admit_provider_execution(
+                sync,
+                db,
+                ProviderPlatform::Spaceship,
+                ProviderExecution::MarketplaceListingDelist,
+                &[ProviderRole::Marketplace],
+                Some(stored_binding(&work.connection)?),
+                false,
+            )
         })
     }
 

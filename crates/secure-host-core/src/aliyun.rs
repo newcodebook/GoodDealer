@@ -2,6 +2,10 @@
 //! service. `AccessKey` material, request signatures and raw provider payloads are Native-only.
 
 use futures_util::StreamExt;
+use crate::provider_services::admit_provider_execution;
+use gooddealer_local_storage::{
+    ProviderAdmission, ProviderExecution, ProviderPlatform, ProviderStoredCredentialBinding,
+};
 use reqwest::{Client, Request, StatusCode, header};
 use std::{fmt, time::Duration};
 use time::OffsetDateTime;
@@ -108,8 +112,17 @@ impl AliyunRegistrarClient {
     pub async fn scan(
         &self,
         credential: &AliyunCredential,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
         guard: &mut AliyunGuard<'_>,
     ) -> Result<Vec<AliyunRegistration>, AliyunError> {
+        admit_provider_execution(
+            ProviderPlatform::Aliyun,
+            ProviderExecution::RegistrarObserve,
+            admission,
+            expected_binding,
+        )
+        .map_err(|_| AliyunError::AuthorityStale)?;
         let mut inventory = registrar_wire::InventoryScan::default();
         loop {
             guard()?;
@@ -122,6 +135,13 @@ impl AliyunRegistrarClient {
                 &signing::lower_hex(&nonce),
             )?;
             guard()?;
+            admit_provider_execution(
+                ProviderPlatform::Aliyun,
+                ProviderExecution::RegistrarObserve,
+                admission,
+                expected_binding,
+            )
+            .map_err(|_| AliyunError::AuthorityStale)?;
             let response = self.client.execute(request).await;
             guard()?;
             let body = read_page(response.map_err(|_| AliyunError::Unavailable)?, guard).await?;
@@ -235,5 +255,35 @@ mod tests {
         assert_eq!(request.headers()["x-acs-version"], "2018-01-29");
         assert!(request.headers()[header::AUTHORIZATION].is_sensitive());
         assert!(!format!("{request:?} {credential:?}").contains("OnlyForTest"));
+    }
+
+    #[tokio::test]
+    async fn scan_rejects_binding_substitution_before_guard_or_network() {
+        let client = AliyunRegistrarClient::production().unwrap();
+        let credential = AliyunCredential {
+            key: Zeroizing::new("FakeAccessKeyOnlyForTest".to_owned()),
+            secret: Zeroizing::new("FakeSecretOnlyForTest".to_owned()),
+        };
+        let admission = ProviderAdmission::for_test(
+            ProviderPlatform::Aliyun,
+            ProviderExecution::RegistrarObserve,
+            None,
+        );
+        let binding = ProviderStoredCredentialBinding::new(
+            "connection-incarnation".to_owned(),
+            "a".repeat(64),
+            Some(1),
+            "proof".repeat(10),
+        )
+        .unwrap();
+        let mut guard_called = false;
+        let result = client
+            .scan(&credential, &admission, Some(&binding), &mut || {
+                guard_called = true;
+                Ok(())
+            })
+            .await;
+        assert!(matches!(result, Err(AliyunError::AuthorityStale)));
+        assert!(!guard_called);
     }
 }
