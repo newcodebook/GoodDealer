@@ -114,6 +114,132 @@ fn finish_operation(
     Ok(())
 }
 
+fn ensure_atom_standard_claim_ready(
+    tx: &Connection,
+    workspace: &str,
+    work: &AtomStandardListingWorkSeed,
+    context: &ExecutionEvidenceContext,
+) -> Result<()> {
+    let plan = read_plan(tx, workspace, &work.plan_id)?;
+    if plan.connection_id != work.connection_id
+        || plan.phase != "executing"
+        || !plan.targets.iter().any(|item| item == &work.target)
+    {
+        return Err(STALE);
+    }
+    let pending: bool = tx
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM operation_attempts a JOIN operations o USING(workspace_id,operation_id,plan_id)
+             JOIN afternic_listing_approvals b USING(workspace_id,operation_id,plan_id)
+             WHERE a.workspace_id=?1 AND a.operation_id=?2 AND a.plan_id=?3 AND a.item_id=?4
+               AND a.request_digest=?5 AND a.attempt_number=1 AND a.status='queued'
+               AND o.phase='running' AND a.retry_after IS ?6 AND b.action=?7
+               AND b.source_device_id=?8 AND b.active_lease_epoch=?9
+               AND b.source_installation_digest=?10 AND b.credential_epoch=?11
+               AND b.signing_key_id=?12 AND b.signing_key_version=?13)",
+            params![
+                workspace,
+                work.operation_id,
+                work.plan_id,
+                work.target.item_id,
+                work.request_digest,
+                work.retry_after,
+                ACTION,
+                context.source_device_id,
+                execution_evidence::sql(context.active_lease_epoch)?,
+                context.source_installation_digest,
+                execution_evidence::sql(context.credential_epoch)?,
+                context.signing_key_id,
+                execution_evidence::sql(context.signing_key_version)?
+            ],
+            |row| row.get(0),
+        )
+        .map_err(storage)?;
+    if !pending {
+        return Err(STALE);
+    }
+    Ok(())
+}
+
+struct AtomReconciliationWrite<'a> {
+    workspace: &'a str,
+    work: &'a AtomStandardListingWorkSeed,
+    at: &'a str,
+    audit_id: &'a str,
+    audit_digest: &'a str,
+    reason: Option<&'a str>,
+    retry_after_seconds: Option<u32>,
+    occurred_at: &'a str,
+    source_device_id: &'a str,
+    active_lease_epoch: u64,
+}
+
+fn persist_atom_reconciliation_outcome(
+    tx: &Connection,
+    write: &AtomReconciliationWrite<'_>,
+) -> Result<()> {
+    let item = &write.work.target.item_id;
+    let (status, completed_at, next_read) = if write.reason.is_none() {
+        ("succeeded", Some(write.at), None)
+    } else {
+        let retry = write.retry_after_seconds.unwrap_or(30).max(30);
+        let due: String = tx
+            .query_row(
+                "SELECT strftime('%Y-%m-%dT%H:%M:%SZ',?1,'+'||?2||' seconds')",
+                params![write.occurred_at, retry],
+                |row| row.get(0),
+            )
+            .map_err(storage)?;
+        validate_timestamp(Some(due.clone()))
+            .map_err(|_| BusinessDatabaseError::StorageRejected)?;
+        ("waiting_remote", None, Some(due))
+    };
+    let sequence = next_sequence(tx, write.at)?;
+    tx.execute(
+        "UPDATE operation_attempts SET status=?4,completed_at=?5,retry_after=?6,error_code=?7
+         WHERE workspace_id=?1 AND operation_id=?2 AND item_id=?3 AND attempt_number=1",
+        params![
+            write.workspace,
+            write.work.operation_id,
+            item,
+            status,
+            completed_at,
+            next_read,
+            write.reason
+        ],
+    )
+    .map_err(storage)?;
+    tx.execute(
+        "INSERT INTO operation_results(workspace_id,operation_id,plan_id,item_id,attempt_number,result_version,
+          outcome,result_json,evidence_digest,observed_at)
+         SELECT ?1,?2,?3,?4,1,coalesce(max(result_version),0)+1,?5,
+             json_object('schemaVersion',1,'auditEventId',?6,'reason',?7),?8,?9
+         FROM operation_results WHERE workspace_id=?1 AND operation_id=?2 AND item_id=?4",
+        params![
+            write.workspace,
+            write.work.operation_id,
+            write.work.plan_id,
+            item,
+            status,
+            write.audit_id,
+            write.reason,
+            write.audit_digest,
+            write.at
+        ],
+    )
+    .map_err(storage)?;
+    if status == "succeeded" {
+        crate::active_workspace::business::atom_marketplace::queue_scan_in_transaction(
+            tx,
+            write.workspace,
+            &write.work.connection_id,
+            (write.source_device_id, write.active_lease_epoch),
+        )?;
+        finish_operation(tx, write.work, write.workspace, write.at, sequence)?;
+    }
+    Ok(())
+}
+
 impl BusinessDatabase {
     pub(crate) fn next_atom_standard_listing_work(
         &self,
@@ -176,7 +302,8 @@ impl BusinessDatabase {
             )
             .optional()
             .map_err(storage)?;
-        let Some((operation_id, plan_id, item_id, stored_request, status, retry_after)) = row else {
+        let Some((operation_id, plan_id, item_id, stored_request, status, retry_after)) = row
+        else {
             return Ok(None);
         };
         let plan = read_plan(db, workspace, &plan_id)?;
@@ -215,7 +342,8 @@ impl BusinessDatabase {
         execution_evidence::require_no_barrier(db, workspace)?;
         let scan = current_scan(db, workspace, &work.connection_id)?;
         if scan.incarnation != work.incarnation()
-            || current_asset_generation(db, workspace, work.domain())? != work.target.asset_generation
+            || current_asset_generation(db, workspace, work.domain())?
+                != work.target.asset_generation
         {
             return Err(STALE);
         }
@@ -313,7 +441,12 @@ impl BusinessDatabase {
                 "SELECT EXISTS(SELECT 1 FROM marketplace_listing_observations m
                  WHERE m.workspace_id=?1 AND m.entity_id=?2 AND m.observation_run_id=?3
                    AND m.binding_connection_id=?4 AND m.marketplace_kind='atom' AND m.confirmed=1)",
-                params![workspace, work.domain(), scan.observation_run, work.connection_id],
+                params![
+                    workspace,
+                    work.domain(),
+                    scan.observation_run,
+                    work.connection_id
+                ],
                 |row| row.get(0),
             )
             .map_err(storage)?;
@@ -325,44 +458,7 @@ impl BusinessDatabase {
         {
             return Err(STALE);
         }
-        let plan = read_plan(&tx, workspace, &work.plan_id)?;
-        if plan.connection_id != work.connection_id
-            || plan.phase != "executing"
-            || !plan.targets.iter().any(|item| item == &work.target)
-        {
-            return Err(STALE);
-        }
-        let pending: bool = tx
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM operation_attempts a JOIN operations o USING(workspace_id,operation_id,plan_id)
-                 JOIN afternic_listing_approvals b USING(workspace_id,operation_id,plan_id)
-                 WHERE a.workspace_id=?1 AND a.operation_id=?2 AND a.plan_id=?3 AND a.item_id=?4
-                   AND a.request_digest=?5 AND a.attempt_number=1 AND a.status='queued'
-                   AND o.phase='running' AND a.retry_after IS ?6 AND b.action=?7
-                   AND b.source_device_id=?8 AND b.active_lease_epoch=?9
-                   AND b.source_installation_digest=?10 AND b.credential_epoch=?11
-                   AND b.signing_key_id=?12 AND b.signing_key_version=?13)",
-                params![
-                    workspace,
-                    work.operation_id,
-                    work.plan_id,
-                    work.target.item_id,
-                    work.request_digest,
-                    work.retry_after,
-                    ACTION,
-                    context.source_device_id,
-                    execution_evidence::sql(context.active_lease_epoch)?,
-                    context.source_installation_digest,
-                    execution_evidence::sql(context.credential_epoch)?,
-                    context.signing_key_id,
-                    execution_evidence::sql(context.signing_key_version)?
-                ],
-                |row| row.get(0),
-            )
-            .map_err(storage)?;
-        if !pending {
-            return Err(STALE);
-        }
+        ensure_atom_standard_claim_ready(&tx, workspace, work, context)?;
         marketplace_approval::record_claim(
             PURPOSE,
             &tx,
@@ -466,46 +562,21 @@ impl BusinessDatabase {
             outcome,
             signer,
         )?;
-        let (status, completed_at, next_read) = if reason.is_none() {
-            ("succeeded", Some(at), None)
-        } else {
-            let retry = retry_after_seconds.unwrap_or(30).max(30);
-            let due: String = tx
-                .query_row(
-                    "SELECT strftime('%Y-%m-%dT%H:%M:%SZ',?1,'+'||?2||' seconds')",
-                    params![context.occurred_at, retry],
-                    |row| row.get(0),
-                )
-                .map_err(storage)?;
-            validate_timestamp(Some(due.clone()))
-                .map_err(|_| BusinessDatabaseError::StorageRejected)?;
-            ("waiting_remote", None, Some(due))
-        };
-        let sequence = next_sequence(&tx, at)?;
-        tx.execute(
-            "UPDATE operation_attempts SET status=?4,completed_at=?5,retry_after=?6,error_code=?7
-             WHERE workspace_id=?1 AND operation_id=?2 AND item_id=?3 AND attempt_number=1",
-            params![workspace, work.operation_id, item, status, completed_at, next_read, reason],
-        )
-        .map_err(storage)?;
-        tx.execute(
-            "INSERT INTO operation_results(workspace_id,operation_id,plan_id,item_id,attempt_number,result_version,
-              outcome,result_json,evidence_digest,observed_at)
-             SELECT ?1,?2,?3,?4,1,coalesce(max(result_version),0)+1,?5,
-                 json_object('schemaVersion',1,'auditEventId',?6,'reason',?7),?8,?9
-             FROM operation_results WHERE workspace_id=?1 AND operation_id=?2 AND item_id=?4",
-            params![workspace, work.operation_id, work.plan_id, item, status, audit_id, reason, audit_digest, at],
-        )
-        .map_err(storage)?;
-        if status == "succeeded" {
-            crate::active_workspace::business::atom_marketplace::queue_scan_in_transaction(
-                &tx,
+        persist_atom_reconciliation_outcome(
+            &tx,
+            &AtomReconciliationWrite {
                 workspace,
-                &work.connection_id,
-                (&context.source_device_id, context.active_lease_epoch),
-            )?;
-            finish_operation(&tx, work, workspace, at, sequence)?;
-        }
+                work,
+                at,
+                audit_id: &audit_id,
+                audit_digest: &audit_digest,
+                reason,
+                retry_after_seconds,
+                occurred_at: &context.occurred_at,
+                source_device_id: &context.source_device_id,
+                active_lease_epoch: context.active_lease_epoch,
+            },
+        )?;
         let _guard = guard()?;
         tx.commit().map_err(storage)
     }

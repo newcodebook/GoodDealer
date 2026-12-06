@@ -650,63 +650,16 @@ impl DesktopLocalHost {
                 return Err(Error::AuthorityRejected);
             }
             let unavailable = |reason| Ok(DesktopForcedTakeoverPreview::Unavailable { reason });
-            if value["available"] == false {
-                wire::exact(&value, &["schemaVersion", "available", "reason"])?;
-                return unavailable(match value["reason"].as_str() {
-                    Some("SOURCE_UNAVAILABLE") => Reason::SourceUnavailable,
-                    Some("SWITCH_IN_PROGRESS") => Reason::SwitchInProgress,
-                    Some("TARGET_NOT_STANDBY") => Reason::TargetNotStandby,
-                    Some("REAUTH_REQUIRED") => Reason::ReauthenticationRequired,
-                    _ => return Err(rejected()),
-                });
-            }
-            wire::exact(
-                &value,
-                &[
-                    "schemaVersion",
-                    "available",
-                    "sourceDeviceId",
-                    "sourceLeaseEpoch",
-                    "toDeviceId",
-                    "earliestTakeoverAt",
-                    "evaluatedAt",
-                ],
-            )?;
-            if value["available"] != true
-                || value["toDeviceId"].as_str() != Some(current.device_id.as_str())
-            {
-                return Err(rejected());
-            }
-            let (source, source_epoch) = match (
-                value["sourceDeviceId"].as_str(),
-                value["sourceLeaseEpoch"].as_u64(),
-                value["sourceDeviceId"].is_null(),
-                value["sourceLeaseEpoch"].is_null(),
-            ) {
-                (Some(source), Some(epoch), false, false) => {
-                    validate_identifier(source, 160)?;
-                    wire::positive(epoch)?;
-                    if source == current.device_id {
-                        return Err(rejected());
-                    }
-                    (Some(source.to_owned()), Some(epoch))
-                }
-                (None, None, true, true) => (None, None),
-                _ => return Err(rejected()),
-            };
-            let earliest = value["earliestTakeoverAt"]
-                .as_str()
-                .ok_or_else(rejected)?
-                .to_owned();
-            let evaluated = value["evaluatedAt"]
-                .as_str()
-                .ok_or_else(rejected)?
-                .to_owned();
-            crate::desktop_native_cloud::validate_timestamp(&earliest)?;
-            crate::desktop_native_cloud::validate_timestamp(&evaluated)?;
-            if earliest < evaluated {
-                return Err(rejected());
-            }
+            let (source, source_epoch, earliest, evaluated) =
+                match parse_forced_takeover_preview_response(&value, &current.device_id)? {
+                    ParsedForcedTakeoverPreview::Unavailable(reason) => return unavailable(reason),
+                    ParsedForcedTakeoverPreview::Available {
+                        source,
+                        source_epoch,
+                        earliest,
+                        evaluated,
+                    } => (source, source_epoch, earliest, evaluated),
+                };
             if control.intent.as_ref().is_some_and(|intent| {
                 intent.terminal().is_none()
                     && intent.cancelled_before_request.is_none()
@@ -1325,4 +1278,83 @@ pub(super) fn validate_terminal_scope(
         return Err(Error::AuthorityRejected);
     }
     Ok(())
+}
+
+enum ParsedForcedTakeoverPreview {
+    Unavailable(Reason),
+    Available {
+        source: Option<String>,
+        source_epoch: Option<u64>,
+        earliest: String,
+        evaluated: String,
+    },
+}
+
+fn parse_forced_takeover_preview_response(
+    value: &Value,
+    current_device_id: &str,
+) -> Result<ParsedForcedTakeoverPreview, Error> {
+    if value["available"] == false {
+        wire::exact(value, &["schemaVersion", "available", "reason"])?;
+        return Ok(ParsedForcedTakeoverPreview::Unavailable(
+            match value["reason"].as_str() {
+                Some("SOURCE_UNAVAILABLE") => Reason::SourceUnavailable,
+                Some("SWITCH_IN_PROGRESS") => Reason::SwitchInProgress,
+                Some("TARGET_NOT_STANDBY") => Reason::TargetNotStandby,
+                Some("REAUTH_REQUIRED") => Reason::ReauthenticationRequired,
+                _ => return Err(rejected()),
+            },
+        ));
+    }
+    wire::exact(
+        value,
+        &[
+            "schemaVersion",
+            "available",
+            "sourceDeviceId",
+            "sourceLeaseEpoch",
+            "toDeviceId",
+            "earliestTakeoverAt",
+            "evaluatedAt",
+        ],
+    )?;
+    if value["available"] != true || value["toDeviceId"].as_str() != Some(current_device_id) {
+        return Err(rejected());
+    }
+    let (source, source_epoch) = match (
+        value["sourceDeviceId"].as_str(),
+        value["sourceLeaseEpoch"].as_u64(),
+        value["sourceDeviceId"].is_null(),
+        value["sourceLeaseEpoch"].is_null(),
+    ) {
+        (Some(source), Some(epoch), false, false) => {
+            validate_identifier(source, 160)?;
+            wire::positive(epoch)?;
+            if source == current_device_id {
+                return Err(rejected());
+            }
+            (Some(source.to_owned()), Some(epoch))
+        }
+        (None, None, true, true) => (None, None),
+        _ => return Err(rejected()),
+    };
+    let earliest = value["earliestTakeoverAt"]
+        .as_str()
+        .ok_or_else(rejected)?
+        .to_owned();
+    let evaluated = value["evaluatedAt"]
+        .as_str()
+        .ok_or_else(rejected)?
+        .to_owned();
+    crate::desktop_native_cloud::validate_timestamp(&earliest)?;
+    crate::desktop_native_cloud::validate_timestamp(&evaluated)?;
+    if earliest < evaluated {
+        return Err(rejected());
+    }
+    Ok(ParsedForcedTakeoverPreview::Available {
+        source,
+        source_epoch,
+        earliest,
+        evaluated,
+    })
 }
