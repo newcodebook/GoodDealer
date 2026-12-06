@@ -6,6 +6,10 @@ import {
   workspaceMutationReceiptReadResponseSchema,
   type WorkspaceMutationReceiptReadResponse,
   workspaceRebootstrapRequestSchema,
+  workspaceRebootstrapReopenRejectionCodeSchema,
+  workspaceRebootstrapReopenRequestSchema,
+  workspaceRebootstrapReopenResponseSchema,
+  type WorkspaceRebootstrapReopenResponse,
   workspaceMutationPullRequestSchema,
   workspaceMutationPushRequestSchema,
   type WorkspaceMutationPullResponse,
@@ -29,6 +33,7 @@ export interface WorkspaceSyncApplicationPort {
   pull(value: unknown, principal: PublicPrincipal): Promise<WorkspaceMutationPullResponse>;
   checkpoint(value: unknown, principal: PublicPrincipal): Promise<unknown>;
   rebootstrap?(value: unknown, principal: PublicPrincipal): Promise<unknown>;
+  rebootstrapReopen?(value: unknown, principal: PublicPrincipal): Promise<WorkspaceRebootstrapReopenResponse>;
   /** Null when the session has no active device in a resolved workspace; the route then refuses. */
   receipts?(value: unknown, principal: PublicPrincipal): Promise<WorkspaceMutationReceiptReadResponse | null>;
 }
@@ -39,7 +44,8 @@ export class PostgresWorkspaceSyncApplication implements WorkspaceSyncApplicatio
     readonly authority: DesktopSyncAuthorityPort;
     readonly workspaces: DefaultWorkspaceTenantResolverPort;
     readonly mutations: Pick<PostgresWorkspaceMutationIngest, "ingest">;
-    readonly readers: Pick<PostgresReaderCursorService, "open" | "pullV2">;
+    readonly readers: Pick<PostgresReaderCursorService, "open" | "pullV2">
+      & Partial<Pick<PostgresReaderCursorService, "reopenRetiredForDevice">>;
     readonly checkpoints: WorkspaceCheckpointReaderPort;
     readonly receipts?: Pick<PostgresWorkspaceMutationReceiptReader, "readOwn">;
   }) {}
@@ -104,7 +110,43 @@ export class PostgresWorkspaceSyncApplication implements WorkspaceSyncApplicatio
     workspaceRebootstrapRequestSchema.parse(value);
     const context = await this.context(principal, "active_or_standby");
     if (context === null) return null;
-    return this.dependencies.checkpoints.readRebootstrapPlan?.(context.scope) ?? null;
+    return this.dependencies.checkpoints.readRebootstrapPlan?.(context.scope, { consumerId: context.deviceId }) ?? null;
+  }
+
+  async rebootstrapReopen(value: unknown, principal: PublicPrincipal): Promise<WorkspaceRebootstrapReopenResponse> {
+    if (principal.clientKind !== "desktop") return rejectedRebootstrapReopen("SYNC_AUTHORIZATION_REJECTED");
+    const request = workspaceRebootstrapReopenRequestSchema.safeParse(value);
+    if (!request.success) return rejectedRebootstrapReopen("SYNC_INPUT_REJECTED");
+    const context = await this.context(principal, "active_or_standby");
+    if (context === null || this.dependencies.readers.reopenRetiredForDevice === undefined) {
+      return rejectedRebootstrapReopen("SYNC_AUTHORIZATION_REJECTED");
+    }
+    if (this.dependencies.checkpoints.verifyAvailableCheckpoint !== undefined) {
+      const verified = await this.dependencies.checkpoints.verifyAvailableCheckpoint(context.scope, {
+        checkpointId: request.data.checkpointId,
+        checkpointDigest: request.data.checkpointDigest,
+        baselineServerRevision: request.data.baselineServerRevision,
+      });
+      if (!verified.valid) {
+        return rejectedRebootstrapReopen(
+          verified.reason === "tenant_unresolved" ? "SYNC_TENANT_UNRESOLVED" : "SYNC_REBOOTSTRAP_REQUIRED",
+        );
+      }
+    }
+    const reopened = await this.dependencies.readers.reopenRetiredForDevice(context.scope, {
+      deviceId: context.deviceId,
+      baselineServerRevision: request.data.baselineServerRevision,
+    });
+    if (!reopened.accepted) {
+      return rejectedRebootstrapReopen(mapPullCode(reopened.code));
+    }
+    await this.dependencies.checkpoints.releaseRecoveryPin?.(context.scope, context.deviceId);
+    return workspaceRebootstrapReopenResponseSchema.parse({
+      schemaVersion: WORKSPACE_SYNC_SCHEMA_VERSION,
+      accepted: true,
+      baselineServerRevision: request.data.baselineServerRevision,
+      cursorGeneration: reopened.cursor.generation,
+    });
   }
 
   /**
@@ -151,6 +193,17 @@ function rejectedPull(
   checkpoint: Extract<WorkspaceMutationPullResponse, { accepted: false }>["checkpoint"] = null,
 ): WorkspaceMutationPullResponse {
   return { schemaVersion: 3, accepted: false, code, checkpoint, correlationId: `sync-${randomUUID()}` };
+}
+
+function rejectedRebootstrapReopen(
+  code: Parameters<typeof rejectedPull>[0],
+): WorkspaceRebootstrapReopenResponse {
+  return workspaceRebootstrapReopenResponseSchema.parse({
+    schemaVersion: WORKSPACE_SYNC_SCHEMA_VERSION,
+    accepted: false,
+    code: workspaceRebootstrapReopenRejectionCodeSchema.parse(code),
+    correlationId: `sync-${randomUUID()}`,
+  });
 }
 
 /**

@@ -32,8 +32,11 @@ describe("forced takeover Native boundary", () => {
   });
   it("rejects secret-bearing, unknown, stale or malformed previews", async () => {
     const port = createForcedTakeoverPort();
+    invoke.mockResolvedValue({ ...preview, sourceDeviceId: null, sourceLeaseEpoch: null });
+    expect(await port.preview()).toMatchObject({ previewId: "preview-a", sourceDeviceId: null, sourceLeaseEpoch: null });
     for (const result of [
       { ...preview, token: "canary-secret" }, { ...preview, sourceLeaseEpoch: 0 },
+      { ...preview, sourceDeviceId: null }, { ...preview, sourceLeaseEpoch: null },
       { ...preview, earliestTakeoverAt: "2026-11-18T00:00:00Z" },
       { ...preview, evaluatedAt: "2026-02-31T00:00:00Z" }, { ...preview, previewId: "bad id" },
       { schemaVersion: 1, kind: "unavailable", reason: "not-yet-defined" },
@@ -47,6 +50,7 @@ describe("forced takeover Native boundary", () => {
     for (const state of [
       { kind: "idle" }, { kind: "requesting", intentId: "i" },
       { kind: "waiting", intentId: "i", requestId: "r", sourceDeviceId: "s", earliestTakeoverAt: preview.earliestTakeoverAt, evaluatedAt: preview.evaluatedAt },
+      { kind: "waiting", intentId: "i", requestId: "r", sourceDeviceId: null, earliestTakeoverAt: preview.earliestTakeoverAt, evaluatedAt: preview.evaluatedAt },
       { kind: "installing", intentId: "i", requestId: "r" },
       { kind: "finished", intentId: "i", requestId: "r", status: "completed" },
       { kind: "stopped", intentId: "i", reason: "local_recovery_required", canCancel: true },

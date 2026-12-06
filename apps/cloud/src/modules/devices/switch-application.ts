@@ -38,7 +38,7 @@ export class PostgresDeviceSwitchApplication implements DeviceSwitchApplicationP
 
   async request(value: unknown, principal: PublicPrincipal): Promise<DeviceSwitchResponse | null> {
     const request = deviceSwitchRequestSchema.parse(value);
-    if (request.mode === "forced") {
+    if (request.mode === "forced" || request.mode === "recovery") {
       if (this.dependencies.forced !== undefined) return this.dependencies.forced.request(request, principal);
       return { schemaVersion: DEVICE_MANAGEMENT_SCHEMA_VERSION, accepted: false, code: "FORCED_SWITCH_UNAVAILABLE" };
     }

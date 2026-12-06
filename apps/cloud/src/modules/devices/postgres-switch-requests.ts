@@ -23,7 +23,7 @@ const CANCELLABLE = ["requested", "draining", "waiting_expiry"] as const;
 
 interface WorkflowRow {
   readonly workflow_id: string;
-  readonly mode: "normal" | "forced";
+  readonly mode: "normal" | "forced" | "recovery";
   readonly status: DeviceSwitchRequestView["status"];
   readonly from_device_id: string | null;
   readonly to_device_id: string;

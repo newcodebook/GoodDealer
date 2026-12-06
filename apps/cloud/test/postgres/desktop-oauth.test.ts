@@ -2975,4 +2975,168 @@ describe("PostgreSQL target bootstrap installation", () => {
     await ownerPool.query("UPDATE device_signing_keys SET status='revoked' WHERE device_id='device-b'");
     expect(await f.service.receipt({...lookup,operation:{kind:"claim"}},f.target)).toBeNull();
   });
+
+  it("keeps standby login and runs full pure-Cloud recovery activation without a held source Lease", async () => {
+    const f = await fixture(true, false);
+    // Cancel the initial switch so highest_allocated_lease_epoch (2) > current_lease_epoch (1),
+    // then release the held source Lease while the workspace retains committed revision history.
+    const control = new PostgresTargetBootstrapControl(
+      identityTransactions,
+      new PostgresDefaultWorkspaceTenantResolver(identityTransactions),
+      new PostgresBootstrapCheckpointPort(),
+    );
+    expect(await control.cancel(lookup, f.target)).toMatchObject({ accepted: true, request: { status: "cancelled" } });
+    await releaseHeldLease();
+    // Obtain a fresh dedicated-reauth Standby session after cancellation & lease release.
+    const recoveryTarget = (await loginStandbyDevice(true)).principal;
+
+    // History-bearing workspace without held Lease keeps logins STANDBY rather than auto-granting Active.
+    const standbyCheck = await leaseManager.ensureCurrentLease({
+      accountId: "oauth-account",
+      deviceId: "device-b",
+      accountSecurityEpoch: 1,
+      transactionCredential: recoveryTarget.transactionCredential,
+    });
+    expect(standbyCheck).toEqual({ outcome: "standby" });
+
+    // Recovery preview returns paired null source fields with dedicated OAuth freshness.
+    expect(await forcedService().preview({ schemaVersion: 1 }, recoveryTarget)).toMatchObject({
+      available: true,
+      sourceDeviceId: null,
+      sourceLeaseEpoch: null,
+      toDeviceId: "device-b",
+    });
+
+    const recoveryReq = {
+      schemaVersion: 2 as const,
+      mode: "recovery" as const,
+      toDeviceId: "device-b",
+      idempotencyKey: "recovery-pg-original",
+    };
+    const opened = await forcedService().request(recoveryReq, recoveryTarget);
+    expect(opened).toMatchObject({
+      accepted: true,
+      request: {
+        mode: "recovery",
+        status: "waiting_expiry",
+        fromDeviceId: null,
+        toDeviceId: "device-b",
+      },
+    });
+    if (!opened?.accepted) throw new Error("recovery request refused");
+    const recLookup = { schemaVersion: 1 as const, requestId: opened.request.requestId };
+    expect(await forcedService().status(recLookup, recoveryTarget)).toMatchObject({
+      found: true,
+      workflow: { claimable: true, sourceLeaseEpoch: null, request: { mode: "recovery" } },
+    });
+    expect(await forcedService().resolve({ schemaVersion: 1, idempotencyKey: recoveryReq.idempotencyKey }, recoveryTarget)).toMatchObject({
+      found: true,
+      originalRequest: recoveryReq,
+      workflow: { sourceLeaseEpoch: null },
+    });
+
+    const claim = await f.service.claim(recLookup, recoveryTarget);
+    expect(claim).toMatchObject({ accepted: true, claim: { requestId: recLookup.requestId } });
+    if (!claim?.accepted) throw new Error("recovery claim refused");
+    const pin = requestFor(claim.claim, 1, claim.claim.workflowRevision, claim.claim.nextStep.stepNonce, "pin_checkpoint", {});
+    const pinned = await f.service.step({ schemaVersion: 1, capability: claim.claim.capability, step: pin }, recoveryTarget);
+    expect(pinned).toMatchObject({ accepted: true });
+    if (!pinned?.accepted || pinned.result.stepKind !== "pin_checkpoint") throw new Error("recovery pin refused");
+    const cp = pinned.result.resultPayload.checkpoint;
+    const fetch = requestFor(claim.claim, 2, pinned.result.workflowRevision, pinned.result.nextStepNonce!, "fetch_mutations", {
+      pinnedCheckpointId: cp.checkpointId,
+      pinnedCheckpointDigest: cp.checkpointDigest,
+      pinnedCheckpointThroughServerRevision: cp.throughServerRevision,
+      fromServerRevisionExclusive: cp.throughServerRevision,
+      throughServerRevisionInclusive: 7,
+      cursor: null,
+      pageLimit: 256,
+    });
+    const fetched = await f.service.step({ schemaVersion: 1, capability: claim.claim.capability, step: fetch }, recoveryTarget);
+    expect(fetched).toMatchObject({ accepted: true });
+    if (!fetched?.accepted) throw new Error("recovery fetch refused");
+    const submit = requestFor(claim.claim, 3, fetched.result.workflowRevision, fetched.result.nextStepNonce!, "submit_rebuild_digest", {
+      targetServerRevision: 7,
+      workspaceSchemaVersion: 1,
+      entityDigests: corpus.finalDigests,
+    });
+    const submitted = await f.service.step({ schemaVersion: 1, capability: claim.claim.capability, step: submit }, recoveryTarget);
+    expect(submitted).toMatchObject({ accepted: true });
+    if (!submitted?.accepted || submitted.result.stepKind !== "submit_rebuild_digest") throw new Error("recovery digest refused");
+    const activationDraft = {
+      ...recLookup,
+      capability: claim.claim.capability,
+      activationId: "00000000-0000-4000-8000-000000000099",
+      expectedWorkflowRevision: submitted.result.workflowRevision,
+      pendingLeaseEpoch: claim.claim.pendingLeaseEpoch,
+      targetServerRevision: 7,
+      workspaceSchemaVersion: 1,
+      verifiedRebuildDigest: submitted.result.resultPayload.verifiedDigest,
+      requestDigest: Buffer.alloc(32).toString("base64url"),
+    };
+    const activation = deviceBootstrapActivationRequestSchema.parse({
+      ...activationDraft,
+      requestDigest: hash(encodeBootstrapActivationRequestDigestInput(activationDraft, hash(encodeBootstrapCapabilitySignedEnvelope(activationDraft.capability)))),
+    });
+    expect(await f.service.activate(activation, recoveryTarget)).toMatchObject({
+      accepted: true,
+      receipt: { pendingLeaseEpoch: claim.claim.pendingLeaseEpoch, status: "completed" },
+    });
+    expect((await ownerPool.query("SELECT device_id FROM device_active_leases WHERE released_at IS NULL")).rows).toEqual([
+      { device_id: "device-b" },
+    ]);
+  });
+
+  it("rejects recovery requests when an active Lease exists and persists null-epoch intent cancellation tombstones", async () => {
+    await desktopGrantPrincipal();
+    const target = (await loginStandbyDevice(true)).principal;
+    const scope = { accountId: "oauth-account", workspaceId: "oauth-workspace" };
+    const txs = new TenantTransactionRunner(appPool);
+    const mutations = new PostgresWorkspaceMutationRepository();
+    const portfolio = new PostgresPortfolioRepository();
+    const revisions = new PostgresWorkspaceRevisionRepository();
+    await txs.withTenant(scope, async (tx) => {
+      await revisions.bind(tx, 1);
+      const mutation = submittedSyncMutationSchema.parse({
+        schemaVersion: 3,
+        mutationId: "rec-guard-1",
+        workspaceId: scope.workspaceId,
+        workspaceSchemaVersion: 1,
+        entityType: "domain_asset",
+        entityId: "guard.test",
+        entityGeneration: 1,
+        operationKind: "upsert",
+        baseServerRevision: 0,
+        changedFields: [{ fieldPath: "note", value: "v1" }],
+        sourceDeviceId: "device-a",
+        activeLeaseEpoch: 1,
+        deviceMutationSequence: 1,
+      });
+      const lock = await mutations.lockDrainDomain(tx, { sourceDeviceId: "device-a", activeLeaseEpoch: 1 });
+      await revisions.lock(tx);
+      await mutations.appendAccepted(tx, lock, [{ mutation, serverRevision: 1 }]);
+      await portfolio.applyAcceptedMutations(tx, [{ mutation, serverRevision: 1 }]);
+      await revisions.compareAndAdvance(tx, 0, 1);
+    });
+
+    const recoveryReq = {
+      schemaVersion: 2 as const,
+      mode: "recovery" as const,
+      toDeviceId: "device-b",
+      idempotencyKey: "recovery-cancelled-before-post",
+    };
+    // Active source held -> recovery request refused without consuming dedicated reauth.
+    expect(await forcedService().request(recoveryReq, target)).toMatchObject({ accepted: false, code: "SOURCE_LEASE_CHANGED" });
+    expect((await ownerPool.query("SELECT forced_reauth_consumed_at FROM identity_auth_sessions WHERE session_id=$1", [target.sessionId])).rows).toEqual([
+      { forced_reauth_consumed_at: null },
+    ]);
+
+    // Cancel intent creates nullable-epoch tombstone blocking late recovery POST.
+    expect(await forcedService().cancelIntent({ schemaVersion: 1, originalRequest: recoveryReq }, target)).toMatchObject({
+      outcome: "cancelled_before_request",
+      originalRequest: recoveryReq,
+    });
+    await releaseHeldLease();
+    expect(await forcedService().request(recoveryReq, target)).toMatchObject({ accepted: false, code: "FORCED_INTENT_CANCELLED" });
+  });
 });

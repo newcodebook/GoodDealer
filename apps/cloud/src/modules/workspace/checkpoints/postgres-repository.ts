@@ -344,6 +344,20 @@ export class PostgresCheckpointRepository {
     );
   }
 
+  async releaseRecoveryPinsByPrefix(
+    transaction: TenantTransaction,
+    prefix: string,
+  ): Promise<void> {
+    assertIdentifier(prefix, "checkpoint pin consumer prefix");
+    await transaction.query(
+      `UPDATE workspace_checkpoint_pins
+       SET released_at = transaction_timestamp()
+       WHERE account_id = $1 AND workspace_id = $2 AND consumer_kind = 'recovery'
+         AND released_at IS NULL AND starts_with(consumer_id, $3)`,
+      [transaction.scope.accountId, transaction.scope.workspaceId, prefix],
+    );
+  }
+
   async lockCompactionBounds(transaction: TenantTransaction): Promise<CheckpointCompactionBounds> {
     await transaction.query(
       `SELECT checkpoint_id FROM workspace_checkpoints

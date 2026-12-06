@@ -60,6 +60,7 @@ import {
 } from "../modules/execution-ledger/index";
 import { PostgresBootstrapCheckpointPort } from "../modules/workspace/checkpoints/index";
 import { PostgresWorkspaceCheckpointReader } from "../modules/workspace/checkpoints/postgres-reader";
+import { PostgresCheckpointRepository } from "../modules/workspace/checkpoints/postgres-repository";
 import { PostgresReaderCursorRepository } from "../modules/workspace/cursors/postgres-reader-cursor-repository";
 import { PostgresReaderCursorService } from "../modules/workspace/cursors/postgres-reader-cursor-service";
 import { PostgresWorkspaceMutationIngest } from "../modules/workspace/mutations/postgres-ingest-service";
@@ -275,6 +276,7 @@ export function createPostgresCloudPublicHttp(
       pages: new PostgresReaderMutationPage(mutations),
       tokenKey: workspaceSyncTokenKey,
     });
+    const portfolio = new PostgresPortfolioRepository();
     return new PostgresWorkspaceSyncApplication({
       authority: new PostgresDesktopSyncAuthority(accountTransactions),
       workspaces,
@@ -282,11 +284,17 @@ export function createPostgresCloudPublicHttp(
         transactions: tenantTransactions,
         authority: new PostgresMutationAuthority(),
         revisions,
-        portfolio: new PostgresPortfolioRepository(),
+        portfolio,
         mutations,
       }),
       readers,
-      checkpoints: new PostgresWorkspaceCheckpointReader(tenantTransactions),
+      checkpoints: new PostgresWorkspaceCheckpointReader(
+        tenantTransactions,
+        new PostgresCheckpointRepository(),
+        mutations,
+        revisions,
+        portfolio,
+      ),
       receipts: new PostgresWorkspaceMutationReceiptReader({ transactions: tenantTransactions, repository: mutations }),
     });
   })();

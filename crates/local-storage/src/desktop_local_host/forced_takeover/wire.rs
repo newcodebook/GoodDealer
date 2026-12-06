@@ -31,8 +31,15 @@ impl Request {
     pub fn validate(&self, target: &str) -> Result<(), Error> {
         validate_identifier(&self.request_id, 160)?;
         validate_identifier(&self.to_device_id, 160)?;
-        let source = self.from_device_id.as_ref().ok_or_else(rejected)?;
-        validate_identifier(source, 160)?;
+        let valid_source = match self.mode.as_str() {
+            "forced" => {
+                let source = self.from_device_id.as_ref().ok_or_else(rejected)?;
+                validate_identifier(source, 160)?;
+                source != target
+            }
+            "recovery" => self.from_device_id.is_none(),
+            _ => false,
+        };
         validate_timestamp(&self.requested_at)?;
         let earliest = self.earliest_takeover_at.as_ref().ok_or_else(rejected)?;
         validate_timestamp(earliest)?;
@@ -40,9 +47,8 @@ impl Request {
             validate_timestamp(expires)?;
         }
         if self.schema_version != 2
-            || self.mode != "forced"
+            || !valid_source
             || self.to_device_id != target
-            || source == target
             || earliest < &self.requested_at
             || self.normal_handoff_receipt.is_some()
             || ![
@@ -69,7 +75,8 @@ impl Request {
 pub(super) struct Workflow {
     pub request: Request,
     pub workflow_revision: u64,
-    pub source_lease_epoch: u64,
+    #[serde(deserialize_with = "required_option")]
+    pub source_lease_epoch: Option<u64>,
     pub evaluated_at: String,
     pub claimable: bool,
 }
@@ -77,7 +84,11 @@ impl Workflow {
     pub fn validate(&self, target: &str) -> Result<(), Error> {
         self.request.validate(target)?;
         positive(self.workflow_revision)?;
-        positive(self.source_lease_epoch)?;
+        match (self.request.mode.as_str(), self.source_lease_epoch) {
+            ("forced", Some(epoch)) => positive(epoch)?,
+            ("recovery", None) => {}
+            _ => return Err(rejected()),
+        }
         validate_timestamp(&self.evaluated_at)?;
         let earliest = self
             .request

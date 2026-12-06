@@ -16,6 +16,7 @@ import {
   DesktopAuthorizationClient,
   DomainAssetReplicaRecoveryClient,
   WORKSPACE_SYNC_CHECKPOINT_OPERATION_ID,
+  WORKSPACE_SYNC_REBOOTSTRAP_REOPEN_OPERATION_ID,
   WORKSPACE_SYNC_PULL_OPERATION_ID,
   WORKSPACE_SYNC_PUSH_OPERATION_ID,
   WorkspaceSyncClient,
@@ -199,6 +200,12 @@ function responses(): Record<CloudOperationId, unknown> {
       page: mutationPage,
     },
     [WORKSPACE_SYNC_CHECKPOINT_OPERATION_ID]: { schemaVersion: 3, checkpoint },
+    [WORKSPACE_SYNC_REBOOTSTRAP_REOPEN_OPERATION_ID]: {
+      schemaVersion: 3,
+      accepted: true,
+      baselineServerRevision: 4,
+      cursorGeneration: 2,
+    },
     [DOMAIN_ASSET_REPLICA_RECOVERY_OPERATION_ID]: portfolioResponse,
   };
 }
@@ -217,6 +224,7 @@ describe("Cloud control-plane and sync clients", () => {
       "workspace.sync.mutations.push",
       "workspace.sync.mutations.pull",
       "workspace.sync.checkpoint.read",
+      "workspace.sync.rebootstrap.reopen",
       "workspace.sync.domainAssetReplica.recover",
     ]);
     expectTypeOf<CloudOperationId>().toEqualTypeOf<
@@ -231,6 +239,7 @@ describe("Cloud control-plane and sync clients", () => {
       | "workspace.sync.mutations.push"
       | "workspace.sync.mutations.pull"
       | "workspace.sync.checkpoint.read"
+      | "workspace.sync.rebootstrap.reopen"
       | "workspace.sync.domainAssetReplica.recover"
     >();
     expect(JSON.stringify(CLOUD_OPERATION_IDS)).not.toMatch(/cloudflare|portfolio\.read|observation/iu);
@@ -267,6 +276,12 @@ describe("Cloud control-plane and sync clients", () => {
     await sync.push([mutation]);
     await sync.pull({ schemaVersion: 3, afterServerRevision: 0, cursor: null, pageLimit: 64, confirm: null });
     await sync.readCheckpoint();
+    await sync.reopenAfterRebootstrap({
+      schemaVersion: 3,
+      baselineServerRevision: 4,
+      checkpointId: checkpoint.checkpointId,
+      checkpointDigest: checkpoint.checkpointDigest,
+    });
     await new DomainAssetReplicaRecoveryClient(transport).read();
 
     expect(calls).toEqual([
@@ -297,6 +312,15 @@ describe("Cloud control-plane and sync clients", () => {
         payload: { schemaVersion: 3, afterServerRevision: 0, cursor: null, pageLimit: 64, confirm: null },
       },
       { operationId: WORKSPACE_SYNC_CHECKPOINT_OPERATION_ID, payload: { schemaVersion: 3 } },
+      {
+        operationId: WORKSPACE_SYNC_REBOOTSTRAP_REOPEN_OPERATION_ID,
+        payload: {
+          schemaVersion: 3,
+          baselineServerRevision: 4,
+          checkpointId: checkpoint.checkpointId,
+          checkpointDigest: checkpoint.checkpointDigest,
+        },
+      },
       { operationId: DOMAIN_ASSET_REPLICA_RECOVERY_OPERATION_ID, payload: {} },
     ]);
     expect(JSON.stringify(calls)).not.toMatch(

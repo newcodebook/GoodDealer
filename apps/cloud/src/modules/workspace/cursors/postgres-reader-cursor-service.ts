@@ -166,6 +166,41 @@ export class PostgresReaderCursorService {
     });
   }
 
+  /** Reopens a retired cursor that requires rebootstrap, or accepts an idempotent retry already at baseline. */
+  async reopenRetiredForDevice(
+    scope: unknown,
+    inputValue: unknown,
+  ): Promise<PersistentReaderCursorResult> {
+    const input = parseOpenInput({
+      deviceId: (inputValue as Record<string, unknown> | null)?.deviceId,
+      atRevision: (inputValue as Record<string, unknown> | null)?.baselineServerRevision,
+    });
+    return this.options.transactions.withTenant(scope, async (transaction) => {
+      const head = await this.options.revisions.lock(transaction);
+      if (head === null) return reject("WORKSPACE_TENANT_UNRESOLVED");
+      if (input.atRevision < head.compactedThroughServerRevision) return reject("READER_CURSOR_COMPACTION_RACE");
+      if (input.atRevision > head.serverRevision) return reject("CURSOR_REVISION_REGRESSION");
+      const cursor = await this.options.cursors.lock(transaction, input.deviceId);
+      if (cursor === null) return reject("READER_CURSOR_UNKNOWN");
+      if (cursor.retirementReason === "device_removed") return reject("READER_CURSOR_DEVICE_REMOVED");
+      if (
+        cursor.status === "active" &&
+        cursor.resumeRequirement === "none" &&
+        cursor.readThroughServerRevision === input.atRevision &&
+        cursor.pinnedPageTargetServerRevision === null
+      ) {
+        return accept(cursor, null);
+      }
+      if (cursor.status !== "retired" || cursor.resumeRequirement !== "rebootstrap_required") {
+        return reject("READER_CURSOR_STALE_PRESENTATION");
+      }
+      const reopened = await this.options.cursors.reopenAfterRebootstrap(
+        transaction, cursor, input.atRevision, this.#leaseTtlSeconds,
+      );
+      return accept(reopened, null);
+    });
+  }
+
   async renew(
     scope: unknown,
     inputValue: unknown,

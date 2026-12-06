@@ -32,7 +32,12 @@ import {
   replayCheckpointState,
 } from "../../src/modules/workspace/checkpoints/postgres-service";
 import { PostgresWorkspaceCheckpointReader } from "../../src/modules/workspace/checkpoints/postgres-reader";
+import { PostgresReaderCursorRepository } from "../../src/modules/workspace/cursors/postgres-reader-cursor-repository";
+import { PostgresReaderCursorService } from "../../src/modules/workspace/cursors/postgres-reader-cursor-service";
+import { PostgresReaderMutationPage } from "../../src/modules/workspace/mutations/postgres-reader-page";
+import { PostgresWorkspaceRevisionRepository } from "../../src/modules/workspace/revisions/postgres-repository";
 import { PostgresPortfolioRepository } from "../../src/modules/workspace/state/portfolio/postgres-repository";
+import { PostgresWorkspaceSyncApplication } from "../../src/modules/workspace/sync/http-service";
 import { workspaceCheckpointStateV3Migration } from "../../src/modules/workspace/checkpoints/migrations/202611140004-workspace-checkpoint-state-v3";
 
 const ownerPool = new Pool({ connectionString: requiredEnvironment("GOODDEALER_POSTGRES_OWNER_URL"), max: 1 });
@@ -945,6 +950,116 @@ describe("deterministic checkpoint rebuild", () => {
     for (const values of invalidRanges) {
       expect(() => replayCheckpointState(initialState, values, 0, 2, tenantA.workspaceId)).toThrow();
     }
+  });
+
+  it("builds, verifies, publishes, and pins an on-demand rebootstrap checkpoint and reopens retired cursors", async () => {
+    const persistedMutations = new PostgresWorkspaceMutationRepository();
+    await seedWorkspace(tenantA, initialRows, 0);
+    await advanceWorkspaceWithPersistedMutation(tenantA, persistedMutations, "rebootstrap-on-demand-1", "recovered-note");
+    const readerRepo = new PostgresReaderCursorRepository();
+    const realRevisions = {
+      read: (tx: TenantTransaction) => revisions.read(tx),
+      lock: (tx: TenantTransaction) => revisions.lock(tx),
+    };
+    const readers = new PostgresReaderCursorService({
+      transactions,
+      revisions: realRevisions,
+      cursors: readerRepo,
+      pages: new PostgresReaderMutationPage(persistedMutations),
+      leaseTtlSeconds: 60,
+      tokenKey: Buffer.alloc(32, 9),
+    });
+    const deviceId = `${tenantA.accountId}-device`;
+    const opened = await readers.open(tenantA, { deviceId, atRevision: 0 });
+    expect(opened).toMatchObject({ accepted: true });
+    await transactions.withTenant(tenantA, async (tx) => {
+      const current = await readerRepo.lock(tx, deviceId);
+      if (current === null) throw new Error("reader disappeared");
+      await readerRepo.retire(tx, current, "ttl_expired");
+    });
+
+    const realRevRepo = new PostgresWorkspaceRevisionRepository();
+    const app = new PostgresWorkspaceSyncApplication({
+      authority: {
+        resolveSessionDevice: async () => ({ deviceId, role: "standby" }),
+        resolveActiveDevice: async () => null,
+      },
+      workspaces: { resolve: async () => tenantA },
+      mutations: { ingest: async () => ({ accepted: false, code: "MUTATION_DEVICE_NOT_ACTIVE" }) },
+      readers,
+      checkpoints: new PostgresWorkspaceCheckpointReader(transactions, checkpoints, persistedMutations, realRevRepo, portfolio),
+    });
+    const principal = { accountId: tenantA.accountId, sessionId: "rebootstrap-session", clientKind: "desktop" as const };
+    // Initially pull rejects with SYNC_REBOOTSTRAP_REQUIRED and null checkpoint (none published yet).
+    await expect(app.pull({ schemaVersion: 3, afterServerRevision: 0, cursor: null, confirm: null, pageLimit: 64 }, principal)).resolves.toMatchObject({
+      accepted: false,
+      code: "SYNC_REBOOTSTRAP_REQUIRED",
+      checkpoint: null,
+    });
+    // readRebootstrapPlan builds, verifies, publishes, and pins a checkpoint on demand.
+    const plan = await app.rebootstrap({ schemaVersion: 3 }, principal) as import("@gooddealer/protocol/workspace").RebootstrapPlan | null;
+    expect(plan).not.toBeNull();
+    expect(plan!.checkpoint.throughServerRevision).toBe(1);
+    expect(plan!.snapshot.assets).toMatchObject([{ entityId: "a.test", note: "recovered-note" }]);
+    const pinsBefore = await ownerPool.query<{ count: string }>(
+      "SELECT count(*)::text AS count FROM workspace_checkpoint_pins WHERE account_id = $1 AND consumer_kind = 'recovery' AND released_at IS NULL",
+      [tenantA.accountId],
+    );
+    expect(pinsBefore.rows[0]?.count).toBe("1");
+
+    // Reopening with mismatched digest refuses without reopening cursor or releasing pin.
+    await expect(app.rebootstrapReopen({
+      schemaVersion: 3,
+      baselineServerRevision: plan!.pinnedHeadRevision,
+      checkpointId: plan!.checkpoint.checkpointId,
+      checkpointDigest: "A".repeat(43),
+    }, principal)).resolves.toMatchObject({ accepted: false, code: "SYNC_REBOOTSTRAP_REQUIRED" });
+
+    // Valid reopen advances cursor generation, sets baseline, and releases the recovery pin.
+    const reopenReq = {
+      schemaVersion: 3,
+      baselineServerRevision: plan!.pinnedHeadRevision,
+      checkpointId: plan!.checkpoint.checkpointId,
+      checkpointDigest: plan!.checkpoint.checkpointDigest,
+    };
+    await expect(app.rebootstrapReopen(reopenReq, principal)).resolves.toEqual({
+      schemaVersion: 3,
+      accepted: true,
+      baselineServerRevision: 1,
+      cursorGeneration: 2,
+    });
+    // Idempotent retry succeeds cleanly without failing.
+    await expect(app.rebootstrapReopen(reopenReq, principal)).resolves.toEqual({
+      schemaVersion: 3,
+      accepted: true,
+      baselineServerRevision: 1,
+      cursorGeneration: 2,
+    });
+    const pinsAfter = await ownerPool.query<{ count: string }>(
+      "SELECT count(*)::text AS count FROM workspace_checkpoint_pins WHERE account_id = $1 AND consumer_kind = 'recovery' AND released_at IS NULL",
+      [tenantA.accountId],
+    );
+    expect(pinsAfter.rows[0]?.count).toBe("0");
+
+    // Re-retire again and verify repeated rebootstrap + reopen against the same checkpoint doesn't collide on pin PK.
+    await transactions.withTenant(tenantA, async (tx) => {
+      const current = await readerRepo.lock(tx, deviceId);
+      if (current === null) throw new Error("reopened reader disappeared");
+      await readerRepo.retire(tx, current, "ttl_expired");
+    });
+    const plan2 = await app.rebootstrap({ schemaVersion: 3 }, principal) as import("@gooddealer/protocol/workspace").RebootstrapPlan | null;
+    expect(plan2?.checkpoint.checkpointId).toBe(plan!.checkpoint.checkpointId);
+    await expect(app.rebootstrapReopen({
+      schemaVersion: 3,
+      baselineServerRevision: plan2!.pinnedHeadRevision,
+      checkpointId: plan2!.checkpoint.checkpointId,
+      checkpointDigest: plan2!.checkpoint.checkpointDigest,
+    }, principal)).resolves.toEqual({
+      schemaVersion: 3,
+      accepted: true,
+      baselineServerRevision: 1,
+      cursorGeneration: 3,
+    });
   });
 });
 

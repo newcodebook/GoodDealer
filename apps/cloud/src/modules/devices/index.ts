@@ -373,13 +373,15 @@ export class DevicesFixtureService {
     if (target === undefined) return this.#reject("DEVICE_NOT_BOUND");
     if (target.status === "removed") return this.#reject("DEVICE_REMOVED");
     if (target.signingKeyStatus === "revoked") return this.#reject("DEVICE_NOT_BOUND");
-    if (request.mode === "forced") {
+    if (request.mode === "forced" || request.mode === "recovery") {
       const proofFailure = this.#reauthCheck("fixture-forced-session");
       if (proofFailure !== null) return proofFailure;
     }
 
     const requestedAt = this.#timestamp();
-    const fromDeviceId = [...this.#bindings.values()].find(({ role }) => role === "active")?.deviceId ?? null;
+    const fromDeviceId = request.mode === "recovery"
+      ? null
+      : ([...this.#bindings.values()].find(({ role }) => role === "active")?.deviceId ?? null);
     if (
       request.mode === "normal" &&
       fromDeviceId === null &&

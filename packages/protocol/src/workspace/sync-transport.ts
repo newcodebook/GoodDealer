@@ -17,6 +17,8 @@ import { workspaceCheckpointStateSchema } from "./checkpoint-state";
 export const WORKSPACE_SYNC_PUSH_OPERATION_ID = "workspace.sync.mutations.push" as const;
 export const WORKSPACE_SYNC_PULL_OPERATION_ID = "workspace.sync.mutations.pull" as const;
 export const WORKSPACE_SYNC_CHECKPOINT_OPERATION_ID = "workspace.sync.checkpoint.read" as const;
+export const WORKSPACE_SYNC_REBOOTSTRAP_REOPEN_OPERATION_ID =
+  "workspace.sync.rebootstrap.reopen" as const;
 export const DOMAIN_ASSET_REPLICA_RECOVERY_OPERATION_ID =
   "workspace.sync.domainAssetReplica.recover" as const;
 
@@ -250,6 +252,34 @@ export const workspaceCheckpointReadRequestSchema = z
 export const workspaceRebootstrapRequestSchema = z
   .object({ schemaVersion: z.literal(WORKSPACE_SYNC_SCHEMA_VERSION) })
   .strict();
+export const workspaceRebootstrapReopenRequestSchema = z
+  .object({
+    schemaVersion: z.literal(WORKSPACE_SYNC_SCHEMA_VERSION),
+    baselineServerRevision: serverRevisionSchema,
+    checkpointId: identifier,
+    checkpointDigest: sha256DigestSchema,
+  })
+  .strict();
+export const workspaceRebootstrapReopenRejectionCodeSchema =
+  workspaceMutationPullRejectionCodeSchema;
+export const workspaceRebootstrapReopenResponseSchema = z.discriminatedUnion("accepted", [
+  z
+    .object({
+      schemaVersion: z.literal(WORKSPACE_SYNC_SCHEMA_VERSION),
+      accepted: z.literal(true),
+      baselineServerRevision: serverRevisionSchema,
+      cursorGeneration: safePositiveInteger,
+    })
+    .strict(),
+  z
+    .object({
+      schemaVersion: z.literal(WORKSPACE_SYNC_SCHEMA_VERSION),
+      accepted: z.literal(false),
+      code: workspaceRebootstrapReopenRejectionCodeSchema,
+      correlationId: identifier,
+    })
+    .strict(),
+]);
 export const workspaceCheckpointReadResponseSchema = z
   .object({
     schemaVersion: z.literal(WORKSPACE_SYNC_SCHEMA_VERSION),
@@ -330,4 +360,13 @@ export type WorkspaceMutationReceiptReadResponse = z.infer<typeof workspaceMutat
 export type WorkspaceCheckpointReadRequest = z.infer<typeof workspaceCheckpointReadRequestSchema>;
 export type WorkspaceCheckpointReadResponse = z.infer<typeof workspaceCheckpointReadResponseSchema>;
 export type WorkspaceRebootstrapRequest = z.infer<typeof workspaceRebootstrapRequestSchema>;
+export type WorkspaceRebootstrapReopenRequest = z.infer<
+  typeof workspaceRebootstrapReopenRequestSchema
+>;
+export type WorkspaceRebootstrapReopenRejectionCode = z.infer<
+  typeof workspaceRebootstrapReopenRejectionCodeSchema
+>;
+export type WorkspaceRebootstrapReopenResponse = z.infer<
+  typeof workspaceRebootstrapReopenResponseSchema
+>;
 export type RebootstrapPlan = z.infer<typeof rebootstrapPlanSchema>;

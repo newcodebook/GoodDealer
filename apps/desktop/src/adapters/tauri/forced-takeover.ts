@@ -6,14 +6,14 @@ export type ForcedTakeoverPreviewReason = "source_unavailable" | "switch_in_prog
 export type ForcedTakeoverStoppedReason = "reauthentication_required" | "source_changed" | "authorization_changed"
   | "local_recovery_required" | "history_full" | "request_rejected";
 export type ForcedTakeoverPreview =
-  | { readonly kind: "available"; readonly previewId: string; readonly sourceDeviceId: string;
-      readonly sourceLeaseEpoch: number; readonly earliestTakeoverAt: string; readonly evaluatedAt: string }
+  | { readonly kind: "available"; readonly previewId: string; readonly sourceDeviceId: string | null;
+      readonly sourceLeaseEpoch: number | null; readonly earliestTakeoverAt: string; readonly evaluatedAt: string }
   | { readonly kind: "unavailable"; readonly reason: ForcedTakeoverPreviewReason };
 export type ForcedTakeoverView =
   | { readonly kind: "idle" }
   | { readonly kind: "cancelled_before_request"; readonly intentId: string }
   | { readonly kind: "requesting"; readonly intentId: string }
-  | { readonly kind: "waiting"; readonly intentId: string; readonly requestId: string; readonly sourceDeviceId: string;
+  | { readonly kind: "waiting"; readonly intentId: string; readonly requestId: string; readonly sourceDeviceId: string | null;
       readonly earliestTakeoverAt: string; readonly evaluatedAt: string }
   | { readonly kind: "cancelling"; readonly intentId: string; readonly requestId: string | null }
   | { readonly kind: "installing"; readonly intentId: string; readonly requestId: string }
@@ -60,12 +60,21 @@ function preview(value: unknown): ForcedTakeoverPreview {
     return Object.freeze({ kind: "unavailable", reason });
   }
   shape(data, ["previewId", "sourceDeviceId", "sourceLeaseEpoch", "earliestTakeoverAt", "evaluatedAt"]);
-  const epoch = data["sourceLeaseEpoch"];
-  if (data["kind"] !== "available" || !Number.isSafeInteger(epoch) || (epoch as number) < 1) return rejected();
+  const rawSourceDeviceId = data["sourceDeviceId"];
+  const rawSourceLeaseEpoch = data["sourceLeaseEpoch"];
+  if (data["kind"] !== "available") return rejected();
+  let sourceDeviceId: string | null = null;
+  let sourceLeaseEpoch: number | null = null;
+  if (rawSourceDeviceId !== null || rawSourceLeaseEpoch !== null) {
+    if (rawSourceDeviceId === null || rawSourceLeaseEpoch === null) return rejected();
+    if (!Number.isSafeInteger(rawSourceLeaseEpoch) || (rawSourceLeaseEpoch as number) < 1) return rejected();
+    sourceDeviceId = id(rawSourceDeviceId);
+    sourceLeaseEpoch = rawSourceLeaseEpoch as number;
+  }
   const earliestTakeoverAt = time(data["earliestTakeoverAt"]), evaluatedAt = time(data["evaluatedAt"]);
   if (earliestTakeoverAt < evaluatedAt) return rejected();
-  return Object.freeze({ kind: "available", previewId: id(data["previewId"]), sourceDeviceId: id(data["sourceDeviceId"]),
-    sourceLeaseEpoch: epoch as number, earliestTakeoverAt, evaluatedAt });
+  return Object.freeze({ kind: "available", previewId: id(data["previewId"]), sourceDeviceId,
+    sourceLeaseEpoch, earliestTakeoverAt, evaluatedAt });
 }
 function view(value: unknown): ForcedTakeoverView {
   const data = record(value), kind = data["kind"];
@@ -92,7 +101,8 @@ function view(value: unknown): ForcedTakeoverView {
   }
   if (kind === "waiting") {
     shape(data, ["intentId", "requestId", "sourceDeviceId", "earliestTakeoverAt", "evaluatedAt"]);
-    return Object.freeze({ kind, intentId, requestId, sourceDeviceId: id(data["sourceDeviceId"]),
+    return Object.freeze({ kind, intentId, requestId,
+      sourceDeviceId: data["sourceDeviceId"] === null ? null : id(data["sourceDeviceId"]),
       earliestTakeoverAt: time(data["earliestTakeoverAt"]), evaluatedAt: time(data["evaluatedAt"]) });
   }
   return rejected();

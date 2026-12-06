@@ -71,6 +71,8 @@ import {
   workspaceCheckpointReadRequestSchema,
   workspaceCheckpointReadResponseSchema,
   workspaceRebootstrapRequestSchema,
+  workspaceRebootstrapReopenRequestSchema,
+  workspaceRebootstrapReopenResponseSchema,
   workspaceMutationReceiptReadRequestSchema,
   workspaceMutationReceiptReadResponseSchema,
   rebootstrapPlanSchema,
@@ -81,6 +83,8 @@ import {
   type WorkspaceCheckpointReadRequest,
   type WorkspaceCheckpointReadResponse,
   type WorkspaceRebootstrapRequest,
+  type WorkspaceRebootstrapReopenRequest,
+  type WorkspaceRebootstrapReopenResponse,
   type WorkspaceMutationReceiptReadRequest,
   type WorkspaceMutationPullRequest,
   type WorkspaceMutationPullResponse,
@@ -153,6 +157,7 @@ export const WORKSPACE_SYNC_PUSH_ROUTE = "/v1/workspace-sync/mutations/push" as 
 export const WORKSPACE_SYNC_PULL_ROUTE = "/v1/workspace-sync/mutations/pull" as const;
 export const WORKSPACE_SYNC_CHECKPOINT_ROUTE = "/v1/workspace-sync/checkpoint" as const;
 export const WORKSPACE_REBOOTSTRAP_ROUTE = "/v1/workspace-sync/rebootstrap" as const;
+export const WORKSPACE_REBOOTSTRAP_REOPEN_ROUTE = "/v1/workspace-sync/rebootstrap/reopen" as const;
 export const WORKSPACE_SYNC_RECEIPTS_ROUTE = "/v1/workspace-sync/mutations/receipts" as const;
 export const CLOUDFLARE_DNS_OBSERVATION_ROUTE = "/v1/workspace-observations/cloudflare-dns" as const;
 export const DEVICE_SWITCH_REQUEST_ROUTE = "/v1/device-switch/requests" as const;
@@ -398,6 +403,21 @@ export function createPublicBusinessRoutes(
         ports.workspaceSync!.rebootstrap?.(request, principal) ?? Promise.resolve(null),
       bodyLimit: 256,
     },
+    ...(ports.workspaceSync.rebootstrapReopen === undefined ? [] : [{
+      surface: PUBLIC_SURFACE,
+      method: "POST",
+      path: WORKSPACE_REBOOTSTRAP_REOPEN_ROUTE,
+      request: workspaceRebootstrapReopenRequestSchema,
+      response: workspaceRebootstrapReopenResponseSchema,
+      requiredScope: null,
+      deviceRole: "active_or_standby",
+      authorizeDeviceRole: (principal: PublicPrincipal, required: "active" | "active_or_standby") =>
+        ports.desktopRouteAuthority.authorize(principal, required),
+      authorize: (principal: PublicPrincipal) => principal.clientKind === "desktop",
+      invoke: (request: WorkspaceRebootstrapReopenRequest, principal: PublicPrincipal): Promise<WorkspaceRebootstrapReopenResponse> =>
+        ports.workspaceSync!.rebootstrapReopen!(request, principal),
+      bodyLimit: 1_024,
+    } as PublicRoute<any, any>]),
     ...(ports.workspaceSync.receipts === undefined ? [] : [{
       surface: PUBLIC_SURFACE,
       method: "POST",

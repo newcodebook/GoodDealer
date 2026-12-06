@@ -1,11 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
-import { forcedTakeoverPreviewRequestSchema, forcedTakeoverPreviewResponseSchema, forcedTakeoverRequestSchema,
-  forcedTakeoverStatusRequestSchema, forcedTakeoverStatusResponseSchema, forcedTakeoverResolveRequestSchema,
-  forcedTakeoverResolveResponseSchema, forcedTakeoverWorkflowSchema, deviceSwitchLookupRequestSchema,
-  forcedTakeoverCancelIntentRequestSchema, forcedTakeoverCancelIntentResponseSchema, type ForcedTakeoverCancelIntentResponse,
-  type ForcedTakeoverRequest, type ForcedTakeoverPreviewResponse, type ForcedTakeoverStatusResponse,
-  type ForcedTakeoverResolveResponse, type ForcedTakeoverWorkflow, type DeviceSwitchResponse,
-  type DeviceSwitchRejectionCode } from "@gooddealer/protocol/devices";
+import { forcedTakeoverPreviewRequestSchema, forcedTakeoverPreviewResponseSchema,
+  targetTakeoverRequestSchema, forcedTakeoverStatusRequestSchema, forcedTakeoverStatusResponseSchema,
+  forcedTakeoverResolveRequestSchema, forcedTakeoverResolveResponseSchema, forcedTakeoverWorkflowSchema,
+  deviceSwitchLookupRequestSchema, forcedTakeoverCancelIntentRequestSchema, forcedTakeoverCancelIntentResponseSchema,
+  type ForcedTakeoverCancelIntentResponse, type TargetTakeoverRequest, type ForcedTakeoverPreviewResponse,
+  type ForcedTakeoverStatusResponse, type ForcedTakeoverResolveResponse, type ForcedTakeoverWorkflow,
+  type DeviceSwitchResponse, type DeviceSwitchRejectionCode } from "@gooddealer/protocol/devices";
 import type { AccountTransaction, TenantTransaction, IdentityCapabilityTransactionRunner } from "../../db/index";
 import type { PublicPrincipal } from "../../entrypoints/ports/public-session";
 import { PostgresForcedTakeoverReauthentication } from "../identity/index";
@@ -37,7 +37,18 @@ export class PostgresForcedTakeover {
         ({ schemaVersion: 1, available: false, reason } as const);
       if (await this.openWorkflow(context)) return unavailable("SWITCH_IN_PROGRESS");
       const source = await this.source(context);
-      if (source === null) return unavailable("SOURCE_UNAVAILABLE");
+      if (source === null) {
+        if (!await this.hasWorkspaceHistory(context)) return unavailable("SOURCE_UNAVAILABLE");
+        if (await this.reauthentication.checkLocked(context.account) === null) return unavailable("REAUTH_REQUIRED");
+        const time = await this.time(context);
+        const blockUntil = await this.recoveryBlockUntil(context);
+        return forcedTakeoverPreviewResponseSchema.parse({
+          schemaVersion: 1, available: true, sourceDeviceId: null, sourceLeaseEpoch: null,
+          toDeviceId: context.deviceId,
+          earliestTakeoverAt: canonicalSecond(recoveryEarliest(time, blockUntil)),
+          evaluatedAt: canonicalSecond(time),
+        });
+      }
       if (source.device_id === context.deviceId) return unavailable("TARGET_NOT_STANDBY");
       if (await this.reauthentication.checkLocked(context.account) === null) return unavailable("REAUTH_REQUIRED");
       const time = await this.time(context);
@@ -47,7 +58,7 @@ export class PostgresForcedTakeover {
     });
   }
   async request(value: unknown, principal: PublicPrincipal): Promise<DeviceSwitchResponse | null> {
-    const request = forcedTakeoverRequestSchema.parse(value);
+    const request = targetTakeoverRequestSchema.parse(value);
     return this.withTarget(principal, async context => {
       if (request.toDeviceId !== context.deviceId) return null;
       const digest = requestDigest(request);
@@ -57,28 +68,52 @@ export class PostgresForcedTakeover {
       const prior = await context.account.query<ForcedWorkflowRow>(`SELECT * FROM device_switch_workflows
         WHERE account_id=$1 AND idempotency_key=$2 FOR UPDATE`,[principal.accountId,request.idempotencyKey]);
       const existing = prior.rows[0];
-      if (existing !== undefined) return existing.mode === "forced" && existing.to_device_id === context.deviceId
+      if (existing !== undefined) return existing.mode === request.mode && existing.to_device_id === context.deviceId
         && existing.request_digest.equals(digest) ? accepted(existing) : refused("IDEMPOTENCY_CONFLICT");
       if (await this.openWorkflow(context)) return refused("SWITCH_IN_PROGRESS");
       const source = await this.source(context);
-      if (source === null || forcedInteger(source.lease_epoch) !== request.expectedSourceLeaseEpoch) return refused("SOURCE_LEASE_CHANGED");
-      if (source.device_id === context.deviceId) return refused("TARGET_IS_SOURCE");
+      if (request.mode === "forced") {
+        if (source === null || forcedInteger(source.lease_epoch) !== request.expectedSourceLeaseEpoch) return refused("SOURCE_LEASE_CHANGED");
+        if (source.device_id === context.deviceId) return refused("TARGET_IS_SOURCE");
+        const until = await this.reauthentication.consumeLocked(context.account);
+        if (until === null) return refused("REAUTH_REQUIRED");
+        context.consumedReauthUntil=until;
+        const now = await this.time(context);
+        const earliest = new Date(Math.ceil(Math.max(now.getTime(),source.maximum.getTime())/1000)*1000);
+        const inserted = await context.account.query<ForcedWorkflowRow>(`INSERT INTO device_switch_workflows
+          (account_id,workspace_id,workflow_id,purpose,mode,request_digest,idempotency_key,status,workflow_revision,
+           from_device_id,to_device_id,bound_key_id,bound_key_version,bound_account_security_epoch,
+           state_deadline,source_lease_epoch,earliest_takeover_at,created_at,updated_at)
+          VALUES($1,$2,$3,'device_switch','forced',$4,$5,'waiting_expiry',1,$6,$7,$8,$9,$10,$11,$12,$13,$14,$14) RETURNING *`,
+          [principal.accountId,context.tenant.scope.workspaceId,`switch-${randomUUID()}`,digest,request.idempotencyKey,
+            source.device_id,context.deviceId,context.keyId,context.keyVersion,context.securityEpoch,
+            new Date(earliest.getTime()+86_400_000),request.expectedSourceLeaseEpoch,earliest,now]);
+        this.dependencies.fault?.("after_forced_request");
+        if ((await this.time(context)).getTime() >= until.getTime()) throw new AuthorityLost();
+        if (inserted.rows[0] === undefined) throw new TypeError("forced workflow insert missing");
+        return accepted(inserted.rows[0]);
+      }
+      if (source !== null) {
+        return source.device_id === context.deviceId ? refused("TARGET_IS_SOURCE") : refused("SOURCE_LEASE_CHANGED");
+      }
+      if (!await this.hasWorkspaceHistory(context)) return refused("SOURCE_LEASE_CHANGED");
       const until = await this.reauthentication.consumeLocked(context.account);
       if (until === null) return refused("REAUTH_REQUIRED");
       context.consumedReauthUntil=until;
       const now = await this.time(context);
-      const earliest = new Date(Math.ceil(Math.max(now.getTime(),source.maximum.getTime())/1000)*1000);
+      const blockUntil = await this.recoveryBlockUntil(context);
+      const earliest = recoveryEarliest(now, blockUntil);
       const inserted = await context.account.query<ForcedWorkflowRow>(`INSERT INTO device_switch_workflows
         (account_id,workspace_id,workflow_id,purpose,mode,request_digest,idempotency_key,status,workflow_revision,
          from_device_id,to_device_id,bound_key_id,bound_key_version,bound_account_security_epoch,
          state_deadline,source_lease_epoch,earliest_takeover_at,created_at,updated_at)
-        VALUES($1,$2,$3,'device_switch','forced',$4,$5,'waiting_expiry',1,$6,$7,$8,$9,$10,$11,$12,$13,$14,$14) RETURNING *`,
+        VALUES($1,$2,$3,'recovery_activation','recovery',$4,$5,'waiting_expiry',1,NULL,$6,$7,$8,$9,$10,NULL,$11,$12,$12) RETURNING *`,
         [principal.accountId,context.tenant.scope.workspaceId,`switch-${randomUUID()}`,digest,request.idempotencyKey,
-          source.device_id,context.deviceId,context.keyId,context.keyVersion,context.securityEpoch,
-          new Date(earliest.getTime()+86_400_000),request.expectedSourceLeaseEpoch,earliest,now]);
+          context.deviceId,context.keyId,context.keyVersion,context.securityEpoch,
+          new Date(earliest.getTime()+86_400_000),earliest,now]);
       this.dependencies.fault?.("after_forced_request");
       if ((await this.time(context)).getTime() >= until.getTime()) throw new AuthorityLost();
-      if (inserted.rows[0] === undefined) throw new TypeError("forced workflow insert missing");
+      if (inserted.rows[0] === undefined) throw new TypeError("recovery workflow insert missing");
       return accepted(inserted.rows[0]);
     });
   }
@@ -95,8 +130,10 @@ export class PostgresForcedTakeover {
     return this.withTarget(principal, async context => {
       const row=await this.find(context,"idempotency_key",request.idempotencyKey);
       if(row===null)return {schemaVersion:1,found:false};
-      const originalRequest=forcedTakeoverRequestSchema.parse({schemaVersion:2,mode:"forced",toDeviceId:row.to_device_id,
-        expectedSourceLeaseEpoch:forcedInteger(row.source_lease_epoch),idempotencyKey:row.idempotency_key});
+      const originalRequest=targetTakeoverRequestSchema.parse(row.mode==="forced"
+        ? {schemaVersion:2,mode:"forced",toDeviceId:row.to_device_id,
+            expectedSourceLeaseEpoch:forcedInteger(row.source_lease_epoch),idempotencyKey:row.idempotency_key}
+        : {schemaVersion:2,mode:"recovery",toDeviceId:row.to_device_id,idempotencyKey:row.idempotency_key});
       if(!row.request_digest.equals(requestDigest(originalRequest)))throw new TypeError("forced request history is inconsistent");
       return forcedTakeoverResolveResponseSchema.parse({schemaVersion:1,found:true,idempotencyKey:request.idempotencyKey,
         originalRequest,workflow:await this.project(context,row)});
@@ -114,7 +151,7 @@ export class PostgresForcedTakeover {
         WHERE account_id=$1 AND idempotency_key=$2 FOR UPDATE`,[context.account.accountId,originalRequest.idempotencyKey]);
       let row=found.rows[0];
       if(row!==undefined){
-        if(row.mode!=="forced"||row.to_device_id!==context.deviceId||!row.request_digest.equals(digest))return null;
+        if(row.mode!==originalRequest.mode||row.to_device_id!==context.deviceId||!row.request_digest.equals(digest))return null;
         if(row.status==="waiting_expiry"){
           const updated=await context.account.query<ForcedWorkflowRow>(`UPDATE device_switch_workflows SET status='cancelled',
             workflow_revision=workflow_revision+1,updated_at=clock_timestamp() WHERE account_id=$1 AND workflow_id=$2 RETURNING *`,
@@ -126,12 +163,13 @@ export class PostgresForcedTakeover {
       await context.account.query(`INSERT INTO device_forced_intent_cancellations
         (account_id,workspace_id,target_device_id,idempotency_key,request_digest,source_lease_epoch,account_security_epoch,key_id,key_version)
         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,[context.account.accountId,context.tenant.scope.workspaceId,context.deviceId,
-        originalRequest.idempotencyKey,digest,originalRequest.expectedSourceLeaseEpoch,context.securityEpoch,context.keyId,context.keyVersion]);
+        originalRequest.idempotencyKey,digest,originalRequest.mode==="forced"?originalRequest.expectedSourceLeaseEpoch:null,
+        context.securityEpoch,context.keyId,context.keyVersion]);
       this.dependencies.fault?.("after_forced_intent_cancelled");
       return forcedTakeoverCancelIntentResponseSchema.parse({schemaVersion:1,outcome:"cancelled_before_request",originalRequest});
     });
   }
-  private async cancelledIntent(context:Context,request:ForcedTakeoverRequest):Promise<"missing"|"match"|"conflict">{
+  private async cancelledIntent(context:Context,request:TargetTakeoverRequest):Promise<"missing"|"match"|"conflict">{
     const result=await context.account.query<{request_digest:Buffer;target_device_id:string}>(`SELECT request_digest,target_device_id
       FROM device_forced_intent_cancellations WHERE account_id=$1 AND idempotency_key=$2`,[context.account.accountId,request.idempotencyKey]);
     const row=result.rows[0];
@@ -144,7 +182,7 @@ export class PostgresForcedTakeover {
         WHERE account_id=$1 AND workspace_id=$2 AND workflow_id=$3 FOR UPDATE`,[principal.accountId,context.tenant.scope.workspaceId,request.requestId]);
       const row=result.rows[0];
       if(row===undefined)return refused("SWITCH_NOT_FOUND");
-      if(row.mode!=="forced")return undefined;
+      if(row.mode!=="forced" && row.mode!=="recovery")return undefined;
       if(row.to_device_id!==context.deviceId)return null;
       if(row.status==="cancelled")return accepted(row);
       if(row.status!=="waiting_expiry")return refused("SWITCH_NOT_CANCELLABLE");
@@ -159,14 +197,29 @@ export class PostgresForcedTakeover {
     const evaluatedAt=await this.time(context);
     const claimable=await forcedClaimableLocked(context.tenant,row,evaluatedAt);
     return forcedTakeoverWorkflowSchema.parse({request:forcedView(row),workflowRevision:forcedInteger(row.workflow_revision),
-      sourceLeaseEpoch:forcedInteger(row.source_lease_epoch),evaluatedAt:canonicalSecond(evaluatedAt),claimable});
+      sourceLeaseEpoch:row.mode==="forced"?forcedInteger(row.source_lease_epoch):null,
+      evaluatedAt:canonicalSecond(evaluatedAt),claimable});
   }
   private async find(context:Context,column:"workflow_id"|"idempotency_key",value:string):Promise<ForcedWorkflowRow|null>{
     const result=await context.account.query<ForcedWorkflowRow>(`SELECT * FROM device_switch_workflows
-      WHERE account_id=$1 AND workspace_id=$2 AND to_device_id=$3 AND mode='forced' AND ${column}=$4
-        AND source_lease_epoch IS NOT NULL AND earliest_takeover_at IS NOT NULL FOR UPDATE`,
+      WHERE account_id=$1 AND workspace_id=$2 AND to_device_id=$3 AND ${column}=$4
+        AND earliest_takeover_at IS NOT NULL
+        AND ((mode='forced' AND source_lease_epoch IS NOT NULL AND from_device_id IS NOT NULL)
+          OR (mode='recovery' AND source_lease_epoch IS NULL AND from_device_id IS NULL)) FOR UPDATE`,
       [context.account.accountId,context.tenant.scope.workspaceId,context.deviceId,value]);
     return result.rows[0]??null;
+  }
+  private async hasWorkspaceHistory(context:Context):Promise<boolean>{
+    const result=await context.account.query<{has_history:boolean}>("SELECT public.device_workspace_has_history() AS has_history");
+    return result.rows[0]?.has_history===true;
+  }
+  private async recoveryBlockUntil(context:Context):Promise<Date|null>{
+    const result=await context.account.query<{until:Date|null}>(
+      "SELECT exclusive_execution_block_until AS until FROM device_account_states WHERE account_id=$1",
+      [context.account.accountId]);
+    const until=result.rows[0]?.until??null;
+    if(until!==null && (!(until instanceof Date)||!Number.isFinite(until.getTime())))throw new TypeError("invalid recovery execution bound");
+    return until;
   }
   private async openWorkflow(context:Context):Promise<boolean>{
     const rows=await context.account.query(`SELECT workflow_id FROM device_switch_workflows WHERE account_id=$1
@@ -219,6 +272,13 @@ export class PostgresForcedTakeover {
     });}catch(error){if(error instanceof AuthorityLost||isPostgresAuthorizationFailure(error))return null;throw error;}
   }
 }
-function requestDigest(request:ForcedTakeoverRequest):Buffer{
+function recoveryEarliest(now: Date, blockUntil: Date | null): Date {
+  const nowFloorMs = Math.floor(now.getTime() / 1000) * 1000;
+  if (blockUntil !== null && blockUntil.getTime() > nowFloorMs) {
+    return new Date(Math.ceil(blockUntil.getTime() / 1000) * 1000);
+  }
+  return new Date(nowFloorMs);
+}
+function requestDigest(request:TargetTakeoverRequest):Buffer{
   return createHash("sha256").update("GOODDEALER-FORCED-TAKEOVER-REQUEST-V1\0").update(JSON.stringify(request)).digest();
 }

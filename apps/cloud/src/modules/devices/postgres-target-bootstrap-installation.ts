@@ -82,12 +82,12 @@ export class PostgresTargetBootstrapInstallation {
     const request = deviceBootstrapClaimRequestSchema.parse(value);
     return this.execute(principal, request.requestId, async (context) => {
       const {transaction, workflow, securityEpoch} = context;
-      if (workflow.mode === "forced" && workflow.status === "waiting_expiry") {
+      if ((workflow.mode === "forced" || workflow.mode === "recovery") && workflow.status === "waiting_expiry") {
         const deadline = await beginForcedBootstrapLocked(transaction, workflow);
         if (deadline === null) return rejection("TAKEOVER_NOT_READY");
         context.forcedClaimDeadline = deadline;
       }
-      if (workflow.mode === "forced" && (workflow.status === "failed" || workflow.status === "cancelled"))
+      if ((workflow.mode === "forced" || workflow.mode === "recovery") && (workflow.status === "failed" || workflow.status === "cancelled"))
         return rejection(workflow.status === "failed" ? "BOOTSTRAP_EXPIRED" : "BOOTSTRAP_CONFLICT");
       const row = await this.capability(transaction, workflow.workflow_id);
       this.assertLive(workflow, row);
@@ -324,7 +324,9 @@ export class PostgresTargetBootstrapInstallation {
             AND ((status IN ('bootstrapping','completed','cancelled','failed')
             AND EXISTS (SELECT 1 FROM device_bootstrap_capabilities c WHERE c.account_id=device_switch_workflows.account_id
               AND c.workspace_id=device_switch_workflows.workspace_id AND c.workflow_id=device_switch_workflows.workflow_id))
-              OR ($5 AND mode='forced' AND source_lease_epoch IS NOT NULL AND earliest_takeover_at IS NOT NULL
+              OR ($5 AND earliest_takeover_at IS NOT NULL
+                AND ((mode='forced' AND source_lease_epoch IS NOT NULL AND from_device_id IS NOT NULL)
+                  OR (mode='recovery' AND source_lease_epoch IS NULL AND from_device_id IS NULL))
                 AND status IN ('waiting_expiry','cancelled','failed'))) FOR UPDATE`,[...scope(transaction,requestId),identity.deviceId,allowForcedWaiting]);
         const workflow = found.rows[0];
         if (workflow === undefined) return missing;

@@ -36,7 +36,7 @@ export interface DeviceSwitchWorkflowInput {
   readonly workflowId: string;
   readonly accountId: string;
   readonly workspaceId: string;
-  readonly mode: "normal" | "forced";
+  readonly mode: "normal" | "forced" | "recovery";
   readonly fromDeviceId: string | null;
   readonly toDeviceId: string;
   readonly idempotencyKey: string;
@@ -54,7 +54,7 @@ export interface DeviceSwitchWorkflowSnapshot {
   readonly accountId: string;
   readonly workspaceId: string;
   readonly purpose: DeviceSwitchPurpose;
-  readonly mode: "normal" | "forced";
+  readonly mode: "normal" | "forced" | "recovery";
   readonly fromDeviceId: string | null;
   readonly toDeviceId: string;
   readonly idempotencyKey: string;
@@ -82,7 +82,7 @@ export class DeviceSwitchWorkflow {
   readonly accountId: string;
   readonly workspaceId: string;
   readonly purpose: DeviceSwitchPurpose;
-  readonly mode: "normal" | "forced";
+  readonly mode: "normal" | "forced" | "recovery";
   readonly fromDeviceId: string | null;
   readonly toDeviceId: string;
   readonly idempotencyKey: string;
@@ -125,6 +125,14 @@ export class DeviceSwitchWorkflow {
         input.requestedAt,
         input.exclusiveExecutionBlockUntil,
         input.oldLeaseOfflineExecuteUntil,
+      ]);
+      this.#stateDeadline = addSeconds(this.earliestTakeoverAt, TAKEOVER_CLAIM_WINDOW_SECONDS);
+    } else if (input.mode === "recovery") {
+      this.purpose = "recovery_activation";
+      this.#status = "waiting_expiry";
+      this.earliestTakeoverAt = maximumTimestamp([
+        input.requestedAt,
+        input.exclusiveExecutionBlockUntil,
       ]);
       this.#stateDeadline = addSeconds(this.earliestTakeoverAt, TAKEOVER_CLAIM_WINDOW_SECONDS);
     } else if (input.fromDeviceId !== null) {

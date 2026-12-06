@@ -86,3 +86,15 @@ it("discards a delayed preview across losing and regaining target eligibility", 
   expect(element.querySelector("form")).toBeNull(); expect(native.confirm).not.toHaveBeenCalled();
   expect(button("Read takeover preview")!.disabled).toBe(false);
 });
+it("supports pure-Cloud recovery preview and waiting without an active source device", async () => {
+  const native = port();
+  native.preview.mockResolvedValue({
+    kind: "available", previewId: "recovery-preview", sourceDeviceId: null, sourceLeaseEpoch: null,
+    earliestTakeoverAt: "2026-11-20T00:00:00Z", evaluatedAt: "2026-11-20T00:00:00Z",
+  });
+  await render(native);
+  await click("Read takeover preview");
+  expect(element.textContent).toContain("Pure-Cloud recovery without an active source device");
+  await check(); await submit();
+  expect(native.confirm).toHaveBeenCalledExactlyOnceWith("recovery-preview");
+});

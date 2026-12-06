@@ -169,3 +169,78 @@ describe("workspace sync push rejection mapping", () => {
     expect(result).toMatchObject({ accepted: false, code: pushCode });
   });
 });
+
+describe("workspace rebootstrap cursor reopen application", () => {
+  it("pins rebootstrap plans for the caller device and reopens retired cursors on verified checkpoint", async () => {
+    const readRebootstrapPlan = vi.fn(async () => ({ schemaVersion: 3 }) as never);
+    const verifyAvailableCheckpoint = vi.fn(async () => ({ valid: true as const }));
+    const releaseRecoveryPin = vi.fn(async () => undefined);
+    const reopenRetiredForDevice = vi.fn(async () => ({
+      accepted: true as const,
+      cursor: {
+        deviceId: "device-sync",
+        generation: 2,
+        rowVersion: 3,
+        readThroughServerRevision: 4,
+        leaseExpiresAt: "2026-09-14T01:00:00Z",
+        status: "active" as const,
+        resumeRequirement: "none" as const,
+        retiredAt: null,
+        retiredReason: null,
+      },
+      presentation: { generation: 2, rowVersion: 3, continuationToken: null },
+    }));
+    const application = new PostgresWorkspaceSyncApplication({
+      authority: { resolveSessionDevice: vi.fn(async () => ({ deviceId: "device-sync", role: "standby" as const })), resolveActiveDevice: vi.fn(async () => null) },
+      workspaces: { resolve: vi.fn(async () => scope) },
+      mutations: { ingest: vi.fn() },
+      readers: { open: vi.fn(), pullV2: vi.fn(), reopenRetiredForDevice },
+      checkpoints: {
+        readLatestAvailable: vi.fn(async () => checkpoint),
+        readRebootstrapPlan,
+        verifyAvailableCheckpoint,
+        releaseRecoveryPin,
+      },
+    });
+    await expect(application.rebootstrap({ schemaVersion: 3 }, principal)).resolves.toEqual({ schemaVersion: 3 });
+    expect(readRebootstrapPlan).toHaveBeenCalledWith(scope, { consumerId: "device-sync" });
+
+    const req = {
+      schemaVersion: 3,
+      baselineServerRevision: 4,
+      checkpointId: checkpoint.checkpointId,
+      checkpointDigest: checkpoint.checkpointDigest,
+    };
+    await expect(application.rebootstrapReopen(req, principal)).resolves.toEqual({
+      schemaVersion: 3,
+      accepted: true,
+      baselineServerRevision: 4,
+      cursorGeneration: 2,
+    });
+    expect(verifyAvailableCheckpoint).toHaveBeenCalledWith(scope, {
+      checkpointId: checkpoint.checkpointId,
+      checkpointDigest: checkpoint.checkpointDigest,
+      baselineServerRevision: 4,
+    });
+    expect(reopenRetiredForDevice).toHaveBeenCalledWith(scope, { deviceId: "device-sync", baselineServerRevision: 4 });
+    expect(releaseRecoveryPin).toHaveBeenCalledWith(scope, "device-sync");
+
+    verifyAvailableCheckpoint.mockResolvedValueOnce({ valid: false as const, reason: "rebootstrap_required" } as never);
+    await expect(application.rebootstrapReopen(req, principal)).resolves.toMatchObject({
+      accepted: false,
+      code: "SYNC_REBOOTSTRAP_REQUIRED",
+    });
+    expect(reopenRetiredForDevice).toHaveBeenCalledTimes(1);
+
+    await expect(application.rebootstrapReopen({ ...req, deviceId: "spoof" }, principal)).resolves.toMatchObject({
+      accepted: false,
+      code: "SYNC_INPUT_REJECTED",
+    });
+
+    reopenRetiredForDevice.mockResolvedValueOnce({ accepted: false, code: "READER_CURSOR_DEVICE_REMOVED" } as never);
+    await expect(application.rebootstrapReopen(req, principal)).resolves.toMatchObject({
+      accepted: false,
+      code: "SYNC_AUTHORIZATION_REJECTED",
+    });
+  });
+});

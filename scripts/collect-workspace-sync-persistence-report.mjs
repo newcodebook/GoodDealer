@@ -128,6 +128,7 @@ export const POSTGRES_WORKSPACE_SYNC_TESTS = Object.freeze({
     "replays a re-add of the tombstone it names into the next generation and nothing else",
     "requires every replayed item to name the generation it reaches",
     "rejects missing duplicate reordered and corrupt persisted mutation ranges",
+    "builds, verifies, publishes, and pins an on-demand rebootstrap checkpoint and reopens retired cursors",
   ],
 });
 

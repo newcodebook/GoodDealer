@@ -31,8 +31,8 @@ pub enum DesktopForcedTakeoverPreviewReason {
 pub enum DesktopForcedTakeoverPreview {
     Available {
         preview_id: String,
-        source_device_id: String,
-        source_lease_epoch: u64,
+        source_device_id: Option<String>,
+        source_lease_epoch: Option<u64>,
         earliest_takeover_at: String,
         evaluated_at: String,
     },
@@ -63,7 +63,7 @@ pub enum DesktopForcedTakeoverView {
     Waiting {
         intent_id: String,
         request_id: String,
-        source_device_id: String,
+        source_device_id: Option<String>,
         earliest_takeover_at: String,
         evaluated_at: String,
     },
@@ -134,8 +134,8 @@ pub(super) struct Runtime {
 }
 struct Preview {
     id: String,
-    source: String,
-    epoch: u64,
+    source: Option<String>,
+    epoch: Option<u64>,
     authority_epoch: u64,
     revision: u64,
 }
@@ -151,7 +151,8 @@ pub(super) struct Origin {
     pub intent_id: String,
     pub idempotency_key: String,
     pub request_digest: String,
-    pub source_lease_epoch: u64,
+    #[serde(deserialize_with = "required_option")]
+    pub source_lease_epoch: Option<u64>,
     pub workflow_id: String,
 }
 impl Origin {
@@ -159,7 +160,9 @@ impl Origin {
         validate_identifier(&self.intent_id, 160)?;
         validate_identifier(&self.idempotency_key, 160)?;
         validate_identifier(&self.workflow_id, 160)?;
-        wire::positive(self.source_lease_epoch)?;
+        if let Some(epoch) = self.source_lease_epoch {
+            wire::positive(epoch)?;
+        }
         if self.workflow_id != workflow
             || self.request_digest.len() != 64
             || !self
@@ -177,8 +180,10 @@ impl Origin {
 struct Intent {
     id: String,
     idempotency_key: String,
-    source_device: String,
-    source_epoch: u64,
+    #[serde(deserialize_with = "required_option")]
+    source_device: Option<String>,
+    #[serde(deserialize_with = "required_option")]
+    source_epoch: Option<u64>,
     security_epoch: u64,
     authority_digest: String,
     request_bytes: Vec<u8>,
@@ -227,19 +232,35 @@ fn random_id() -> Result<String, Error> {
     Ok(hex_digest(&value))
 }
 fn request_bytes(intent: &Intent, target: &str) -> Result<Vec<u8>, Error> {
-    bytes(
-        &json!({"schemaVersion":2,"mode":"forced","toDeviceId":target,"expectedSourceLeaseEpoch":intent.source_epoch,"idempotencyKey":intent.idempotency_key}),
-    )
+    if let Some(source_epoch) = intent.source_epoch {
+        bytes(
+            &json!({"schemaVersion":2,"mode":"forced","toDeviceId":target,"expectedSourceLeaseEpoch":source_epoch,"idempotencyKey":intent.idempotency_key}),
+        )
+    } else {
+        bytes(
+            &json!({"schemaVersion":2,"mode":"recovery","toDeviceId":target,"idempotencyKey":intent.idempotency_key}),
+        )
+    }
 }
 fn request_id_bytes(id: &str) -> Result<Vec<u8>, Error> {
     bytes(&json!({"schemaVersion":1,"requestId":id}))
 }
 impl Intent {
     fn validate(&self, target: &str) -> Result<(), Error> {
-        for id in [&self.id, &self.idempotency_key, &self.source_device] {
+        for id in [&self.id, &self.idempotency_key] {
             validate_identifier(id, 160)?;
         }
-        wire::positive(self.source_epoch)?;
+        match (&self.source_device, self.source_epoch) {
+            (Some(source), Some(epoch)) => {
+                validate_identifier(source, 160)?;
+                wire::positive(epoch)?;
+                if source == target {
+                    return Err(rejected());
+                }
+            }
+            (None, None) => {}
+            _ => return Err(rejected()),
+        }
         wire::positive(self.security_epoch)?;
         if self.cancelled_before_request.is_some() && (self.request.is_some() || !self.cancel) {
             return Err(rejected());
@@ -257,8 +278,7 @@ impl Intent {
                 }
             }
         }
-        if self.source_device == target
-            || self.authority_digest.len() != 64
+        if self.authority_digest.len() != 64
             || self.request_bytes != request_bytes(self, target)?
             || self.cancel_unknown && !self.cancel
         {
@@ -280,7 +300,7 @@ impl Intent {
     }
     fn matches_request(&self, request: &wire::Request, target: &str) -> Result<(), Error> {
         request.validate(target)?;
-        if request.from_device_id.as_ref() != Some(&self.source_device)
+        if request.from_device_id != self.source_device
             || self.request.as_ref().is_some_and(|old| {
                 old.request_id != request.request_id
                     || old.requested_at != request.requested_at
@@ -657,13 +677,23 @@ impl DesktopLocalHost {
             {
                 return Err(rejected());
             }
-            let source = value["sourceDeviceId"]
-                .as_str()
-                .ok_or_else(rejected)?
-                .to_owned();
-            validate_identifier(&source, 160)?;
-            let source_epoch = value["sourceLeaseEpoch"].as_u64().ok_or_else(rejected)?;
-            wire::positive(source_epoch)?;
+            let (source, source_epoch) = match (
+                value["sourceDeviceId"].as_str(),
+                value["sourceLeaseEpoch"].as_u64(),
+                value["sourceDeviceId"].is_null(),
+                value["sourceLeaseEpoch"].is_null(),
+            ) {
+                (Some(source), Some(epoch), false, false) => {
+                    validate_identifier(source, 160)?;
+                    wire::positive(epoch)?;
+                    if source == current.device_id {
+                        return Err(rejected());
+                    }
+                    (Some(source.to_owned()), Some(epoch))
+                }
+                (None, None, true, true) => (None, None),
+                _ => return Err(rejected()),
+            };
             let earliest = value["earliestTakeoverAt"]
                 .as_str()
                 .ok_or_else(rejected)?
@@ -674,7 +704,7 @@ impl DesktopLocalHost {
                 .to_owned();
             crate::desktop_native_cloud::validate_timestamp(&earliest)?;
             crate::desktop_native_cloud::validate_timestamp(&evaluated)?;
-            if source == current.device_id || earliest < evaluated {
+            if earliest < evaluated {
                 return Err(rejected());
             }
             if control.intent.as_ref().is_some_and(|intent| {

@@ -4,7 +4,7 @@ import type { AccountTransaction, TenantTransaction } from "../../db/index";
 import { canonicalSecond } from "./desktop-authorization-readers";
 
 export interface ForcedWorkflowRow {
-  workflow_id: string; mode: "normal" | "forced"; status: string; workflow_revision: string;
+  workflow_id: string; mode: "normal" | "forced" | "recovery"; status: string; workflow_revision: string;
   from_device_id: string | null; to_device_id: string; created_at: Date; earliest_takeover_at: Date | null;
   state_deadline: Date; source_lease_epoch: string | null; pending_lease_epoch: string | null;
   bound_key_id: string; bound_key_version: string; bound_account_security_epoch: string;
@@ -23,7 +23,7 @@ export function forcedView(row: ForcedWorkflowRow): DeviceSwitchRequestView {
 /** Caller already holds account security/account writer locks, before workflow and Lease locks. */
 export async function expireForcedWaitingLocked(transaction: Pick<AccountTransaction, "query">, accountId: string): Promise<void> {
   await transaction.query(`UPDATE device_switch_workflows SET status='failed',workflow_revision=workflow_revision+1,updated_at=clock_timestamp()
-    WHERE account_id=$1 AND mode='forced' AND status='waiting_expiry' AND state_deadline<=clock_timestamp()`, [accountId]);
+    WHERE account_id=$1 AND mode IN ('forced','recovery') AND status='waiting_expiry' AND state_deadline<=clock_timestamp()`, [accountId]);
 }
 export async function forcedRenewalAllowedLocked(transaction: AccountTransaction, sourceEpoch: number): Promise<boolean> {
   const waiting = await transaction.query<{ allowed: boolean }>(`SELECT clock_timestamp()<earliest_takeover_at AS allowed
@@ -42,33 +42,63 @@ export async function advanceForcedWaitingLocked(transaction: AccountTransaction
       AND greatest(l.max_issued_offline_execute_until,s.exclusive_execution_block_until)>w.earliest_takeover_at`, [transaction.accountId, sourceEpoch]);
 }
 export async function forcedClaimableLocked(transaction: TenantTransaction, row: ForcedWorkflowRow, evaluatedAt: Date | null = null): Promise<boolean> {
-  if (row.mode !== "forced" || row.status !== "waiting_expiry" || row.source_lease_epoch === null) return false;
-  const result = await transaction.query<{ allowed: boolean }>(`WITH evaluation AS MATERIALIZED (SELECT coalesce($4::timestamptz,clock_timestamp()) AS at) SELECT (
-    evaluation.at>=w.earliest_takeover_at AND evaluation.at<w.state_deadline
-    AND s.current_lease_epoch=w.source_lease_epoch AND s.highest_allocated_lease_epoch=s.current_lease_epoch
-    AND l.device_id=w.from_device_id AND l.released_at IS NULL
-    AND l.max_issued_offline_execute_until<=evaluation.at
-    AND (s.exclusive_execution_block_until IS NULL OR s.exclusive_execution_block_until<=evaluation.at)
-    AND w.bound_account_security_epoch=security.account_security_epoch AND security.status='normal'
-    AND b.status='bound' AND k.status='active' AND k.key_id=w.bound_key_id AND k.key_version=w.bound_key_version
-    AND NOT EXISTS(SELECT 1 FROM device_lease_epoch_allocations a WHERE a.account_id=w.account_id AND a.status='pending')
-    ) AS allowed FROM device_switch_workflows w CROSS JOIN evaluation JOIN device_account_states s USING(account_id)
-    JOIN identity_account_security_states security USING(account_id)
-    JOIN device_active_leases l ON l.account_id=w.account_id AND l.lease_epoch=w.source_lease_epoch
-    JOIN device_bindings b ON b.account_id=w.account_id AND b.device_id=w.to_device_id
-    JOIN device_signing_keys k ON k.account_id=b.account_id AND k.device_id=b.device_id AND k.status='active'
-    WHERE w.account_id=$1 AND w.workspace_id=$2 AND w.workflow_id=$3 FOR UPDATE OF w,l`,
-    [transaction.scope.accountId,transaction.scope.workspaceId,row.workflow_id,evaluatedAt]);
-  return result.rows.length === 1 && result.rows[0]?.allowed === true;
+  if (row.status !== "waiting_expiry") return false;
+  if (row.mode === "forced") {
+    if (row.source_lease_epoch === null || row.from_device_id === null) return false;
+    const result = await transaction.query<{ allowed: boolean }>(`WITH evaluation AS MATERIALIZED (SELECT coalesce($4::timestamptz,clock_timestamp()) AS at) SELECT (
+      evaluation.at>=w.earliest_takeover_at AND evaluation.at<w.state_deadline
+      AND s.current_lease_epoch=w.source_lease_epoch AND s.highest_allocated_lease_epoch=s.current_lease_epoch
+      AND l.device_id=w.from_device_id AND l.released_at IS NULL
+      AND l.max_issued_offline_execute_until<=evaluation.at
+      AND (s.exclusive_execution_block_until IS NULL OR s.exclusive_execution_block_until<=evaluation.at)
+      AND w.bound_account_security_epoch=security.account_security_epoch AND security.status='normal'
+      AND b.status='bound' AND k.status='active' AND k.key_id=w.bound_key_id AND k.key_version=w.bound_key_version
+      AND NOT EXISTS(SELECT 1 FROM device_lease_epoch_allocations a WHERE a.account_id=w.account_id AND a.status='pending')
+      ) AS allowed FROM device_switch_workflows w CROSS JOIN evaluation JOIN device_account_states s USING(account_id)
+      JOIN identity_account_security_states security USING(account_id)
+      JOIN device_active_leases l ON l.account_id=w.account_id AND l.lease_epoch=w.source_lease_epoch
+      JOIN device_bindings b ON b.account_id=w.account_id AND b.device_id=w.to_device_id
+      JOIN device_signing_keys k ON k.account_id=b.account_id AND k.device_id=b.device_id AND k.status='active'
+      WHERE w.account_id=$1 AND w.workspace_id=$2 AND w.workflow_id=$3 FOR UPDATE OF w,l`,
+      [transaction.scope.accountId,transaction.scope.workspaceId,row.workflow_id,evaluatedAt]);
+    return result.rows.length === 1 && result.rows[0]?.allowed === true;
+  }
+  if (row.mode === "recovery") {
+    if (row.source_lease_epoch !== null || row.from_device_id !== null) return false;
+    const result = await transaction.query<{ allowed: boolean }>(`WITH evaluation AS MATERIALIZED (SELECT coalesce($4::timestamptz,clock_timestamp()) AS at) SELECT (
+      evaluation.at>=w.earliest_takeover_at AND evaluation.at<w.state_deadline
+      AND NOT EXISTS(SELECT 1 FROM device_active_leases l WHERE l.account_id=w.account_id AND l.released_at IS NULL)
+      AND (s.exclusive_execution_block_until IS NULL OR s.exclusive_execution_block_until<=evaluation.at)
+      AND w.bound_account_security_epoch=security.account_security_epoch AND security.status='normal'
+      AND b.status='bound' AND k.status='active' AND k.key_id=w.bound_key_id AND k.key_version=w.bound_key_version
+      AND NOT EXISTS(SELECT 1 FROM device_lease_epoch_allocations a WHERE a.account_id=w.account_id AND a.status='pending')
+      AND public.device_workspace_has_history()
+      ) AS allowed FROM device_switch_workflows w CROSS JOIN evaluation JOIN device_account_states s USING(account_id)
+      JOIN identity_account_security_states security USING(account_id)
+      JOIN device_bindings b ON b.account_id=w.account_id AND b.device_id=w.to_device_id
+      JOIN device_signing_keys k ON k.account_id=b.account_id AND k.device_id=b.device_id AND k.status='active'
+      WHERE w.account_id=$1 AND w.workspace_id=$2 AND w.workflow_id=$3 FOR UPDATE OF w`,
+      [transaction.scope.accountId,transaction.scope.workspaceId,row.workflow_id,evaluatedAt]);
+    return result.rows.length === 1 && result.rows[0]?.allowed === true;
+  }
+  return false;
 }
 /** No response escapes until the caller signs, verifies and persists the original claim in this transaction. */
 export async function beginForcedBootstrapLocked(transaction: TenantTransaction, row: ForcedWorkflowRow): Promise<Date | null> {
   if (!await forcedClaimableLocked(transaction,row)) return null;
   const deadline = row.state_deadline;
-  const released = await transaction.query(`UPDATE device_active_leases SET released_at=clock_timestamp(),release_reason='forced_takeover'
-    WHERE account_id=$1 AND lease_epoch=$2 AND device_id=$3 AND released_at IS NULL`,
-    [transaction.scope.accountId,row.source_lease_epoch,row.from_device_id]);
-  if (released.rowCount !== 1) throw new TypeError("forced source disappeared under writer lock");
+  if (row.mode === "forced") {
+    const released = await transaction.query(`UPDATE device_active_leases SET released_at=clock_timestamp(),release_reason='forced_takeover'
+      WHERE account_id=$1 AND lease_epoch=$2 AND device_id=$3 AND released_at IS NULL`,
+      [transaction.scope.accountId,row.source_lease_epoch,row.from_device_id]);
+    if (released.rowCount !== 1) throw new TypeError("forced source disappeared under writer lock");
+  } else if (row.mode === "recovery") {
+    const held = await transaction.query(`SELECT lease_epoch FROM device_active_leases WHERE account_id=$1 AND released_at IS NULL FOR UPDATE`,
+      [transaction.scope.accountId]);
+    if (held.rows.length !== 0) throw new TypeError("recovery held lease appeared under writer lock");
+  } else {
+    throw new TypeError("unsupported takeover mode");
+  }
   const allocation = await transaction.query<{ epoch: string }>(`UPDATE device_account_states
     SET highest_allocated_lease_epoch=highest_allocated_lease_epoch+1,updated_at=clock_timestamp()
     WHERE account_id=$1 AND highest_allocated_lease_epoch<9007199254740991 RETURNING highest_allocated_lease_epoch AS epoch`,[transaction.scope.accountId]);

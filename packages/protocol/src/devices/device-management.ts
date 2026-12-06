@@ -270,6 +270,14 @@ export const deviceSwitchRequestSchema = z.discriminatedUnion("mode", [
       expectedSourceLeaseEpoch: safePositiveInteger,
     })
     .strict(),
+  z
+    .object({
+      schemaVersion: z.literal(DEVICE_SWITCH_REQUEST_SCHEMA_VERSION),
+      mode: z.literal("recovery"),
+      toDeviceId: identifier,
+      idempotencyKey: identifier,
+    })
+    .strict(),
 ]);
 
 /** Persisted evidence of a consumed normal handoff, independent of later bootstrap status. */
@@ -286,7 +294,7 @@ export const deviceSwitchRequestViewSchema = z
   .object({
     schemaVersion: z.literal(DEVICE_SWITCH_REQUEST_VIEW_SCHEMA_VERSION),
     requestId: identifier,
-    mode: z.enum(["normal", "forced"]),
+    mode: z.enum(["normal", "forced", "recovery"]),
     status: z.enum([
       "requested",
       "draining",
@@ -318,11 +326,18 @@ export const deviceSwitchRequestViewSchema = z
         message: "normal handoff evidence requires a distinct source and a release after the request",
       });
     }
-    if (value.mode === "forced" && value.earliestTakeoverAt === null) {
+    if ((value.mode === "forced" || value.mode === "recovery") && value.earliestTakeoverAt === null) {
       context.addIssue({
         code: "custom",
         path: ["earliestTakeoverAt"],
-        message: "forced switches require an earliest takeover",
+        message: "target takeover switches require an earliest takeover",
+      });
+    }
+    if (value.mode === "recovery" && value.fromDeviceId !== null) {
+      context.addIssue({
+        code: "custom",
+        path: ["fromDeviceId"],
+        message: "recovery activation has no source device",
       });
     }
     if ((value.status === "bootstrapping") !== (value.bootstrapExpiresAt !== null)) {

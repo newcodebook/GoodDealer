@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { rateLimitPolicy } from "../../src/entrypoints/adapter/rate-limit";
 import { createPublicHttp } from "../../src/entrypoints/http";
 import {
+  WORKSPACE_REBOOTSTRAP_REOPEN_ROUTE,
   WORKSPACE_SYNC_CHECKPOINT_ROUTE,
   WORKSPACE_SYNC_PULL_ROUTE,
   WORKSPACE_SYNC_PUSH_ROUTE,
@@ -65,6 +66,9 @@ describe("workspace sync public routes", () => {
       confirmToken: "B".repeat(43),
     }));
     const checkpoint = vi.fn(async () => ({ schemaVersion: 3 as const, checkpoint: null }));
+    const rebootstrapReopen = vi.fn(async () => ({
+      schemaVersion: 3 as const, accepted: true as const, baselineServerRevision: 4, cursorGeneration: 2,
+    }));
     const receipts = vi.fn(async (request: { mutationIds: readonly string[] }) => (request.mutationIds.includes("denied") ? null : {
       schemaVersion: 1 as const,
       receipts: [{ mutationId: mutation.mutationId, activeLeaseEpoch: 1, deviceMutationSequence: 1,
@@ -87,11 +91,11 @@ describe("workspace sync public routes", () => {
           requestFirstPurchaseRefund: async () => null, readFirstPurchaseRefundStatus: async () => null,
           claimApprovalRedirect: async () => null,
         },
-        workspaceSync: { push, pull, checkpoint, ...(options.receipts === false ? {} : { receipts }) },
+        workspaceSync: { push, pull, checkpoint, rebootstrapReopen, ...(options.receipts === false ? {} : { receipts }) },
       },
     });
     apps.push(app);
-    return { app, push, pull, checkpoint, receipts };
+    return { app, push, pull, checkpoint, rebootstrapReopen, receipts };
   }
 
   it("exposes push, pull, and checkpoint only to a verified desktop bearer", async () => {
@@ -176,5 +180,23 @@ describe("workspace sync public routes", () => {
       headers: { authorization: "Bearer sync-token" }, payload: { schemaVersion: 1, mutationIds: [mutation.mutationId] },
     });
     expect(response.statusCode).toBe(404);
+  });
+
+  it("exposes rebootstrap reopen only with schema validation and no caller device selector", async () => {
+    const { app, rebootstrapReopen } = create();
+    const headers = { authorization: "Bearer sync-token" };
+    const req = {
+      schemaVersion: 3, baselineServerRevision: 4,
+      checkpointId: "checkpoint-4", checkpointDigest: "C".repeat(43),
+    };
+    const ok = await app.inject({ method: "POST", url: WORKSPACE_REBOOTSTRAP_REOPEN_ROUTE, headers, payload: req });
+    expect(ok.statusCode).toBe(200);
+    expect(rebootstrapReopen).toHaveBeenCalledWith(req, principal);
+    const bad = await app.inject({
+      method: "POST", url: WORKSPACE_REBOOTSTRAP_REOPEN_ROUTE, headers,
+      payload: { ...req, deviceId: "spoof" },
+    });
+    expect(bad.statusCode).toBe(400);
+    expect(rebootstrapReopen).toHaveBeenCalledTimes(1);
   });
 });

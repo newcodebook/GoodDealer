@@ -563,7 +563,7 @@ mod tests {
         DesktopForcedTakeoverView::Waiting {
             intent_id: "intent".into(),
             request_id: "request".into(),
-            source_device_id: "source".into(),
+            source_device_id: Some("source".into()),
             earliest_takeover_at: "2026-11-20T00:00:00Z".into(),
             evaluated_at: "2026-11-19T00:00:00Z".into(),
         }
@@ -600,8 +600,8 @@ mod tests {
             self.custody();
             Ok(DesktopForcedTakeoverPreview::Available {
                 preview_id: "preview".into(),
-                source_device_id: "source".into(),
-                source_lease_epoch: 4,
+                source_device_id: Some("source".into()),
+                source_lease_epoch: Some(4),
                 earliest_takeover_at: "2026-11-20T00:00:00Z".into(),
                 evaluated_at: "2026-11-19T00:00:00Z".into(),
             })

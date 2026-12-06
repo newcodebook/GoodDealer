@@ -41,6 +41,7 @@ import {
 import {
   DOMAIN_ASSET_REPLICA_RECOVERY_OPERATION_ID,
   WORKSPACE_SYNC_CHECKPOINT_OPERATION_ID,
+  WORKSPACE_SYNC_REBOOTSTRAP_REOPEN_OPERATION_ID,
   WORKSPACE_SYNC_PULL_OPERATION_ID,
   WORKSPACE_SYNC_MUTATION_SCHEMA_VERSION,
   WORKSPACE_SYNC_PUSH_OPERATION_ID,
@@ -48,6 +49,8 @@ import {
   workspaceCheckpointReadRequestSchema,
   workspaceCheckpointReadResponseSchema,
   workspaceRebootstrapRequestSchema,
+  workspaceRebootstrapReopenRequestSchema,
+  workspaceRebootstrapReopenResponseSchema,
   rebootstrapPlanSchema,
   workspaceMutationPullRequestSchema,
   workspaceMutationPullResponseSchema,
@@ -60,6 +63,7 @@ import {
   type WorkspaceMutationPullRequest,
   type WorkspaceMutationPullResponse,
   type WorkspaceMutationPushResponse,
+  type WorkspaceRebootstrapReopenResponse,
   type RebootstrapPlan,
   type WorkspacePortfolioReadResponse,
 } from "@gooddealer/protocol/workspace";
@@ -75,6 +79,7 @@ export {
   DESKTOP_AUTHORIZATION_GRANT_OPERATION_ID,
   DOMAIN_ASSET_REPLICA_RECOVERY_OPERATION_ID,
   WORKSPACE_SYNC_CHECKPOINT_OPERATION_ID,
+  WORKSPACE_SYNC_REBOOTSTRAP_REOPEN_OPERATION_ID,
   WORKSPACE_SYNC_PULL_OPERATION_ID,
   WORKSPACE_SYNC_PUSH_OPERATION_ID,
 };
@@ -91,6 +96,7 @@ export const CLOUD_OPERATION_IDS = [
   WORKSPACE_SYNC_PUSH_OPERATION_ID,
   WORKSPACE_SYNC_PULL_OPERATION_ID,
   WORKSPACE_SYNC_CHECKPOINT_OPERATION_ID,
+  WORKSPACE_SYNC_REBOOTSTRAP_REOPEN_OPERATION_ID,
   DOMAIN_ASSET_REPLICA_RECOVERY_OPERATION_ID,
 ] as const;
 
@@ -279,6 +285,13 @@ export class WorkspaceSyncClient {
     const request = workspaceRebootstrapRequestSchema.parse({ schemaVersion: WORKSPACE_SYNC_SCHEMA_VERSION });
     return rebootstrapPlanSchema.nullable().parse(
       await this.transport.send(DOMAIN_ASSET_REPLICA_RECOVERY_OPERATION_ID, request),
+    );
+  }
+
+  public async reopenAfterRebootstrap(requestValue: unknown): Promise<WorkspaceRebootstrapReopenResponse> {
+    const request = workspaceRebootstrapReopenRequestSchema.parse(requestValue);
+    return workspaceRebootstrapReopenResponseSchema.parse(
+      await this.transport.send(WORKSPACE_SYNC_REBOOTSTRAP_REOPEN_OPERATION_ID, request),
     );
   }
 }

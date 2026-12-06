@@ -120,7 +120,9 @@ export function ForcedTakeoverPanel({ locale, port, eligible }: {
     </> : null}
     {!unknown && decision !== null ? <form onSubmit={event => { event.preventDefault(); void act("confirm"); }}>
       {decision.kind === "takeover" ? <>
-        <p>{copy.forcedPreviewSource.replace("{device}", decision.preview.sourceDeviceId.slice(-8)).replace("{epoch}", formatNumber(locale, decision.preview.sourceLeaseEpoch))}</p>
+        <p>{decision.preview.sourceDeviceId === null || decision.preview.sourceLeaseEpoch === null
+          ? copy.forcedPreviewRecovery
+          : copy.forcedPreviewSource.replace("{device}", decision.preview.sourceDeviceId.slice(-8)).replace("{epoch}", formatNumber(locale, decision.preview.sourceLeaseEpoch))}</p>
         <p>{copy.forcedEarliest.replace("{time}", date(decision.preview.earliestTakeoverAt))}</p>
         <p>{copy.forcedWaitDetail}</p>
         <p>{copy.installationDetail}</p>

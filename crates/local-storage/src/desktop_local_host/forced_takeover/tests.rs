@@ -954,3 +954,104 @@ fn fresh_marker_does_not_authorize_claim_after_database_was_written() {
         .unwrap();
     exchange(&owner, DesktopForcedTakeoverExchangeKind::Status);
 }
+
+#[test]
+fn pure_cloud_recovery_without_source_lease_confirms_claims_and_cancels_cleanly() {
+    let (_directory, _store, owner) = setup();
+    let a = admission(&owner);
+    let preview_payload = json!({
+        "schemaVersion": 1,
+        "available": true,
+        "sourceDeviceId": null,
+        "sourceLeaseEpoch": null,
+        "toDeviceId": "device-local",
+        "earliestTakeoverAt": "2030-01-01T00:00:00Z",
+        "evaluatedAt": "2030-01-01T00:00:00Z"
+    });
+    // Paired nullability check: half-null source preview must be refused before any valid preview.
+    let bad_exchange = owner.prepare_forced_takeover_preview(&a).unwrap();
+    let mut bad_payload = preview_payload.clone();
+    bad_payload["sourceLeaseEpoch"] = json!(1);
+    assert!(
+        owner
+            .complete_forced_takeover_preview(&a, &bad_exchange, &bytes(&bad_payload).unwrap())
+            .is_err()
+    );
+
+    let preview_exchange = owner.prepare_forced_takeover_preview(&a).unwrap();
+    let DesktopForcedTakeoverPreview::Available {
+        preview_id,
+        source_device_id,
+        source_lease_epoch,
+        ..
+    } = owner
+        .complete_forced_takeover_preview(&a, &preview_exchange, &bytes(&preview_payload).unwrap())
+        .unwrap()
+    else {
+        panic!("expected recovery preview");
+    };
+    assert_eq!(source_device_id, None);
+    assert_eq!(source_lease_epoch, None);
+
+    let DesktopForcedTakeoverView::Requesting { intent_id } = owner
+        .confirm_forced_takeover(&admission(&owner), &preview_id)
+        .unwrap()
+    else {
+        panic!("expected requesting view");
+    };
+    let request_exchange = exchange(&owner, DesktopForcedTakeoverExchangeKind::Request);
+    let request_body: Value = serde_json::from_slice(request_exchange.request_bytes()).unwrap();
+    assert_eq!(request_body["mode"], json!("recovery"));
+    assert!(request_body.get("expectedSourceLeaseEpoch").is_none());
+
+    let request_response = json!({
+        "schemaVersion": 1,
+        "accepted": true,
+        "request": {
+            "schemaVersion": 2,
+            "requestId": "recovery-workflow",
+            "mode": "recovery",
+            "status": "waiting_expiry",
+            "fromDeviceId": null,
+            "toDeviceId": "device-local",
+            "requestedAt": "2030-01-01T00:00:00Z",
+            "earliestTakeoverAt": "2030-01-01T00:00:00Z",
+            "bootstrapExpiresAt": null,
+            "normalHandoffReceipt": null
+        }
+    });
+    assert!(matches!(
+        complete(&owner, &request_exchange, &request_response),
+        DesktopForcedTakeoverView::Requesting { .. }
+    ));
+
+    let status_exchange = exchange(&owner, DesktopForcedTakeoverExchangeKind::Status);
+    let status_response = json!({
+        "schemaVersion": 1,
+        "found": true,
+        "workflow": {
+            "request": request_response["request"],
+            "workflowRevision": 1,
+            "sourceLeaseEpoch": null,
+            "evaluatedAt": "2030-01-01T00:00:00Z",
+            "claimable": true
+        }
+    });
+    assert!(matches!(
+        complete(&owner, &status_exchange, &status_response),
+        DesktopForcedTakeoverView::Waiting {
+            source_device_id: None,
+            ..
+        }
+    ));
+    reserve(&owner);
+
+    // Cancellation cleanly aborts the recovery intent via CancelIntent if not yet transmitted.
+    owner
+        .cancel_forced_takeover(&admission(&owner), &intent_id)
+        .unwrap();
+    assert!(matches!(
+        owner.forced_takeover_status(&admission(&owner)).unwrap(),
+        DesktopForcedTakeoverView::Cancelling { .. }
+    ));
+}

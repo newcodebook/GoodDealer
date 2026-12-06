@@ -19,6 +19,8 @@ import {
   encodeCheckpointEntityDigestsInput,
   mutationPageSchema,
   rebootstrapPlanSchema,
+  workspaceRebootstrapReopenRequestSchema,
+  workspaceRebootstrapReopenResponseSchema,
   syncMutationSchema,
   workspaceCheckpointReadRequestSchema,
   workspaceCheckpointStateSchema,
@@ -259,5 +261,26 @@ describe("workspace checkpoint state v3 (ADR-0029)", () => {
     expect(rebootstrapPlanSchema.safeParse(plan(2)).success).toBe(true);
     expect(rebootstrapPlanSchema.safeParse(plan(3)).success).toBe(false);
     expect(rebootstrapPlanSchema.safeParse({ ...plan(2), schemaVersion: 2 }).success).toBe(false);
+  });
+
+  it("validates rebootstrap cursor reopen request and response contracts strictly", () => {
+    const reopenReq = {
+      schemaVersion: 3,
+      baselineServerRevision: 4,
+      checkpointId: "checkpoint-4",
+      checkpointDigest: "A".repeat(43),
+    };
+    expect(workspaceRebootstrapReopenRequestSchema.safeParse(reopenReq).success).toBe(true);
+    expect(workspaceRebootstrapReopenRequestSchema.safeParse({ ...reopenReq, deviceId: "spoof" }).success).toBe(false);
+    expect(workspaceRebootstrapReopenRequestSchema.safeParse({ ...reopenReq, schemaVersion: 2 }).success).toBe(false);
+    expect(workspaceRebootstrapReopenResponseSchema.safeParse({
+      schemaVersion: 3, accepted: true, baselineServerRevision: 4, cursorGeneration: 2,
+    }).success).toBe(true);
+    expect(workspaceRebootstrapReopenResponseSchema.safeParse({
+      schemaVersion: 3, accepted: false, code: "SYNC_REBOOTSTRAP_REQUIRED", correlationId: "corr-1",
+    }).success).toBe(true);
+    expect(workspaceRebootstrapReopenResponseSchema.safeParse({
+      schemaVersion: 3, accepted: true, baselineServerRevision: 4, cursorGeneration: 0,
+    }).success).toBe(false);
   });
 });
