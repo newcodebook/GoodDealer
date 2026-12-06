@@ -13,12 +13,12 @@
 | Cloudflare | 官方 Zone/DNS 读取及 Registrar 账户库存 | 单 Zone 连接与维护；设置页账户扫描在确认受理前入库，原子归集并在重开后从首面续读。资产详情和续费台读取完整扫描中的有效注册资料。可以从有效 Zone 读取其账户，或在设置直接连接 Registrar 账户；两条路径均须独立 Registrar 授权与资格 | 未取得 |
 | Afternic | 官方库存/GET/Create/Update/Remove/Relist | 设置连接、完整市场库存归集、持久整批上架/改价/下架及重开只读对账已组合。源码支持批次内或独立的 `OWNERSHIP_REVIEW` 官方复核。Linux debug 受控范围只包括库存与 `wecin.com` 的三项 Listing 变更 | Linux 受控真实库存读取通过，挂牌写入与目标平台资格待验收 |
 | Spaceship | 官方 Registrar 账户列表、SellerHub 账户列表、精确 GET/PATCH/POST/DELETE | 设置页只有一个 Spaceship 连接：一次录入 API Key 和 Secret，Native 用同一密钥分别预检注册域名和 SellerHub 完整账户，返回 403 的角色不纳入，其余角色组成连接（`capabilities_json` 固定为 `["registrar"]`、`["marketplace"]` 或二者），凭据只托管一份。各角色保留自己的扫描请求与回执，刷新入库后受理，同一设备和 Lease 可重开续读；断开撤销并清理整个连接（迁移 `202611250001`）。SellerHub 归集同时写入资产和销售观察，断开撤销本地执行并清理凭据。「批量操作」已组合 SellerHub 一口价预览、一次确认、本机后台 PATCH、精确读取对账与重开续查。固定价上架及待验证项的 Cloudflare TXT 预览、批准和重开对账已接通。SellerHub 下架使用独立计划、签名批准、单项认领、DELETE 后精确 GET、未知结果恢复和客户状态入口 | Registrar 及 SellerHub 读写分别待真实卖家账户与实机资格 |
-| Atom | 官方 Seller API 库存、精确详情和 Standard 下架 | 设置可原子归集库存、持久刷新并在重开后续读。批量页已组合 Standard 下架预览、一次签名确认、持久单次发送和重开只读对账。当前精确读取只支持确认挂牌存在，批量页保留未核实结果。上架、DNS 与私有验证继续开发 | 匿名认证错误已取证。需要获准的卖家账号及受控 Standard 挂牌，核对认证下架和账户内缺席。目标系统与发行资格待验收 |
+| Atom | 官方 Seller API 库存、精确详情、Standard 上架与下架 | 设置可原子归集库存、持久刷新并在重开后续读。批量页已组合 Standard 上架（`add_standard`）与下架预览、一次签名确认、持久单次发送与重开只读对账（追加本地迁移 `202612060002` 及 Cloud `202611250001`/`202611250002`）。精确读取只支持确认挂牌存在，批量页保留未核实结果；DNS 与私有验证待交付 | 匿名认证错误已取证。需要获准的卖家账号及受控 Standard 挂牌，核对认证上架/下架和账户内缺席（留待最终真实账号接入验收）。目标系统与发行资格待验收 |
 | Namecheap | 未实现实际 Service | 未实现 | 未取得 |
 | Dynadot | 未实现实际 Service | 未实现 | 未取得 |
 | GoDaddy | 官方 Domains v3 账户列表，Native PAT 与受限游标 | 设置中预检完整库存后托管、原子导入、持久刷新和重开续读；注册资料供资产及续费读取 | OTE 匿名 401 已核实；生产真实账户待验收 |
 | Porkbun | 官方 v3 `/domain/listAll` 只读客户端（Native 成对密钥、请求头认证、按域名排序的偏移分页） | 设置页以 Native 掩码对话框录入 API key 与 Secret API key，预检完整库存后托管、原子导入、持久刷新和重开续读；注册资料供资产及续费读取。非 `ACTIVE` 状态的域名会使整次导入被拒绝，待真实账户确认状态词汇 | 未取得 |
-| Sedo | 官方 Basic `DomainListExtended` | 设置已组合 Native 录入、账户库存归集、持久刷新与断开。同一设备和 Lease 可重开续读。Listing 写入和自动验证继续开发 | 匿名 XML 认证错误已取证，认证分页和目标系统资格待验收 |
+| Sedo | 官方 Basic `DomainListExtended`、`DomainInsert` / `DomainEdit` / `DomainDelete` | 设置已组合 Native 单窗录入、账户库存归集、持久刷新与断开（同一设备和 Lease 可重开续读）。批量页已组合 Sedo Listing 写入（`sedo:marketplace:write`，单计划上限 50 个域名，EUR/USD/GBP、`DomainInsert` 强制展示并要求勾选确认 Sedo Parking 条款，一次签名确认、本地单次发送、`DomainInsert` 限定 `pending_review` 与精确回读对账；追加本地迁移 `202612060003` 与 Cloud `202612060002`/`202612060003`）。私有自动验证待交付 | 匿名 XML 认证错误已取证；真实卖家账户库存分页及写入联调留待最终真实账号接入验收，目标系统与发行资格待验收 |
 | 易名 | 未实现实际 Service | 账户归集及上下架未实现 | 未取得 |
 | 阿里云 | 官方 `QueryDomainList`，ACS3 签名 | 中国站账户通过 Native 预检全量库存后托管凭据并原子导入。刷新受理前提交，重开使用同一连接、设备和 Lease 续读。本地断开可清理凭据。卖家上下架和所有权验证待实现 | 未取得 |
 | 22.cn | 未实现实际 Service | 账户归集及上下架未实现 | 未取得 |
@@ -41,27 +41,27 @@ SellerHub 下架在精确资源 GET 返回不可用的响应时，会以同一�
 
 本轮追加 SQLCipher 迁移 `202611240001` 的 DNS gate 和 `202611240002` 的父计划预览准入。真实 Cloudflare/SellerHub 联合接口、双系统实机和发行资格仍未取得。
 父计划的原始预览期限也约束 DNS gate，过期后客户状态为 `expired`，DNS 子计划不能释放父 POST。
-共享开发 Cloud 当前 release 为 `20261126T030916Z-grant-revision-c8d91f4`（`c8d91f4`，已应用包含 030–033 与 Grant revision 在内的全部 88 条迁移，商业配置包含 Afternic 与 SellerHub observe/write，具体记录见[开发 Cloud](DEVELOPMENT_CLOUD.md)）；真实卖家凭据录入、真实读写验收与生产资格仍待完成。
+共享开发 Cloud 当前 release 仍为 `20261126T030916Z-grant-revision-c8d91f4`（`c8d91f4`，远端暂未执行新迁移升级，已应用包含 030–033 与 Grant revision 在内的 88 条迁移，商业配置包含 Afternic 与 SellerHub observe/write，具体记录见[开发 Cloud](DEVELOPMENT_CLOUD.md)）；本仓库 Cloud 迁移目录另已合入 `202612060001`–`202612060003`（纯云恢复工作流、Sedo 写入证据）待后续发布。Afternic/Spaceship 真实测试凭据已在先前联调中接入，Atom/Sedo 真实账号接入留待最终验证，各平台真实读写全闭环与生产资格仍待完成。
 
-Sedo 使用与其他市场分立的 `sedo:marketplace:observe` 签名权限。设置通过固定 Native 窗口录入四项凭据，完整官方 XML 预检后才建槽。刷新先落盘，同一连接 incarnation、设备和 Lease 重开后从首面读取。资产、Outbox、原 Listing 绑定、价格观察和扫描回执同事务提交。源清单缺席只撤去旧观察的新鲜度，账户内记录保留官方 `forsale` 和 `fixedprice`，当前挂牌状态仍为未知。断开先撤销后精确清理槽位。
+Sedo 使用与其他市场分立的 `sedo:marketplace:observe` 与 `sedo:marketplace:write` 签名权限。设置通过固定 Native 窗口录入四项凭据，完整官方 XML 预检后才建槽。刷新先落盘，同一连接 incarnation、设备和 Lease 重开后从首面读取。资产、Outbox、原 Listing 绑定、价格观察和扫描回执同事务提交。源清单缺席只撤去旧观察的新鲜度，账户内记录保留官方 `forsale` 和 `fixedprice`，当前挂牌状态仍为未知。断开先撤销后精确清理槽位。批量页的 Sedo 写入标签支持 `DomainInsert`、`DomainEdit`、`DomainDelete`（单计划至多 50 个域名，币种限定 EUR/USD/GBP），对 `DomainInsert` 强制呈现并确认 Sedo Parking 托管披露，批准冻结项并由本机发出唯一请求后按完整 `DomainListExtended` 扫描精确回读对账（仅 `DomainInsert` 可进入 `pending_review`）。
 
 ## 丢机强制接管与首次云恢复
 
-[强制接管工作包](phase0/FORCED_TAKEOVER_TASK_FRAME.md)已组合设置与无副本 Standby 入口：专用浏览器重新认证 → 当前来源 epoch 预览 → 一次确认 → 持久等待及取消 → 合法期限后自动安装和激活最后成功同步的非空资产。新登录本身不创建接管。五分钟窗口来自原密码/Passkey 会话，Cloud 原子单次消费，刷新不延长。当前目标仅接受可信 Fresh 或精确终止且未写库的安装；已有副本和无 held 来源的云恢复仍待实现。
+[强制接管工作包](phase0/FORCED_TAKEOVER_TASK_FRAME.md)已组合设置与无副本 Standby 入口：专用浏览器重新认证 → 当前来源 epoch 或无持有来源 Lease（`sourceDeviceId = null`、`sourceLeaseEpoch = null`）的纯云恢复预览 → 一次确认 → 持久等待及取消 → 合法期限后自动安装和激活最后成功同步的非空资产。新登录本身不创建接管。五分钟窗口来自原密码/Passkey 会话，Cloud 原子单次消费，刷新不延长。Cloud 追加迁移 `202612060001`（`recovery-activation-workflow`）在已有服务器同步代次或可用 checkpoint 时保持新装/无活动租约设备处于 Standby 而不误签 Active Lease，并放开纯云 `recovery` 工作流及激活状态；Native 支持可信 Fresh、精确终止未写库安装及已初始化安装上的受控 rebootstrap 重开（已同步的普通业务写入禁止越过，先完成本机状态清理/重接收再开放）。已有副本替换与双端/生产签名实机仍待验收。
 
-Cloud 追加 025–029，记录原认证期限、Lease 已签发离线历史上限、forced 工作流和未知请求取消墓碑；迟到 POST 不能越过原取消。迁移包含 released 历史，只有完整普通交接证据可免保守 block；部署可能增加最多 24 小时等待，不能撤销已发离线签名。等待内合法续租会延后最早时间，期限到达后冻结领取窗口；领取、释放来源、pending epoch 和原能力回执同事务提交。
+Cloud 追加 025–029 及 `202612060001`，记录原认证期限、Lease 已签发离线历史上限、forced/recovery 工作流和未知请求取消墓碑；迟到 POST 不能越过原取消。迁移包含 released 历史，只有完整普通交接证据可免保守 block；部署可能增加最多 24 小时等待，不能撤销已发离线签名。等待内合法续租会延后最早时间，期限到达后冻结领取窗口；领取、释放来源、pending epoch 和原能力回执同事务提交。
 
 Native 在发领取前通过原 publication 锁持久化安装资格与 journal v3 forced origin；重启必须读取当前 Cloud 状态，不能靠缓存 claimable 或本地时钟领取。未知请求/领取/激活先查询原身份；取消与领取竞争转现有 bootstrap 取消 lane。forced-control 先保存精确终态，再复制安装证据，未知或可能写入的库仍保留并阻止新安装。目标 mutex、调度退避、电源和最终授权栅栏继续复用。Renderer 仅传预览/意图引用，资格变化撤去迟到预览，轮询不批准。
 
-源码与真实本机 PostgreSQL/SQLCipher 测试已覆盖这些路径；最终根检查、独立审查和具体证据记录在执行台账。实际双设备、部署的签名服务及 Windows/macOS 实机仍未验收，不能宣称完整设备恢复或发行资格。
+源码与本机 PostgreSQL/SQLCipher 测试已覆盖这些路径；最终根检查、独立审查和具体证据记录在执行台账。实际双设备、部署的签名服务及 Windows/macOS 实机仍未验收，不能宣称完整设备恢复或发行资格。
 
 ## 目标设备首次安装
 
 [当前工作包](phase0/TARGET_INSTALLATION_TASK_FRAME.md)接续 `a95dcdb` 的来源交接与目标终止。Cloud 已接 claim/step/checkpoint/activate/receipt 五条固定路由、独立第五签名用途、原请求及精确回执、真实 checkpoint 构建与完整 generation/墓碑摘要；目标历史 status/cancel/receipt 使用窄 bound_device 准入。追加迁移 022–024，未改旧 SQL。
 
-设置与无副本 Standby 页面已接“在本机接收”的一次确认、同步字段限制说明、Provider 重连说明和 Native 状态轮询。开始回复丢失后仅读原进度；工作流或 port 变化使旧确认失效。local-storage 使用本机固定加密库、持久加密 journal 和不可变安装回执完成首次安装；追加迁移 `202611190005`。每个未知 mutation 先查询精确回执，取消意图先落盘，不能盲目重发激活。已初始化副本一律拒绝该入口。
+设置与无副本 Standby 页面已接“在本机接收”的一次确认、同步字段限制说明、Provider 重连说明和 Native 状态轮询。开始回复丢失后仅读原进度；工作流或 port 变化使旧确认失效。local-storage 使用本机固定加密库、持久加密 journal 和不可变安装回执完成首次安装；追加迁移 `202611190005`。每个未知 mutation 先查询精确回执，取消意图先落盘，不能盲目重发激活。
 
-激活成功但回复丢失后，重开先收到 Active Grant 也只能进入 `target_installation_pending`：专用准入仅允许 receipt/status/cancel；原激活回执、匹配 Active Grant 与新鲜 execution context 全部通过后才开放资产库和正常后台。Host/SQLCipher 覆盖非空资产、代次及墓碑、网络回复丢失和关闭重开；最终整合检查与独立复审记录在 [执行台账](phase0/PHASE0_EXECUTION_PLAN.md) 和 [审查记录](reviews/2026-11-19-target-installation-review.md)。已有副本替换、无来源 Lease 云恢复仍须继续交付；GDBK v2 独立跨机备份已实现下文所述创建、离线查看/导出及授权导入；强制接管已接上述受限目标路径；本节不宣称真实双设备或发行资格。
+激活成功但回复丢失后，重开先收到 Active Grant 也只能进入 `target_installation_pending`：专用准入仅允许 receipt/status/cancel；原激活回执、匹配 Active Grant 与新鲜 execution context 全部通过后才开放资产库和正常后台。Host/SQLCipher 覆盖非空资产、代次及墓碑、网络回复丢失和关闭重开；最终整合检查与独立复审记录在 [执行台账](phase0/PHASE0_EXECUTION_PLAN.md) 和 [审查记录](reviews/2026-11-19-target-installation-review.md)。上述强制接管与 `202612060001` 纯云恢复（含受控 rebootstrap 重开）已入库并获本机测试覆盖，GDBK v2 独立跨机备份已实现下文所述创建、离线查看/导出及授权导入；已有副本强制替换与真实双设备/发行资格仍待完成。
 
 取消或过期后，Cloud 精确确认原工作流 cancelled/failed、Native 证明从未打开安装数据库且授权仍匹配时，现可对新工作流重新预览确认。首次 SQL open 前先持久化 started；可能写入、旧版未知证据、文件截断或授权变化都不能重标 Fresh。custody Head v2 原子保存新 journal 与最多 8 个原始加密终态文件引用，保留原请求字节；历史满明确拒绝，不删除证据。后台先按原 requestId 对账，轮询不会自动批准新交接。界面保留旧工作流的恢复/等待终态/授权变化/历史满原因，开始丢回复只读原状态。范围及验收见 [重新接收工作包](phase0/TARGET_INSTALLATION_RETRY_TASK_FRAME.md)；最终根检查和独立复审已通过，证据见 [重新接收审查](reviews/2026-11-19-target-installation-retry-review.md)。
 
@@ -90,7 +90,7 @@ Native 在发领取前通过原 publication 锁持久化安装资格与 journal 
   Afternic 改价/下架、Atom 下架。下架进入批量操作页对应面板并预填域名；改价打开该域名详情的改价窗口。
   域名详情另读每个市场自己的挂牌（`marketListings`：市场、观察连接、状态、价格、Host 判定的操作），
   市场价格不一致时仍逐行显示；改价可"所有平台同价"或只改某一平台，按各平台已有计划流程预览、一次确认、
-  本机执行并回读核实（Afternic 只收整数美元），不新增写入路径。
+  本机执行并回读核实（Afternic 只收整数美元），不新增写入路径。资产库 `listing_count` 与行摘要直接复用 `MergedDesk` 快照，全工作区扫描在既有索引 `marketplace_listing_observations_latest` 上按实体分组流式归并、对 bound / SellerHub / Sedo 资产回落精确单域视图，以保持 10k / 100k（含 8 市场）SQLCipher 预算读耗时。
 - [ADR-0033](adr/0033-multi-provider-dns-evidence.md)：追加本地 SQLCipher 迁移 `202612060001`（`zone_provider_binding_succession.sql`），将 `domain_asset_provider_bindings` 的单例限制收敛至 `registration`，并对 `zone` 建立 `validation_status != 'detached'` 的在用行唯一索引与单调 `binding_generation` 触发器；由注册商委派观察对账驱动 `verified` / `conflicted` 状态更新而不自动改绑；Porkbun DNS 读取在资产已有其他 Zone 绑定或 Cloudflare 投影时仅落盘本地候选证据，不覆盖现有在用绑定；桌面端[DNS 验证](../apps/desktop/src/features/dns/dns-verification/dns-verification.tsx)展示 Zone 绑定状态徽标，并通过 `bind` / `confirm` / `succeed` 候选模型在显式确认或接替弹窗勾选确认后经既有的 `local_domain_asset_provider_bind` 命令提交接替（原绑定原子置 `detached` 保留历史，依赖原绑定的待执行任务继续安全暂停）。
 - Cloud 迁移 `202611260001` 增加 Grant 修订账本（[ADR-0020](adr/0020-commercial-entitlement-and-local-access.md)）：
   能力目录随发布扩大时，同一 Licensing revision 签发的 Grant 也会换到新的 revision 与 digest，
@@ -103,7 +103,7 @@ Native 在发领取前通过原 publication 锁持久化安装资格与 journal 
   设备切换 request/advance/status/cancel 已组合 Native 协调器。设置“设备”已组合真实目录读取与本机命名：
   Native 固定 list/self 路由、按本机构建目标报告平台、校验当前设备并移除签名元数据；名称持久化于 Cloud。
   保存结果未知时先刷新对账，普通业务同步不清空未保存输入。Standby 现在可读目录；本机命名仍只允许 Active，
-  角色降级立即移除改名入口，不依赖旧设置投影。设置已组合来源交接：列出其他绑定 Standby，名称与编号尾号一起预览，确认一次后由 Native 后台推进；Renderer 只轮询状态，不驱动 drain。无已初始化副本的目标已接一次确认后的安装、重开对账和激活入口；已有副本替换与无来源 Lease 恢复仍未完成。
+  角色降级立即移除改名入口，不依赖旧设置投影。设置已组合来源交接：列出其他绑定 Standby，名称与编号尾号一起预览，确认一次后由 Native 后台推进；Renderer 只轮询状态，不驱动 drain。无已初始化副本的目标已接一次确认后的安装、重开对账和激活入口；无持有来源 Lease 的纯云恢复及受控 rebootstrap 重开亦已按 `202612060001` 组合接入，已有副本强制覆盖替换仍未完成。
 - Desktop 登录/刷新现已在同一事务终结默认工作区的过期引导：烧毁 pending epoch、消费能力与 nonce、释放 checkpoint pin，
   再按原授权规则分配更高 epoch。未到期、孤立或不一致记录继续阻断；同事务内 Lease 签发失败时整体回滚。
   引导步骤与激活在外部 I/O 后以数据库当前时钟复核期限。目标专用 status/cancel 已组合严格协议和生产终结事务；同一事务烧毁待用 epoch、消费能力/nonce 并释放 pin，保留来源交接回执。首次目标安装/激活已组合，严格限定可信 custody 证明尚未初始化的本机库。
@@ -123,7 +123,7 @@ Native 在发领取前通过原 publication 锁持久化安装资格与 journal 
 - 普通交接 switch view 使用严格 v2 回执；Cloud 从唯一已消费 proof、释放原因为 normal_handoff 的来源 Lease 及匹配目标能力派生，不从工作流 status 推断成功。
   本地追加迁移 `202611180002` 保存不可变 attempt/receipt/refusal；已签完整请求只进 Native custody。Native 授权地板 v3 保存具名 capabilities，并单独记最后本机 Active epoch，旧地板升级保留所有拒绝重放信息：v1 缺失的历史 Active epoch 保持未知，v2 已记录的值保持不变；旧商业记录仅映射历史 Cloudflare observe 权限。
   初始普通请求也已由 `202611190004` 保存精确字节与幂等键，Cloud request v2 比较 Native 派生的来源 Lease epoch；未知响应先走固定 resolve，再决定只重发原请求或消解更早代次。回答和本地屏障/冻结同事务提交。
-  来源后台在原同步 lane 推进，交接与证据上传各有独立退避；已签 proof 使用当前已验签上下文中的真实密钥版本。首次目标引导及上述强制接管已组合；已有副本替换与无来源 Lease 云恢复仍未完成；独立跨机备份由 GDBK v2 单独交付，不改变这些 Cloud 恢复边界。
+  来源后台在原同步 lane 推进，交接与证据上传各有独立退避；已签 proof 使用当前已验签上下文中的真实密钥版本。首次目标引导、强制接管及纯云恢复（`202612060001`，含受控 rebootstrap 重开）已组合；已有副本强制替换仍未完成；独立跨机备份由 GDBK v2 单独交付，不改变这些 Cloud 恢复边界。
 - `local-storage` 的 [desktop_local_host](../crates/local-storage/src/desktop_local_host/mod.rs)
   是唯一数据库与事务聚合所有者，内部按授权、业务、同步、Provider 协调和恢复拆分。
   私有实现与数据库、密钥、文件 handle 不成为跨 crate API。
@@ -146,7 +146,7 @@ Native 在发领取前通过原 publication 锁持久化安装资格与 journal 
   撤销先持久阻止使用，再清除 Native slot，确认清除后隐藏连接，保留资产和审计历史。未获得平台权限仍允许本地清理。
   Linux/macOS/Windows 均有受限原生掩码录入与 custody 源码。Linux 已用真实账号导入 188 项，并在重开后复核相同数量。Windows/macOS 实机验收待完成。
 - Linux debug 的显式 `afternic-controlled-acceptance` 构建接入了设置、批准和重开恢复。追加迁移 `202611190007` 原子绑定真实账户、工作区、设备、Lease epoch 与唯一凭据槽，读同一连接完整市场库存，写入限 `wecin.com` 的三个 Listing 动作。截止取已验签执行上下文的连续时间投影。Host 向设置和批量页投影受控范围，使用当前 Grant、Lease 和商业权益。见[受控验收工作包](phase0/AFTERNIC_CONTROLLED_ACCEPTANCE_TASK_FRAME.md)。
-- Active Grant 的 commercialAuthority v2 是封闭 capability 集合，包含 Afternic、Atom 和 Spaceship 市场 observe/write、Sedo 市场 observe，以及 Cloudflare DNS 与 Cloudflare、GoDaddy、Spaceship、阿里云 Registrar observe。市场 write 必须含同市场的 observe。空集合仍允许有授权的本地业务。
+- Active Grant 的 commercialAuthority v2 是封闭 capability 集合，包含 Afternic、Atom、Sedo 和 Spaceship 市场 observe/write，以及 Cloudflare DNS 与 Cloudflare、GoDaddy、Spaceship、阿里云 Registrar observe。市场 write 必须含同市场的 observe。空集合仍允许有授权的本地业务。
   Cloud 只取锁定 Licensing 快照的精确交集；Host floor/runtime/最终提交栅栏包括集合，权限变化不能复用旧 admission。逻辑 Grant 签名用途仍为 `.v3`，不随 wire 升版创建新用途。
 - 十二平台角色、能力目录和不可执行 manifest 已存在。Cloudflare、Afternic、Spaceship、GoDaddy、阿里云、Atom 和 Sedo 已有 Native Service，其余五个平台仍需实现。各平台的完整能力与发行资格继续逐项推进。
   Rust 与 TypeScript 读取合同按 [ADR-0027](adr/0027-multi-platform-domain-providers-and-marketplaces.md)一致扩展；
@@ -196,7 +196,7 @@ Native 在发领取前通过原 publication 锁持久化安装资格与 journal 
 
 换机云恢复与独立业务备份均为明确需要交付的能力。现有 GDBK v1 是安装绑定格式；其私有
 开发组合和 rebootstrap 故障协议已有测试，但生产 native 文件、密钥 custody 和恢复链路
-尚未完成，已有副本替换入口仍拒绝执行。普通交接后的首次新机安装已实现上文的受限路径；上述强制接管接续其安装能力，但不能替代无来源 Lease、已有副本或独立灾难恢复。
+尚未完成，已有副本强制覆盖替换入口仍拒绝执行。普通交接、持来源/纯云强制接管与受控 rebootstrap 重开均已实现上文的本地测试路径，但仍不能替代已有副本覆盖或独立灾难恢复。
 GDBK v2 独立备份已从桌面设置接入加密创建，登录页、锁定页及本地工作区不可用时可打开备份。用户分别选择加密工件和恢复密钥。两份文件可在隔离的 SQLCipher 数据集中恢复域名、备注、标签与目标价，再另存可读 JSON。创建沿当前工作区授权复核，打开和导出使用独立入口。Linux 已验证源库与源密钥移除后的离线恢复与 JSON 导出，并在隔离桌面会话中从未登录应用经真实 GTK 窗口完成文件选择、资产查看与 JSON 导出。[备份与离线验证记录](reviews/2026-11-20-portable-backup-review.md)
 
 当前 Active 工作区可从同一备份查看页预览逐域名差异，一次确认后导入符合条件的缺失域名。用户可在预览前选择补齐同代次已有域名的空字段，预览列出即将写入的备注、标签、目标价格和有效的域名组合。已有非空字段保留，墓碑、待确认重新添加及其他代次受现有约束保护。新增和补齐分别使用常规创建与编辑，写入同一事务、Outbox 和回执。预览绑定当前工作区、授权代次和本地 revision。Windows/macOS 实机互恢复和其余换机云恢复场景继续验收和实施。
