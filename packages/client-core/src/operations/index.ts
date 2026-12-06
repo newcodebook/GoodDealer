@@ -12,6 +12,7 @@ export * from "./sellerhub-bin-price";
 export * from "./sellerhub-delist";
 export * from "./atom-standard-delist";
 export * from "./atom-standard-listing";
+export * from "./sedo-listing-write";
 
 export * from "./sellerhub-create";
 export * from "./sellerhub-dns-verification";

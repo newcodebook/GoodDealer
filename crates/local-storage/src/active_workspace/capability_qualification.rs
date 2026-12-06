@@ -28,8 +28,7 @@ const QUALIFIED_CAPABILITIES: &[Qualification] = &[];
 /// Cloudflare Zone/DNS read-only observation, including the credential activation it needs.
 pub(crate) const CLOUDFLARE_DNS_OBSERVE: &str = "cloudflare:dns:observe";
 /// Exact verification-TXT creation admitted separately from general DNS management.
-pub(crate) const CLOUDFLARE_DNS_VERIFICATION_WRITE: &str =
-    "cloudflare:dns:sellerhub-verification";
+pub(crate) const CLOUDFLARE_DNS_VERIFICATION_WRITE: &str = "cloudflare:dns:sellerhub-verification";
 
 pub(crate) const CLOUDFLARE_REGISTRAR_OBSERVE: &str = "cloudflare:registrar:observe";
 pub(crate) const ALIYUN_REGISTRAR_OBSERVE: &str = "aliyun:registrar:observe";
@@ -41,6 +40,7 @@ pub(crate) const PORKBUN_REGISTRAR_OBSERVE: &str = "porkbun:registrar:observe";
 pub(crate) const ATOM_MARKETPLACE_OBSERVE: &str = "atom:marketplace:observe";
 pub(crate) const ATOM_MARKETPLACE_WRITE: &str = "atom:marketplace:write";
 pub(crate) const SEDO_MARKETPLACE_OBSERVE: &str = "sedo:marketplace:observe";
+pub(crate) const SEDO_MARKETPLACE_WRITE: &str = "sedo:marketplace:write";
 pub(crate) const AFTERNIC_MARKETPLACE_OBSERVE: &str = "afternic:marketplace:observe";
 pub(crate) const AFTERNIC_MARKETPLACE_WRITE: &str = "afternic:marketplace:write";
 pub(crate) const SPACESHIP_MARKETPLACE_OBSERVE: &str = "spaceship:marketplace:observe";

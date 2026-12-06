@@ -456,7 +456,7 @@ fn execution_unavailable_reason(
             execution,
             MarketplaceObserve | MarketplaceListingDelist | MarketplaceListingWrite
         ),
-        ProviderPlatform::Sedo => matches!(execution, MarketplaceObserve),
+        ProviderPlatform::Sedo => matches!(execution, MarketplaceObserve | MarketplaceListingWrite),
         ProviderPlatform::Aliyun => matches!(execution, RegistrarObserve),
         ProviderPlatform::Godaddy => matches!(execution, RegistrarObserve | DnsObserve),
         ProviderPlatform::Porkbun => matches!(execution, RegistrarObserve | DnsObserve),

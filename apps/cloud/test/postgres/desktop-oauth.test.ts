@@ -31,6 +31,8 @@ import { PostgresDeviceAuditEvidenceReader, PostgresDeviceAuditEvidenceService }
 import { PostgresExecutionFactEvidenceReader, PostgresExecutionFactEvidenceService } from "../../src/modules/execution-ledger/index";
 import { encodeAtomStandardListingItemApprovalEnvelope, encodeAtomStandardListingItemApprovalSignatureTranscript,
   encodeAtomStandardListingLocalDispatchKeyDigestInput } from "@gooddealer/protocol/execution-events";
+import { encodeSedoListingWriteItemApprovalEnvelope, encodeSedoListingWriteItemApprovalSignatureTranscript,
+  encodeSedoListingWriteLocalDispatchKeyDigestInput } from "@gooddealer/protocol/execution-events";
 import { encodeAtomStandardDelistItemApprovalEnvelope, encodeAtomStandardDelistItemApprovalSignatureTranscript,
   encodeAtomStandardDelistLocalDispatchKeyDigestInput } from "@gooddealer/protocol/execution-events";
 import {
@@ -508,22 +510,96 @@ describe("PostgreSQL execution context historical evidence", () => {
     expect(await contextService().issue(request(78),active)).toBeNull();
     expect((await ownerPool.query("SELECT count(*)::int AS count FROM device_execution_contexts")).rows).toEqual([{count:1}]);
   });
-  async function executionFixture(nonce=50, action:"remove"|"create"|"update"|"plan-create"|"plan-update"|"ownership"|"ownership-linked-create"|"ownership-linked-update"|"sellerhub"|"sellerhub-create"|"sellerhub-dns"|"atom"|"atom-listing"="remove", deviceId:"device-a"|"device-b"="device-a"){
+  async function executionFixture(nonce=50, action:"remove"|"create"|"update"|"plan-create"|"plan-update"|"ownership"|"ownership-linked-create"|"ownership-linked-update"|"sellerhub"|"sellerhub-create"|"sellerhub-dns"|"atom"|"atom-listing"|"sedo-write"="remove", deviceId:"device-a"|"device-b"="device-a"){
     const deviceSigningKey=deviceId==="device-a"?deviceKeyPair:otherDeviceKeyPair;
-    const ownership=action.startsWith("ownership");const plan=action.startsWith("plan-");const dns=action==="sellerhub-dns";const creation=action==="sellerhub-create";const sellerHub=creation||action==="sellerhub";const atomListing=action==="atom-listing";const atom=action==="atom"||atomListing;
-    const approvalTranscript=dns?encodeSellerHubDnsVerificationItemApprovalSignatureTranscript:atomListing?encodeAtomStandardListingItemApprovalSignatureTranscript:atom?encodeAtomStandardDelistItemApprovalSignatureTranscript:sellerHub?creation?encodeSellerHubCreateListingItemApprovalSignatureTranscript:encodeSellerHubBinPriceItemApprovalSignatureTranscript:ownership?encodeAfternicOwnershipReviewItemApprovalSignatureTranscript:plan?encodeAfternicListingPlanItemApprovalSignatureTranscript:action==="remove"?encodeAfternicDelistItemApprovalSignatureTranscript:encodeAfternicListingWriteItemApprovalSignatureTranscript;
-    const approvalEnvelope=dns?encodeSellerHubDnsVerificationItemApprovalEnvelope:atomListing?encodeAtomStandardListingItemApprovalEnvelope:atom?encodeAtomStandardDelistItemApprovalEnvelope:sellerHub?creation?encodeSellerHubCreateListingItemApprovalEnvelope:encodeSellerHubBinPriceItemApprovalEnvelope:ownership?encodeAfternicOwnershipReviewItemApprovalEnvelope:plan?encodeAfternicListingPlanItemApprovalEnvelope:action==="remove"?encodeAfternicDelistItemApprovalEnvelope:encodeAfternicListingWriteItemApprovalEnvelope;
-    const approvalJson=dns||atom||sellerHub?(value:unknown)=>new TextEncoder().encode(JSON.stringify(value)):ownership?encodeAfternicOwnershipReviewItemApprovalJson:plan?encodeAfternicListingPlanItemApprovalJson:action==="remove"?encodeAfternicDelistItemApprovalJson:encodeAfternicListingWriteItemApprovalJson;
-    if(nonce===50&&deviceId==="device-a")await applyEntitlementState("active",dns?"evidence-dns":atom?"evidence-atom":sellerHub?"evidence-sellerhub":"evidence-afternic",2,
-      dns?["cloudflare:dns:observe","cloudflare:dns:write"]:atom?["atom:marketplace:observe","atom:marketplace:write"]:sellerHub?["spaceship:marketplace:observe","spaceship:marketplace:write"]:["afternic:marketplace:observe","afternic:marketplace:write"]);
+    const ownership=action.startsWith("ownership");const plan=action.startsWith("plan-");const dns=action==="sellerhub-dns";const creation=action==="sellerhub-create";const sellerHub=creation||action==="sellerhub";const atomListing=action==="atom-listing";const atom=action==="atom"||atomListing;const sedoWrite=action==="sedo-write";
+    const approvalTranscript=dns?encodeSellerHubDnsVerificationItemApprovalSignatureTranscript:atomListing?encodeAtomStandardListingItemApprovalSignatureTranscript:atom?encodeAtomStandardDelistItemApprovalSignatureTranscript:sedoWrite?encodeSedoListingWriteItemApprovalSignatureTranscript:sellerHub?creation?encodeSellerHubCreateListingItemApprovalSignatureTranscript:encodeSellerHubBinPriceItemApprovalSignatureTranscript:ownership?encodeAfternicOwnershipReviewItemApprovalSignatureTranscript:plan?encodeAfternicListingPlanItemApprovalSignatureTranscript:action==="remove"?encodeAfternicDelistItemApprovalSignatureTranscript:encodeAfternicListingWriteItemApprovalSignatureTranscript;
+    const approvalEnvelope=dns?encodeSellerHubDnsVerificationItemApprovalEnvelope:atomListing?encodeAtomStandardListingItemApprovalEnvelope:atom?encodeAtomStandardDelistItemApprovalEnvelope:sedoWrite?encodeSedoListingWriteItemApprovalEnvelope:sellerHub?creation?encodeSellerHubCreateListingItemApprovalEnvelope:encodeSellerHubBinPriceItemApprovalEnvelope:ownership?encodeAfternicOwnershipReviewItemApprovalEnvelope:plan?encodeAfternicListingPlanItemApprovalEnvelope:action==="remove"?encodeAfternicDelistItemApprovalEnvelope:encodeAfternicListingWriteItemApprovalEnvelope;
+    const approvalJson=dns||atom||sedoWrite||sellerHub?(value:unknown)=>new TextEncoder().encode(JSON.stringify(value)):ownership?encodeAfternicOwnershipReviewItemApprovalJson:plan?encodeAfternicListingPlanItemApprovalJson:action==="remove"?encodeAfternicDelistItemApprovalJson:encodeAfternicListingWriteItemApprovalJson;
+    if(nonce===50&&deviceId==="device-a")await applyEntitlementState("active",dns?"evidence-dns":atom?"evidence-atom":sedoWrite?"evidence-sedo":sellerHub?"evidence-sellerhub":"evidence-afternic",2,
+      dns?["cloudflare:dns:observe","cloudflare:dns:write"]:atom?["atom:marketplace:observe","atom:marketplace:write"]:sedoWrite?["sedo:marketplace:observe","sedo:marketplace:write"]:sellerHub?["spaceship:marketplace:observe","spaceship:marketplace:write"]:["afternic:marketplace:observe","afternic:marketplace:write"]);
     const principal=deviceId==="device-a"?await desktopGrantPrincipal():(await loginStandbyDevice()).principal;const response=await contextService().issue(request(nonce),principal);
     if(response===null)throw new Error("context refused");const c=response.context;
     const marketFixture = dns ? "sellerhub-dns-verification" : atomListing ? "atom-standard-listing" : atom ? "atom-standard-delist" : creation ? "sellerhub-create-listing" : "sellerhub-bin-price";
-    const v = dns || atom || sellerHub ? {
+    const sedoVector = (() => {
+      const approvedOpId = "11111111-1111-4111-8111-000000000001";
+      const opId = "11111111-1111-4111-8111-000000000002";
+      const plId = "11111111-1111-4111-8111-000000000003";
+      const itemId = "11111111-1111-4111-8111-000000000004";
+      const attId = "11111111-1111-4111-8111-000000000005";
+      const factId = "11111111-1111-4111-8111-000000000006";
+      const nodeId = "11111111-1111-4111-8111-000000000007";
+      const appAuditId = "11111111-1111-4111-8111-000000000008";
+      const clmAuditId = "11111111-1111-4111-8111-000000000009";
+      const d = "A".repeat(43);
+      const sig = "A".repeat(86);
+      const ts = "2026-08-01T10:00:02Z";
+      return {
+        approval: {
+          schemaVersion: 1, typ: "gd.sedo-listing-write-item-approval.v1", aud: "gooddealer-cloud/execution-evidence",
+          approvedOperationId: approvedOpId, operationId: opId, planId: plId, planHash: d, targetCount: 1, targetSetDigest: d,
+          operationItemId: itemId, capability: "sedo:marketplace:write", action: "domain_insert", requestDigest: d,
+          accountId: "account-01", workspaceId: "workspace-local", sourceDeviceId: "device-01",
+          activeLeaseEpoch: 7, credentialEpoch: 7, signingKeyId: "fixture-device-key", signingKeyVersion: 2,
+          authorizationHash: d, trustedTimeAnchorId: d, monotonicDeltaMs: 1000, approvedAt: ts,
+          signatureTranscriptVersion: 1, deviceSignature: sig,
+        },
+        approveAudit: {
+          schemaVersion: 1, auditEventId: appAuditId, auditEventKind: "device", eventType: "approved_operation_execution",
+          accountId: "account-01", actorKind: "user", authorizationSource: "approved_operation",
+          targetType: "sedo_listing_write_approval", targetRef: approvedOpId, sourceDeviceId: "device-01",
+          credentialEpoch: 7, chainId: d, auditSequence: 1, previousHash: "qNhif0AJWgKL2IWy5ylAUyTNimMebPbmmrUrz0U-NA8",
+          eventHash: d, occurredAt: ts, signingKeyId: "fixture-device-key", signingKeyVersion: 2,
+          signingKeyPurpose: "device_identity_audit", trustedTimeAnchorId: d, monotonicDeltaMs: 1000,
+          authorizationContextHash: d, signatureTranscriptVersion: 1, deviceSignature: sig,
+          scopeKind: "workspace", workspaceId: "workspace-local", activeLeaseEpoch: 7,
+          payloadRedacted: {
+            schemaVersion: 1, provider: "sedo", action: "domain_insert", approvedOperationId: approvedOpId,
+            operationId: opId, planId: plId, planHash: d, targetCount: 1, targetSetDigest: d, stage: "approved",
+          },
+        },
+        claimAudit: {
+          schemaVersion: 1, auditEventId: clmAuditId, auditEventKind: "device", eventType: "approved_operation_execution",
+          accountId: "account-01", actorKind: "device_service", authorizationSource: "approved_operation",
+          targetType: "sedo_listing_write_attempt", targetRef: attId, sourceDeviceId: "device-01",
+          credentialEpoch: 7, chainId: d, auditSequence: 2, previousHash: d,
+          eventHash: d, occurredAt: ts, signingKeyId: "fixture-device-key", signingKeyVersion: 2,
+          signingKeyPurpose: "device_identity_audit", trustedTimeAnchorId: d, monotonicDeltaMs: 2000,
+          authorizationContextHash: d, signatureTranscriptVersion: 1, deviceSignature: sig,
+          scopeKind: "workspace", workspaceId: "workspace-local", activeLeaseEpoch: 7,
+          payloadRedacted: {
+            schemaVersion: 1, provider: "sedo", action: "domain_insert", operationId: opId, operationItemId: itemId,
+            attemptId: attId, approvedOperationId: approvedOpId, planHash: d, requestDigest: d,
+            approvalEnvelopeDigest: d, stage: "dispatch_claimed", attemptNo: 1,
+          },
+        },
+        fact: {
+          schemaVersion: 1, executionFactId: factId, operationId: opId, operationItemId: itemId,
+          workflowNodeId: nodeId, attemptId: attId, attemptNo: 1, approvedOperationId: approvedOpId,
+          planHash: d, idempotencyKeyHash: d, sourceDeviceId: "device-01", workspaceId: "workspace-local",
+          activeLeaseEpoch: 7, executionFactSequence: 1, eventType: "sedo_listing_write_dispatch_claimed",
+          evidenceLevel: "durable_local_claim", occurredAt: ts, signingKeyId: "fixture-device-key",
+          signingKeyVersion: 2, credentialEpoch: 7, trustedTimeAnchorId: d, monotonicDeltaMs: 2000,
+          requestStartBoundary: ts, authorizationHash: d,
+          executionAuthorizationEvidence: {
+            approvedOperationDigest: d, approvedOperationEnvelope: "e30",
+            signingKeyId: "fixture-device-key", signingKeyVersion: 2, credentialEpoch: 7, signatureTranscriptVersion: 1,
+          },
+          signatureTranscriptVersion: 1,
+          payloadRedacted: {
+            schemaVersion: 1, provider: "sedo", action: "domain_insert", stage: "dispatch_claimed",
+            dispatchSemantics: "local_claim_only", deduplicationScope: "local_only",
+            requestDigest: d, approvalEnvelopeDigest: d,
+          },
+          auditEventRef: clmAuditId, auditEventHash: d, deviceSignature: sig,
+        },
+      };
+    })();
+    const v = sedoWrite ? sedoVector : dns || atom || sellerHub ? {
       ...JSON.parse(readFileSync(new URL(`../../../../packages/protocol/test-vectors/${marketFixture}/dispatch.json`,import.meta.url),"utf8")),
       ...JSON.parse(readFileSync(new URL(`../../../../packages/protocol/test-vectors/${marketFixture}/approval.json`,import.meta.url),"utf8")),
     } : JSON.parse(readFileSync(new URL(ownership||plan?`../../../../packages/protocol/test-vectors/afternic-listing-plan-evidence/${action==="ownership"?"ownership-standalone":action.replace("plan-","")}.json`:action==="remove"?"../../../../packages/protocol/test-vectors/afternic-execution-evidence/valid.json":`../../../../packages/protocol/test-vectors/afternic-listing-write-evidence/${action}.json`,import.meta.url),"utf8"));
-    if (dns || atom || sellerHub) v.approvalAudit=v.approveAudit;
+    if (dns || atom || sedoWrite || sellerHub) v.approvalAudit=v.approveAudit;
     // Distinct context fixtures retain each vector's internal UUID references without sharing event identities.
     if(nonce!==50){
       const replacements=new Map<string,string>();let sequence=1;
@@ -550,7 +626,7 @@ describe("PostgreSQL execution context historical evidence", () => {
     const approvalAudit=audit({...v.approvalAudit,...auditBase,occurredAt:boundary(1000)});
     const claimAudit=audit({...v.claimAudit,...auditBase,occurredAt:boundary(2000),previousHash:approvalAudit.eventHash,payloadRedacted:{...v.claimAudit.payloadRedacted,approvalEnvelopeDigest:approvalDigest}});
     const {accountId:_account,...factBase}=base;
-    const fact=executionFactIngestRequestSchema.parse({schemaVersion:1,fact:{...v.fact,...factBase,authorizationHash:c.authorizationGrantDigest,idempotencyKeyHash:hash((dns?encodeSellerHubDnsVerificationLocalDispatchKeyDigestInput:atomListing?encodeAtomStandardListingLocalDispatchKeyDigestInput:atom?encodeAtomStandardDelistLocalDispatchKeyDigestInput:sellerHub?creation?encodeSellerHubCreateListingLocalDispatchKeyDigestInput:encodeSellerHubBinPriceLocalDispatchKeyDigestInput:encodeAfternicLocalDispatchKeyDigestInput)({schemaVersion:1,operationId:approval.operationId,operationItemId:approval.operationItemId,attemptNo:1,localOperationKey:approval.planId})),occurredAt:boundary(2000),requestStartBoundary:boundary(2000),executionAuthorizationEvidence:{...v.fact.executionAuthorizationEvidence,signingKeyId:c.signingKeyId,signingKeyVersion:c.signingKeyVersion,credentialEpoch:c.credentialEpoch,approvedOperationDigest:approvalDigest,approvedOperationEnvelope:Buffer.from(approvalJson(approval)).toString("base64url")},auditEventHash:claimAudit.eventHash,payloadRedacted:{...v.fact.payloadRedacted,approvalEnvelopeDigest:approvalDigest}}}).fact;
+    const fact=executionFactIngestRequestSchema.parse({schemaVersion:1,fact:{...v.fact,...factBase,authorizationHash:c.authorizationGrantDigest,idempotencyKeyHash:hash((dns?encodeSellerHubDnsVerificationLocalDispatchKeyDigestInput:atomListing?encodeAtomStandardListingLocalDispatchKeyDigestInput:atom?encodeAtomStandardDelistLocalDispatchKeyDigestInput:sedoWrite?encodeSedoListingWriteLocalDispatchKeyDigestInput:sellerHub?creation?encodeSellerHubCreateListingLocalDispatchKeyDigestInput:encodeSellerHubBinPriceLocalDispatchKeyDigestInput:encodeAfternicLocalDispatchKeyDigestInput)({schemaVersion:1,operationId:approval.operationId,operationItemId:approval.operationItemId,attemptNo:1,localOperationKey:approval.planId})),occurredAt:boundary(2000),requestStartBoundary:boundary(2000),executionAuthorizationEvidence:{...v.fact.executionAuthorizationEvidence,signingKeyId:c.signingKeyId,signingKeyVersion:c.signingKeyVersion,credentialEpoch:c.credentialEpoch,approvedOperationDigest:approvalDigest,approvedOperationEnvelope:Buffer.from(approvalJson(approval)).toString("base64url")},auditEventHash:claimAudit.eventHash,payloadRedacted:{...v.fact.payloadRedacted,approvalEnvelopeDigest:approvalDigest}}}).fact;
     const signFact=(draft:typeof fact)=>({...draft,deviceSignature:sign(null,encodeExecutionFactSignatureTranscript(draft),deviceSigningKey.privateKey).toString("base64url")});
     const authority=new PostgresExecutionEvidenceAuthority(identityTransactions,new PostgresDefaultWorkspaceTenantResolver(identityTransactions));
     const contexts=new PostgresHistoricalExecutionContext();
@@ -581,6 +657,41 @@ describe("PostgreSQL execution context historical evidence", () => {
       const impossible = {...event,payloadRedacted:{...event.payloadRedacted,outcome:"matched",reason:null}};
       expect(deviceAuditIngestRequestSchema.safeParse({schemaVersion:1,event:impossible}).success).toBe(false);
       expect(event.activeLeaseEpoch).toBeGreaterThan(first.fact.activeLeaseEpoch);
+      const missing=current.audit({...event,payloadRedacted:{...event.payloadRedacted,originalSourceDeviceId:"another-device"}});
+      await expect(current.audits.ingest({schemaVersion:1,event:missing},current.principal))
+        .resolves.toMatchObject({outcome:"pending",code:"ORIGINAL_FACT_MISSING"});
+      await expect(current.audits.ingest({schemaVersion:1,event},current.principal))
+        .resolves.toMatchObject({outcome:"accepted"});
+      await expect(current.facts.ingest({schemaVersion:1,fact:current.fact},current.principal))
+        .resolves.toMatchObject({outcome:"quarantined",receipt:{reason:"authorization"}});
+      expect((await ownerPool.query("SELECT count(*)::int AS count FROM execution_fact_drain_records")).rows).toEqual([{count:1}]);
+    });
+  });
+  describe("Sedo listing write evidence",()=>{
+    it("accepts a signed claim once, reconciles on a new device under observe authority, and enforces target limits",async()=>{
+      const first=await executionFixture(50,"sedo-write");
+      await expect(first.facts.ingest({schemaVersion:1,fact:first.fact},first.principal))
+        .resolves.toMatchObject({outcome:"pending",code:"APPROVAL_AUDIT_MISSING"});
+      for(const event of [first.approvalAudit,first.claimAudit])
+        await expect(first.audits.ingest({schemaVersion:1,event},first.principal)).resolves.toMatchObject({outcome:"accepted"});
+      const accepted=await first.facts.ingest({schemaVersion:1,fact:first.fact},first.principal);
+      expect(accepted).toMatchObject({outcome:"accepted"});
+      await expect(first.facts.ingest({schemaVersion:1,fact:first.fact},first.principal)).resolves.toEqual(accepted);
+      await releaseHeldLease();
+      await applyEntitlementState("active","evidence-sedo-observe",3,["sedo:marketplace:observe"]);
+      const current=await executionFixture(51,"sedo-write","device-b");
+      const event=current.audit({...current.approvalAudit, occurredAt:current.claimAudit.occurredAt,
+        monotonicDeltaMs:current.claimAudit.monotonicDeltaMs, actorKind:"device_service",eventType:"runtime_security_lifecycle",
+        authorizationSource:"runtime_security_context",targetType:"sedo_listing_write_attempt",targetRef:first.fact.attemptId,
+        payloadRedacted:{schemaVersion:1,provider:"sedo",action:"domain_insert",stage:"reconciled",
+          operationId:first.fact.operationId,operationItemId:first.fact.operationItemId,attemptId:first.fact.attemptId,
+          originalExecutionFactId:first.fact.executionFactId,originalExecutionFactDigest:hash(encodeDrainStreamEnvelope("execution_fact",first.fact)),
+          originalSourceDeviceId:first.fact.sourceDeviceId,originalActiveLeaseEpoch:first.fact.activeLeaseEpoch,
+          outcome:"pending_review",reason:"postcondition_pending"}});
+      expect(event.activeLeaseEpoch).toBeGreaterThan(first.fact.activeLeaseEpoch);
+      // pending_review is forbidden on domain_edit and over-50 target counts fail closed.
+      expect(()=>current.audit({...event,payloadRedacted:{...event.payloadRedacted,action:"domain_edit"}})).toThrow();
+      expect(()=>current.audit({...current.approvalAudit,payloadRedacted:{...current.approvalAudit.payloadRedacted,targetCount:51}})).toThrow();
       const missing=current.audit({...event,payloadRedacted:{...event.payloadRedacted,originalSourceDeviceId:"another-device"}});
       await expect(current.audits.ingest({schemaVersion:1,event:missing},current.principal))
         .resolves.toMatchObject({outcome:"pending",code:"ORIGINAL_FACT_MISSING"});
@@ -1716,7 +1827,7 @@ describe("PostgreSQL Desktop OAuth and refresh persistence", () => {
       commercialAuthority: { schemaVersion: 2, entitlementRevision: 2, capabilities: ["cloudflare:dns:observe"] } } });
     await expect(service.issue({ schemaVersion: 5 }, principal)).resolves.toMatchObject({ grant: { commercialAuthority: {
       entitlementRevision: 2, capabilities: ["cloudflare:dns:observe"] } } });
-    const capabilities = ["afternic:marketplace:observe", "afternic:marketplace:write", "aliyun:registrar:observe", "atom:marketplace:observe", "cloudflare:dns:observe", "cloudflare:registrar:observe", "godaddy:registrar:observe", "porkbun:dns:observe", "porkbun:registrar:observe", "sedo:marketplace:observe", "spaceship:marketplace:observe", "spaceship:marketplace:write", "spaceship:registrar:observe"];
+    const capabilities = ["afternic:marketplace:observe", "afternic:marketplace:write", "aliyun:registrar:observe", "atom:marketplace:observe", "cloudflare:dns:observe", "cloudflare:registrar:observe", "godaddy:registrar:observe", "porkbun:dns:observe", "porkbun:registrar:observe", "sedo:marketplace:observe", "sedo:marketplace:write", "spaceship:marketplace:observe", "spaceship:marketplace:write", "spaceship:registrar:observe"];
     await applyEntitlementState("active", "features-expanded", 2, capabilities);
     const expanded = await service.issue({ schemaVersion: 5 }, principal);
     expect(expanded).toMatchObject({ role: "active", grant: { commercialAuthority: {

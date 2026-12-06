@@ -103,12 +103,12 @@ mod atom_marketplace;
 mod atom_standard_delist;
 mod atom_standard_listing;
 pub(crate) use atom_standard_delist::AtomStandardDelistWorkSeed;
-pub(crate) use atom_standard_listing::AtomStandardListingWorkSeed;
 pub use atom_standard_delist::{
     DesktopAtomListingObservation, DesktopAtomStandardDelistApproveRequest,
     DesktopAtomStandardDelistPreview, DesktopAtomStandardDelistPreviewRequest,
     DesktopAtomStandardDelistStatus, DesktopAtomStandardDelistStatusRequest,
 };
+pub(crate) use atom_standard_listing::AtomStandardListingWorkSeed;
 pub use atom_standard_listing::{
     AtomStandardListingReadback, DesktopAtomStandardListingApproveRequest,
     DesktopAtomStandardListingPreview, DesktopAtomStandardListingPreviewRequest,
@@ -124,7 +124,16 @@ mod porkbun_delegation;
 mod porkbun_dns;
 mod porkbun_registrar;
 mod registrar_inventory;
+mod sedo_listing_write;
 mod sedo_marketplace;
+pub(crate) use sedo_listing_write::SedoListingWriteWorkSeed;
+pub use sedo_listing_write::{
+    DesktopSedoListingObservation, DesktopSedoListingWriteApproveRequest,
+    DesktopSedoListingWritePreview, DesktopSedoListingWritePreviewRequest,
+    DesktopSedoListingWriteStatus, DesktopSedoListingWriteStatusRequest,
+    DesktopSedoListingWriteTerms, DesktopSedoWriteAction, DesktopSedoWriteItemInput,
+    SedoListingWriteReadback,
+};
 mod spaceship_account;
 mod spaceship_registrar;
 mod spaceship_sellerhub;
@@ -153,16 +162,14 @@ pub use godaddy_registrar::{DesktopGoDaddyConnectionState, DesktopGoDaddyConnect
 pub(crate) use godaddy_registrar::{GoDaddyConnectionSeed, GoDaddyInventoryCommit};
 pub use porkbun_delegation::DesktopPorkbunDelegationReceipt;
 pub(crate) use porkbun_delegation::PorkbunDelegationCommit;
-pub(crate) use porkbun_dns::{
-    BindablePorkbunZone, PorkbunDnsCommit, latest_bindable_porkbun_zone,
-};
+pub(crate) use porkbun_dns::{BindablePorkbunZone, PorkbunDnsCommit, latest_bindable_porkbun_zone};
 pub use porkbun_dns::{DesktopPorkbunDnsReceipt, DesktopPorkbunDnsRecord};
+pub use porkbun_registrar::{DesktopPorkbunConnectionState, DesktopPorkbunConnectionSummary};
+pub(crate) use porkbun_registrar::{PorkbunConnectionSeed, PorkbunInventoryCommit};
 pub(crate) use provider_observations::{
     ZoneBindTarget, cloudflare_projection_authoritative_nameservers,
     live_zone_authoritative_nameservers,
 };
-pub use porkbun_registrar::{DesktopPorkbunConnectionState, DesktopPorkbunConnectionSummary};
-pub(crate) use porkbun_registrar::{PorkbunConnectionSeed, PorkbunInventoryCommit};
 pub use registrar_inventory::{
     DesktopRegistrarScanReceipt, DesktopRegistrationFact, DesktopRegistrationStanding,
 };
@@ -1402,14 +1409,19 @@ fn validate_bindable_zone(row: BindableZoneRow) -> Result<BindableZone, Business
         observed_at,
         nameservers_json,
     ) = row;
-    let check = |ok: bool| ok.then_some(()).ok_or(BusinessDatabaseError::StorageRejected);
+    let check = |ok: bool| {
+        ok.then_some(())
+            .ok_or(BusinessDatabaseError::StorageRejected)
+    };
     check(validate_sha256_hex(&resource_binding_digest).is_ok())?;
     check(validate_sha256_hex(&observation_digest).is_ok())?;
     check(validate_local_text(&connection_id).is_ok())?;
-    check(crate::portfolio_projection::valid_connection_label(&connection_label))?;
+    check(crate::portfolio_projection::valid_connection_label(
+        &connection_label,
+    ))?;
     check(validate_domain_asset_id(&resource_label).is_ok())?;
-    let authoritative_nameservers: Vec<String> =
-        serde_json::from_str(&nameservers_json).map_err(|_| BusinessDatabaseError::StorageRejected)?;
+    let authoritative_nameservers: Vec<String> = serde_json::from_str(&nameservers_json)
+        .map_err(|_| BusinessDatabaseError::StorageRejected)?;
     if authoritative_nameservers.len() > 16
         || authoritative_nameservers
             .iter()
@@ -1423,7 +1435,8 @@ fn validate_bindable_zone(row: BindableZoneRow) -> Result<BindableZone, Business
         resource_binding_digest,
         observation_digest,
         resource_label,
-        generation: u64::try_from(generation).map_err(|_| BusinessDatabaseError::StorageRejected)?,
+        generation: u64::try_from(generation)
+            .map_err(|_| BusinessDatabaseError::StorageRejected)?,
         observed_at,
         authoritative_nameservers,
     })

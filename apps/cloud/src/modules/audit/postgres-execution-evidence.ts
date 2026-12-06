@@ -6,6 +6,7 @@ import { createHash, verify } from "node:crypto";
 import {
   atomStandardDelistApprovalAuditPayloadSchema, atomStandardDelistAuditPayloadSchema, atomStandardDelistClaimPayloadSchema,
   atomStandardListingApprovalAuditPayloadSchema, atomStandardListingAuditPayloadSchema, atomStandardListingClaimPayloadSchema,
+  sedoListingWriteApprovalAuditPayloadSchema, sedoListingWriteAuditPayloadSchema, sedoListingWriteClaimPayloadSchema,
   sellerHubCreateListingApprovalAuditPayloadSchema, sellerHubCreateListingAuditPayloadSchema, sellerHubCreateListingClaimPayloadSchema,
   sellerHubBinPriceApprovalAuditPayloadSchema, sellerHubBinPriceAuditPayloadSchema, sellerHubBinPriceClaimPayloadSchema,
   afternicListingPlanApprovalAuditPayloadSchema, afternicListingPlanClaimAuditPayloadSchema,
@@ -173,10 +174,13 @@ export class PostgresDeviceAuditEvidenceService {
     const atomDelist = atomStandardDelistAuditPayloadSchema.safeParse(event.payloadRedacted);
     const atomListing = atomStandardListingAuditPayloadSchema.safeParse(event.payloadRedacted);
     const atom = atomListing.success ? atomListing : atomDelist;
+    const sedoWrite = sedoListingWriteAuditPayloadSchema.safeParse(event.payloadRedacted);
     const requiredCapability = dns.success
       ? dns.data.stage === "reconciled" ? "cloudflare:dns:observe" : "cloudflare:dns:write"
       : atom.success
       ? atom.data.stage === "reconciled" ? "atom:marketplace:observe" : "atom:marketplace:write"
+      : sedoWrite.success
+      ? sedoWrite.data.stage === "reconciled" ? "sedo:marketplace:observe" : "sedo:marketplace:write"
       : seller.success
       ? seller.data.stage === "reconciled" ? "spaceship:marketplace:observe" : "spaceship:marketplace:write"
       : "afternic:marketplace:write";
@@ -233,14 +237,16 @@ export class PostgresDeviceAuditEvidenceService {
       ) !== event.chainId
     )
       return verdict("audit_chain");
-    const marketplace = dns.success ? dns : atom.success ? atom : seller;
+    const marketplace = dns.success ? dns : atom.success ? atom : sedoWrite.success ? sedoWrite : seller;
     if (marketplace.success) {
       const p = marketplace.data;
       const claim = dns.success ? sellerHubDnsVerificationClaimPayloadSchema
         : atomListing.success ? atomStandardListingClaimPayloadSchema : atom.success ? atomStandardDelistClaimPayloadSchema
+        : sedoWrite.success ? sedoListingWriteClaimPayloadSchema
         : creation.success ? sellerHubCreateListingClaimPayloadSchema : delist.success ? sellerHubDelistClaimPayloadSchema : sellerHubBinPriceClaimPayloadSchema;
       const approval = dns.success ? sellerHubDnsVerificationApprovalAuditPayloadSchema
         : atomListing.success ? atomStandardListingApprovalAuditPayloadSchema : atom.success ? atomStandardDelistApprovalAuditPayloadSchema
+        : sedoWrite.success ? sedoListingWriteApprovalAuditPayloadSchema
         : creation.success ? sellerHubCreateListingApprovalAuditPayloadSchema : delist.success ? sellerHubDelistApprovalAuditPayloadSchema : sellerHubBinPriceApprovalAuditPayloadSchema;
       if (p.stage === "approved") return verdict(null);
       if (p.stage === "reconciled") {

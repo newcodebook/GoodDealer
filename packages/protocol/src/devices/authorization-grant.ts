@@ -29,6 +29,7 @@ export const DESKTOP_COMMERCIAL_CAPABILITIES = [
   "porkbun:dns:observe",
   "porkbun:registrar:observe",
   "sedo:marketplace:observe",
+  "sedo:marketplace:write",
   "spaceship:marketplace:observe",
   "spaceship:marketplace:write",
   "spaceship:registrar:observe",
@@ -48,6 +49,9 @@ export const desktopCommercialCapabilitiesSchema = z.array(desktopCommercialCapa
     }
     if (capabilities.includes("cloudflare:dns:write") && !capabilities.includes("cloudflare:dns:observe")) {
       context.addIssue({ code: "custom", message: "Cloudflare DNS writes require observation for reconciliation" });
+    }
+    if (capabilities.includes("sedo:marketplace:write") && !capabilities.includes("sedo:marketplace:observe")) {
+      context.addIssue({ code: "custom", message: "Sedo writes require observation for reconciliation" });
     }
     if (capabilities.includes("spaceship:marketplace:write") && !capabilities.includes("spaceship:marketplace:observe")) {
       context.addIssue({ code: "custom", message: "SellerHub writes require observation for reconciliation" });

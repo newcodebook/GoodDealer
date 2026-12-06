@@ -7,7 +7,7 @@ import { DesktopShell, type DesktopShellStatus, type ShellNavigationSection, typ
 import { AssetLibrary, DomainDetail, ListingRepriceDialog, type AssetLibraryPresentation, type DomainDetailPresentation, type DomainDetailSections, type DomainHistoryEntry, type RepriceScope } from "../features/portfolio";
 import { DnsVerification, PorkbunDnsTools } from "../features/dns";
 import { SalesDesk } from "../features/marketplace";
-import { AfternicDelistPanel, AfternicListingWritePanel, AtomStandardDelistPanel, AtomStandardListingPanel, BatchList, BatchWorkbench, listingActionPrefill, SellerHubBinPricePanel, SellerHubCreatePanel, SellerHubDelistPanel, type ListingActionPrefill } from "../features/operations/batch-operations";
+import { AfternicDelistPanel, AfternicListingWritePanel, AtomStandardDelistPanel, AtomStandardListingPanel, BatchList, BatchWorkbench, listingActionPrefill, SedoListingWritePanel, SellerHubBinPricePanel, SellerHubCreatePanel, SellerHubDelistPanel, type ListingActionPrefill } from "../features/operations/batch-operations";
 import { ManualTaskInbox } from "../features/operations/manual-tasks";
 import { OperationHistory } from "../features/operations/operation-history";
 import { RenewalDesk, type RenewalListView } from "../features/registration";
@@ -647,11 +647,11 @@ function BatchRoute({ locale, ports, readGeneration, onStale, readOnly, prefill,
   const seedDomains = batchSeed === null ? null : batchSeed.domains;
   const seedSuffix = prefill !== null ? `prefill:${prefill.panel}:${prefill.seq}` : batchSeed !== null ? `seed:${batchSeed.seq}` : "plain";
   const seeded = (panel: ListingActionPrefill["panel"]) => prefill?.panel === panel ? prefill : null;
-  const textOf = (panel: "sellerhub_create" | "sellerhub_price" | "sellerhub_delist" | "afternic_delist" | "atom_create" | "atom_delist") => {
-    const entry = panel === "sellerhub_create" || panel === "atom_create" ? null : seeded(panel);
+  const textOf = (panel: "sellerhub_create" | "sellerhub_price" | "sellerhub_delist" | "afternic_delist" | "atom_create" | "atom_delist" | "sedo_write") => {
+    const entry = panel === "sellerhub_create" || panel === "atom_create" || panel === "sedo_write" ? null : seeded(panel);
     if (entry !== null && "text" in entry) return entry.text;
     if (seedDomains === null) return undefined;
-    return panel === "sellerhub_create" || panel === "sellerhub_price" || panel === "atom_create"
+    return panel === "sellerhub_create" || panel === "sellerhub_price" || panel === "atom_create" || panel === "sedo_write"
       ? seedDomains.map((domain) => `${domain},`).join("\n")
       : seedDomains.join("\n");
   };
@@ -718,6 +718,19 @@ function BatchRoute({ locale, ports, readGeneration, onStale, readOnly, prefill,
               readOnly={readOnly}
               onChanged={onStale}
               initialText={textOf("atom_delist")}
+            />
+          )
+          : null,
+        sedo_write: ports.sedoListingWrite && ports.sedo
+          ? (
+            <SedoListingWritePanel
+              key={keyOf("sedo_write")}
+              locale={locale}
+              port={ports.sedoListingWrite}
+              connectionsPort={ports.sedo}
+              readOnly={readOnly}
+              onChanged={onStale}
+              initialText={textOf("sedo_write")}
             />
           )
           : null,

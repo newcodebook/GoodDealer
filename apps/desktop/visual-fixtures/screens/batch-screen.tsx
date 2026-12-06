@@ -5,6 +5,8 @@ import type {
   AtomMarketplacePort,
   AtomStandardDelistPort,
   AtomStandardListingPort,
+  SedoListingWritePort,
+  SedoMarketplacePort,
   SellerHubBinPricePort,
   SellerHubCreatePort,
   SellerHubDelistPort,
@@ -21,6 +23,7 @@ import {
   BatchDetail,
   BatchList,
   BatchWorkbench,
+  SedoListingWritePanel,
   SellerHubBinPricePanel,
   SellerHubCreatePanel,
   SellerHubDelistPanel,
@@ -148,6 +151,31 @@ const mockAtomListingPort: AtomStandardListingPort = {
   approve: neverCalled,
 };
 
+const mockSedoConnPort: SedoMarketplacePort = {
+  status: async () => ({
+    schemaVersion: 1,
+    observeQualified: true,
+    observeEntitled: true,
+    capturable: true,
+    laneState: "ready",
+    lastOperation: null,
+    connections: [{
+      connectionId: mockConnId,
+      displayLabel: "Sedo 卖家号",
+      state: "active",
+      scanPending: false,
+      lastScan: { observed: 3, imported: 3, skipped: 0, completedAt: mockCreatedAt },
+    }],
+  }),
+  submit: async () => undefined,
+};
+
+const mockSedoListingWritePort: SedoListingWritePort = {
+  status: async () => ({ schemaVersion: 1, writeQualified: true, writeEntitled: true, executionAvailable: true, recent: [], plan: null }),
+  preview: neverCalled,
+  approve: neverCalled,
+};
+
 /** Batch list ↔ detail with a simulated approval → execution → result run for the draft batch. */
 export function BatchScreen({ variant, platform, onNavigateScreen }: {
   readonly variant: BatchVariant;
@@ -214,6 +242,7 @@ export function BatchScreen({ variant, platform, onNavigateScreen }: {
             sellerhub_delist: <SellerHubDelistPanel locale={locale} port={mockSellerHubDelistPort} connectionsPort={mockSellerHubConnPort} readOnly={false} onChanged={() => undefined} />,
             atom_create: <AtomStandardListingPanel locale={locale} port={mockAtomListingPort} connectionsPort={mockAtomConnPort} readOnly={false} />,
             atom_delist: <AtomStandardDelistPanel locale={locale} port={mockAtomDelistPort} connectionsPort={mockAtomConnPort} readOnly={false} />,
+            sedo_write: <SedoListingWritePanel locale={locale} port={mockSedoListingWritePort} connectionsPort={mockSedoConnPort} readOnly={false} />,
           }}
           history={listNode}
           historyCount={mockBatchJobs.length}

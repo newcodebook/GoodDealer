@@ -47,6 +47,11 @@ const ATOM_STANDARD_LISTING_APPROVAL_ENVELOPE: &str =
     "GOODDEALER-ATOM-STANDARD-LISTING-ITEM-APPROVAL-ENVELOPE-V1";
 const ATOM_STANDARD_LISTING_DISPATCH_KEY: &str =
     "GOODDEALER-ATOM-STANDARD-LISTING-LOCAL-DISPATCH-KEY-V1";
+const SEDO_LISTING_WRITE_APPROVAL: &str = "GOODDEALER-SEDO-LISTING-WRITE-ITEM-APPROVAL-V1";
+const SEDO_LISTING_WRITE_APPROVAL_TYPE: &str = "gd.sedo-listing-write-item-approval.v1";
+const SEDO_LISTING_WRITE_APPROVAL_ENVELOPE: &str =
+    "GOODDEALER-SEDO-LISTING-WRITE-ITEM-APPROVAL-ENVELOPE-V1";
+const SEDO_LISTING_WRITE_DISPATCH_KEY: &str = "GOODDEALER-SEDO-LISTING-WRITE-LOCAL-DISPATCH-KEY-V1";
 const PLAN_APPROVAL: &str = "GOODDEALER-AFTERNIC-LISTING-PLAN-ITEM-APPROVAL-V2";
 const OWNERSHIP_APPROVAL: &str = "GOODDEALER-AFTERNIC-OWNERSHIP-REVIEW-ITEM-APPROVAL-V1";
 const PLAN_APPROVAL_ENVELOPE: &str = "GOODDEALER-AFTERNIC-LISTING-PLAN-ITEM-APPROVAL-ENVELOPE-V2";
@@ -166,6 +171,23 @@ impl DesktopDeviceIdentity {
         let object = decode(transcript, ATOM_STANDARD_LISTING_APPROVAL)
             .ok_or(DesktopDeviceIdentityError::SigningRejected)?;
         if !atom_standard_listing_approval(&object) || !self.owns(&object) {
+            return Err(DesktopDeviceIdentityError::SigningRejected);
+        }
+        self.sign_validated(transcript)
+    }
+
+    /// Signs a device-bound approval for one Sedo listing write (`domain_insert`, `domain_edit`, or
+    /// `domain_delete`).
+    ///
+    /// # Errors
+    /// Rejects a different purpose, invalid claims, >50 target count, or a different device/key.
+    pub fn sign_sedo_listing_write_approval_transcript(
+        &self,
+        transcript: &[u8],
+    ) -> Result<[u8; 64], DesktopDeviceIdentityError> {
+        let object = decode(transcript, SEDO_LISTING_WRITE_APPROVAL)
+            .ok_or(DesktopDeviceIdentityError::SigningRejected)?;
+        if !sedo_listing_write_approval(&object) || !self.owns(&object) {
             return Err(DesktopDeviceIdentityError::SigningRejected);
         }
         self.sign_validated(transcript)
@@ -464,6 +486,8 @@ fn approval_domain(object: &Object) -> &'static str {
         ATOM_STANDARD_DELIST_APPROVAL
     } else if literal(object, "typ", ATOM_STANDARD_LISTING_APPROVAL_TYPE) {
         ATOM_STANDARD_LISTING_APPROVAL
+    } else if literal(object, "typ", SEDO_LISTING_WRITE_APPROVAL_TYPE) {
+        SEDO_LISTING_WRITE_APPROVAL
     } else if literal(object, "typ", "gd.afternic-listing-plan-item-approval.v2") {
         PLAN_APPROVAL
     } else if literal(
@@ -491,6 +515,8 @@ fn envelope_domain(object: &Object) -> &'static str {
         ATOM_STANDARD_DELIST_APPROVAL_ENVELOPE
     } else if literal(object, "typ", ATOM_STANDARD_LISTING_APPROVAL_TYPE) {
         ATOM_STANDARD_LISTING_APPROVAL_ENVELOPE
+    } else if literal(object, "typ", SEDO_LISTING_WRITE_APPROVAL_TYPE) {
+        SEDO_LISTING_WRITE_APPROVAL_ENVELOPE
     } else if literal(object, "typ", "gd.afternic-listing-plan-item-approval.v2") {
         PLAN_APPROVAL_ENVELOPE
     } else if literal(
@@ -560,6 +586,17 @@ fn atom_standard_listing_approval(object: &Object) -> bool {
         && literal(object, "typ", ATOM_STANDARD_LISTING_APPROVAL_TYPE)
         && literal(object, "action", "add_standard")
         && literal(object, "capability", "atom:marketplace:write")
+}
+
+fn sedo_listing_write_approval(object: &Object) -> bool {
+    approval_claims(object)
+        && literal(object, "typ", SEDO_LISTING_WRITE_APPROVAL_TYPE)
+        && matches!(
+            text(object, "action"),
+            Some("domain_insert" | "domain_edit" | "domain_delete")
+        )
+        && literal(object, "capability", "sedo:marketplace:write")
+        && number(object, "targetCount").is_some_and(|count| (1..=50).contains(&count))
 }
 
 fn approval_claims(object: &Object) -> bool {
@@ -772,6 +809,7 @@ enum ReconciliationPurpose {
     SellerHubDns,
     AtomRemoval,
     AtomListing,
+    SedoListingWrite,
 }
 
 fn reconciliation_outcome_is_valid(object: &Object, purpose: ReconciliationPurpose) -> bool {
@@ -798,6 +836,15 @@ fn reconciliation_outcome_is_valid(object: &Object, purpose: ReconciliationPurpo
                             | ("state_blocked", "not_on_sale")
                             | ("read_failed", "read_failed")
                     )
+                )
+        }
+        ReconciliationPurpose::SedoListingWrite => {
+            (outcome == Some("matched") && null_reason)
+                || (text(object, "action") == Some("domain_insert")
+                    && outcome.zip(reason) == Some(("pending_review", "postcondition_pending")))
+                || matches!(
+                    outcome.zip(reason),
+                    Some(("different", "postcondition_pending") | ("read_failed", "read_failed"))
                 )
         }
         ReconciliationPurpose::SellerHubCreation => {
@@ -956,6 +1003,36 @@ fn atom_standard_listing_payload(object: &Object) -> bool {
 fn atom_standard_listing_fact(payload: &Object, event: &Object) -> bool {
     atom_standard_listing_payload(payload)
         && single_attempt_fact(payload, event, "atom_standard_listing_dispatch_claimed")
+}
+
+fn sedo_listing_write_payload(object: &Object) -> bool {
+    number(object, "schemaVersion") == Some(1)
+        && literal(object, "provider", "sedo")
+        && matches!(
+            text(object, "action"),
+            Some("domain_insert" | "domain_edit" | "domain_delete")
+        )
+}
+
+fn sedo_listing_write_audit(object: &Object, event: &Object) -> bool {
+    if !sedo_listing_write_payload(object) {
+        return false;
+    }
+    if literal(object, "stage", "approved") {
+        return number(object, "targetCount").is_some_and(|count| (1..=50).contains(&count))
+            && single_attempt_approval_audit(object, event, "sedo_listing_write_approval");
+    }
+    single_attempt_audit(
+        object,
+        event,
+        "sedo_listing_write_attempt",
+        ReconciliationPurpose::SedoListingWrite,
+    )
+}
+
+fn sedo_listing_write_fact(payload: &Object, event: &Object) -> bool {
+    sedo_listing_write_payload(payload)
+        && single_attempt_fact(payload, event, "sedo_listing_write_dispatch_claimed")
 }
 
 fn atom_standard_delist_payload(object: &Object) -> bool {
@@ -1228,6 +1305,7 @@ fn audit(object: &Object) -> bool {
                     || sellerhub_dns_audit(p, object)
                     || atom_standard_delist_audit(p, object)
                     || atom_standard_listing_audit(p, object)
+                    || sedo_listing_write_audit(p, object)
             })
     {
         return false;
@@ -1331,6 +1409,7 @@ fn fact(object: &Object, key: &[u8; 32]) -> bool {
         && !sellerhub_dns_fact(payload, object)
         && !atom_standard_delist_fact(payload, object)
         && !atom_standard_listing_fact(payload, object)
+        && !sedo_listing_write_fact(payload, object)
     {
         return false;
     }
@@ -1408,6 +1487,8 @@ fn dispatch_key_domain(payload: &Object) -> &'static str {
         ATOM_STANDARD_DELIST_DISPATCH_KEY
     } else if atom_standard_listing_payload(payload) {
         ATOM_STANDARD_LISTING_DISPATCH_KEY
+    } else if sedo_listing_write_payload(payload) {
+        SEDO_LISTING_WRITE_DISPATCH_KEY
     } else {
         "GOODDEALER-AFTERNIC-LOCAL-DISPATCH-KEY-V1"
     }
@@ -1433,6 +1514,7 @@ fn verified_approval(evidence: &Object, key: &[u8; 32]) -> Option<(Object, [u8; 
         || sellerhub_dns_approval(&approved)
         || atom_standard_delist_approval(&approved)
         || atom_standard_listing_approval(&approved)
+        || sedo_listing_write_approval(&approved)
         || plan_item_approval(&approved, false)
         || plan_item_approval(&approved, true))
         || UnparsedPublicKey::new(&ED25519, key)
@@ -1731,6 +1813,116 @@ mod tests {
                 "{outcome}"
             );
         }
+    }
+
+    #[test]
+    fn sedo_listing_write_signs_its_claim_and_enforces_domain_insert_limits() {
+        let device = identity();
+        let item: Value = serde_json::from_str(include_str!(
+            "../../../../packages/protocol/test-vectors/atom-standard-listing/approval.json"
+        ))
+        .unwrap();
+        let mut claims = item["approval"].as_object().unwrap().clone();
+        claims.remove("deviceSignature");
+        claims.insert("typ".into(), json!(SEDO_LISTING_WRITE_APPROVAL_TYPE));
+        claims.insert("capability".into(), json!("sedo:marketplace:write"));
+        claims.insert("action".into(), json!("domain_insert"));
+        let item_bytes = transcript(SEDO_LISTING_WRITE_APPROVAL, &claims);
+        assert!(
+            device
+                .sign_sedo_listing_write_approval_transcript(&item_bytes)
+                .is_ok()
+        );
+        assert!(
+            device
+                .sign_atom_standard_listing_approval_transcript(&item_bytes)
+                .is_err()
+        );
+        for (field, value) in [
+            ("action", json!("domain_status")),
+            ("capability", json!("sedo:marketplace:observe")),
+            ("targetCount", json!(51)),
+            ("sourceDeviceId", json!("another-device")),
+        ] {
+            let mut altered = claims.clone();
+            altered.insert(field.to_owned(), value);
+            assert!(
+                device
+                    .sign_sedo_listing_write_approval_transcript(&transcript(
+                        SEDO_LISTING_WRITE_APPROVAL,
+                        &altered,
+                    ))
+                    .is_err(),
+                "{field}"
+            );
+        }
+
+        let wire: Value = serde_json::from_str(include_str!(
+            "../../../../packages/protocol/test-vectors/atom-standard-listing/dispatch.json"
+        ))
+        .unwrap();
+        for (name, target, outcome, reason) in [
+            ("approveAudit", "sedo_listing_write_approval", None, None),
+            ("claimAudit", "sedo_listing_write_attempt", None, None),
+            ("preflightAudit", "sedo_listing_write_attempt", None, None),
+            (
+                "reconciledAudit",
+                "sedo_listing_write_attempt",
+                Some("pending_review"),
+                Some("postcondition_pending"),
+            ),
+        ] {
+            let mut event = wire[name].as_object().unwrap().clone();
+            event.remove("deviceSignature");
+            event.insert("targetType".into(), json!(target));
+            let payload = event.get_mut("payloadRedacted").unwrap();
+            payload["provider"] = json!("sedo");
+            payload["action"] = json!("domain_insert");
+            if let (Some(out), Some(rsn)) = (outcome, reason) {
+                payload["outcome"] = json!(out);
+                payload["reason"] = json!(rsn);
+            }
+            rehash(&mut event);
+            assert!(
+                device
+                    .sign_device_audit_event_transcript(&transcript(AUDIT, &event))
+                    .is_ok(),
+                "{name}"
+            );
+            if name == "approveAudit" {
+                payload_target_count_over_50(&mut event);
+                assert!(
+                    device
+                        .sign_device_audit_event_transcript(&transcript(AUDIT, &event))
+                        .is_err()
+                );
+            }
+            if name == "reconciledAudit" {
+                let payload = event.get_mut("payloadRedacted").unwrap();
+                payload["action"] = json!("domain_edit");
+                rehash(&mut event);
+                assert!(
+                    device
+                        .sign_device_audit_event_transcript(&transcript(AUDIT, &event))
+                        .is_err(),
+                    "pending_review must fail on domain_edit"
+                );
+                let payload = event.get_mut("payloadRedacted").unwrap();
+                payload["outcome"] = json!("matched");
+                payload["reason"] = Value::Null;
+                rehash(&mut event);
+                assert!(
+                    device
+                        .sign_device_audit_event_transcript(&transcript(AUDIT, &event))
+                        .is_ok()
+                );
+            }
+        }
+    }
+
+    fn payload_target_count_over_50(event: &mut Object) {
+        event.get_mut("payloadRedacted").unwrap()["targetCount"] = json!(51);
+        rehash(event);
     }
 
     #[test]

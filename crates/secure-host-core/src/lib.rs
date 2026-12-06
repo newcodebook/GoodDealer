@@ -88,7 +88,7 @@ pub use porkbun::{
 
 pub use sedo::{
     SedoCapture, SedoCredential, SedoCredentialPlan, SedoCurrency, SedoError, SedoGuard,
-    SedoListing, SedoPortfolioClient, load_sedo_credential_guarded,
+    SedoListing, SedoPortfolioClient, SedoWriteEntry, load_sedo_credential_guarded,
     publish_sedo_credential_guarded, purge_sedo_credential_guarded,
 };
 pub use spaceship::{

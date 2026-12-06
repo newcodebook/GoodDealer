@@ -11,6 +11,12 @@ import {
   atomStandardListingReconciledAuditPayloadSchema,
 } from "./atom-standard-listing-evidence";
 import {
+  sedoListingWriteApprovalAuditPayloadSchema,
+  sedoListingWriteClaimAuditPayloadSchema,
+  sedoListingWritePreflightRefusedAuditPayloadSchema,
+  sedoListingWriteReconciledAuditPayloadSchema,
+} from "./sedo-listing-write-evidence";
+import {
   sellerHubDelistApprovalAuditPayloadSchema,
   sellerHubDelistClaimAuditPayloadSchema,
   sellerHubDelistPreflightRefusedAuditPayloadSchema,
@@ -159,6 +165,8 @@ export const workspaceDeviceAuditIngestSchema = z.object({
   sellerHubDnsVerificationPreflightRefusedAuditPayloadSchema, sellerHubCreateListingPreflightRefusedAuditPayloadSchema, sellerHubDnsVerificationReconciledAuditPayloadSchema, sellerHubCreateListingReconciledAuditPayloadSchema,
   atomStandardListingApprovalAuditPayloadSchema, atomStandardListingClaimAuditPayloadSchema,
   atomStandardListingPreflightRefusedAuditPayloadSchema, atomStandardListingReconciledAuditPayloadSchema,
+  sedoListingWriteApprovalAuditPayloadSchema, sedoListingWriteClaimAuditPayloadSchema,
+  sedoListingWritePreflightRefusedAuditPayloadSchema, sedoListingWriteReconciledAuditPayloadSchema,
   sellerHubDelistApprovalAuditPayloadSchema, sellerHubDelistClaimAuditPayloadSchema,
   sellerHubDelistPreflightRefusedAuditPayloadSchema, sellerHubDelistReconciledAuditPayloadSchema,
  ]),

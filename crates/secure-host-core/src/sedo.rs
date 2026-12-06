@@ -15,10 +15,16 @@ pub use credentials::{
 };
 #[path = "sedo/portfolio_wire.rs"]
 mod portfolio_wire;
+#[path = "sedo/write_wire.rs"]
+mod write_wire;
 
 const INVENTORY_URL: &str = "https://api.sedo.com/api/v1/DomainListExtended";
+const DOMAIN_INSERT_URL: &str = "https://api.sedo.com/api/v1/DomainInsert";
+const DOMAIN_EDIT_URL: &str = "https://api.sedo.com/api/v1/DomainEdit";
+const DOMAIN_DELETE_URL: &str = "https://api.sedo.com/api/v1/DomainDelete";
 const PAGE_SIZE: usize = 100;
 const MAX_LISTINGS: usize = 10_000;
+const MAX_MONEY_CENTS: u64 = 9_007_199_254_740_991;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SedoError {
@@ -59,13 +65,14 @@ impl std::error::Error for SedoError {}
 
 pub type SedoGuard<'a> = dyn FnMut() -> Result<(), SedoError> + Send + 'a;
 
-fn verify_inventory_admission(
+fn verify_admission(
     admission: &ProviderAdmission,
+    execution: ProviderExecution,
     expected_binding: Option<&ProviderStoredCredentialBinding>,
 ) -> Result<(), SedoError> {
     admit_provider_execution(
         ProviderPlatform::Sedo,
-        ProviderExecution::MarketplaceObserve,
+        execution,
         admission,
         expected_binding,
     )
@@ -138,6 +145,17 @@ pub struct SedoListing {
     pub currency: SedoCurrency,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SedoWriteEntry {
+    pub domain: String,
+    pub for_sale: bool,
+    pub fixed_price: bool,
+    pub price_cents: Option<u64>,
+    pub minimum_price_cents: Option<u64>,
+    pub currency: SedoCurrency,
+    pub domain_language: Option<String>,
+}
+
 pub struct SedoPortfolioClient {
     client: Client,
 }
@@ -173,19 +191,30 @@ impl SedoPortfolioClient {
         expected_binding: Option<&ProviderStoredCredentialBinding>,
         guard: &mut SedoGuard<'_>,
     ) -> Result<Vec<SedoListing>, SedoError> {
-        verify_inventory_admission(admission, expected_binding)?;
+        verify_admission(
+            admission,
+            ProviderExecution::MarketplaceObserve,
+            expected_binding,
+        )?;
         let mut listings = Vec::new();
         let mut seen = BTreeSet::new();
         // Count requests as well as rows, including the authenticated empty page that completes it.
         for _ in 0..=(MAX_LISTINGS / PAGE_SIZE + 1) {
             guard()?;
             let request = self.inventory_request(credential, listings.len())?;
-            verify_inventory_admission(admission, expected_binding)?;
+            verify_admission(
+                admission,
+                ProviderExecution::MarketplaceObserve,
+                expected_binding,
+            )?;
             let response = self.client.execute(request).await;
             guard()?;
-            let bytes =
-                read_inventory_response(response.map_err(|_| SedoError::Unavailable)?, guard)
-                    .await?;
+            let bytes = read_xml_response(
+                response.map_err(|_| SedoError::Unavailable)?,
+                portfolio_wire::MAX_PAGE_BYTES,
+                guard,
+            )
+            .await?;
             let page = portfolio_wire::parse_inventory_page(&bytes, PAGE_SIZE).map_err(
                 |error| match error {
                     portfolio_wire::InventoryError::CredentialsRequired => {
@@ -241,10 +270,258 @@ impl SedoPortfolioClient {
             .build()
             .map_err(|_| SedoError::InputRejected)
     }
+
+    /// Sends one already-claimed `DomainInsert` for one domain.
+    ///
+    /// Every inserted domain is automatically enabled for Sedo parking and enters background
+    /// validation checks; this acknowledgement never implies final listing visibility.
+    ///
+    /// # Errors
+    /// Refuses stale authority, invalid input, or any uncertain response.
+    pub async fn insert_domain(
+        &self,
+        credential: &SedoCredential,
+        entry: &SedoWriteEntry,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
+        guard: &mut SedoGuard<'_>,
+    ) -> Result<(), SedoError> {
+        self.write_domain(
+            credential,
+            &entry.domain,
+            self.write_entry_request(DOMAIN_INSERT_URL, credential, entry, true),
+            admission,
+            expected_binding,
+            guard,
+        )
+        .await
+    }
+
+    /// Sends one already-claimed `DomainEdit` for one domain.
+    ///
+    /// # Errors
+    /// Refuses stale authority, invalid input, or any uncertain response.
+    pub async fn edit_domain(
+        &self,
+        credential: &SedoCredential,
+        entry: &SedoWriteEntry,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
+        guard: &mut SedoGuard<'_>,
+    ) -> Result<(), SedoError> {
+        self.write_domain(
+            credential,
+            &entry.domain,
+            self.write_entry_request(DOMAIN_EDIT_URL, credential, entry, false),
+            admission,
+            expected_binding,
+            guard,
+        )
+        .await
+    }
+
+    /// Sends one already-claimed `DomainDelete` for one domain.
+    ///
+    /// # Errors
+    /// Refuses stale authority, invalid input, or any uncertain response.
+    pub async fn delete_domain(
+        &self,
+        credential: &SedoCredential,
+        domain: &str,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
+        guard: &mut SedoGuard<'_>,
+    ) -> Result<(), SedoError> {
+        self.write_domain(
+            credential,
+            domain,
+            self.delete_request(credential, domain),
+            admission,
+            expected_binding,
+            guard,
+        )
+        .await
+    }
+
+    async fn write_domain(
+        &self,
+        _credential: &SedoCredential,
+        domain: &str,
+        built_request: Result<Request, SedoError>,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
+        guard: &mut SedoGuard<'_>,
+    ) -> Result<(), SedoError> {
+        verify_admission(
+            admission,
+            ProviderExecution::MarketplaceListingWrite,
+            expected_binding,
+        )?;
+        guard()?;
+        let request = built_request?;
+        verify_admission(
+            admission,
+            ProviderExecution::MarketplaceListingWrite,
+            expected_binding,
+        )?;
+        let response = self.client.execute(request).await;
+        guard()?;
+        let bytes = read_xml_response(
+            response.map_err(|_| SedoError::Unavailable)?,
+            write_wire::MAX_WRITE_BYTES,
+            guard,
+        )
+        .await?;
+        write_wire::parse_write_receipt(&bytes, domain).map_err(|error| match error {
+            write_wire::WriteError::CredentialsRequired => SedoError::AuthenticationRequired,
+            write_wire::WriteError::Forbidden => SedoError::Forbidden,
+            write_wire::WriteError::Unavailable => SedoError::Unavailable,
+            write_wire::WriteError::ProviderFault => SedoError::ProviderFault,
+            write_wire::WriteError::Malformed => SedoError::ProtocolRejected,
+        })?;
+        guard()
+    }
+
+    fn write_entry_request(
+        &self,
+        url: &str,
+        credential: &SedoCredential,
+        entry: &SedoWriteEntry,
+        require_language: bool,
+    ) -> Result<Request, SedoError> {
+        validate_write_entry(entry, require_language)?;
+        let mut fields = url::form_urlencoded::Serializer::new(String::new());
+        fields
+            .append_pair("partnerid", &credential.partner_id)
+            .append_pair("signkey", &credential.sign_key)
+            .append_pair("username", &credential.username)
+            .append_pair("password", &credential.password)
+            .append_pair("output_method", "xml")
+            .append_pair("domainentry[0][domain]", &entry.domain)
+            .append_pair(
+                "domainentry[0][forsale]",
+                if entry.for_sale { "1" } else { "0" },
+            )
+            .append_pair(
+                "domainentry[0][price]",
+                &format_write_cents(entry.price_cents),
+            )
+            .append_pair(
+                "domainentry[0][minprice]",
+                &format_write_cents(entry.minimum_price_cents),
+            )
+            .append_pair(
+                "domainentry[0][fixedprice]",
+                if entry.fixed_price { "1" } else { "0" },
+            )
+            .append_pair("domainentry[0][currency]", currency_code(entry.currency));
+        if let Some(language) = entry.domain_language.as_deref() {
+            fields.append_pair("domainentry[0][domainlanguage]", language);
+        }
+        self.client
+            .post(url)
+            .header(header::ACCEPT, "application/xml, text/xml")
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .header(header::CACHE_CONTROL, "no-store")
+            .body(fields.finish())
+            .build()
+            .map_err(|_| SedoError::InputRejected)
+    }
+
+    fn delete_request(
+        &self,
+        credential: &SedoCredential,
+        domain: &str,
+    ) -> Result<Request, SedoError> {
+        if !valid_domain(domain) {
+            return Err(SedoError::InputRejected);
+        }
+        let mut fields = url::form_urlencoded::Serializer::new(String::new());
+        fields
+            .append_pair("partnerid", &credential.partner_id)
+            .append_pair("signkey", &credential.sign_key)
+            .append_pair("username", &credential.username)
+            .append_pair("password", &credential.password)
+            .append_pair("output_method", "xml")
+            .append_pair("domains[0]", domain);
+        self.client
+            .post(DOMAIN_DELETE_URL)
+            .header(header::ACCEPT, "application/xml, text/xml")
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .header(header::CACHE_CONTROL, "no-store")
+            .body(fields.finish())
+            .build()
+            .map_err(|_| SedoError::InputRejected)
+    }
 }
 
-async fn read_inventory_response(
+fn valid_domain(value: &str) -> bool {
+    value.len() <= 253
+        && value
+            .rsplit_once('.')
+            .is_some_and(|(_, suffix)| suffix.bytes().any(|byte| byte.is_ascii_lowercase()))
+        && value.split('.').all(|label| {
+            !label.is_empty()
+                && label.len() <= 63
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+        })
+}
+
+fn validate_write_entry(entry: &SedoWriteEntry, require_language: bool) -> Result<(), SedoError> {
+    if !valid_domain(&entry.domain) {
+        return Err(SedoError::InputRejected);
+    }
+    if [entry.price_cents, entry.minimum_price_cents]
+        .into_iter()
+        .flatten()
+        .any(|cents| !(1..=MAX_MONEY_CENTS).contains(&cents))
+    {
+        return Err(SedoError::InputRejected);
+    }
+    if !entry.for_sale
+        && (entry.fixed_price
+            || entry.price_cents.is_some()
+            || entry.minimum_price_cents.is_some())
+    {
+        return Err(SedoError::InputRejected);
+    }
+    if entry.fixed_price && (!entry.for_sale || entry.price_cents.is_none()) {
+        return Err(SedoError::InputRejected);
+    }
+    if let (Some(price), Some(min)) = (entry.price_cents, entry.minimum_price_cents)
+        && min > price
+    {
+        return Err(SedoError::InputRejected);
+    }
+    match entry.domain_language.as_deref() {
+        Some(lang) if lang.len() == 2 && lang.bytes().all(|b| b.is_ascii_lowercase()) => Ok(()),
+        None if !require_language => Ok(()),
+        _ => Err(SedoError::InputRejected),
+    }
+}
+
+fn format_write_cents(value: Option<u64>) -> String {
+    match value {
+        Some(cents) => format!("{}.{:02}", cents / 100, cents % 100),
+        None => "0".to_owned(),
+    }
+}
+
+const fn currency_code(currency: SedoCurrency) -> &'static str {
+    match currency {
+        SedoCurrency::Eur => "0",
+        SedoCurrency::Usd => "1",
+        SedoCurrency::Gbp => "2",
+    }
+}
+
+async fn read_xml_response(
     mut response: reqwest::Response,
+    max_bytes: usize,
     guard: &mut SedoGuard<'_>,
 ) -> Result<Zeroizing<Vec<u8>>, SedoError> {
     let malformed = SedoError::ProtocolRejected;
@@ -271,14 +548,14 @@ async fn read_inventory_response(
         || types.next().is_some()
         || response
             .content_length()
-            .is_some_and(|length| length > portfolio_wire::MAX_PAGE_BYTES as u64)
+            .is_some_and(|length| length > max_bytes as u64)
     {
         return Err(malformed);
     }
     let mut body = Zeroizing::new(Vec::new());
     while let Some(chunk) = response.chunk().await.map_err(|_| SedoError::Unavailable)? {
         guard()?;
-        if chunk.len() > portfolio_wire::MAX_PAGE_BYTES - body.len() {
+        if chunk.len() > max_bytes - body.len() {
             return Err(malformed);
         }
         body.extend_from_slice(&chunk);
@@ -408,5 +685,116 @@ mod tests {
             assert_eq!(result, Err(SedoError::AuthorityStale));
             assert_eq!(guard_calls, 1);
         }
+    }
+
+    #[test]
+    fn builds_write_posts_and_rejects_invalid_entries() {
+        let client = SedoPortfolioClient::production().unwrap();
+        let entry = SedoWriteEntry {
+            domain: "example.com".to_owned(),
+            for_sale: true,
+            fixed_price: true,
+            price_cents: Some(25_000),
+            minimum_price_cents: Some(10_000),
+            currency: SedoCurrency::Eur,
+            domain_language: Some("en".to_owned()),
+        };
+        let insert = client
+            .write_entry_request(DOMAIN_INSERT_URL, &credential(), &entry, true)
+            .unwrap();
+        assert_eq!(insert.url().as_str(), DOMAIN_INSERT_URL);
+        let fields = url::form_urlencoded::parse(insert.body().unwrap().as_bytes().unwrap())
+            .into_owned()
+            .collect::<std::collections::BTreeMap<_, _>>();
+        assert_eq!(fields["domainentry[0][domain]"], "example.com");
+        assert_eq!(fields["domainentry[0][forsale]"], "1");
+        assert_eq!(fields["domainentry[0][fixedprice]"], "1");
+        assert_eq!(fields["domainentry[0][price]"], "250.00");
+        assert_eq!(fields["domainentry[0][minprice]"], "100.00");
+        assert_eq!(fields["domainentry[0][currency]"], "0");
+        assert_eq!(fields["domainentry[0][domainlanguage]"], "en");
+
+        let delete = client.delete_request(&credential(), "example.com").unwrap();
+        assert_eq!(delete.url().as_str(), DOMAIN_DELETE_URL);
+        let del_fields = url::form_urlencoded::parse(delete.body().unwrap().as_bytes().unwrap())
+            .into_owned()
+            .collect::<std::collections::BTreeMap<_, _>>();
+        assert_eq!(del_fields["domains[0]"], "example.com");
+
+        assert_eq!(
+            client
+                .write_entry_request(
+                    DOMAIN_INSERT_URL,
+                    &credential(),
+                    &SedoWriteEntry {
+                        domain_language: None,
+                        ..entry.clone()
+                    },
+                    true,
+                )
+                .err(),
+            Some(SedoError::InputRejected)
+        );
+        assert_eq!(
+            client
+                .write_entry_request(
+                    DOMAIN_EDIT_URL,
+                    &credential(),
+                    &SedoWriteEntry {
+                        for_sale: false,
+                        fixed_price: false,
+                        price_cents: Some(100),
+                        minimum_price_cents: None,
+                        ..entry
+                    },
+                    false,
+                )
+                .err(),
+            Some(SedoError::InputRejected)
+        );
+    }
+
+    #[tokio::test]
+    async fn write_requires_write_admission_before_guard_or_network() {
+        let client = SedoPortfolioClient::production().unwrap();
+        let credential = credential();
+        let binding = binding();
+        let entry = SedoWriteEntry {
+            domain: "example.com".to_owned(),
+            for_sale: true,
+            fixed_price: true,
+            price_cents: Some(15_000),
+            minimum_price_cents: None,
+            currency: SedoCurrency::Usd,
+            domain_language: Some("en".to_owned()),
+        };
+        let observe = ProviderAdmission::for_test(
+            ProviderPlatform::Sedo,
+            ProviderExecution::MarketplaceObserve,
+            Some(binding.clone()),
+        );
+        let mut guard_calls = 0;
+        let refused = client
+            .insert_domain(&credential, &entry, &observe, Some(&binding), &mut || {
+                guard_calls += 1;
+                Err(SedoError::AuthorityStale)
+            })
+            .await;
+        assert_eq!(refused, Err(SedoError::AuthorityStale));
+        assert_eq!(guard_calls, 0);
+
+        let write = ProviderAdmission::for_test(
+            ProviderPlatform::Sedo,
+            ProviderExecution::MarketplaceListingWrite,
+            Some(binding.clone()),
+        );
+        let admitted = client
+            .delete_domain(&credential, "example.com", &write, Some(&binding), &mut || {
+                guard_calls += 1;
+                Err(SedoError::AuthorityStale)
+            })
+            .await;
+        assert_eq!(admitted, Err(SedoError::AuthorityStale));
+        assert_eq!(guard_calls, 1);
     }
 }

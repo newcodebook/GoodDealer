@@ -801,6 +801,24 @@
           "markdownDescription": "Enables the porkbun_registrar_submit command without any pre-configured scope."
         },
         {
+          "description": "Enables the sedo_listing_write_approve command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-sedo-listing-write-approve",
+          "markdownDescription": "Enables the sedo_listing_write_approve command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the sedo_listing_write_preview command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-sedo-listing-write-preview",
+          "markdownDescription": "Enables the sedo_listing_write_preview command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the sedo_listing_write_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-sedo-listing-write-status",
+          "markdownDescription": "Enables the sedo_listing_write_status command without any pre-configured scope."
+        },
+        {
           "description": "Enables the sedo_marketplace_status command without any pre-configured scope.",
           "type": "string",
           "const": "allow-sedo-marketplace-status",
@@ -1387,6 +1405,24 @@
           "type": "string",
           "const": "deny-porkbun-registrar-submit",
           "markdownDescription": "Denies the porkbun_registrar_submit command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the sedo_listing_write_approve command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-sedo-listing-write-approve",
+          "markdownDescription": "Denies the sedo_listing_write_approve command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the sedo_listing_write_preview command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-sedo-listing-write-preview",
+          "markdownDescription": "Denies the sedo_listing_write_preview command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the sedo_listing_write_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-sedo-listing-write-status",
+          "markdownDescription": "Denies the sedo_listing_write_status command without any pre-configured scope."
         },
         {
           "description": "Denies the sedo_marketplace_status command without any pre-configured scope.",

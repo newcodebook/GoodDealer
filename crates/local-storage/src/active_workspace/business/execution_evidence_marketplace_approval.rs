@@ -6,7 +6,7 @@ use super::{
     storage, validate_context, verify_approval_envelope,
 };
 use crate::active_workspace::capability_qualification::{
-    ATOM_MARKETPLACE_WRITE, SPACESHIP_MARKETPLACE_WRITE,
+    ATOM_MARKETPLACE_WRITE, SEDO_MARKETPLACE_WRITE, SPACESHIP_MARKETPLACE_WRITE,
 };
 use base64::Engine as _;
 use rusqlite::{Connection, params};
@@ -20,6 +20,9 @@ pub(in crate::active_workspace::business) enum ApprovalPurpose {
     SellerHubDelist,
     AtomStandardDelist,
     AtomStandardListing,
+    SedoListingWriteInsert,
+    SedoListingWriteEdit,
+    SedoListingWriteDelete,
 }
 
 struct ApprovalScope {
@@ -36,10 +39,24 @@ struct ApprovalScope {
     envelope_domain: &'static str,
     target_set_domain: &'static str,
     signing_purpose: EvidenceSignaturePurpose,
+    max_targets: usize,
 }
 
 impl ApprovalPurpose {
     const fn scope(self) -> ApprovalScope {
+        match self {
+            Self::SellerHubBinPrice
+            | Self::SellerHubCreateListing
+            | Self::SellerHubDnsVerification
+            | Self::SellerHubDelist => self.spaceship_or_cloudflare_scope(),
+            Self::AtomStandardDelist | Self::AtomStandardListing => self.atom_scope(),
+            Self::SedoListingWriteInsert => Self::sedo_scope("domain_insert"),
+            Self::SedoListingWriteEdit => Self::sedo_scope("domain_edit"),
+            Self::SedoListingWriteDelete => Self::sedo_scope("domain_delete"),
+        }
+    }
+
+    const fn spaceship_or_cloudflare_scope(self) -> ApprovalScope {
         match self {
             Self::SellerHubBinPrice => ApprovalScope {
                 provider: "spaceship",
@@ -55,6 +72,7 @@ impl ApprovalPurpose {
                 envelope_domain: "GOODDEALER-SELLERHUB-BIN-PRICE-ITEM-APPROVAL-ENVELOPE-V1",
                 target_set_domain: "GOODDEALER-SELLERHUB-BIN-PRICE-TARGET-SET-V1",
                 signing_purpose: EvidenceSignaturePurpose::SellerHubBinPriceApproval,
+                max_targets: 500,
             },
             Self::SellerHubCreateListing => ApprovalScope {
                 provider: "spaceship",
@@ -70,6 +88,7 @@ impl ApprovalPurpose {
                 envelope_domain: "GOODDEALER-SELLERHUB-CREATE-LISTING-ITEM-APPROVAL-ENVELOPE-V1",
                 target_set_domain: "GOODDEALER-SELLERHUB-CREATE-LISTING-TARGET-SET-V1",
                 signing_purpose: EvidenceSignaturePurpose::SellerHubCreateListingApproval,
+                max_targets: 500,
             },
             Self::SellerHubDnsVerification => ApprovalScope {
                 provider: "cloudflare",
@@ -85,8 +104,9 @@ impl ApprovalPurpose {
                 envelope_domain: "GOODDEALER-SELLERHUB-DNS-VERIFICATION-ITEM-APPROVAL-ENVELOPE-V1",
                 target_set_domain: "GOODDEALER-SELLERHUB-DNS-VERIFICATION-TARGET-SET-V1",
                 signing_purpose: EvidenceSignaturePurpose::SellerHubDnsVerificationApproval,
+                max_targets: 500,
             },
-            Self::SellerHubDelist => ApprovalScope {
+            _ => ApprovalScope {
                 provider: "spaceship",
                 capability: SPACESHIP_MARKETPLACE_WRITE,
                 action: "remove_listing",
@@ -100,7 +120,13 @@ impl ApprovalPurpose {
                 envelope_domain: "GOODDEALER-SELLERHUB-DELIST-ITEM-APPROVAL-ENVELOPE-V1",
                 target_set_domain: "GOODDEALER-SELLERHUB-DELIST-TARGET-SET-V1",
                 signing_purpose: EvidenceSignaturePurpose::SellerHubDelistApproval,
+                max_targets: 500,
             },
+        }
+    }
+
+    const fn atom_scope(self) -> ApprovalScope {
+        match self {
             Self::AtomStandardDelist => ApprovalScope {
                 provider: "atom",
                 capability: ATOM_MARKETPLACE_WRITE,
@@ -115,8 +141,9 @@ impl ApprovalPurpose {
                 envelope_domain: "GOODDEALER-ATOM-STANDARD-DELIST-ITEM-APPROVAL-ENVELOPE-V1",
                 target_set_domain: "GOODDEALER-ATOM-STANDARD-DELIST-TARGET-SET-V1",
                 signing_purpose: EvidenceSignaturePurpose::AtomStandardDelistApproval,
+                max_targets: 500,
             },
-            Self::AtomStandardListing => ApprovalScope {
+            _ => ApprovalScope {
                 provider: "atom",
                 capability: ATOM_MARKETPLACE_WRITE,
                 action: "add_standard",
@@ -130,7 +157,27 @@ impl ApprovalPurpose {
                 envelope_domain: "GOODDEALER-ATOM-STANDARD-LISTING-ITEM-APPROVAL-ENVELOPE-V1",
                 target_set_domain: "GOODDEALER-ATOM-STANDARD-LISTING-TARGET-SET-V1",
                 signing_purpose: EvidenceSignaturePurpose::AtomStandardListingApproval,
+                max_targets: 500,
             },
+        }
+    }
+
+    const fn sedo_scope(action: &'static str) -> ApprovalScope {
+        ApprovalScope {
+            provider: "sedo",
+            capability: SEDO_MARKETPLACE_WRITE,
+            action,
+            audit_target: "sedo_listing_write_approval",
+            plan_kind: "sedo_listing_write",
+            attempt_target: "sedo_listing_write_attempt",
+            claim_event: "sedo_listing_write_dispatch_claimed",
+            dispatch_key_domain: "GOODDEALER-SEDO-LISTING-WRITE-LOCAL-DISPATCH-KEY-V1",
+            approval_type: "gd.sedo-listing-write-item-approval.v1",
+            signature_domain: "GOODDEALER-SEDO-LISTING-WRITE-ITEM-APPROVAL-V1",
+            envelope_domain: "GOODDEALER-SEDO-LISTING-WRITE-ITEM-APPROVAL-ENVELOPE-V1",
+            target_set_domain: "GOODDEALER-SEDO-LISTING-WRITE-TARGET-SET-V1",
+            signing_purpose: EvidenceSignaturePurpose::SedoListingWriteApproval,
+            max_targets: 50,
         }
     }
 }
@@ -151,7 +198,7 @@ pub(in crate::active_workspace::business) fn record_approval(
 ) -> Result<()> {
     let scope = purpose.scope();
     validate_context(context)?;
-    if !(1..=500).contains(&targets.len())
+    if !(1..=scope.max_targets).contains(&targets.len())
         || !super::super::is_uuid_v4(plan)
         || !super::super::is_uuid_v4(operation)
     {
@@ -282,7 +329,9 @@ fn current_approval(
         || p.action != scope.action
         || p.capability != scope.capability
         || p.signature_transcript_version != 1
-        || !(1..=500).contains(&p.target_count)
+        || usize::try_from(p.target_count)
+            .ok()
+            .is_none_or(|count| !(1..=scope.max_targets).contains(&count))
         || p.monotonic_delta_ms > MAX_SEQUENCE
         || p.approved_at > context.occurred_at
         || p.account_id != context.account_id
@@ -431,6 +480,7 @@ pub(in crate::active_workspace::business) fn record_preflight_refusal(
 #[derive(Clone, Copy)]
 pub(in crate::active_workspace::business) enum ReconciliationOutcome {
     Matched,
+    PendingReview,
     Different,
     OwnershipPending,
     StateBlocked,
@@ -516,10 +566,19 @@ pub(in crate::active_workspace::business) fn record_reconciliation(
         ReconciliationOutcome::Matched => match purpose {
             ApprovalPurpose::SellerHubBinPrice
             | ApprovalPurpose::SellerHubDnsVerification
-            | ApprovalPurpose::SellerHubDelist => ("matched", None),
+            | ApprovalPurpose::SellerHubDelist
+            | ApprovalPurpose::SedoListingWriteInsert
+            | ApprovalPurpose::SedoListingWriteEdit
+            | ApprovalPurpose::SedoListingWriteDelete => ("matched", None),
             ApprovalPurpose::SellerHubCreateListing => ("published", None),
             ApprovalPurpose::AtomStandardListing => ("listed", None),
             ApprovalPurpose::AtomStandardDelist => return Err(rejected()),
+        },
+        ReconciliationOutcome::PendingReview => match purpose {
+            ApprovalPurpose::SedoListingWriteInsert => {
+                ("pending_review", Some("postcondition_pending"))
+            }
+            _ => return Err(rejected()),
         },
         ReconciliationOutcome::Different => {
             let result = if matches!(
@@ -588,7 +647,18 @@ pub(in crate::active_workspace::business) fn has_unattested_attempt(
             )?
             || has_unattested_attempt_for(ApprovalPurpose::SellerHubDelist, conn, workspace)?
             || has_unattested_attempt_for(ApprovalPurpose::AtomStandardDelist, conn, workspace)?
-            || has_unattested_attempt_for(ApprovalPurpose::AtomStandardListing, conn, workspace)?,
+            || has_unattested_attempt_for(ApprovalPurpose::AtomStandardListing, conn, workspace)?
+            || has_unattested_attempt_for(
+                ApprovalPurpose::SedoListingWriteInsert,
+                conn,
+                workspace,
+            )?
+            || has_unattested_attempt_for(ApprovalPurpose::SedoListingWriteEdit, conn, workspace)?
+            || has_unattested_attempt_for(
+                ApprovalPurpose::SedoListingWriteDelete,
+                conn,
+                workspace,
+            )?,
     )
 }
 

@@ -36,6 +36,7 @@ describe("BatchWorkbench", () => {
     sellerhub_delist: <div>SELLERHUB_DELIST_PANEL</div>,
     atom_create: <div>ATOM_CREATE_PANEL</div>,
     atom_delist: <div>ATOM_DELIST_PANEL</div>,
+    sedo_write: <div>SEDO_WRITE_PANEL</div>,
   };
 
   it("mounts only the selected provider action panel or history instead of stacking all panels", () => {
@@ -52,7 +53,7 @@ describe("BatchWorkbench", () => {
     });
 
     expect(container.textContent).toContain("AFTERNIC_WRITE_PANEL");
-    for (const hidden of ["AFTERNIC_DELIST_PANEL", "SELLERHUB_CREATE_PANEL", "ATOM_CREATE_PANEL", "ATOM_DELIST_PANEL", "HISTORY_LIST"]) {
+    for (const hidden of ["AFTERNIC_DELIST_PANEL", "SELLERHUB_CREATE_PANEL", "ATOM_CREATE_PANEL", "ATOM_DELIST_PANEL", "SEDO_WRITE_PANEL", "HISTORY_LIST"]) {
       expect(container.textContent).not.toContain(hidden);
     }
 
@@ -70,9 +71,13 @@ describe("BatchWorkbench", () => {
     clickButton("批量下架");
     expect(container.textContent).toContain("ATOM_DELIST_PANEL");
 
+    clickButton("Sedo");
+    expect(container.textContent).toContain("SEDO_WRITE_PANEL");
+    expect(container.textContent).not.toContain("ATOM_DELIST_PANEL");
+
     clickButton("任务记录");
     expect(container.textContent).toContain("HISTORY_LIST");
-    expect(container.textContent).not.toContain("ATOM_DELIST_PANEL");
+    expect(container.textContent).not.toContain("SEDO_WRITE_PANEL");
   });
 
   it("omits unavailable providers and switches automatically when a prefill arrives", () => {
@@ -88,6 +93,7 @@ describe("BatchWorkbench", () => {
             sellerhub_delist: null,
             atom_create: null,
             atom_delist: null,
+            sedo_write: null,
           }}
           history={<div>HISTORY_LIST</div>}
         />,
@@ -96,6 +102,7 @@ describe("BatchWorkbench", () => {
 
     expect(container.textContent).not.toContain("Spaceship SellerHub");
     expect(container.textContent).not.toContain("Atom");
+    expect(container.textContent).not.toContain("Sedo");
 
     act(() => {
       root.render(

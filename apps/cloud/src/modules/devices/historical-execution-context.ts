@@ -23,6 +23,8 @@ const executionEvidenceCapabilities = [
   "cloudflare:dns:write",
   "atom:marketplace:write",
   "atom:marketplace:observe",
+  "sedo:marketplace:write",
+  "sedo:marketplace:observe",
   "spaceship:marketplace:write",
   "spaceship:marketplace:observe",
 ] as const;

@@ -144,7 +144,7 @@ describe("Desktop authorization Grant issuer", () => {
     [["feature:portfolio", "godaddy:registrar:observe"], ["godaddy:registrar:observe"]],
     [["feature:portfolio", "porkbun:registrar:observe"], ["porkbun:registrar:observe"]],
     [["feature:portfolio", "porkbun:dns:observe"], ["porkbun:dns:observe"]],
-    [["sedo:marketplace:observe", "sedo:marketplace:write"], ["sedo:marketplace:observe"]],
+    [["sedo:marketplace:observe", "sedo:marketplace:write"], ["sedo:marketplace:observe", "sedo:marketplace:write"]],
     [["feature:portfolio", "spaceship:registrar:observe"], ["spaceship:registrar:observe"]],
     [["feature:portfolio", "spaceship:marketplace:observe"], ["spaceship:marketplace:observe"]],
     [["spaceship:marketplace:observe", "spaceship:marketplace:write"],
@@ -164,6 +164,7 @@ describe("Desktop authorization Grant issuer", () => {
 
   it.each([
     ["afternic:marketplace:write", "cloudflare:dns:observe"],
+    ["sedo:marketplace:write", "spaceship:registrar:observe"],
     ["spaceship:marketplace:write", "spaceship:registrar:observe"],
   ])("never repairs write-only features into a more powerful signed authority (%s)", async (write, unrelatedObservation) => {
     const signer = new FixedGrantSigner(false);

@@ -18,11 +18,12 @@ const OBSERVATION_MINIMUM_SPACING: Duration = Duration::from_secs(15);
 const OBSERVATION_LIMIT: usize = 4;
 
 // Each durable market capability gets a turn in the same slot.
-const DURABLE_MARKET_STEPS: [ProviderOperation; 8] = [
+const DURABLE_MARKET_STEPS: [ProviderOperation; 9] = [
     ProviderOperation::AfternicDelistStep,
     ProviderOperation::AfternicListingWriteStep,
     ProviderOperation::AtomStandardDelistStep,
     ProviderOperation::AtomStandardListingStep,
+    ProviderOperation::SedoListingWriteStep,
     ProviderOperation::SellerHubDelistStep,
     ProviderOperation::SellerHubBinStep,
     ProviderOperation::SellerHubCreateStep,
@@ -36,6 +37,7 @@ pub(crate) enum ProviderOperation {
     AfternicListingWriteStep,
     AtomStandardDelistStep,
     AtomStandardListingStep,
+    SedoListingWriteStep,
     SellerHubDelistStep,
     SellerHubBinStep,
     SellerHubCreateStep,
@@ -178,6 +180,7 @@ impl ProviderOperation {
                 | Self::AfternicListingWriteStep
                 | Self::AtomStandardDelistStep
                 | Self::AtomStandardListingStep
+                | Self::SedoListingWriteStep
                 | Self::SellerHubDelistStep
                 | Self::SellerHubBinStep
                 | Self::SellerHubCreateStep
@@ -195,6 +198,7 @@ impl ProviderOperation {
             Self::SellerHubBinStep => "spaceship:sellerhub-bin-price",
             Self::AtomStandardDelistStep => "atom:standard-delist",
             Self::AtomStandardListingStep => "atom:standard-listing",
+            Self::SedoListingWriteStep => "sedo:listing-write",
             Self::SellerHubDelistStep => "spaceship:sellerhub-delist",
             Self::AfternicConnect { .. } => "afternic:new-connection",
             Self::SpaceshipConnect { .. } => "spaceship:new-connection",
@@ -323,7 +327,8 @@ impl ProviderRecoveryOutcome {
             | ProviderOperation::AtomConnect { .. }
             | ProviderOperation::AtomRefresh { .. }
             | ProviderOperation::AtomRevoke { .. } => self.atom,
-            ProviderOperation::SedoConnect { .. }
+            ProviderOperation::SedoListingWriteStep
+            | ProviderOperation::SedoConnect { .. }
             | ProviderOperation::SedoRefresh { .. }
             | ProviderOperation::SedoRevoke { .. } => self.sedo,
             operation if operation.is_afternic() => self.afternic,
@@ -479,6 +484,7 @@ impl ProviderAdmissionState {
             | ProviderOperation::AfternicListingWriteStep
             | ProviderOperation::AtomStandardDelistStep
             | ProviderOperation::AtomStandardListingStep
+            | ProviderOperation::SedoListingWriteStep
             | ProviderOperation::SellerHubDelistStep
             | ProviderOperation::SellerHubBinStep
             | ProviderOperation::SellerHubCreateStep
@@ -1193,7 +1199,7 @@ mod tests {
                     tokio::task::yield_now().await;
                     let mut items = record.lock().unwrap();
                     items.push(operation);
-                    if items.len() < 17 {
+                    if items.len() < 19 {
                         wake.wake_durable_operations();
                     } else {
                         wake.cancel();
@@ -1216,6 +1222,7 @@ mod tests {
                 ProviderOperation::AfternicListingWriteStep,
                 ProviderOperation::AtomStandardDelistStep,
                 ProviderOperation::AtomStandardListingStep,
+                ProviderOperation::SedoListingWriteStep,
                 ProviderOperation::SellerHubDelistStep,
                 ProviderOperation::SellerHubBinStep,
                 ProviderOperation::SellerHubCreateStep,
@@ -1224,6 +1231,7 @@ mod tests {
                 ProviderOperation::AfternicListingWriteStep,
                 ProviderOperation::AtomStandardDelistStep,
                 ProviderOperation::AtomStandardListingStep,
+                ProviderOperation::SedoListingWriteStep,
                 ProviderOperation::SellerHubDelistStep,
                 ProviderOperation::SellerHubBinStep,
                 ProviderOperation::SellerHubCreateStep,

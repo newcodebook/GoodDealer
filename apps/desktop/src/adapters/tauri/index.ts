@@ -1032,7 +1032,7 @@ export {
   createAtomStandardDelistPort,
   createAtomStandardListingPort,
 } from "./atom-marketplace";
-export { createSedoMarketplacePort } from "./sedo-marketplace";
+export { createSedoListingWritePort, createSedoMarketplacePort } from "./sedo-marketplace";
 export { createAfternicDelistPort } from "./afternic-delist";
 export { createForcedTakeoverPort, type ForcedTakeoverPort, type ForcedTakeoverPreview,
   type ForcedTakeoverView, type ForcedTakeoverPreviewReason, type ForcedTakeoverStoppedReason } from "./forced-takeover";

@@ -1,7 +1,8 @@
 //! Sedo portfolio publication and refresh in the workspace business writer.
 use super::{
-    BusinessDatabase, BusinessDatabaseError, afternic::random_id, assets::import_discovered_asset,
-    hex_digest, is_uuid_v4, validate_domain_asset_id, validate_sha256_hex,
+    BusinessDatabase, BusinessDatabaseError, Deserialize, afternic::random_id,
+    assets::import_discovered_asset, hex_digest, is_uuid_v4, validate_domain_asset_id,
+    validate_sha256_hex,
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde::Serialize;
@@ -27,10 +28,13 @@ pub struct DesktopSedoMarketplaceListingFact {
     pub currency: DesktopSedoCurrency,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub enum DesktopSedoCurrency {
+    #[serde(rename = "EUR")]
     Eur,
+    #[serde(rename = "USD")]
     Usd,
+    #[serde(rename = "GBP")]
     Gbp,
 }
 
@@ -505,9 +509,9 @@ impl BusinessDatabase {
             .collect::<rusqlite::Result<Vec<_>>>()
             .map_err(storage)?;
         if summaries.len() > usize::from(super::super::settings::MAX_CONNECTIONS)
-            || summaries
-                .iter()
-                .any(|summary| !crate::portfolio_projection::valid_connection_label(&summary.display_label))
+            || summaries.iter().any(|summary| {
+                !crate::portfolio_projection::valid_connection_label(&summary.display_label)
+            })
         {
             return Err(BusinessDatabaseError::StorageRejected);
         }

@@ -16,9 +16,10 @@ use crate::active_workspace::{
         AFTERNIC_MARKETPLACE_OBSERVE, AFTERNIC_MARKETPLACE_WRITE, AFTERNIC_OWNERSHIP_REVIEW,
         ALIYUN_REGISTRAR_OBSERVE, ATOM_MARKETPLACE_OBSERVE, ATOM_MARKETPLACE_WRITE,
         CLOUDFLARE_DNS_OBSERVE, CLOUDFLARE_DNS_VERIFICATION_WRITE, CLOUDFLARE_REGISTRAR_OBSERVE,
-        GODADDY_DNS_OBSERVE, GODADDY_REGISTRAR_OBSERVE, PORKBUN_DNS_OBSERVE, PORKBUN_REGISTRAR_OBSERVE,
-        SEDO_MARKETPLACE_OBSERVE, SPACESHIP_MARKETPLACE_CREATE, SPACESHIP_MARKETPLACE_OBSERVE,
-        SPACESHIP_MARKETPLACE_WRITE, SPACESHIP_REGISTRAR_OBSERVE,
+        GODADDY_DNS_OBSERVE, GODADDY_REGISTRAR_OBSERVE, PORKBUN_DNS_OBSERVE,
+        PORKBUN_REGISTRAR_OBSERVE, SEDO_MARKETPLACE_OBSERVE, SEDO_MARKETPLACE_WRITE,
+        SPACESHIP_MARKETPLACE_CREATE, SPACESHIP_MARKETPLACE_OBSERVE, SPACESHIP_MARKETPLACE_WRITE,
+        SPACESHIP_REGISTRAR_OBSERVE,
     },
     launch_platforms::LAUNCH_PLATFORMS,
 };
@@ -108,16 +109,24 @@ impl ProviderExecution {
         }
     }
 
-    pub(crate) fn qualifications(self, platform: ProviderPlatform) -> Option<&'static [&'static str]> {
+    pub(crate) fn qualifications(
+        self,
+        platform: ProviderPlatform,
+    ) -> Option<&'static [&'static str]> {
         let required: &[&str] = match (platform, self) {
-            (ProviderPlatform::Cloudflare, Self::RegistrarObserve) => &[CLOUDFLARE_REGISTRAR_OBSERVE],
-            (ProviderPlatform::Cloudflare, Self::ZoneObserve | Self::DnsObserve) => &[CLOUDFLARE_DNS_OBSERVE],
-            (ProviderPlatform::Cloudflare, Self::DnsVerificationTxtWrite) => &[
-                CLOUDFLARE_DNS_OBSERVE,
-                CLOUDFLARE_DNS_VERIFICATION_WRITE,
-            ],
+            (ProviderPlatform::Cloudflare, Self::RegistrarObserve) => {
+                &[CLOUDFLARE_REGISTRAR_OBSERVE]
+            }
+            (ProviderPlatform::Cloudflare, Self::ZoneObserve | Self::DnsObserve) => {
+                &[CLOUDFLARE_DNS_OBSERVE]
+            }
+            (ProviderPlatform::Cloudflare, Self::DnsVerificationTxtWrite) => {
+                &[CLOUDFLARE_DNS_OBSERVE, CLOUDFLARE_DNS_VERIFICATION_WRITE]
+            }
             (ProviderPlatform::Spaceship, Self::RegistrarObserve) => &[SPACESHIP_REGISTRAR_OBSERVE],
-            (ProviderPlatform::Spaceship, Self::MarketplaceObserve) => &[SPACESHIP_MARKETPLACE_OBSERVE],
+            (ProviderPlatform::Spaceship, Self::MarketplaceObserve) => {
+                &[SPACESHIP_MARKETPLACE_OBSERVE]
+            }
             (
                 ProviderPlatform::Spaceship,
                 Self::MarketplacePriceWrite | Self::MarketplaceListingDelist,
@@ -125,7 +134,9 @@ impl ProviderExecution {
             (ProviderPlatform::Spaceship, Self::MarketplaceListingCreate) => {
                 &[SPACESHIP_MARKETPLACE_OBSERVE, SPACESHIP_MARKETPLACE_CREATE]
             }
-            (ProviderPlatform::Afternic, Self::MarketplaceObserve) => &[AFTERNIC_MARKETPLACE_OBSERVE],
+            (ProviderPlatform::Afternic, Self::MarketplaceObserve) => {
+                &[AFTERNIC_MARKETPLACE_OBSERVE]
+            }
             (
                 ProviderPlatform::Afternic,
                 Self::MarketplacePriceWrite
@@ -144,6 +155,9 @@ impl ProviderExecution {
                 Self::MarketplaceListingDelist | Self::MarketplaceListingWrite,
             ) => &[ATOM_MARKETPLACE_OBSERVE, ATOM_MARKETPLACE_WRITE],
             (ProviderPlatform::Sedo, Self::MarketplaceObserve) => &[SEDO_MARKETPLACE_OBSERVE],
+            (ProviderPlatform::Sedo, Self::MarketplaceListingWrite) => {
+                &[SEDO_MARKETPLACE_OBSERVE, SEDO_MARKETPLACE_WRITE]
+            }
             (ProviderPlatform::Aliyun, Self::RegistrarObserve) => &[ALIYUN_REGISTRAR_OBSERVE],
             (ProviderPlatform::Godaddy, Self::RegistrarObserve) => &[GODADDY_REGISTRAR_OBSERVE],
             (ProviderPlatform::Godaddy, Self::DnsObserve) => &[GODADDY_DNS_OBSERVE],
@@ -154,15 +168,22 @@ impl ProviderExecution {
         Some(required)
     }
 
-    pub(crate) fn signed_capabilities(self, platform: ProviderPlatform) -> Option<&'static [&'static str]> {
+    pub(crate) fn signed_capabilities(
+        self,
+        platform: ProviderPlatform,
+    ) -> Option<&'static [&'static str]> {
         let required: &[&str] = match (platform, self) {
-            (ProviderPlatform::Cloudflare, Self::RegistrarObserve) => &[CLOUDFLARE_REGISTRAR_OBSERVE],
+            (ProviderPlatform::Cloudflare, Self::RegistrarObserve) => {
+                &[CLOUDFLARE_REGISTRAR_OBSERVE]
+            }
             (
                 ProviderPlatform::Cloudflare,
                 Self::ZoneObserve | Self::DnsObserve | Self::DnsVerificationTxtWrite,
             ) => &[CLOUDFLARE_DNS_OBSERVE],
             (ProviderPlatform::Spaceship, Self::RegistrarObserve) => &[SPACESHIP_REGISTRAR_OBSERVE],
-            (ProviderPlatform::Spaceship, Self::MarketplaceObserve) => &[SPACESHIP_MARKETPLACE_OBSERVE],
+            (ProviderPlatform::Spaceship, Self::MarketplaceObserve) => {
+                &[SPACESHIP_MARKETPLACE_OBSERVE]
+            }
             (
                 ProviderPlatform::Spaceship,
                 Self::MarketplacePriceWrite
@@ -177,13 +198,18 @@ impl ProviderExecution {
                 | Self::MarketplaceListingWrite
                 | Self::MarketplaceOwnershipReview,
             ) => &[AFTERNIC_MARKETPLACE_OBSERVE, AFTERNIC_MARKETPLACE_WRITE],
-            (ProviderPlatform::Afternic, Self::MarketplaceObserve) => &[AFTERNIC_MARKETPLACE_OBSERVE],
+            (ProviderPlatform::Afternic, Self::MarketplaceObserve) => {
+                &[AFTERNIC_MARKETPLACE_OBSERVE]
+            }
             (ProviderPlatform::Atom, Self::MarketplaceObserve) => &[ATOM_MARKETPLACE_OBSERVE],
-            (ProviderPlatform::Atom, Self::MarketplaceListingDelist | Self::MarketplaceListingWrite) => &[
-                ATOM_MARKETPLACE_OBSERVE,
-                ATOM_MARKETPLACE_WRITE,
-            ],
+            (
+                ProviderPlatform::Atom,
+                Self::MarketplaceListingDelist | Self::MarketplaceListingWrite,
+            ) => &[ATOM_MARKETPLACE_OBSERVE, ATOM_MARKETPLACE_WRITE],
             (ProviderPlatform::Sedo, Self::MarketplaceObserve) => &[SEDO_MARKETPLACE_OBSERVE],
+            (ProviderPlatform::Sedo, Self::MarketplaceListingWrite) => {
+                &[SEDO_MARKETPLACE_OBSERVE, SEDO_MARKETPLACE_WRITE]
+            }
             (ProviderPlatform::Aliyun, Self::RegistrarObserve) => &[ALIYUN_REGISTRAR_OBSERVE],
             (ProviderPlatform::Godaddy, Self::RegistrarObserve) => &[GODADDY_REGISTRAR_OBSERVE],
             (ProviderPlatform::Godaddy, Self::DnsObserve) => &[GODADDY_DNS_OBSERVE],
@@ -227,12 +253,15 @@ impl ProviderStoredCredentialBinding {
         public_proof: String,
     ) -> Result<Self, ProviderAdmissionError> {
         let valid_incarnation = (1..=160).contains(&connection_incarnation.len())
-            && connection_incarnation.bytes().all(|byte| byte.is_ascii_graphic());
+            && connection_incarnation
+                .bytes()
+                .all(|byte| byte.is_ascii_graphic());
         let valid_digest = connection_digest.len() == 64
             && connection_digest
                 .bytes()
                 .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte));
-        let valid_generation = generation.is_none_or(|value| (1..=MAX_SAFE_INTEGER).contains(&value));
+        let valid_generation =
+            generation.is_none_or(|value| (1..=MAX_SAFE_INTEGER).contains(&value));
         let valid_proof = (32..=160).contains(&public_proof.len())
             && public_proof
                 .bytes()
@@ -356,7 +385,9 @@ impl ProviderAdmission {
         match (&self.credential_binding, expected_binding) {
             (None, None) => Ok(()),
             (Some(admitted), Some(expected)) if admitted == expected => Ok(()),
-            (None, Some(_)) | (Some(_), None) => Err(ProviderAdmissionError::CredentialScopeMismatch),
+            (None, Some(_)) | (Some(_), None) => {
+                Err(ProviderAdmissionError::CredentialScopeMismatch)
+            }
             (Some(_), Some(_)) => Err(ProviderAdmissionError::CredentialBindingMismatch),
         }
     }
@@ -431,27 +462,33 @@ mod tests {
                 Some(&binding()),
             )
             .unwrap();
-        assert!(stored
-            .verify(
-                ProviderPlatform::Spaceship,
-                ProviderExecution::MarketplaceObserve,
-                None,
-            )
-            .is_err());
-        assert!(stored
-            .verify(
-                ProviderPlatform::Atom,
-                ProviderExecution::MarketplaceObserve,
-                Some(&binding()),
-            )
-            .is_err());
-        assert!(stored
-            .verify(
-                ProviderPlatform::Spaceship,
-                ProviderExecution::MarketplaceListingDelist,
-                Some(&binding()),
-            )
-            .is_err());
+        assert!(
+            stored
+                .verify(
+                    ProviderPlatform::Spaceship,
+                    ProviderExecution::MarketplaceObserve,
+                    None,
+                )
+                .is_err()
+        );
+        assert!(
+            stored
+                .verify(
+                    ProviderPlatform::Atom,
+                    ProviderExecution::MarketplaceObserve,
+                    Some(&binding()),
+                )
+                .is_err()
+        );
+        assert!(
+            stored
+                .verify(
+                    ProviderPlatform::Spaceship,
+                    ProviderExecution::MarketplaceListingDelist,
+                    Some(&binding()),
+                )
+                .is_err()
+        );
     }
 
     #[test]
@@ -462,51 +499,67 @@ mod tests {
             None,
         );
         candidate
-            .verify(ProviderPlatform::Aliyun, ProviderExecution::RegistrarObserve, None)
-            .unwrap();
-        assert!(candidate
             .verify(
                 ProviderPlatform::Aliyun,
                 ProviderExecution::RegistrarObserve,
-                Some(&binding()),
+                None,
             )
-            .is_err());
+            .unwrap();
+        assert!(
+            candidate
+                .verify(
+                    ProviderPlatform::Aliyun,
+                    ProviderExecution::RegistrarObserve,
+                    Some(&binding()),
+                )
+                .is_err()
+        );
     }
 
     #[test]
     fn stored_binding_validation_is_closed() {
-        assert!(ProviderStoredCredentialBinding::new(
-            "connection".to_owned(),
-            "A".repeat(64),
-            Some(1),
-            "proof".repeat(10),
-        )
-        .is_err());
-        assert!(ProviderStoredCredentialBinding::new(
-            "connection".to_owned(),
-            "a".repeat(64),
-            Some(0),
-            "proof".repeat(10),
-        )
-        .is_err());
+        assert!(
+            ProviderStoredCredentialBinding::new(
+                "connection".to_owned(),
+                "A".repeat(64),
+                Some(1),
+                "proof".repeat(10),
+            )
+            .is_err()
+        );
+        assert!(
+            ProviderStoredCredentialBinding::new(
+                "connection".to_owned(),
+                "a".repeat(64),
+                Some(0),
+                "proof".repeat(10),
+            )
+            .is_err()
+        );
     }
 
     #[test]
     fn execution_qualifications_do_not_cross_platforms() {
-        assert!(ProviderExecution::MarketplaceObserve
-            .qualifications(ProviderPlatform::Cloudflare)
-            .is_none());
-        assert!(ProviderExecution::DnsVerificationTxtWrite
-            .qualifications(ProviderPlatform::Cloudflare)
-            .is_some());
-        assert!(!ProviderExecution::MarketplaceOwnershipReview
-            .permits_afternic_controlled_acceptance());
+        assert!(
+            ProviderExecution::MarketplaceObserve
+                .qualifications(ProviderPlatform::Cloudflare)
+                .is_none()
+        );
+        assert!(
+            ProviderExecution::DnsVerificationTxtWrite
+                .qualifications(ProviderPlatform::Cloudflare)
+                .is_some()
+        );
+        assert!(
+            !ProviderExecution::MarketplaceOwnershipReview.permits_afternic_controlled_acceptance()
+        );
         assert_eq!(
             ProviderExecution::MarketplaceListingCreate.qualifications(ProviderPlatform::Afternic),
             Some(&[AFTERNIC_MARKETPLACE_OBSERVE, AFTERNIC_MARKETPLACE_WRITE][..])
         );
-        assert!(ProviderExecution::MarketplaceListingCreate
-            .permits_afternic_controlled_acceptance());
+        assert!(
+            ProviderExecution::MarketplaceListingCreate.permits_afternic_controlled_acceptance()
+        );
         assert_eq!(
             ProviderExecution::MarketplaceListingCreate
                 .signed_capabilities(ProviderPlatform::Afternic),
@@ -520,6 +573,14 @@ mod tests {
             ProviderExecution::MarketplaceListingCreate
                 .signed_capabilities(ProviderPlatform::Spaceship),
             Some(&[SPACESHIP_MARKETPLACE_OBSERVE, SPACESHIP_MARKETPLACE_WRITE][..])
+        );
+        assert_eq!(
+            ProviderExecution::MarketplaceListingWrite.qualifications(ProviderPlatform::Sedo),
+            Some(&[SEDO_MARKETPLACE_OBSERVE, SEDO_MARKETPLACE_WRITE][..])
+        );
+        assert_eq!(
+            ProviderExecution::MarketplaceListingWrite.signed_capabilities(ProviderPlatform::Sedo),
+            Some(&[SEDO_MARKETPLACE_OBSERVE, SEDO_MARKETPLACE_WRITE][..])
         );
     }
 

@@ -12,9 +12,10 @@ export type BatchWorkbenchPanelKey =
   | "sellerhub_price"
   | "sellerhub_delist"
   | "atom_create"
-  | "atom_delist";
+  | "atom_delist"
+  | "sedo_write";
 
-type WorkbenchTab = "afternic" | "sellerhub" | "atom" | "history";
+type WorkbenchTab = "afternic" | "sellerhub" | "atom" | "sedo" | "history";
 
 export interface BatchWorkbenchProps {
   readonly locale: Locale;
@@ -36,6 +37,8 @@ function tabForPanel(panel: BatchWorkbenchPanelKey): Exclude<WorkbenchTab, "hist
     case "atom_create":
     case "atom_delist":
       return "atom";
+    case "sedo_write":
+      return "sedo";
   }
 }
 
@@ -50,6 +53,7 @@ function defaultActionSelection(
         ? "sellerhub_price"
         : "sellerhub_delist",
     atom: panels.atom_create !== null ? "atom_create" : "atom_delist",
+    sedo: "sedo_write",
   };
 }
 
@@ -68,6 +72,9 @@ export function BatchWorkbench({ locale, prefill, panels, history, historyCount 
   }
   if (panels.atom_create !== null || panels.atom_delist !== null) {
     tabs.push({ key: "atom", label: copy.workbenchTabAtom });
+  }
+  if (panels.sedo_write !== null) {
+    tabs.push({ key: "sedo", label: copy.workbenchTabSedo });
   }
   tabs.push({
     key: "history",
@@ -116,6 +123,9 @@ export function BatchWorkbench({ locale, prefill, panels, history, historyCount 
       if (panels.atom_create !== null) items.push({ value: "atom_create", label: copy.workbenchActionCreate });
       if (panels.atom_delist !== null) items.push({ value: "atom_delist", label: copy.workbenchActionDelist });
       return items;
+    }
+    if (activeTab === "sedo" && panels.sedo_write !== null) {
+      return [{ value: "sedo_write", label: copy.workbenchActionWrite }];
     }
     return [];
   })();

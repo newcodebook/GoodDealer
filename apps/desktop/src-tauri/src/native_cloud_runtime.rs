@@ -449,6 +449,14 @@ impl NativeCloudCoordinator {
                                     wake.wake_durable_operations();
                                 }
                                 projection.wake();
+                            } else if matches!(operation, ProviderOperation::SedoListingWriteStep) {
+                                let run = Arc::new(crate::provider_credential_orchestrator::sedo::Run::new(
+                                    host, cancel, power, true,
+                                ));
+                                if run.listing_write_step().await.unwrap_or(false) {
+                                    wake.wake_durable_operations();
+                                }
+                                projection.wake();
                             } else if matches!(operation, ProviderOperation::SellerHubDelistStep) {
                                 let run = Arc::new(crate::provider_credential_orchestrator::spaceship::Run::new(
                                     host, cancel, power, true,
@@ -613,6 +621,19 @@ impl NativeCloudCoordinator {
 
     pub(crate) fn wake_atom_standard_listing(&self) {
         self.wake_atom_standard_delist();
+    }
+
+    pub(crate) fn sedo_listing_write_execution_available(&self) -> bool {
+        let power = self.power.snapshot();
+        !self.cancel_fence.is_cancelled()
+            && power.ready
+            && !power.paused
+            && self.provider.sedo_status() == ProviderStatus::Ready
+    }
+
+    pub(crate) fn wake_sedo_listing_write(&self) {
+        self.provider.wake_durable_operations();
+        self.wake();
     }
 
     pub(crate) fn afternic_execution_available(&self) -> bool {
@@ -1004,6 +1025,7 @@ async fn run_provider_operation(
         | ProviderOperation::AfternicListingWriteStep
         | ProviderOperation::AtomStandardDelistStep
         | ProviderOperation::AtomStandardListingStep
+        | ProviderOperation::SedoListingWriteStep
         | ProviderOperation::SellerHubDelistStep
         | ProviderOperation::SellerHubBinStep
         | ProviderOperation::SellerHubCreateStep

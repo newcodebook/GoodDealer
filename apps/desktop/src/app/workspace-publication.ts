@@ -15,6 +15,7 @@ import {
   type AtomMarketplacePort,
   type AtomStandardDelistPort,
   type AtomStandardListingPort,
+  type SedoListingWritePort,
   type SedoMarketplacePort,
   type AfternicDelistPort,
   type AfternicListingPlanPort,
@@ -95,6 +96,7 @@ export interface AuthoritativeWorkspacePorts {
   readonly cloudflareRegistrarAccount?: CloudflareRegistrarAccountPort;
   readonly atom?: AtomMarketplacePort;
   readonly sedo?: SedoMarketplacePort;
+  readonly sedoListingWrite?: SedoListingWritePort;
   readonly afternicDelist: AfternicDelistPort;
   readonly afternicListingPlan?: AfternicListingPlanPort;
   readonly afternicListingWrite: AfternicListingWritePort;

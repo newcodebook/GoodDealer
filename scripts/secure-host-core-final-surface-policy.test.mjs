@@ -75,6 +75,7 @@ const expectedSourceFiles = [
   "sedo.rs",
   "sedo/credentials.rs",
   "sedo/portfolio_wire.rs",
+  "sedo/write_wire.rs",
   "spaceship.rs",
   "spaceship/credentials.rs",
   "spaceship/registrar_wire.rs",
@@ -124,7 +125,7 @@ const expectedAtomExports = [
 ];
 const expectedSedoExports = [
   "SedoCapture", "SedoCredential", "SedoCredentialPlan", "SedoCurrency", "SedoError",
-  "SedoGuard", "SedoListing", "SedoPortfolioClient", "load_sedo_credential_guarded",
+  "SedoGuard", "SedoListing", "SedoPortfolioClient", "SedoWriteEntry", "load_sedo_credential_guarded",
   "publish_sedo_credential_guarded", "purge_sedo_credential_guarded",
 ];
 const expectedCloudflareCaptureExports = [
@@ -558,10 +559,22 @@ const expectedLocalStoragePublicExports = [
   "DesktopSedoConnection",
   "DesktopSedoConnectionState",
   "DesktopSedoCurrency",
+  "DesktopSedoListingObservation",
+  "DesktopSedoListingWriteApproveRequest",
+  "DesktopSedoListingWriteClaim",
+  "DesktopSedoListingWritePreview",
+  "DesktopSedoListingWritePreviewRequest",
+  "DesktopSedoListingWriteStatus",
+  "DesktopSedoListingWriteStatusRequest",
+  "DesktopSedoListingWriteTerms",
+  "DesktopSedoListingWriteWork",
   "DesktopSedoMarketplaceConnectionSummary",
   "DesktopSedoMarketplaceListingFact",
   "DesktopSedoMarketplaceScanReceipt",
   "DesktopSedoMarketplaceStatus",
+  "DesktopSedoWriteAction",
+  "DesktopSedoWriteItemInput",
+  "SedoListingWriteReadback",
   "DesktopCloudflareResolution",
   "DesktopCloudflareRetirement",
   "DesktopCloudflareRetirementCandidate",
@@ -748,7 +761,7 @@ export function secureHostCoreFinalSurfaceErrors({ coreRoot = repositoryCoreRoot
   const exactPublicItemSurfaces = [
     ["desktop_device_identity/execution_evidence.rs", [
       "sign_afternic_delist_approval_transcript", "sign_afternic_listing_plan_approval_transcript",
-      "sign_afternic_listing_write_approval_transcript", "sign_afternic_ownership_review_approval_transcript", "sign_sellerhub_bin_price_approval_transcript", "sign_sellerhub_create_listing_approval_transcript", "sign_sellerhub_dns_verification_approval_transcript", "sign_sellerhub_delist_approval_transcript", "sign_atom_standard_delist_approval_transcript", "sign_device_audit_event_transcript", "sign_atom_standard_listing_approval_transcript",
+      "sign_afternic_listing_write_approval_transcript", "sign_afternic_ownership_review_approval_transcript", "sign_sellerhub_bin_price_approval_transcript", "sign_sellerhub_create_listing_approval_transcript", "sign_sellerhub_dns_verification_approval_transcript", "sign_sellerhub_delist_approval_transcript", "sign_atom_standard_delist_approval_transcript", "sign_device_audit_event_transcript", "sign_atom_standard_listing_approval_transcript", "sign_sedo_listing_write_approval_transcript",
       "sign_execution_fact_transcript",
     ], "device execution evidence"],
     ["native_continuous_clock.rs", expectedNativeContinuousClockPublicItems, "native continuous clock"],
@@ -847,6 +860,7 @@ export function localStorageFinalSurfaceErrors({ storageRoot = repositoryLocalSt
       "fnsign_sellerhub_delist_approval(&self,_transcript:&[u8])->Result<[u8;64],Error>{Err(Error::Unavailable)}",
       "fnsign_atom_standard_delist_approval(&self,_transcript:&[u8])->Result<[u8;64],Error>{Err(Error::Unavailable)}",
       "fnsign_atom_standard_listing_approval(&self,_transcript:&[u8])->Result<[u8;64],Error>{Err(Error::Unavailable)}",
+      "fnsign_sedo_listing_write_approval(&self,_transcript:&[u8])->Result<[u8;64],Error>{Err(Error::Unavailable)}",
       "fnsign_device_audit_event(&self,transcript:&[u8])->Result<[u8;64],Error>;",
       "fnsign_execution_fact(&self,transcript:&[u8])->Result<[u8;64],Error>;",
       "fncapture_clock(&self)->Result<DesktopContinuousClockReading,Error>;",

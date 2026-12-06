@@ -1720,3 +1720,9 @@ pub(crate) const ATOM_STANDARD_LISTING_APPROVAL_MIGRATION_OWNER: &str =
     "active-workspace/atom-standard-listing-approval";
 pub(crate) const ATOM_STANDARD_LISTING_APPROVAL_MIGRATION_SQL: &str =
     include_str!("atom_standard_listing_approval.sql");
+
+pub(crate) const SEDO_LISTING_WRITE_APPROVAL_MIGRATION_ID: i64 = 202_612_060_003;
+pub(crate) const SEDO_LISTING_WRITE_APPROVAL_MIGRATION_OWNER: &str =
+    "active-workspace/sedo-listing-write-approval";
+pub(crate) const SEDO_LISTING_WRITE_APPROVAL_MIGRATION_SQL: &str =
+    include_str!("sedo_listing_write_approval.sql");

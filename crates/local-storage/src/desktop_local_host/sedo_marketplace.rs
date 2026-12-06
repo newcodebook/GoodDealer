@@ -19,6 +19,10 @@ use crate::{
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
+#[path = "sedo_listing_write.rs"]
+mod write;
+pub use write::{DesktopSedoListingWriteClaim, DesktopSedoListingWriteWork};
+
 /// Opaque Native-only receipt for one exact credential incarnation and scan head.
 pub struct DesktopSedoConnection {
     admission: DesktopNativeCloudAdmission,
@@ -108,7 +112,9 @@ fn require_observe(
     sync.require_provider_capability(run, OBSERVE)
 }
 
-fn stored_binding(connection: &DesktopSedoConnection) -> Result<ProviderStoredCredentialBinding, DesktopSyncError> {
+fn stored_binding(
+    connection: &DesktopSedoConnection,
+) -> Result<ProviderStoredCredentialBinding, DesktopSyncError> {
     ProviderStoredCredentialBinding::new(
         connection.connection_incarnation().to_owned(),
         connection.connection_digest().to_owned(),
@@ -275,17 +281,19 @@ impl DesktopLocalHost {
             if current != connection.seed {
                 return Err(DesktopSyncError::StaleAuthority);
             }
-            provider_allowed.then(|| {
-                connection.admission.admit_provider_execution(
-                    sync,
-                    database,
-                    ProviderPlatform::Sedo,
-                    ProviderExecution::MarketplaceObserve,
-                    &[ProviderRole::Marketplace],
-                    Some(stored_binding(connection)?),
-                    false,
-                )
-            }).transpose()
+            provider_allowed
+                .then(|| {
+                    connection.admission.admit_provider_execution(
+                        sync,
+                        database,
+                        ProviderPlatform::Sedo,
+                        ProviderExecution::MarketplaceObserve,
+                        &[ProviderRole::Marketplace],
+                        Some(stored_binding(connection)?),
+                        false,
+                    )
+                })
+                .transpose()
         })
     }
 

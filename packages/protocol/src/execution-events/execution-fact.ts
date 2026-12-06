@@ -1,5 +1,6 @@
 import { sellerHubDnsVerificationClaimPayloadSchema } from "./sellerhub-dns-verification-evidence";
 import { atomStandardListingClaimPayloadSchema } from "./atom-standard-listing-evidence";
+import { sedoListingWriteClaimPayloadSchema } from "./sedo-listing-write-evidence";
 import { sellerHubDelistClaimPayloadSchema } from "./sellerhub-delist-evidence";
 import { sellerHubCreateListingClaimPayloadSchema } from "./sellerhub-create-listing-evidence";
 import { atomStandardDelistClaimPayloadSchema } from "./atom-standard-delist-evidence";
@@ -78,4 +79,4 @@ export type ExecutionAuthorizationEvidence = z.infer<typeof executionAuthorizati
 export type ExecutionFact = z.infer<typeof executionFactSchema>;
 
 /** Concrete transport schema for the currently supported producer, preserving the execution_fact v1 fields. */
-export const executionFactTransportSchema = executionFactSchema.extend({payloadRedacted:z.union([afternicDelistClaimPayloadSchema,afternicListingWriteClaimPayloadSchema,afternicListingPlanClaimPayloadSchema,afternicOwnershipReviewClaimPayloadSchema,sellerHubBinPriceClaimPayloadSchema, sellerHubCreateListingClaimPayloadSchema, sellerHubDnsVerificationClaimPayloadSchema, atomStandardDelistClaimPayloadSchema,atomStandardListingClaimPayloadSchema,sellerHubDelistClaimPayloadSchema])});
+export const executionFactTransportSchema = executionFactSchema.extend({payloadRedacted:z.union([afternicDelistClaimPayloadSchema,afternicListingWriteClaimPayloadSchema,afternicListingPlanClaimPayloadSchema,afternicOwnershipReviewClaimPayloadSchema,sellerHubBinPriceClaimPayloadSchema, sellerHubCreateListingClaimPayloadSchema, sellerHubDnsVerificationClaimPayloadSchema, atomStandardDelistClaimPayloadSchema,atomStandardListingClaimPayloadSchema,sedoListingWriteClaimPayloadSchema,sellerHubDelistClaimPayloadSchema])});

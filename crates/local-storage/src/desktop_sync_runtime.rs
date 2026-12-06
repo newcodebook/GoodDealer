@@ -1963,6 +1963,7 @@ pub(crate) fn valid_provider_capabilities(values: &[String]) -> bool {
         crate::active_workspace::capability_qualification::PORKBUN_DNS_OBSERVE,
         crate::active_workspace::capability_qualification::PORKBUN_REGISTRAR_OBSERVE,
         crate::active_workspace::capability_qualification::SEDO_MARKETPLACE_OBSERVE,
+        crate::active_workspace::capability_qualification::SEDO_MARKETPLACE_WRITE,
         crate::active_workspace::capability_qualification::SPACESHIP_MARKETPLACE_OBSERVE,
         crate::active_workspace::capability_qualification::SPACESHIP_MARKETPLACE_WRITE,
         "spaceship:registrar:observe",
@@ -1978,6 +1979,10 @@ pub(crate) fn valid_provider_capabilities(values: &[String]) -> bool {
             (
                 crate::active_workspace::capability_qualification::ATOM_MARKETPLACE_WRITE,
                 crate::active_workspace::capability_qualification::ATOM_MARKETPLACE_OBSERVE,
+            ),
+            (
+                crate::active_workspace::capability_qualification::SEDO_MARKETPLACE_WRITE,
+                crate::active_workspace::capability_qualification::SEDO_MARKETPLACE_OBSERVE,
             ),
             (
                 crate::active_workspace::capability_qualification::SPACESHIP_MARKETPLACE_WRITE,

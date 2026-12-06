@@ -53,8 +53,8 @@ use native_backup::DevelopmentNativeBackup;
 use native_backup::{AdmittedBackupHandle, NativeBackupComposition};
 
 use std::fmt;
-use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::de::DeserializeOwned;
