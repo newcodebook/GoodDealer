@@ -37,10 +37,8 @@ ADR-0027 允许旧 Listing 解除绑定后由新 Listing 接替，同时写明"R
 
 ## 影响
 
-已接受决策 1 与决策 2，实施顺序为委派观察 → 绑定接替迁移 → 界面确认：
+已接受决策 1 与决策 2，实施顺序为委派观察 → 绑定接替迁移 → 界面确认，并已完成首阶段落地：
 
-- Porkbun DNS 读取按现行做法组合。
-- GoDaddy DNS 读取在 PAT scope 核实后按同样方式组合。
-- 注册商委派观察独立推进。
-
-在追加绑定接替迁移落地前，已有其他平台 Zone 绑定的资产仍按现行规则失败关闭，界面继续说明原因。
+- 绑定接替迁移（`202612060001` [zone_provider_binding_succession.sql](../../crates/local-storage/src/active_workspace/zone_provider_binding_succession.sql)）、按委派归属对账、Porkbun DNS 候选观察不覆盖现有绑定，以及桌面端[DNS 验证](../../apps/desktop/src/features/dns/dns-verification/dns-verification.tsx)的 Zone 归属确认与接替弹窗均已在源码与本地测试中实现。
+- GoDaddy DNS 读取在官方 PAT scope 核实后按同样方式组合。
+- 注册商委派观察随各支持委派读取的平台持续扩展；在无正式权威 nameserver 集合的平台（如 Porkbun DNS）上仍由界面显式确认驱动。

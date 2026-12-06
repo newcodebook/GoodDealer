@@ -41,7 +41,7 @@ SellerHub 下架在精确资源 GET 返回不可用的响应时，会以同一�
 
 本轮追加 SQLCipher 迁移 `202611240001` 的 DNS gate 和 `202611240002` 的父计划预览准入。真实 Cloudflare/SellerHub 联合接口、双系统实机和发行资格仍未取得。
 父计划的原始预览期限也约束 DNS gate，过期后客户状态为 `expired`，DNS 子计划不能释放父 POST。
-共享开发 Cloud 的只读核对仍显示当前 release 为 `f872727`，商业配置仅含 Afternic observe/write，SellerHub observe/write 尚未加入；这项授权边界保持未改动。
+共享开发 Cloud 当前 release 为 `20261126T030916Z-grant-revision-c8d91f4`（`c8d91f4`，已应用包含 030–033 与 Grant revision 在内的全部 88 条迁移，商业配置包含 Afternic 与 SellerHub observe/write，具体记录见[开发 Cloud](DEVELOPMENT_CLOUD.md)）；真实卖家凭据录入、真实读写验收与生产资格仍待完成。
 
 Sedo 使用与其他市场分立的 `sedo:marketplace:observe` 签名权限。设置通过固定 Native 窗口录入四项凭据，完整官方 XML 预检后才建槽。刷新先落盘，同一连接 incarnation、设备和 Lease 重开后从首面读取。资产、Outbox、原 Listing 绑定、价格观察和扫描回执同事务提交。源清单缺席只撤去旧观察的新鲜度，账户内记录保留官方 `forsale` 和 `fixedprice`，当前挂牌状态仍为未知。断开先撤销后精确清理槽位。
 
@@ -91,6 +91,7 @@ Native 在发领取前通过原 publication 锁持久化安装资格与 journal 
   域名详情另读每个市场自己的挂牌（`marketListings`：市场、观察连接、状态、价格、Host 判定的操作），
   市场价格不一致时仍逐行显示；改价可"所有平台同价"或只改某一平台，按各平台已有计划流程预览、一次确认、
   本机执行并回读核实（Afternic 只收整数美元），不新增写入路径。
+- [ADR-0033](adr/0033-multi-provider-dns-evidence.md)：追加本地 SQLCipher 迁移 `202612060001`（`zone_provider_binding_succession.sql`），将 `domain_asset_provider_bindings` 的单例限制收敛至 `registration`，并对 `zone` 建立 `validation_status != 'detached'` 的在用行唯一索引与单调 `binding_generation` 触发器；由注册商委派观察对账驱动 `verified` / `conflicted` 状态更新而不自动改绑；Porkbun DNS 读取在资产已有其他 Zone 绑定或 Cloudflare 投影时仅落盘本地候选证据，不覆盖现有在用绑定；桌面端[DNS 验证](../apps/desktop/src/features/dns/dns-verification/dns-verification.tsx)展示 Zone 绑定状态徽标，并通过 `bind` / `confirm` / `succeed` 候选模型在显式确认或接替弹窗勾选确认后经既有的 `local_domain_asset_provider_bind` 命令提交接替（原绑定原子置 `detached` 保留历史，依赖原绑定的待执行任务继续安全暂停）。
 - Cloud 迁移 `202611260001` 增加 Grant 修订账本（[ADR-0020](adr/0020-commercial-entitlement-and-local-access.md)）：
   能力目录随发布扩大时，同一 Licensing revision 签发的 Grant 也会换到新的 revision 与 digest，
   Native 授权地板因此不会把它当作同号篡改而锁定客户端。
@@ -187,7 +188,7 @@ Native 在发领取前通过原 publication 锁持久化安装资格与 journal 
   数据库是否实际应用这些迁移，必须依据相应环境的运行记录。
 - execution-context 已组合独立第四签名用途、锁定事务、签后期限复核及不可变历史；普通应用角色不能通过伪造
   租户变量读取该历史。设备审计/执行事实 ingest 复用原 ledger/封链表，以当前 Active 会话派生来源；严格核验历史时间、用途、批准与配对审计，精确重复返回原回执，已封链不接受新事件。真实签名语义拒绝可阻断首次封链，伪造签名不能污染猜测的流。
-  共享开发 OpenBao v2 已部署五个独立用途，经生产 signer/AppRole 完成 5 次签名和 20 次错用途拒绝；本机公开 registry 与部署生成物一致。2026-11-20 只读核对 VPS 仍为 `f872727`，71 条迁移与当前候选前缀完全匹配，030–033 尚未应用。Afternic 的两项测试权益仍在。具体环境见 [开发 Cloud](DEVELOPMENT_CLOUD.md)。生产 custody 资格与真实双设备验收仍独立。
+  共享开发 OpenBao v2 已部署五个独立用途，经生产 signer/AppRole 完成 5 次签名和 20 次错用途拒绝；本机公开 registry 与部署生成物一致。共享开发 Cloud 随后已依次升级至 `a1fd98a`（2026-11-25，85 条迁移，含 030–033 与 SellerHub 商业测试权益）及 `c8d91f4`（2026-11-26，88 条迁移，含 Grant revision）。具体环境与授权边界见[开发 Cloud](DEVELOPMENT_CLOUD.md)。生产 custody 资格与真实双设备验收仍独立。
 - Account Web 已组合账户访问和商业旅程；已有 staging 观察与其具体限制见
   [开发 Cloud](DEVELOPMENT_CLOUD.md)。这些记录不能替代生产支付、邮件或发行证据。
 
