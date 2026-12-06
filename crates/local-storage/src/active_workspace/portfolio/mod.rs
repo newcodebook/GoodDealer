@@ -121,16 +121,34 @@ impl<'a> ActivePortfolioReader<'a> {
         })
     }
 
-    #[expect(
-        clippy::too_many_lines,
-        reason = "the bounded projection query remains contiguous for workspace and ordering review"
-    )]
+    #[cfg(test)]
     pub(crate) fn read_asset_library(
         &self,
         requested_workspace_id: &str,
         start_index: u32,
         size: u16,
         query: &str,
+    ) -> Result<AssetLibraryReadSnapshot, PortfolioReadError> {
+        self.read_asset_library_with_cache(
+            requested_workspace_id,
+            start_index,
+            size,
+            query,
+            &super::sales::SalesCache::default(),
+        )
+    }
+
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the bounded projection query remains contiguous for workspace and ordering review"
+    )]
+    pub(crate) fn read_asset_library_with_cache(
+        &self,
+        requested_workspace_id: &str,
+        start_index: u32,
+        size: u16,
+        query: &str,
+        sales_cache: &super::sales::SalesCache,
     ) -> Result<AssetLibraryReadSnapshot, PortfolioReadError> {
         let transaction = self
             .connection
@@ -148,13 +166,6 @@ impl<'a> ActivePortfolioReader<'a> {
         let upper = format!("{query}{{");
         let filter = "workspace_id = ?1 AND deleted_at IS NULL AND (?2 = '' OR (entity_id >= ?2 AND entity_id < ?3))";
         let aliased_filter = "a.workspace_id = ?1 AND a.deleted_at IS NULL AND (?2 = '' OR (a.entity_id >= ?2 AND a.entity_id < ?3))";
-        let total_rows: i64 = transaction
-            .query_row(
-                &format!("SELECT count(*) FROM domain_assets WHERE {filter}"),
-                params![requested_workspace_id, query, upper],
-                |row| row.get(0),
-            )
-            .map_err(|_| PortfolioReadError::StorageRejected)?;
         let aggregates: (i64, i64, i64, i64) = transaction.query_row(
             // The expiring count opens the renewals desk, which lists the whole workspace, so it
             // ignores the search filter: the number shown is the number of rows that desk lists.
@@ -163,25 +174,18 @@ impl<'a> ActivePortfolioReader<'a> {
             // the workspace fails the read rather than hiding on a page nobody reads; `date()`
             // returns a value unchanged only for a valid `YYYY-MM-DD` date.
             &format!("SELECT
+                count(*),
                 (SELECT count(*) FROM domain_assets e {registrar_inventory} WHERE e.workspace_id = ?1 AND e.deleted_at IS NULL AND {expiring}),
                 (SELECT count(*) FROM domain_assets e WHERE e.workspace_id = ?1 AND e.deleted_at IS NULL AND {malformed_expiry}),
-                sum(CASE WHEN EXISTS (SELECT 1 FROM sync_conflicts c WHERE c.workspace_id = domain_assets.workspace_id AND c.entity_kind = 'domain_asset' AND c.entity_id = domain_assets.entity_id AND c.status = 'open') THEN 1 ELSE 0 END),
-                sum(CASE WHEN EXISTS (
-                  SELECT 1 FROM marketplace_listing_observations_read_facts m
-                  WHERE m.workspace_id = domain_assets.workspace_id AND m.entity_id = domain_assets.entity_id
-                    AND m.connection_rank=1 AND m.binding_valid=1 AND m.binding_fresh=1
-                    AND m.observation_availability = 'available' AND m.evidence_status='confirmed'
-                    AND m.listing_status IN ('active', 'reserved')
-                    AND NOT EXISTS (SELECT 1 FROM storage_repair_receipts x WHERE x.workspace_id = m.workspace_id AND x.repair_kind = 'listing_observation' AND x.row_key = m.listing_observation_id)
-                ) THEN 1 ELSE 0 END)
+                sum(CASE WHEN EXISTS (SELECT 1 FROM sync_conflicts c WHERE c.workspace_id = domain_assets.workspace_id AND c.entity_kind = 'domain_asset' AND c.entity_id = domain_assets.entity_id AND c.status = 'open') THEN 1 ELSE 0 END)
               FROM domain_assets WHERE {filter}",
                 registrar_inventory = inventory.join("e"),
                 expiring = super::renewals::expiring_at("e", &inventory.field("e", "expires_on"), &today),
                 malformed_expiry = super::renewals::malformed_expiry("e")),
             params![requested_workspace_id, query, upper],
-            |row| Ok((row.get::<_, Option<i64>>(0)?.unwrap_or(0), row.get::<_, Option<i64>>(1)?.unwrap_or(0), row.get::<_, Option<i64>>(2)?.unwrap_or(0), row.get::<_, Option<i64>>(3)?.unwrap_or(0))),
+            |row| Ok((row.get(0)?, row.get::<_, Option<i64>>(1)?.unwrap_or(0), row.get::<_, Option<i64>>(2)?.unwrap_or(0), row.get::<_, Option<i64>>(3)?.unwrap_or(0))),
         ).map_err(|_| PortfolioReadError::StorageRejected)?;
-        if aggregates.1 != 0 {
+        if aggregates.2 != 0 {
             return Err(PortfolioReadError::ProjectionRejected);
         }
         let mut value_statement = transaction.prepare(&format!(
@@ -229,7 +233,7 @@ impl<'a> ActivePortfolioReader<'a> {
             expiring = expiring_column(inventory, &today),
             registered_on = inventory.registered_on(),
         )).map_err(|_| PortfolioReadError::SchemaRejected)?;
-        let rows = statement
+        let mut rows = statement
             .query_map(
                 params![requested_workspace_id, query, upper, size, start_index],
                 map_asset_row,
@@ -239,32 +243,42 @@ impl<'a> ActivePortfolioReader<'a> {
             .map_err(|_| PortfolioReadError::ProjectionRejected)?;
         validate_asset_rows(&rows)?;
         let metadata = read_freshness(&transaction)?;
-        let snapshot = AssetLibraryReadSnapshot {
-            schema_version: 3,
-            kind: "asset_library".to_owned(),
-            read_generation: 0,
-            freshness: metadata,
-            total_rows: u32::try_from(total_rows)
-                .map_err(|_| PortfolioReadError::ProjectionRejected)?,
-            total_value,
-            expiring_within60_days: u32::try_from(aggregates.0)
-                .map_err(|_| PortfolioReadError::ProjectionRejected)?,
-            conflict_count: u32::try_from(aggregates.2)
-                .map_err(|_| PortfolioReadError::ProjectionRejected)?,
-            listing_count: u32::try_from(aggregates.3)
-                .map_err(|_| PortfolioReadError::ProjectionRejected)?,
-            window: AssetLibraryWindow {
-                start_index,
-                size,
-                rows,
-            },
-        };
         drop(statement);
         drop(value_statement);
         transaction
             .commit()
             .map_err(|_| PortfolioReadError::StorageRejected)?;
-        Ok(snapshot)
+        // ADR-0034: compute `listing_count` and row listings from `MergedDesk` in its own
+        // snapshot after releasing the portfolio read transaction.
+        let (listing_count, listings) =
+            super::sales::ActiveSalesReader::new(self.connection, sales_cache)
+                .asset_library_listings(
+                    requested_workspace_id,
+                    &query,
+                    rows.iter().map(|row| row.id.as_str()),
+                )?;
+        for (row, listing) in rows.iter_mut().zip(listings) {
+            row.listing = listing;
+        }
+        Ok(AssetLibraryReadSnapshot {
+            schema_version: 3,
+            kind: "asset_library".to_owned(),
+            read_generation: 0,
+            freshness: metadata,
+            total_rows: u32::try_from(aggregates.0)
+                .map_err(|_| PortfolioReadError::ProjectionRejected)?,
+            total_value,
+            expiring_within60_days: u32::try_from(aggregates.1)
+                .map_err(|_| PortfolioReadError::ProjectionRejected)?,
+            conflict_count: u32::try_from(aggregates.3)
+                .map_err(|_| PortfolioReadError::ProjectionRejected)?,
+            listing_count,
+            window: AssetLibraryWindow {
+                start_index,
+                size,
+                rows,
+            },
+        })
     }
 
     pub(crate) fn read_domain_detail(

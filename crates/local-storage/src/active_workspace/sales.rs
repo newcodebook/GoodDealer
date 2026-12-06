@@ -12,9 +12,10 @@
 //! read at and later pages, and reads after writes that touch no listing, are sliced from it.
 
 use std::cell::RefCell;
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use rusqlite::types::ValueRef;
 use rusqlite::{Connection, params};
 use serde::Serialize;
 
@@ -23,22 +24,8 @@ use crate::portfolio_projection::{PortfolioReadError, PortfolioReadFreshness};
 use super::launch_platforms::LAUNCH_PLATFORMS;
 use super::portfolio::{read_freshness, validate_workspace};
 
-/// The migration-owned view selects the latest fact for each connection, preferring its live
-/// binding incarnation over retained history. Legacy unbound observations remain historical facts;
-/// they cannot supply an executable binding. Settings integrity uses this identical selection.
-const CONFIRMED_LISTINGS: &str = "SELECT m.entity_id, m.marketplace_kind, m.listing_status,
-        m.asking_price_currency, m.asking_price_amount, m.observation_availability,
-        m.evidence_status, m.listing_observation_id,
-        EXISTS (SELECT 1 FROM storage_repair_receipts x
-                WHERE x.workspace_id = m.workspace_id AND x.repair_kind = 'listing_observation'
-                  AND x.row_key = m.listing_observation_id),
-        m.binding_valid, m.binding_fresh, m.observation_connection_id
-     FROM marketplace_listing_observations_read_facts m
-     WHERE m.workspace_id = ?1 AND m.connection_rank = 1
-     ORDER BY m.entity_id, m.marketplace_kind, m.observation_connection_id";
-
-/// `CONFIRMED_LISTINGS` for one domain. `entity_id` partitions the view's window, so SQLite pushes
-/// the filter below it and the read touches only that domain's observations.
+/// One domain's listings from the migration-owned view. `entity_id` partitions the window, so
+/// SQLite pushes the filter below it and the read touches only that domain's observations.
 const DOMAIN_CONFIRMED_LISTINGS: &str = "SELECT m.entity_id, m.marketplace_kind, m.listing_status,
         m.asking_price_currency, m.asking_price_amount, m.observation_availability,
         m.evidence_status, m.listing_observation_id,
@@ -50,41 +37,139 @@ const DOMAIN_CONFIRMED_LISTINGS: &str = "SELECT m.entity_id, m.marketplace_kind,
      WHERE m.workspace_id = ?1 AND m.entity_id = ?2 AND m.connection_rank = 1
      ORDER BY m.marketplace_kind, m.observation_connection_id";
 
+/// Confirmed observations streamed in `marketplace_listing_observations_latest` index order,
+/// avoiding the view's window sort and per-row joins for ordinary unbound rows while routing any
+/// bound, `SellerHub`, or Sedo asset through `DOMAIN_CONFIRMED_LISTINGS`.
+const STREAM_CONFIRMED_LISTINGS: &str = "SELECT m.entity_id, m.marketplace_kind, m.listing_status,
+        m.asking_price_currency, m.asking_price_amount, m.observation_availability,
+        m.evidence_status, m.listing_observation_id, m.observation_run_id, m.observed_at,
+        m.binding_connection_id, m.binding_resource_digest, m.binding_generation,
+        m.sellerhub_asset_generation, m.sedo_asset_generation
+     FROM marketplace_listing_observations m
+     WHERE m.workspace_id = ?1 AND m.confirmed = 1
+     ORDER BY m.entity_id, m.marketplace_kind, m.observed_at DESC, m.listing_observation_id DESC";
+
+const REPAIRED_LISTINGS: &str = "SELECT row_key FROM storage_repair_receipts
+     WHERE workspace_id = ?1 AND repair_kind = 'listing_observation'";
+
+const WORKSPACE_RUNS: &str =
+    "SELECT r.observation_run_id, r.connection_id, r.rowid, r.connector_version
+     FROM provider_observation_runs r
+     JOIN local_provider_connections c
+       ON c.workspace_id = r.workspace_id AND c.connection_id = r.connection_id
+     WHERE r.workspace_id = ?1";
+
 /// Deleted assets keep their observations until purged; only an archived asset can be deleted, so
 /// the lifecycle index finds them without a table scan.
 const DELETED_ASSETS: &str = "SELECT entity_id FROM domain_assets
      WHERE workspace_id = ?1 AND lifecycle_status = 'archived' AND deleted_at IS NOT NULL";
 
-/// Visits the selected fact from every connection. Quarantining the selected row never falls back
-/// to older evidence; an explicit unlisted fact removes only that connection from the sales desk.
-///
-/// `entity_id` narrows the scan to one domain. The visit also receives the observing connection,
-/// kept apart from `RawListing` because repair receipts digest that tuple's stored columns.
-fn for_each_latest(
+struct WorkspaceRunMeta {
+    connection_idx: usize,
+    rowid: i64,
+    connector_version: Option<String>,
+}
+
+struct StreamMeta {
+    deleted: HashSet<String>,
+    repaired: HashSet<String>,
+    runs: HashMap<String, WorkspaceRunMeta>,
+    connections: Vec<String>,
+}
+
+struct FastWinner {
+    connection_idx: usize,
+    run_order: i64,
+    observed_at: String,
+    observation_id: String,
+    kind: String,
+    status: String,
+    currency: Option<String>,
+    amount: Option<String>,
+    availability: String,
+    evidence: String,
+}
+
+fn load_deleted_assets(
     connection: &Connection,
     workspace_id: &str,
-    entity_id: Option<&str>,
-    mut visit: impl FnMut(&str, &str, rusqlite::Result<RawListing>) -> Result<(), PortfolioReadError>,
-) -> Result<(), PortfolioReadError> {
-    let deleted = connection
+) -> Result<HashSet<String>, PortfolioReadError> {
+    connection
         .prepare(DELETED_ASSETS)
         .map_err(|_| PortfolioReadError::SchemaRejected)?
         .query_map(params![workspace_id], |row| row.get::<_, String>(0))
         .map_err(|_| PortfolioReadError::ProjectionRejected)?
         .collect::<rusqlite::Result<HashSet<String>>>()
+        .map_err(|_| PortfolioReadError::StorageRejected)
+}
+
+fn load_stream_meta(
+    connection: &Connection,
+    workspace_id: &str,
+) -> Result<StreamMeta, PortfolioReadError> {
+    let deleted = load_deleted_assets(connection, workspace_id)?;
+    let repaired = connection
+        .prepare(REPAIRED_LISTINGS)
+        .map_err(|_| PortfolioReadError::SchemaRejected)?
+        .query_map(params![workspace_id], |row| row.get::<_, String>(0))
+        .map_err(|_| PortfolioReadError::ProjectionRejected)?
+        .collect::<rusqlite::Result<HashSet<String>>>()
         .map_err(|_| PortfolioReadError::StorageRejected)?;
-    let mut statement = connection
-        .prepare(if entity_id.is_some() {
-            DOMAIN_CONFIRMED_LISTINGS
-        } else {
-            CONFIRMED_LISTINGS
-        })
+    let mut connections = Vec::new();
+    let mut conn_indices: HashMap<String, usize> = HashMap::new();
+    let mut runs = HashMap::new();
+    let mut stmt = connection
+        .prepare(WORKSPACE_RUNS)
         .map_err(|_| PortfolioReadError::SchemaRejected)?;
-    let mut rows = match entity_id {
-        Some(entity_id) => statement.query(params![workspace_id, entity_id]),
-        None => statement.query(params![workspace_id]),
+    let mut rows = stmt
+        .query(params![workspace_id])
+        .map_err(|_| PortfolioReadError::ProjectionRejected)?;
+    while let Some(row) = rows
+        .next()
+        .map_err(|_| PortfolioReadError::StorageRejected)?
+    {
+        let run_id: String = row
+            .get(0)
+            .map_err(|_| PortfolioReadError::StorageRejected)?;
+        let conn_id: String = row
+            .get(1)
+            .map_err(|_| PortfolioReadError::StorageRejected)?;
+        let rowid: i64 = row
+            .get(2)
+            .map_err(|_| PortfolioReadError::StorageRejected)?;
+        let connector_version: Option<String> = row
+            .get(3)
+            .map_err(|_| PortfolioReadError::StorageRejected)?;
+        let connection_idx = if let Some(&idx) = conn_indices.get(&conn_id) {
+            idx
+        } else {
+            let idx = connections.len();
+            conn_indices.insert(conn_id.clone(), idx);
+            connections.push(conn_id);
+            idx
+        };
+        runs.insert(
+            run_id,
+            WorkspaceRunMeta {
+                connection_idx,
+                rowid,
+                connector_version,
+            },
+        );
     }
-    .map_err(|_| PortfolioReadError::ProjectionRejected)?;
+    Ok(StreamMeta {
+        deleted,
+        repaired,
+        runs,
+        connections,
+    })
+}
+
+fn visit_view_rows(
+    mut rows: rusqlite::Rows<'_>,
+    deleted: &HashSet<String>,
+    visit: &mut impl FnMut(&str, &str, rusqlite::Result<RawListing>) -> Result<(), PortfolioReadError>,
+) -> Result<(), PortfolioReadError> {
     while let Some(row) = rows
         .next()
         .map_err(|_| PortfolioReadError::StorageRejected)?
@@ -131,6 +216,242 @@ fn for_each_latest(
         if !matches!(&listing, Ok((_, _, status, _, _, _, _, true, true)) if status == "unlisted") {
             visit(&observation_id, &observing_connection, listing)?;
         }
+    }
+    Ok(())
+}
+
+fn decode_fast_winner(
+    row: &rusqlite::Row<'_>,
+    kind: &str,
+    run: &WorkspaceRunMeta,
+) -> Option<FastWinner> {
+    let rank_order = if kind == "afternic" { run.rowid } else { 0 };
+    let observation_id = row.get::<_, String>(7).ok()?;
+    let observed_at = row.get::<_, String>(9).ok()?;
+    let status = row.get::<_, String>(2).ok()?;
+    let currency = row.get::<_, Option<String>>(3).ok()?;
+    let amount = row.get::<_, Option<String>>(4).ok()?;
+    let availability = row.get::<_, String>(5).ok()?;
+    let evidence = row.get::<_, String>(6).ok()?;
+    Some(FastWinner {
+        connection_idx: run.connection_idx,
+        run_order: rank_order,
+        observed_at,
+        observation_id,
+        kind: kind.to_owned(),
+        status,
+        currency,
+        amount,
+        availability,
+        evidence,
+    })
+}
+
+struct StreamContext<'c, 's> {
+    connection: &'c Connection,
+    workspace_id: &'c str,
+    meta: &'c StreamMeta,
+    domain_stmt: &'s mut Option<rusqlite::Statement<'c>>,
+}
+
+struct StreamEntityState {
+    current_entity: Option<String>,
+    needs_view: bool,
+    winners: Vec<FastWinner>,
+}
+
+fn flush_stream_entity(
+    context: &mut StreamContext<'_, '_>,
+    entity_id: &str,
+    needs_view: bool,
+    winners: &mut Vec<FastWinner>,
+    visit: &mut impl FnMut(&str, &str, rusqlite::Result<RawListing>) -> Result<(), PortfolioReadError>,
+) -> Result<(), PortfolioReadError> {
+    if needs_view {
+        winners.clear();
+        if context.domain_stmt.is_none() {
+            *context.domain_stmt = Some(
+                context
+                    .connection
+                    .prepare(DOMAIN_CONFIRMED_LISTINGS)
+                    .map_err(|_| PortfolioReadError::SchemaRejected)?,
+            );
+        }
+        let rows = context
+            .domain_stmt
+            .as_mut()
+            .expect("prepared domain view query")
+            .query(params![context.workspace_id, entity_id])
+            .map_err(|_| PortfolioReadError::ProjectionRejected)?;
+        return visit_view_rows(rows, &context.meta.deleted, visit);
+    }
+    if winners.len() > 1 {
+        let connections = &context.meta.connections;
+        winners.sort_by(|left, right| {
+            left.kind.cmp(&right.kind).then_with(|| {
+                connections[left.connection_idx].cmp(&connections[right.connection_idx])
+            })
+        });
+    }
+    for winner in winners.drain(..) {
+        if context.meta.repaired.contains(&winner.observation_id) || winner.status == "unlisted" {
+            continue;
+        }
+        visit(
+            &winner.observation_id,
+            &context.meta.connections[winner.connection_idx],
+            Ok((
+                entity_id.to_owned(),
+                winner.kind,
+                winner.status,
+                winner.currency,
+                winner.amount,
+                winner.availability,
+                winner.evidence,
+                true,
+                true,
+            )),
+        )?;
+    }
+    Ok(())
+}
+
+fn row_text<'a>(row: &'a rusqlite::Row<'_>, index: usize) -> Option<&'a str> {
+    match row.get_ref(index) {
+        Ok(ValueRef::Text(bytes)) => std::str::from_utf8(bytes).ok(),
+        _ => None,
+    }
+}
+
+fn ingest_stream_row(
+    row: &rusqlite::Row<'_>,
+    context: &mut StreamContext<'_, '_>,
+    state: &mut StreamEntityState,
+    visit: &mut impl FnMut(&str, &str, rusqlite::Result<RawListing>) -> Result<(), PortfolioReadError>,
+) -> Result<(), PortfolioReadError> {
+    let (Some(row_entity), Some(kind)) = (row_text(row, 0), row_text(row, 1)) else {
+        let err = row
+            .get::<_, String>(0)
+            .and_then(|entity| Ok((entity, row.get::<_, String>(1)?)));
+        return match err {
+            Ok(_) => Err(PortfolioReadError::StorageRejected),
+            Err(error) => visit("", "", Err(error)),
+        };
+    };
+    if context.meta.deleted.contains(row_entity) {
+        return Ok(());
+    }
+    if state.current_entity.as_deref() != Some(row_entity) {
+        if let Some(prev) = state.current_entity.take() {
+            flush_stream_entity(context, &prev, state.needs_view, &mut state.winners, visit)?;
+        }
+        state.current_entity = Some(row_entity.to_owned());
+        state.needs_view = false;
+    }
+    if state.needs_view {
+        return Ok(());
+    }
+    let Some(run_id) = row_text(row, 8) else {
+        state.needs_view = true;
+        return Ok(());
+    };
+    let Some(run) = context.meta.runs.get(run_id) else {
+        return Ok(());
+    };
+    let complex = (10..=14).any(|index| !matches!(row.get_ref(index), Ok(ValueRef::Null)))
+        || matches!(
+            run.connector_version.as_deref(),
+            Some("spaceship-sellerhub-v1" | "sedo-marketplace-v1")
+        );
+    if complex {
+        state.needs_view = true;
+        return Ok(());
+    }
+    let existing = state
+        .winners
+        .iter_mut()
+        .find(|winner| winner.kind == kind && winner.connection_idx == run.connection_idx);
+    if existing.is_some() && kind != "afternic" {
+        return Ok(());
+    }
+    let Some(candidate) = decode_fast_winner(row, kind, run) else {
+        state.needs_view = true;
+        return Ok(());
+    };
+    match existing {
+        Some(winner)
+            if (
+                candidate.run_order,
+                candidate.observed_at.as_str(),
+                candidate.observation_id.as_str(),
+            ) > (
+                winner.run_order,
+                winner.observed_at.as_str(),
+                winner.observation_id.as_str(),
+            ) =>
+        {
+            *winner = candidate;
+        }
+        Some(_) => {}
+        None => state.winners.push(candidate),
+    }
+    Ok(())
+}
+
+/// Visits the selected fact from every connection. Quarantining the selected row never falls back
+/// to older evidence; an explicit unlisted fact removes only that connection from the sales desk.
+///
+/// `entity_id` narrows the scan to one domain. The visit also receives the observing connection,
+/// kept apart from `RawListing` because repair receipts digest that tuple's stored columns.
+fn for_each_latest(
+    connection: &Connection,
+    workspace_id: &str,
+    entity_id: Option<&str>,
+    mut visit: impl FnMut(&str, &str, rusqlite::Result<RawListing>) -> Result<(), PortfolioReadError>,
+) -> Result<(), PortfolioReadError> {
+    if let Some(domain) = entity_id {
+        let deleted = load_deleted_assets(connection, workspace_id)?;
+        let mut statement = connection
+            .prepare(DOMAIN_CONFIRMED_LISTINGS)
+            .map_err(|_| PortfolioReadError::SchemaRejected)?;
+        let rows = statement
+            .query(params![workspace_id, domain])
+            .map_err(|_| PortfolioReadError::ProjectionRejected)?;
+        return visit_view_rows(rows, &deleted, &mut visit);
+    }
+    let meta = load_stream_meta(connection, workspace_id)?;
+    let mut stream_stmt = connection
+        .prepare(STREAM_CONFIRMED_LISTINGS)
+        .map_err(|_| PortfolioReadError::SchemaRejected)?;
+    let mut rows = stream_stmt
+        .query(params![workspace_id])
+        .map_err(|_| PortfolioReadError::ProjectionRejected)?;
+    let mut domain_stmt = None;
+    let mut context = StreamContext {
+        connection,
+        workspace_id,
+        meta: &meta,
+        domain_stmt: &mut domain_stmt,
+    };
+    let mut state = StreamEntityState {
+        current_entity: None,
+        needs_view: false,
+        winners: Vec::with_capacity(8),
+    };
+    while let Some(row) = rows
+        .next()
+        .map_err(|_| PortfolioReadError::StorageRejected)?
+    {
+        ingest_stream_row(row, &mut context, &mut state, &mut visit)?;
+    }
+    if let Some(prev) = state.current_entity {
+        flush_stream_entity(
+            &mut context,
+            &prev,
+            state.needs_view,
+            &mut state.winners,
+            &mut visit,
+        )?;
     }
     Ok(())
 }
@@ -305,6 +626,8 @@ struct DeskRow {
     markets: u16,
     status: ListingStatus,
     price: Option<Price>,
+    /// Whether any current market reports this domain as `active` or `reserved`.
+    has_active_or_reserved: bool,
 }
 
 // The compact desk is transient, so platform positions never become persisted identities.
@@ -400,6 +723,7 @@ pub(super) fn data_generation(
 struct MergedDesk {
     rows: Vec<DeskRow>,
     active: usize,
+    active_or_reserved: usize,
     listed_value: Option<SalesMoney>,
 }
 
@@ -429,14 +753,15 @@ impl<'a> ActiveSalesReader<'a> {
         }
     }
 
-    /// The listing of each asset in `entity_ids`, from the same merged desk the sales desk pages,
-    /// so the asset library, domain detail and sales show one listing fact (ADR-0034). The desk
-    /// is read in its own snapshot; an asset unlisted there has `None`.
-    pub(crate) fn summaries<'id>(
+    /// Both the filtered `listing_count` metric (`active` or `reserved` on at least one current
+    /// market) and the listing of each asset in `entity_ids`, from the same merged desk the sales
+    /// desk pages, so the asset library, domain detail and sales show one listing fact (ADR-0034).
+    pub(crate) fn asset_library_listings<'id>(
         &self,
         requested_workspace_id: &str,
+        canonical_query: &str,
         entity_ids: impl IntoIterator<Item = &'id str>,
-    ) -> Result<Vec<Option<ListingSummary>>, PortfolioReadError> {
+    ) -> Result<(u32, Vec<Option<ListingSummary>>), PortfolioReadError> {
         let desk = match self.desk(requested_workspace_id, true)? {
             Some((desk, _)) => desk,
             None => {
@@ -445,7 +770,24 @@ impl<'a> ActiveSalesReader<'a> {
                     .0
             }
         };
-        Ok(entity_ids
+        let active_or_reserved = if canonical_query.is_empty() {
+            desk.active_or_reserved
+        } else {
+            let upper = format!("{canonical_query}{{");
+            let start = desk
+                .rows
+                .partition_point(|row| row.entity_id.as_bytes() < canonical_query.as_bytes());
+            let end = desk
+                .rows
+                .partition_point(|row| row.entity_id.as_bytes() < upper.as_bytes());
+            desk.rows[start..end]
+                .iter()
+                .filter(|row| row.has_active_or_reserved)
+                .count()
+        };
+        let listing_count = u32::try_from(active_or_reserved)
+            .map_err(|_| PortfolioReadError::ProjectionRejected)?;
+        let summaries = entity_ids
             .into_iter()
             .map(|id| {
                 desk.rows
@@ -453,7 +795,8 @@ impl<'a> ActiveSalesReader<'a> {
                     .ok()
                     .map(|index| desk.rows[index].summary())
             })
-            .collect())
+            .collect();
+        Ok((listing_count, summaries))
     }
 
     /// One read; `None` when `use_cache` served a desk whose generation moved during the read.
@@ -576,6 +919,7 @@ fn merge_desk(
         listed_value: desk.listed_value(),
         rows: desk.rows,
         active: desk.active,
+        active_or_reserved: desk.active_or_reserved,
     })
 }
 
@@ -661,6 +1005,7 @@ pub(super) fn rejected_listing_ids(
 struct SalesDesk {
     rows: Vec<DeskRow>,
     active: usize,
+    active_or_reserved: usize,
     /// The running sum of active prices in units of 10^-8; `Err` once no single total exists.
     value: Result<Option<([u8; 3], i128)>, ()>,
 }
@@ -670,11 +1015,15 @@ impl SalesDesk {
         Self {
             rows: Vec::new(),
             active: 0,
+            active_or_reserved: 0,
             value: Ok(None),
         }
     }
 
     fn add(&mut self, row: DeskRow) {
+        if row.has_active_or_reserved {
+            self.active_or_reserved += 1;
+        }
         if row.status == ListingStatus::Active {
             self.active += 1;
             self.value = match (std::mem::replace(&mut self.value, Err(())), &row.price) {
@@ -716,31 +1065,41 @@ const UNITS: i128 = 100_000_000;
 /// so equal prices compare equal however many trailing zeros they carry.
 fn units(amount: &str) -> i128 {
     let (whole, fraction) = amount.split_once('.').unwrap_or((amount, ""));
-    let digits = |text: &str| {
-        text.bytes()
-            .fold(0_i128, |value, byte| value * 10 + i128::from(byte - b'0'))
-    };
-    digits(whole) * UNITS + digits(&format!("{fraction:0<8}"))
+    let whole_units = whole
+        .bytes()
+        .fold(0_i128, |value, byte| value * 10 + i128::from(byte - b'0'));
+    let mut fraction_units = 0_i128;
+    let bytes = fraction.as_bytes();
+    for index in 0..8 {
+        let digit = bytes.get(index).copied().unwrap_or(b'0') - b'0';
+        fraction_units = fraction_units * 10 + i128::from(digit);
+    }
+    whole_units * UNITS + fraction_units
 }
 
 /// The domain's listing across markets, never chosen on the person's behalf: two different definite
 /// states are a conflict, a state another market has not confirmed stays unknown, and differing
 /// prices have no single value.
 fn merge(entity_id: Box<str>, markets: &[MarketListing]) -> DeskRow {
-    let definite: BTreeSet<ListingStatus> = markets
-        .iter()
-        .map(|market| market.status)
-        .filter(|status| *status != ListingStatus::Unknown)
-        .collect();
-    let status = match definite.iter().copied().collect::<Vec<_>>().as_slice() {
-        [only]
-            if markets
-                .iter()
-                .all(|market| market.status != ListingStatus::Unknown) =>
-        {
-            *only
+    let mut definite_count = 0_u8;
+    let mut only_definite = ListingStatus::Unknown;
+    let mut all_known = true;
+    let mut seen_mask = 0_u8;
+    for market in markets {
+        if market.status == ListingStatus::Unknown {
+            all_known = false;
+        } else {
+            let bit = 1_u8 << (market.status as u8);
+            if seen_mask & bit == 0 {
+                seen_mask |= bit;
+                definite_count += 1;
+                only_definite = market.status;
+            }
         }
-        [_, _, ..] => ListingStatus::Conflict,
+    }
+    let status = match (definite_count, all_known) {
+        (1, true) => only_definite,
+        (2.., _) => ListingStatus::Conflict,
         _ => ListingStatus::Unknown,
     };
     let first = markets.first().and_then(|market| market.price.as_ref());
@@ -756,6 +1115,12 @@ fn merge(entity_id: Box<str>, markets: &[MarketListing]) -> DeskRow {
         .all(|market| same(market.price.as_ref()))
         .then(|| first.cloned())
         .flatten();
+    let has_active_or_reserved = markets.iter().any(|market| {
+        matches!(
+            market.status,
+            ListingStatus::Active | ListingStatus::Reserved
+        )
+    });
     DeskRow {
         entity_id,
         markets: markets
@@ -763,6 +1128,7 @@ fn merge(entity_id: Box<str>, markets: &[MarketListing]) -> DeskRow {
             .fold(0, |markets, market| markets | (1 << market.market)),
         status,
         price,
+        has_active_or_reserved,
     }
 }
 

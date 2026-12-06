@@ -2533,3 +2533,199 @@ fn domain_detail_shows_each_market_price_beside_the_merge() {
             .is_empty()
     );
 }
+
+#[test]
+fn asset_library_listing_count_tracks_conflict_search_and_repairs() {
+    let mut database = sales_database(&[
+        (
+            "alpha.test",
+            "afternic",
+            "active",
+            Some("USD"),
+            Some("1000"),
+            "2026-08-01T00:00:00Z",
+        ),
+        (
+            "alpha.test",
+            "atom",
+            "draft",
+            Some("USD"),
+            Some("900"),
+            "2026-08-01T00:00:00Z",
+        ),
+        (
+            "bravo.test",
+            "spaceship",
+            "reserved",
+            Some("USD"),
+            Some("500"),
+            "2026-08-01T00:00:00Z",
+        ),
+    ]);
+    let all = database.read_asset_library(0, 10, "").unwrap();
+    assert_eq!(all.listing_count, 2);
+    assert_eq!(
+        all.window.rows[0].listing.as_ref().unwrap().listing_status,
+        "conflict"
+    );
+    assert_eq!(
+        all.window.rows[0].listing.as_ref().unwrap().marketplaces,
+        ["afternic", "atom"]
+    );
+    assert_eq!(
+        database
+            .read_asset_library(0, 10, "bravo")
+            .unwrap()
+            .listing_count,
+        1
+    );
+    assert_eq!(
+        database
+            .read_asset_library(0, 10, "alpha")
+            .unwrap()
+            .listing_count,
+        1
+    );
+    assert_eq!(
+        database
+            .read_asset_library(0, 10, "charlie")
+            .unwrap()
+            .listing_count,
+        0
+    );
+
+    // Quarantining alpha.test's active Afternic observation leaves only its draft Atom listing.
+    database
+        .store
+        .fixture_connection()
+        .execute(
+            "INSERT INTO storage_repair_receipts VALUES
+             ('workspace-local','listing_observation','listing-secret-0',?1,?2)",
+            rusqlite::params!["a".repeat(64), TIMESTAMP],
+        )
+        .unwrap();
+    let after_repair = database.read_asset_library(0, 10, "").unwrap();
+    assert_eq!(after_repair.listing_count, 1);
+    assert_eq!(
+        after_repair.window.rows[0]
+            .listing
+            .as_ref()
+            .unwrap()
+            .marketplaces,
+        ["atom"]
+    );
+    assert_eq!(
+        after_repair.window.rows[0]
+            .listing
+            .as_ref()
+            .unwrap()
+            .listing_status,
+        "draft"
+    );
+}
+
+#[test]
+fn asset_library_listing_count_handles_mixed_bound_and_unbound_rows() {
+    let mut database = sales_database(&[
+        (
+            "alpha.test",
+            "atom",
+            "draft",
+            Some("USD"),
+            Some("900"),
+            "2026-08-01T00:00:00Z",
+        ),
+        (
+            "bravo.test",
+            "spaceship",
+            "reserved",
+            Some("USD"),
+            Some("500"),
+            "2026-08-01T00:00:00Z",
+        ),
+    ]);
+    // A bound observation routes that entity through the view fallback while keeping unbound rows fast.
+    let connection = database.store.fixture_connection();
+    let digest = "b".repeat(64);
+    connection
+        .execute(
+            "INSERT INTO local_provider_connections
+             (workspace_id,connection_id,provider_kind,display_label,active_credential_changed_at,capabilities_json,connection_incarnation_id)
+             VALUES ('workspace-local','market-af','afternic','Afternic',?1,'[\"marketplace\"]','market-af')",
+            [TIMESTAMP],
+        )
+        .unwrap();
+    connection
+        .execute(
+            "INSERT INTO afternic_connection_publications
+             (workspace_id,connection_id,credential_generation,connection_incarnation_id,credential_public_proof,authority_snapshot_digest,publication_state,created_at,updated_at)
+             VALUES ('workspace-local','market-af',1,'market-af',?1,?1,'prepared',?2,?2)",
+            rusqlite::params!["c".repeat(64), TIMESTAMP],
+        )
+        .unwrap();
+    connection
+        .execute(
+            "UPDATE afternic_connection_publications SET publication_state='active'
+             WHERE workspace_id='workspace-local' AND connection_id='market-af'",
+            [],
+        )
+        .unwrap();
+    connection
+        .execute(
+            "UPDATE local_provider_connections SET credential_use_state='active',validation_status='valid'
+             WHERE workspace_id='workspace-local' AND connection_id='market-af'",
+            [],
+        )
+        .unwrap();
+    connection
+        .execute(
+            "INSERT INTO domain_asset_provider_bindings
+             (workspace_id,entity_id,connection_id,provider_kind,resource_kind,resource_binding_digest,observation_digest,resource_label,binding_generation,local_commit_sequence,validation_status,verified_at,created_at,updated_at)
+             VALUES ('workspace-local','charlie.test','market-af','afternic','listing',?1,?2,'charlie.test',1,3,'verified',?3,?3,?3)",
+            rusqlite::params![digest, "d".repeat(64), TIMESTAMP],
+        )
+        .unwrap();
+    connection
+        .execute(
+            "INSERT INTO provider_observation_runs
+             (workspace_id,observation_run_id,connection_id,observation_capability,started_at,status)
+             VALUES ('workspace-local','run-af-bound','market-af','marketplace',?1,'running')",
+            [TIMESTAMP],
+        )
+        .unwrap();
+    connection
+        .execute(
+            "INSERT INTO provider_observation_targets
+             (workspace_id,observation_run_id,entity_id,ordinal,status,requested_at)
+             VALUES ('workspace-local','run-af-bound','charlie.test',0,'requested',?1)",
+            [TIMESTAMP],
+        )
+        .unwrap();
+    connection
+        .execute(
+            "INSERT INTO marketplace_listing_observations
+             (workspace_id,listing_observation_id,observation_run_id,entity_id,marketplace_kind,listing_status,asking_price_currency,asking_price_amount,observed_at,provider_version_token,observation_availability,evidence_status,binding_connection_id,binding_resource_digest,binding_generation)
+             VALUES ('workspace-local','listing-af-bound','run-af-bound','charlie.test','afternic','active','USD','2200',?1,'v-af','available','confirmed','market-af',?2,1)",
+            rusqlite::params![TIMESTAMP, digest],
+        )
+        .unwrap();
+    complete_observation_run(connection, "run-af-bound", "charlie.test");
+
+    let mixed = database.read_asset_library(0, 10, "").unwrap();
+    assert_eq!(mixed.listing_count, 2);
+    assert_eq!(
+        mixed.window.rows[2].listing.as_ref().unwrap().marketplaces,
+        ["afternic"]
+    );
+    assert_eq!(
+        mixed.window.rows[2]
+            .listing
+            .as_ref()
+            .unwrap()
+            .asking_price
+            .as_ref()
+            .unwrap()
+            .amount,
+        "2200"
+    );
+}

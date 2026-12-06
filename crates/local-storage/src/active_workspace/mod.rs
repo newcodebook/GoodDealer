@@ -88,19 +88,13 @@ mod portfolio_connection {
             size: u16,
             query: &str,
         ) -> Result<AssetLibraryReadSnapshot, PortfolioReadError> {
-            let mut snapshot = portfolio::ActivePortfolioReader::new(&self.connection)
-                .read_asset_library(workspace_id, start_index, size, query)?;
-            // ADR-0034: the listing comes from the sales desk's own merge, not a second query.
-            let listings =
-                super::sales::ActiveSalesReader::new(&self.connection, &self.sales_cache)
-                    .summaries(
-                        workspace_id,
-                        snapshot.window.rows.iter().map(|row| row.id.as_str()),
-                    )?;
-            for (row, listing) in snapshot.window.rows.iter_mut().zip(listings) {
-                row.listing = listing;
-            }
-            Ok(snapshot)
+            portfolio::ActivePortfolioReader::new(&self.connection).read_asset_library_with_cache(
+                workspace_id,
+                start_index,
+                size,
+                query,
+                &self.sales_cache,
+            )
         }
 
         pub(crate) fn read_manual_tasks(
