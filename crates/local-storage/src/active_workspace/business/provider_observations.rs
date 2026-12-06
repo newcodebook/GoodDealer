@@ -1,17 +1,723 @@
 //! Provider binding and observation transactions.
 //! Transactions remain owned by the single `BusinessDatabase`; splitting capabilities adds no writer.
 
+use rusqlite::Connection;
+use std::collections::BTreeSet;
+
 #[cfg(test)]
 use super::*;
 #[cfg(not(test))]
 use super::{
-    BindableZone, BusinessDatabase, BusinessDatabaseError, ClaimedCloudflareDnsProjection,
-    CloudflareConnectionObservationAdmission, CloudflareDnsObservationWrite,
-    CloudflareDnsProjectionAcknowledgement, DomainProviderBindingReceipt, OptionalExtension,
-    PendingCloudflareDnsProjection, TransactionBehavior, hex_digest, is_uuid_v4,
+    BindablePorkbunZone, BindableZone, BusinessDatabase, BusinessDatabaseError,
+    ClaimedCloudflareDnsProjection, CloudflareConnectionObservationAdmission,
+    CloudflareDnsObservationWrite, CloudflareDnsProjectionAcknowledgement,
+    DomainProviderBindingReceipt, OptionalExtension, PendingCloudflareDnsProjection,
+    TransactionBehavior, hex_digest, is_uuid_v4, latest_bindable_porkbun_zone,
     latest_bindable_zone, params, validate_domain_asset_id, validate_identifier,
     validate_local_text, validate_sha256_hex, validate_timestamp,
 };
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ZoneBindTarget {
+    Cloudflare,
+    Porkbun,
+}
+
+#[derive(Clone)]
+struct ExistingZoneRow {
+    connection_id: String,
+    provider_kind: String,
+    resource_binding_digest: String,
+    observation_digest: String,
+    binding_generation: u64,
+    resource_label: String,
+    validation_status: String,
+    verified_at: Option<String>,
+    last_observed_at: Option<String>,
+    local_commit_sequence: u64,
+}
+
+fn host_label_valid(value: &str) -> bool {
+    value.len() <= 253
+        && value.contains('.')
+        && value.split('.').all(|label| {
+            (1..=63).contains(&label.len())
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+        })
+}
+
+fn parse_authoritative_nameservers_set(
+    nameservers_json: &str,
+) -> Result<Option<BTreeSet<String>>, BusinessDatabaseError> {
+    let nameservers: Vec<String> = serde_json::from_str(nameservers_json)
+        .map_err(|_| BusinessDatabaseError::StorageRejected)?;
+    if nameservers.len() > 16
+        || nameservers
+            .iter()
+            .any(|v| v.is_empty() || v.len() > 253 || v.chars().any(char::is_control))
+    {
+        return Err(BusinessDatabaseError::StorageRejected);
+    }
+    if nameservers.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(nameservers.into_iter().collect()))
+}
+
+pub(crate) fn latest_delegation_nameservers(
+    tx: &Connection,
+    workspace_id: &str,
+    entity_id: &str,
+) -> Result<Option<BTreeSet<String>>, BusinessDatabaseError> {
+    let raw: Option<String> = tx
+        .query_row(
+            "SELECT nameservers_json FROM registrar_delegation_observations
+              WHERE workspace_id=?1 AND entity_id=?2
+              ORDER BY observed_at DESC,rowid DESC LIMIT 1",
+            params![workspace_id, entity_id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|_| BusinessDatabaseError::StorageRejected)?;
+    let Some(raw) = raw else {
+        return Ok(None);
+    };
+    let nameservers: Vec<String> =
+        serde_json::from_str(&raw).map_err(|_| BusinessDatabaseError::StorageRejected)?;
+    let set: BTreeSet<String> = nameservers.iter().cloned().collect();
+    if nameservers.len() > 16
+        || set.len() != nameservers.len()
+        || !set.iter().all(|host| host_label_valid(host))
+    {
+        return Err(BusinessDatabaseError::StorageRejected);
+    }
+    Ok(Some(set))
+}
+
+pub(crate) fn cloudflare_projection_authoritative_nameservers(
+    tx: &Connection,
+    workspace_id: &str,
+    entity_id: &str,
+) -> Result<Option<BTreeSet<String>>, BusinessDatabaseError> {
+    let row: Option<(String, String)> = tx
+        .query_row(
+            "SELECT z.observation_availability,z.authoritative_nameservers_json
+               FROM cloudflare_dns_projection_heads h
+               JOIN dns_zone_observations z
+                 ON z.workspace_id=h.workspace_id AND z.zone_observation_id=h.observation_id
+              WHERE h.workspace_id=?1 AND h.entity_id=?2
+                AND NOT EXISTS (
+                  SELECT 1 FROM storage_repair_receipts x
+                   WHERE x.workspace_id=?1 AND x.repair_kind='dns_zone_observation'
+                     AND x.row_key=z.zone_observation_id
+                )",
+            params![workspace_id, entity_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()
+        .map_err(|_| BusinessDatabaseError::StorageRejected)?;
+    let Some((availability, nameservers_json)) = row else {
+        return Ok(None);
+    };
+    if availability != "available" {
+        return Ok(None);
+    }
+    parse_authoritative_nameservers_set(&nameservers_json)
+}
+
+pub(crate) fn live_zone_authoritative_nameservers(
+    tx: &Connection,
+    workspace_id: &str,
+    entity_id: &str,
+    provider_kind: &str,
+    connection_id: &str,
+) -> Result<Option<BTreeSet<String>>, BusinessDatabaseError> {
+    if provider_kind == "cloudflare" {
+        return cloudflare_projection_authoritative_nameservers(tx, workspace_id, entity_id);
+    }
+    let row: Option<(String, String)> = tx
+        .query_row(
+            "SELECT bz.observation_availability,bz.authoritative_nameservers_json
+               FROM dns_zone_observations bz
+               JOIN provider_observation_runs br
+                 ON br.workspace_id=bz.workspace_id AND br.observation_run_id=bz.observation_run_id
+              WHERE bz.workspace_id=?1 AND bz.entity_id=?2
+                AND br.connection_id=?3 AND br.observation_capability='dns'
+                AND NOT EXISTS (
+                  SELECT 1 FROM storage_repair_receipts x
+                   WHERE x.workspace_id=?1 AND x.repair_kind='dns_zone_observation'
+                     AND x.row_key=bz.zone_observation_id
+                )
+              ORDER BY bz.observed_at DESC,bz.rowid DESC LIMIT 1",
+            params![workspace_id, entity_id, connection_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()
+        .map_err(|_| BusinessDatabaseError::StorageRejected)?;
+    let Some((availability, nameservers_json)) = row else {
+        return Ok(None);
+    };
+    if availability != "available" {
+        return Ok(None);
+    }
+    parse_authoritative_nameservers_set(&nameservers_json)
+}
+
+pub(crate) fn reconcile_live_zone_binding_with_delegation(
+    tx: &Connection,
+    workspace_id: &str,
+    entity_id: &str,
+    delegated: &BTreeSet<String>,
+    at: &str,
+) -> Result<(), BusinessDatabaseError> {
+    let live: Option<(String, String, String, String, String)> = tx
+        .query_row(
+            "SELECT connection_id,provider_kind,resource_binding_digest,validation_status,created_at
+               FROM domain_asset_provider_bindings
+              WHERE workspace_id=?1 AND entity_id=?2 AND resource_kind='zone'
+                AND validation_status!='detached'
+                AND NOT EXISTS (
+                  SELECT 1 FROM storage_repair_receipts x
+                   WHERE x.workspace_id=?1 AND x.repair_kind='dns_binding'
+                     AND x.row_key=?2
+                )",
+            params![workspace_id, entity_id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+        )
+        .optional()
+        .map_err(|_| BusinessDatabaseError::StorageRejected)?;
+    let Some((connection_id, provider_kind, digest, validation_status, created_at)) = live else {
+        return Ok(());
+    };
+    let Some(zone_ns) =
+        live_zone_authoritative_nameservers(tx, workspace_id, entity_id, &provider_kind, &connection_id)?
+    else {
+        return Ok(());
+    };
+    let target_status = if !delegated.is_empty() && *delegated == zone_ns {
+        "verified"
+    } else {
+        "conflicted"
+    };
+    if validation_status == target_status {
+        return Ok(());
+    }
+    let effective_at = if at >= created_at.as_str() {
+        at
+    } else {
+        created_at.as_str()
+    };
+    let sequence = next_local_commit_sequence(tx, effective_at)?;
+    tx.execute(
+        "UPDATE domain_asset_provider_bindings
+            SET validation_status=?1,
+                verified_at=CASE WHEN ?1='verified' THEN ?2 ELSE NULL END,
+                local_commit_sequence=?3,
+                updated_at=?2
+          WHERE workspace_id=?4 AND entity_id=?5 AND resource_kind='zone'
+            AND connection_id=?6 AND resource_binding_digest=?7",
+        params![
+            target_status,
+            effective_at,
+            sequence,
+            workspace_id,
+            entity_id,
+            connection_id,
+            digest
+        ],
+    )
+    .map_err(|_| BusinessDatabaseError::StorageRejected)?;
+    Ok(())
+}
+
+pub(crate) fn reconcile_live_zone_binding_with_latest_delegation(
+    tx: &Connection,
+    workspace_id: &str,
+    entity_id: &str,
+    at: &str,
+) -> Result<(), BusinessDatabaseError> {
+    let Some(delegated) = latest_delegation_nameservers(tx, workspace_id, entity_id)? else {
+        return Ok(());
+    };
+    reconcile_live_zone_binding_with_delegation(tx, workspace_id, entity_id, &delegated, at)
+}
+
+fn next_local_commit_sequence(tx: &Connection, at: &str) -> Result<i64, BusinessDatabaseError> {
+    tx.query_row(
+        "UPDATE active_workspace_metadata
+            SET local_commit_sequence=local_commit_sequence+1,updated_at=?1
+          WHERE singleton=1
+        RETURNING local_commit_sequence",
+        [at],
+        |row| row.get(0),
+    )
+    .map_err(|_| BusinessDatabaseError::StorageRejected)
+}
+
+fn map_existing_zone_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ExistingZoneRow> {
+    let generation: i64 = row.get(4)?;
+    let sequence: i64 = row.get(9)?;
+    Ok(ExistingZoneRow {
+        connection_id: row.get(0)?,
+        provider_kind: row.get(1)?,
+        resource_binding_digest: row.get(2)?,
+        observation_digest: row.get(3)?,
+        binding_generation: u64::try_from(generation).map_err(|_| rusqlite::Error::InvalidQuery)?,
+        resource_label: row.get(5)?,
+        validation_status: row.get(6)?,
+        verified_at: row.get(7)?,
+        last_observed_at: row.get(8)?,
+        local_commit_sequence: u64::try_from(sequence)
+            .map_err(|_| rusqlite::Error::InvalidQuery)?,
+    })
+}
+
+fn load_live_zone_binding(
+    tx: &Connection,
+    workspace_id: &str,
+    entity_id: &str,
+) -> Result<Option<ExistingZoneRow>, BusinessDatabaseError> {
+    tx.query_row(
+        "SELECT connection_id,provider_kind,resource_binding_digest,observation_digest,
+                binding_generation,resource_label,validation_status,verified_at,
+                last_observed_at,local_commit_sequence
+           FROM domain_asset_provider_bindings
+          WHERE workspace_id=?1 AND entity_id=?2 AND resource_kind='zone'
+            AND validation_status!='detached'",
+        params![workspace_id, entity_id],
+        map_existing_zone_row,
+    )
+    .optional()
+    .map_err(|_| BusinessDatabaseError::StorageRejected)
+}
+
+fn load_exact_zone_binding(
+    tx: &Connection,
+    workspace_id: &str,
+    entity_id: &str,
+    connection_id: &str,
+    resource_binding_digest: &str,
+) -> Result<Option<ExistingZoneRow>, BusinessDatabaseError> {
+    tx.query_row(
+        "SELECT connection_id,provider_kind,resource_binding_digest,observation_digest,
+                binding_generation,resource_label,validation_status,verified_at,
+                last_observed_at,local_commit_sequence
+           FROM domain_asset_provider_bindings
+          WHERE workspace_id=?1 AND entity_id=?2 AND resource_kind='zone'
+            AND connection_id=?3 AND resource_binding_digest=?4",
+        params![workspace_id, entity_id, connection_id, resource_binding_digest],
+        map_existing_zone_row,
+    )
+    .optional()
+    .map_err(|_| BusinessDatabaseError::StorageRejected)
+}
+
+fn has_other_zone_binding(
+    tx: &Connection,
+    workspace_id: &str,
+    entity_id: &str,
+    connection_id: &str,
+    resource_binding_digest: &str,
+) -> Result<bool, BusinessDatabaseError> {
+    tx.query_row(
+        "SELECT EXISTS (
+           SELECT 1 FROM domain_asset_provider_bindings
+            WHERE workspace_id=?1 AND entity_id=?2 AND resource_kind='zone'
+              AND NOT (connection_id=?3 AND resource_binding_digest=?4)
+         )",
+        params![workspace_id, entity_id, connection_id, resource_binding_digest],
+        |row| row.get(0),
+    )
+    .map_err(|_| BusinessDatabaseError::StorageRejected)
+}
+
+fn detach_live_zone_binding(
+    tx: &Connection,
+    workspace_id: &str,
+    entity_id: &str,
+    live: &ExistingZoneRow,
+    sequence: i64,
+    committed_at: &str,
+) -> Result<(), BusinessDatabaseError> {
+    tx.execute(
+        "UPDATE domain_asset_provider_bindings
+            SET validation_status='detached',verified_at=NULL,
+                local_commit_sequence=?1,updated_at=?2
+          WHERE workspace_id=?3 AND entity_id=?4 AND resource_kind='zone'
+            AND connection_id=?5 AND resource_binding_digest=?6
+            AND validation_status!='detached'",
+        params![
+            sequence,
+            committed_at,
+            workspace_id,
+            entity_id,
+            live.connection_id,
+            live.resource_binding_digest
+        ],
+    )
+    .map_err(|_| BusinessDatabaseError::StorageRejected)?;
+    Ok(())
+}
+
+struct ZoneUpsertParams<'a> {
+    workspace_id: &'a str,
+    entity_id: &'a str,
+    connection_id: &'a str,
+    provider_kind: &'static str,
+    resource_binding_digest: &'a str,
+    observation_digest: &'a str,
+    resource_label: &'a str,
+    binding_generation: u64,
+    local_commit_sequence: i64,
+    committed_at: &'a str,
+    observed_at: &'a str,
+}
+
+fn upsert_zone_binding(
+    tx: &Connection,
+    input: &ZoneUpsertParams<'_>,
+) -> Result<(), BusinessDatabaseError> {
+    tx.execute(
+        "INSERT INTO domain_asset_provider_bindings
+         (workspace_id,entity_id,connection_id,provider_kind,resource_kind,
+          resource_binding_digest,observation_digest,resource_label,binding_generation,
+          local_commit_sequence,validation_status,verified_at,last_observed_at,created_at,updated_at)
+         VALUES (?1,?2,?3,?4,'zone',?5,?6,?7,?8,?9,'verified',?10,?11,?10,?10)
+         ON CONFLICT(workspace_id,entity_id,resource_kind,connection_id,resource_binding_digest)
+         DO UPDATE SET
+           observation_digest=excluded.observation_digest,
+           resource_label=excluded.resource_label,
+           binding_generation=excluded.binding_generation,
+           local_commit_sequence=excluded.local_commit_sequence,
+           validation_status='verified',
+           verified_at=excluded.verified_at,
+           last_observed_at=excluded.last_observed_at,
+           updated_at=excluded.updated_at",
+        params![
+            input.workspace_id,
+            input.entity_id,
+            input.connection_id,
+            input.provider_kind,
+            input.resource_binding_digest,
+            input.observation_digest,
+            input.resource_label,
+            i64::try_from(input.binding_generation)
+                .map_err(|_| BusinessDatabaseError::StorageRejected)?,
+            input.local_commit_sequence,
+            input.committed_at,
+            input.observed_at,
+        ],
+    )
+    .map_err(|_| BusinessDatabaseError::StorageRejected)?;
+    Ok(())
+}
+
+struct ZoneCommitTarget<'a> {
+    workspace_id: &'a str,
+    entity_id: &'a str,
+    connection_id: String,
+    provider_kind: &'static str,
+    resource_binding_digest: String,
+    observation_digest: String,
+    resource_label: String,
+    binding_generation: u64,
+    observed_at: String,
+    live: Option<&'a ExistingZoneRow>,
+    same_live: bool,
+    allow_new: bool,
+    sequence_available: bool,
+    committed_at: &'a str,
+}
+
+fn replayed_zone_receipt(
+    entity_id: &str,
+    provider_kind: &str,
+    row: &ExistingZoneRow,
+) -> Result<DomainProviderBindingReceipt, BusinessDatabaseError> {
+    Ok(DomainProviderBindingReceipt {
+        disposition: "replayed",
+        entity_id: entity_id.to_owned(),
+        connection_id: row.connection_id.clone(),
+        provider_kind: provider_kind.to_owned(),
+        resource_kind: "zone".to_owned(),
+        resource_binding_digest: row.resource_binding_digest.clone(),
+        observation_digest: row.observation_digest.clone(),
+        resource_label: row.resource_label.clone(),
+        binding_generation: row.binding_generation,
+        validation_status: "verified".to_owned(),
+        verified_at: row
+            .verified_at
+            .clone()
+            .ok_or(BusinessDatabaseError::StorageRejected)?,
+        last_observed_at: row
+            .last_observed_at
+            .clone()
+            .ok_or(BusinessDatabaseError::StorageRejected)?,
+        local_commit_sequence: row.local_commit_sequence,
+    })
+}
+
+fn commit_zone_binding_succession(
+    transaction: &rusqlite::Transaction<'_>,
+    target: ZoneCommitTarget<'_>,
+) -> Result<DomainProviderBindingReceipt, BusinessDatabaseError> {
+    if !target.allow_new {
+        return Err(BusinessDatabaseError::MutationStale);
+    }
+    if !target.sequence_available {
+        return Err(BusinessDatabaseError::SequenceExhausted);
+    }
+    let sequence = next_local_commit_sequence(transaction, target.committed_at)?;
+    if let Some(old_live) = target.live
+        && !target.same_live
+    {
+        detach_live_zone_binding(
+            transaction,
+            target.workspace_id,
+            target.entity_id,
+            old_live,
+            sequence,
+            target.committed_at,
+        )?;
+    }
+    upsert_zone_binding(
+        transaction,
+        &ZoneUpsertParams {
+            workspace_id: target.workspace_id,
+            entity_id: target.entity_id,
+            connection_id: &target.connection_id,
+            provider_kind: target.provider_kind,
+            resource_binding_digest: &target.resource_binding_digest,
+            observation_digest: &target.observation_digest,
+            resource_label: &target.resource_label,
+            binding_generation: target.binding_generation,
+            local_commit_sequence: sequence,
+            committed_at: target.committed_at,
+            observed_at: &target.observed_at,
+        },
+    )?;
+    Ok(DomainProviderBindingReceipt {
+        disposition: "committed",
+        entity_id: target.entity_id.to_owned(),
+        connection_id: target.connection_id,
+        provider_kind: target.provider_kind.to_owned(),
+        resource_kind: "zone".to_owned(),
+        resource_binding_digest: target.resource_binding_digest,
+        observation_digest: target.observation_digest,
+        resource_label: target.resource_label,
+        binding_generation: target.binding_generation,
+        validation_status: "verified".to_owned(),
+        verified_at: target.committed_at.to_owned(),
+        last_observed_at: target.observed_at,
+        local_commit_sequence: u64::try_from(sequence)
+            .map_err(|_| BusinessDatabaseError::StorageRejected)?,
+    })
+}
+
+fn bind_or_succeed_cloudflare_zone(
+    transaction: &rusqlite::Transaction<'_>,
+    workspace_id: &str,
+    entity_id: &str,
+    user_confirmed: bool,
+    allow_new: bool,
+    sequence_available: bool,
+    committed_at: &str,
+) -> Result<DomainProviderBindingReceipt, BusinessDatabaseError> {
+    let Some(zone) = latest_bindable_zone(transaction, workspace_id, entity_id)? else {
+        return Err(BusinessDatabaseError::ProviderBindingUnavailable);
+    };
+    let BindableZone {
+        connection_id,
+        connection_label: _,
+        resource_binding_digest,
+        observation_digest,
+        resource_label,
+        generation: binding_generation,
+        observed_at,
+        authoritative_nameservers,
+    } = zone.clone();
+    if resource_label != entity_id {
+        return Err(BusinessDatabaseError::MutationConflict);
+    }
+    let delegated = latest_delegation_nameservers(transaction, workspace_id, entity_id)?;
+    let zone_ns: BTreeSet<String> = authoritative_nameservers.into_iter().collect();
+    let delegation_matches = delegated
+        .as_ref()
+        .is_some_and(|d| !d.is_empty() && !zone_ns.is_empty() && *d == zone_ns);
+    if delegated.is_some() && !delegation_matches {
+        return Err(BusinessDatabaseError::MutationConflict);
+    }
+    let live = load_live_zone_binding(transaction, workspace_id, entity_id)?;
+    let same_row = load_exact_zone_binding(
+        transaction,
+        workspace_id,
+        entity_id,
+        &connection_id,
+        &resource_binding_digest,
+    )?;
+    let same_live = live.as_ref().is_some_and(|row| {
+        zone.admits_existing(
+            &row.connection_id,
+            &row.provider_kind,
+            &row.resource_binding_digest,
+            &row.resource_label,
+            row.binding_generation,
+        )
+    });
+    if let Some(ref existing) = same_row
+        && (existing.provider_kind != "cloudflare"
+            || existing.resource_label != resource_label
+            || existing.binding_generation > binding_generation)
+    {
+        return Err(BusinessDatabaseError::MutationConflict);
+    }
+    if same_live
+        && let Some(row) = &live
+        && row.observation_digest == observation_digest
+        && row.binding_generation == binding_generation
+        && row.validation_status == "verified"
+    {
+        return replayed_zone_receipt(entity_id, "cloudflare", row);
+    }
+    let needs_succession = (live.is_some() && !same_live)
+        || (live.is_none()
+            && has_other_zone_binding(
+                transaction,
+                workspace_id,
+                entity_id,
+                &connection_id,
+                &resource_binding_digest,
+            )?);
+    if needs_succession && !(delegation_matches || user_confirmed) {
+        return Err(BusinessDatabaseError::MutationConflict);
+    }
+    commit_zone_binding_succession(
+        transaction,
+        ZoneCommitTarget {
+            workspace_id,
+            entity_id,
+            connection_id,
+            provider_kind: "cloudflare",
+            resource_binding_digest,
+            observation_digest,
+            resource_label,
+            binding_generation,
+            observed_at,
+            live: live.as_ref(),
+            same_live,
+            allow_new,
+            sequence_available,
+            committed_at,
+        },
+    )
+}
+
+fn bind_or_succeed_porkbun_zone(
+    transaction: &rusqlite::Transaction<'_>,
+    workspace_id: &str,
+    entity_id: &str,
+    user_confirmed: bool,
+    allow_new: bool,
+    sequence_available: bool,
+    committed_at: &str,
+) -> Result<DomainProviderBindingReceipt, BusinessDatabaseError> {
+    if !user_confirmed {
+        return Err(BusinessDatabaseError::MutationConflict);
+    }
+    let Some(zone) = latest_bindable_porkbun_zone(transaction, workspace_id, entity_id)? else {
+        return Err(BusinessDatabaseError::ProviderBindingUnavailable);
+    };
+    let BindablePorkbunZone {
+        connection_id,
+        connection_label: _,
+        resource_binding_digest,
+        observation_digest,
+        resource_label,
+        observed_at,
+    } = zone;
+    if resource_label != entity_id {
+        return Err(BusinessDatabaseError::MutationConflict);
+    }
+    let live = load_live_zone_binding(transaction, workspace_id, entity_id)?;
+    let same_row = load_exact_zone_binding(
+        transaction,
+        workspace_id,
+        entity_id,
+        &connection_id,
+        &resource_binding_digest,
+    )?;
+    let same_live = live.as_ref().is_some_and(|row| {
+        row.connection_id == connection_id
+            && row.provider_kind == "porkbun"
+            && row.resource_binding_digest == resource_binding_digest
+            && row.resource_label == resource_label
+    });
+    if let Some(ref existing) = same_row
+        && (existing.provider_kind != "porkbun"
+            || existing.resource_label != resource_label
+            || existing.binding_generation > 1)
+    {
+        return Err(BusinessDatabaseError::MutationConflict);
+    }
+    if let Some(delegated) = latest_delegation_nameservers(transaction, workspace_id, entity_id)?
+        && !delegated.is_empty()
+    {
+        let matches_live_other = if let Some(ref old_live) = live
+            && !same_live
+        {
+            live_zone_authoritative_nameservers(
+                transaction,
+                workspace_id,
+                entity_id,
+                &old_live.provider_kind,
+                &old_live.connection_id,
+            )?
+            .is_some_and(|ns| delegated == ns)
+        } else {
+            false
+        };
+        let matches_unbound_cloudflare = if same_live {
+            false
+        } else {
+            cloudflare_projection_authoritative_nameservers(transaction, workspace_id, entity_id)?
+                .is_some_and(|ns| delegated == ns)
+        };
+        if matches_live_other || matches_unbound_cloudflare {
+            return Err(BusinessDatabaseError::MutationConflict);
+        }
+    }
+    if same_live
+        && let Some(row) = &live
+        && row.observation_digest == observation_digest
+        && row.validation_status == "verified"
+    {
+        return replayed_zone_receipt(entity_id, "porkbun", row);
+    }
+    let binding_generation = same_row.as_ref().map_or(1, |row| row.binding_generation);
+    commit_zone_binding_succession(
+        transaction,
+        ZoneCommitTarget {
+            workspace_id,
+            entity_id,
+            connection_id,
+            provider_kind: "porkbun",
+            resource_binding_digest,
+            observation_digest,
+            resource_label,
+            binding_generation,
+            observed_at,
+            live: live.as_ref(),
+            same_live,
+            allow_new,
+            sequence_available,
+            committed_at,
+        },
+    )
+}
 
 impl BusinessDatabase {
     #[cfg(test)]
@@ -47,19 +753,20 @@ impl BusinessDatabase {
         .collect()
     }
 
-    /// Binds an existing local asset to the latest Host-verified Cloudflare Zone observation.
+    /// Binds or succeeds a local asset's DNS Zone binding (ADR-0033).
     ///
-    /// The Provider resource digest and connection are read from the local staged observation;
-    /// callers cannot provide either value. A binding identity is immutable, so credential or
-    /// resource drift fails closed until an explicit replacement workflow is implemented.
+    /// Delegation mismatch refuses Cloudflare verification; non-authoritative platforms like
+    /// Porkbun require explicit `user_confirmed`; succession atomically detaches any prior live
+    /// binding while preserving its immutable history.
     #[expect(
-        clippy::too_many_lines,
-        clippy::type_complexity,
-        reason = "the binding transaction keeps selection, replay, and commit-fence invariants together"
+        clippy::too_many_arguments,
+        reason = "the binding/succession transaction preserves the single commit-fence entrypoint"
     )]
-    pub(crate) fn bind_latest_cloudflare_zone(
+    pub(crate) fn bind_or_succeed_zone(
         &mut self,
         entity_id: &str,
+        target: ZoneBindTarget,
+        user_confirmed: bool,
         allow_new: bool,
         sequence_available: bool,
         committed_at: &str,
@@ -73,182 +780,52 @@ impl BusinessDatabase {
             .fixture_connection()
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|_| BusinessDatabaseError::StorageRejected)?;
-        let Some(zone) = latest_bindable_zone(&transaction, &self.workspace_id, entity_id)? else {
-            return Err(BusinessDatabaseError::ProviderBindingUnavailable);
+        let receipt = match target {
+            ZoneBindTarget::Cloudflare => bind_or_succeed_cloudflare_zone(
+                &transaction,
+                &self.workspace_id,
+                entity_id,
+                user_confirmed,
+                allow_new,
+                sequence_available,
+                committed_at,
+            )?,
+            ZoneBindTarget::Porkbun => bind_or_succeed_porkbun_zone(
+                &transaction,
+                &self.workspace_id,
+                entity_id,
+                user_confirmed,
+                allow_new,
+                sequence_available,
+                committed_at,
+            )?,
         };
-        let BindableZone {
-            connection_id,
-            resource_binding_digest,
-            observation_digest,
-            resource_label,
-            generation: binding_generation,
-            observed_at,
-        } = zone.clone();
-        if resource_label != entity_id {
-            return Err(BusinessDatabaseError::MutationConflict);
-        }
-        let existing: Option<(
-            String,
-            String,
-            String,
-            String,
-            i64,
-            String,
-            String,
-            Option<String>,
-            Option<String>,
-        )> = transaction
-            .query_row(
-                "SELECT connection_id,provider_kind,resource_binding_digest,observation_digest,
-                        binding_generation,resource_label,validation_status,verified_at,last_observed_at
-                   FROM domain_asset_provider_bindings
-                  WHERE workspace_id=?1 AND entity_id=?2 AND resource_kind='zone'",
-                params![self.workspace_id, entity_id],
-                |row| {
-                    Ok((
-                        row.get(0)?,
-                        row.get(1)?,
-                        row.get(2)?,
-                        row.get(3)?,
-                        row.get(4)?,
-                        row.get(5)?,
-                        row.get(6)?,
-                        row.get::<_, Option<String>>(7)?,
-                        row.get::<_, Option<String>>(8)?,
-                    ))
-                },
-            )
-            .optional()
-            .map_err(|_| BusinessDatabaseError::StorageRejected)?;
-        if let Some((
-            old_connection,
-            old_provider,
-            old_digest,
-            old_observation,
-            old_generation,
-            old_label,
-            old_status,
-            old_verified_at,
-            old_last_observed_at,
-        )) = existing
-        {
-            let old_generation = u64::try_from(old_generation)
-                .map_err(|_| BusinessDatabaseError::StorageRejected)?;
-            if !zone.admits_existing(
-                &old_connection,
-                &old_provider,
-                &old_digest,
-                &old_label,
-                old_generation,
-            ) {
-                return Err(BusinessDatabaseError::MutationConflict);
-            }
-            if old_observation == observation_digest
-                && old_generation == binding_generation
-                && old_status == "verified"
-            {
-                let local_commit_sequence: i64 = transaction
-                    .query_row(
-                        "SELECT local_commit_sequence
-                           FROM domain_asset_provider_bindings
-                          WHERE workspace_id=?1 AND entity_id=?2 AND resource_kind='zone'",
-                        params![self.workspace_id, entity_id],
-                        |row| row.get(0),
-                    )
-                    .map_err(|_| BusinessDatabaseError::StorageRejected)?;
-                commit_fence()?;
-                transaction
-                    .commit()
-                    .map_err(|_| BusinessDatabaseError::StorageRejected)?;
-                return Ok(DomainProviderBindingReceipt {
-                    disposition: "replayed",
-                    entity_id: entity_id.to_owned(),
-                    connection_id,
-                    provider_kind: "cloudflare".to_owned(),
-                    resource_kind: "zone".to_owned(),
-                    resource_binding_digest,
-                    observation_digest,
-                    resource_label,
-                    binding_generation,
-                    validation_status: "verified".to_owned(),
-                    verified_at: old_verified_at.ok_or(BusinessDatabaseError::StorageRejected)?,
-                    last_observed_at: old_last_observed_at
-                        .ok_or(BusinessDatabaseError::StorageRejected)?,
-                    local_commit_sequence: u64::try_from(local_commit_sequence)
-                        .map_err(|_| BusinessDatabaseError::StorageRejected)?,
-                });
-            }
-            if !allow_new {
-                return Err(BusinessDatabaseError::MutationStale);
-            }
-        } else if !allow_new {
-            return Err(BusinessDatabaseError::MutationStale);
-        }
-        if !sequence_available {
-            return Err(BusinessDatabaseError::SequenceExhausted);
-        }
-        let local_commit_sequence: i64 = transaction
-            .query_row(
-                "UPDATE active_workspace_metadata
-                    SET local_commit_sequence=local_commit_sequence+1,updated_at=?1
-                  WHERE singleton=1
-                RETURNING local_commit_sequence",
-                [committed_at],
-                |row| row.get(0),
-            )
-            .map_err(|_| BusinessDatabaseError::StorageRejected)?;
-        transaction
-            .execute(
-                "INSERT INTO domain_asset_provider_bindings
-                 (workspace_id,entity_id,connection_id,provider_kind,resource_kind,
-                  resource_binding_digest,observation_digest,resource_label,binding_generation,
-                  local_commit_sequence,validation_status,verified_at,last_observed_at,created_at,updated_at)
-                 VALUES (?1,?2,?3,'cloudflare','zone',?4,?5,?6,?7,?8,'verified',?9,?10,?9,?9)
-                 ON CONFLICT(workspace_id,entity_id,resource_kind)
-                 WHERE resource_kind IN ('zone', 'registration') DO UPDATE SET
-                   observation_digest=excluded.observation_digest,
-                   resource_label=excluded.resource_label,
-                   binding_generation=excluded.binding_generation,
-                   local_commit_sequence=excluded.local_commit_sequence,
-                   validation_status='verified',
-                   verified_at=excluded.verified_at,
-                   last_observed_at=excluded.last_observed_at,
-                   updated_at=excluded.updated_at",
-                params![
-                    self.workspace_id,
-                    entity_id,
-                    connection_id,
-                    resource_binding_digest,
-                    observation_digest,
-                    resource_label,
-                    i64::try_from(binding_generation)
-                        .map_err(|_| BusinessDatabaseError::StorageRejected)?,
-                    local_commit_sequence,
-                    committed_at,
-                    observed_at,
-                ],
-            )
-            .map_err(|_| BusinessDatabaseError::StorageRejected)?;
         commit_fence()?;
         transaction
             .commit()
             .map_err(|_| BusinessDatabaseError::StorageRejected)?;
-        Ok(DomainProviderBindingReceipt {
-            disposition: "committed",
-            entity_id: entity_id.to_owned(),
-            connection_id,
-            provider_kind: "cloudflare".to_owned(),
-            resource_kind: "zone".to_owned(),
-            resource_binding_digest,
-            observation_digest,
-            resource_label,
-            binding_generation,
-            validation_status: "verified".to_owned(),
-            verified_at: committed_at.to_owned(),
-            last_observed_at: observed_at,
-            local_commit_sequence: u64::try_from(local_commit_sequence)
-                .map_err(|_| BusinessDatabaseError::StorageRejected)?,
-        })
+        Ok(receipt)
+    }
+
+    /// Binds an existing local asset to the latest Host-verified Cloudflare Zone observation.
+    #[cfg(test)]
+    pub(crate) fn bind_latest_cloudflare_zone(
+        &mut self,
+        entity_id: &str,
+        allow_new: bool,
+        sequence_available: bool,
+        committed_at: &str,
+        commit_fence: impl FnOnce() -> Result<(), BusinessDatabaseError>,
+    ) -> Result<DomainProviderBindingReceipt, BusinessDatabaseError> {
+        self.bind_or_succeed_zone(
+            entity_id,
+            ZoneBindTarget::Cloudflare,
+            false,
+            allow_new,
+            sequence_available,
+            committed_at,
+            commit_fence,
+        )
     }
 
     /// Reads the non-secret committed credential identity required for Provider observation.
@@ -458,6 +1035,12 @@ impl BusinessDatabase {
         let digest = canonical_cloudflare_projection_digest(&projection)?;
         transaction.execute("INSERT INTO cloudflare_dns_projection_outbox (workspace_id,observation_id,entity_id,lease_epoch,source_sequence,observed_at,projection_json,canonical_request_digest,state) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,'pending')", params![self.workspace_id,input.observation_id,input.entity_id,epoch,source,input.observed_at,projection_json,digest]).map_err(|_| BusinessDatabaseError::StorageRejected)?;
         transaction.execute("INSERT INTO cloudflare_dns_projection_heads (workspace_id,entity_id,lease_epoch,source_sequence,observation_id,observed_at,projection_digest,updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?6) ON CONFLICT(workspace_id,entity_id) DO UPDATE SET lease_epoch=excluded.lease_epoch,source_sequence=excluded.source_sequence,observation_id=excluded.observation_id,observed_at=excluded.observed_at,projection_digest=excluded.projection_digest,updated_at=excluded.updated_at", params![self.workspace_id,input.entity_id,epoch,source,input.observation_id,input.observed_at,digest]).map_err(|_| BusinessDatabaseError::StorageRejected)?;
+        reconcile_live_zone_binding_with_latest_delegation(
+            &transaction,
+            &self.workspace_id,
+            &input.entity_id,
+            &input.observed_at,
+        )?;
         pre_commit_guard()?;
         transaction
             .commit()

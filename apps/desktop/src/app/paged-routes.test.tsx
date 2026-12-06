@@ -59,7 +59,7 @@ function hostPorts() {
   const loadDnsHealth = vi.fn(async (request: HostWindowRequest & { readonly query: string }) => parseDnsHealthRead({
     schemaVersion: 1, kind: "dns_health", readGeneration: generation, freshness,
     totalRows: total, assetCount: total, observedCount: 0, warningCount: 0, delegationIssueCount: 0,
-    window: { startIndex: request.startIndex, size: request.size, rows: rows(request, (index) => ({ entityId: domain(index), bindable: false, delegation: null, delegationStatus: "unknown", zoneBinding: null, observation: null })) },
+    window: { startIndex: request.startIndex, size: request.size, rows: rows(request, (index) => ({ entityId: domain(index), bindable: false, zoneCandidates: [], delegation: null, delegationStatus: "unknown", zoneBinding: null, observation: null })) },
   }));
   const loadSales = vi.fn(async (request: HostWindowRequest) => parseSalesRead({
     schemaVersion: 1, kind: "sales", readGeneration: generation, freshness,
@@ -273,7 +273,7 @@ describe("paged Host routes", () => {
     const loadDnsHealth = vi.fn(async () => parseDnsHealthRead({
       schemaVersion: 1, kind: "dns_health", readGeneration: generation, freshness,
       totalRows: 1, assetCount: 1, observedCount: 1, warningCount: 0, delegationIssueCount: 0,
-      window: { startIndex: 0, size: 50, rows: [{ entityId: "vault.io", bindable: true, delegation: null, delegationStatus: "unknown", zoneBinding: null, observation: observed }] },
+      window: { startIndex: 0, size: 50, rows: [{ entityId: "vault.io", bindable: true, zoneCandidates: [{ providerKind: "cloudflare", connectionLabel: "Cloudflare", action: "bind", requiresConfirmation: false }], delegation: null, delegationStatus: "unknown", zoneBinding: null, observation: observed }] },
     }));
     const bindDomainAssetProvider = vi.fn(async () => ({ readGeneration: next }));
     const status = (readGeneration: number) => ({ schemaVersion: 2, state: "active", capabilities: ["local:read", "workspace:mutate"], readGeneration });
@@ -298,6 +298,70 @@ describe("paged Host routes", () => {
     await click(named("Bind Zone"));
     for (let index = 0; index < 5; index += 1) await act(async () => { await Promise.resolve(); });
     expect(bindDomainAssetProvider).toHaveBeenCalledWith({ schemaVersion: 1, expectedReadGeneration: generation, entityId: "vault.io" });
+    expect(onPublication).toHaveBeenCalledOnce();
+    expect(onPublication.mock.calls[0]?.[0].status.readGeneration).toBe(next);
+  });
+
+  it("confirms and sends explicit targetProvider + userConfirmed for ADR-0033 Zone succession", async () => {
+    const next = generation + 1;
+    const observed = { providerKind: "cloudflare", observedAt: "2026-09-20T00:00:00Z", availability: "available", evidenceStatus: "confirmed", zoneLabel: "vault.io", zoneStatus: "active", authoritativeNameservers: ["ada.ns.cloudflare.com"], dnssecStatus: "unknown", recordCounts: { a: 1, aaaa: 0, cname: 0, txt: 0, other: 0 } };
+    const loadDnsHealth = vi.fn(async () => parseDnsHealthRead({
+      schemaVersion: 1, kind: "dns_health", readGeneration: generation, freshness,
+      totalRows: 1, assetCount: 1, observedCount: 1, warningCount: 0, delegationIssueCount: 1,
+      window: {
+        startIndex: 0,
+        size: 50,
+        rows: [{
+          entityId: "vault.io",
+          bindable: false,
+          zoneCandidates: [{ providerKind: "porkbun", connectionLabel: "Work Porkbun", action: "succeed", requiresConfirmation: true }],
+          delegation: { nameservers: ["curitiba.ns.porkbun.com"], observedAt: "2026-09-20T00:00:00Z" },
+          delegationStatus: "mismatch",
+          zoneBinding: { providerKind: "cloudflare", connectionLabel: "Cloudflare main", zoneLabel: "vault.io", validationStatus: "conflicted" },
+          observation: observed,
+        }],
+      },
+    }));
+    const bindDomainAssetProvider = vi.fn(async () => ({ readGeneration: next }));
+    const status = (readGeneration: number) => ({ schemaVersion: 2, state: "active", capabilities: ["local:read", "workspace:mutate"], readGeneration });
+    const ports = {
+      dns: { loadDnsHealth },
+      business: { status: vi.fn(async () => status(next)), bindDomainAssetProvider },
+      portfolio: { loadAssetLibrary: vi.fn(async () => ({ ...portfolio, readGeneration: next })) },
+      conflicts: { conflictCenter: vi.fn(async () => ({ ...publication.conflicts!, readGeneration: next })) },
+      sync: { status: vi.fn(async () => ({ ...sync, readGeneration: next })) },
+    } as unknown as AuthoritativeWorkspacePorts;
+    const writable = { ...publication, status: status(generation) } as AuthoritativeWorkspacePublication;
+    const presentation = adjudicateDesktopPresentation(false, writable, "authenticated");
+    if (presentation.view !== "workspace") throw new Error("expected a workspace");
+    const onPublication = vi.fn();
+    await act(async () => {
+      root.render(
+        <WorkspaceView locale="en-US" presentation={presentation} ports={ports} windowFrame={{ platform: "linux", framed: false }}
+          onPublication={onPublication} onRefresh={vi.fn()} onLocaleChange={vi.fn()} />,
+      );
+    });
+    await click(named("DNS Verification"));
+    await click(named("Switch Zone"));
+    const findButton = (label: string) => {
+      const button = [...container.querySelectorAll("button")].find(named(label));
+      if (button === undefined) throw new Error(`button not found: ${label}`);
+      return button;
+    };
+    expect(findButton("Confirm switch").disabled).toBe(true);
+    const checkbox = container.querySelector<HTMLInputElement>('[role="dialog"] input[type="checkbox"]');
+    if (checkbox === null) throw new Error("confirmation checkbox not found");
+    await act(async () => { checkbox.click(); });
+    expect(findButton("Confirm switch").disabled).toBe(false);
+    await click(named("Confirm switch"));
+    for (let index = 0; index < 5; index += 1) await act(async () => { await Promise.resolve(); });
+    expect(bindDomainAssetProvider).toHaveBeenCalledWith({
+      schemaVersion: 1,
+      expectedReadGeneration: generation,
+      entityId: "vault.io",
+      targetProvider: "porkbun",
+      userConfirmed: true,
+    });
     expect(onPublication).toHaveBeenCalledOnce();
     expect(onPublication.mock.calls[0]?.[0].status.readGeneration).toBe(next);
   });

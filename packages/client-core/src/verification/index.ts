@@ -12,6 +12,7 @@ import {
   type DnsQuerySource,
   type DnsRecordSummary,
 } from "../dns/index";
+import type { DnsZoneBindingCandidate, DnsZoneValidationStatus } from "../dns/dns-health";
 
 const verificationValuePreviewSchema = z
   .string()
@@ -238,6 +239,10 @@ export interface DnsVerificationRowViewModel {
   readonly recordCount: number | null;
   readonly providerDisplayName: string;
   readonly providerResolved: boolean;
+  /** Zone binding validation status from Host DNS health read, when present (ADR-0033). */
+  readonly zoneBindingStatus?: DnsZoneValidationStatus | null;
+  /** Host-admitted Zone binding/confirmation/succession candidates (ADR-0033). */
+  readonly zoneCandidates?: readonly DnsZoneBindingCandidate[];
   readonly propagationStatus: "current" | "propagating" | "warning" | "unobserved";
   readonly lastCheckedAt: string | null;
   readonly records: readonly DnsRecordSummary[];

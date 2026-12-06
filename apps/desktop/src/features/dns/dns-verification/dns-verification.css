@@ -34,3 +34,6 @@
 .dns-risk { display: flex; flex-direction: column; gap: 9px; padding: 11px 13px; border: 1px solid var(--gd-danger); border-radius: var(--radius-md); background: var(--gd-danger-tint); font-size: var(--text-xs); line-height: 1.5; }
 .dns-risk-head { display: flex; align-items: center; gap: var(--space-2); color: var(--gd-danger); font-size: var(--text-sm); }
 .dns-risk-ack { padding-top: 9px; border-top: 1px solid var(--gd-line-strong); }
+.dns-provider-cell { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.dns-zone-confirm-box { display: flex; flex-direction: column; gap: 9px; padding: 11px 13px; border: 1px solid var(--gd-warning); border-radius: var(--radius-md); background: var(--gd-warning-tint); font-size: var(--text-xs); line-height: 1.5; }
+.dns-zone-confirm-head { display: flex; align-items: center; gap: var(--space-2); color: var(--gd-warning); font-size: var(--text-sm); }

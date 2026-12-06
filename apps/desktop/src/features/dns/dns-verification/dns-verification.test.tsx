@@ -1,9 +1,14 @@
+// @vitest-environment happy-dom
 import { parseDnsHealthRead, projectDnsHealthViewModel, projectDnsVerificationViewModel, type DnsVerificationViewModel } from "@gooddealer/client-core";
 import { getPresentationCopy } from "@gooddealer/i18n";
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { DnsVerification } from "./index";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const freshness = (source: "active_local" | "standby_cloud") => ({
   source, serverRevision: 7, lastReplicationActivityAt: null, lastSuccessfulProviderObservationAt: null,
@@ -80,14 +85,14 @@ describe("DNS & verification from the Host DNS health projection", () => {
       startIndex: 0, size: 200,
       rows: [
         {
-          entityId: "observed.test", bindable: true, delegation: null, delegationStatus: "unknown", zoneBinding: null,
+          entityId: "observed.test", bindable: true, zoneCandidates: [{ providerKind: "cloudflare", connectionLabel: "Cloudflare", action: "bind", requiresConfirmation: false }], delegation: null, delegationStatus: "unknown", zoneBinding: null,
           observation: {
             providerKind: "cloudflare", observedAt: "2026-08-28T00:00:00Z", availability: "available", evidenceStatus: "confirmed",
             zoneLabel: "observed.test", zoneStatus: "active", authoritativeNameservers: ["ada.ns.cloudflare.com"], dnssecStatus,
             recordCounts: { a: 2, aaaa: 0, cname: 1, txt: 0, other: 0 },
           },
         },
-        { entityId: "plain.test", bindable: false, delegation: null, delegationStatus: "unknown", zoneBinding: null, observation: null },
+        { entityId: "plain.test", bindable: false, zoneCandidates: [], delegation: null, delegationStatus: "unknown", zoneBinding: null, observation: null },
       ],
     },
   })], 200);
@@ -159,5 +164,115 @@ describe("DNS & verification from the Host DNS health projection", () => {
     expect(html).toContain("Observed");
     expect(html).not.toContain("Healthy");
     for (const claim of ["_atomverify", "Each repair"]) expect(html).not.toContain(claim);
+  });
+
+  it("renders ADR-0033 Zone binding badges and requires explicit confirmation for confirm/succeed candidates", async () => {
+    const adr0033View = projectDnsHealthViewModel([parseDnsHealthRead({
+      schemaVersion: 1, kind: "dns_health", readGeneration: 5,
+      freshness: { source: "active_local", readOnlyReason: null, serverRevision: 9, lastReplicationActivityAt: null, lastSuccessfulProviderObservationAt: null, canEdit: true },
+      totalRows: 4, assetCount: 4, observedCount: 4, warningCount: 1, delegationIssueCount: 1,
+      window: {
+        startIndex: 0,
+        size: 200,
+        rows: [
+          {
+            entityId: "conflicted.test",
+            bindable: false,
+            zoneCandidates: [{ providerKind: "porkbun", connectionLabel: "工作 Porkbun", action: "succeed", requiresConfirmation: true }],
+            delegation: { nameservers: ["curitiba.ns.porkbun.com"], observedAt: "2026-08-28T00:00:00Z" },
+            delegationStatus: "mismatch",
+            zoneBinding: { providerKind: "cloudflare", connectionLabel: "Cloudflare 主账户", zoneLabel: "conflicted.test", validationStatus: "conflicted" },
+            observation: {
+              providerKind: "cloudflare", observedAt: "2026-08-28T00:00:00Z", availability: "available", evidenceStatus: "confirmed",
+              zoneLabel: "conflicted.test", zoneStatus: "active", authoritativeNameservers: ["ada.ns.cloudflare.com"], dnssecStatus: "active",
+              recordCounts: { a: 1, aaaa: 0, cname: 0, txt: 0, other: 0 },
+            },
+          },
+          {
+            entityId: "detached.test",
+            bindable: false,
+            zoneCandidates: [{ providerKind: "cloudflare", connectionLabel: "Cloudflare 主账户", action: "succeed", requiresConfirmation: true }],
+            delegation: null,
+            delegationStatus: "unknown",
+            zoneBinding: { providerKind: "porkbun", connectionLabel: "工作 Porkbun", zoneLabel: "detached.test", validationStatus: "detached" },
+            observation: {
+              providerKind: "cloudflare", observedAt: "2026-08-28T00:00:00Z", availability: "available", evidenceStatus: "confirmed",
+              zoneLabel: "detached.test", zoneStatus: "active", authoritativeNameservers: ["ada.ns.cloudflare.com"], dnssecStatus: "active",
+              recordCounts: { a: 1, aaaa: 0, cname: 0, txt: 0, other: 0 },
+            },
+          },
+          {
+            entityId: "multi.test",
+            bindable: false,
+            zoneCandidates: [
+              { providerKind: "cloudflare", connectionLabel: "Cloudflare 主账户", action: "succeed", requiresConfirmation: true },
+              { providerKind: "porkbun", connectionLabel: "工作 Porkbun", action: "confirm", requiresConfirmation: true },
+            ],
+            delegation: null,
+            delegationStatus: "unknown",
+            zoneBinding: { providerKind: "porkbun", connectionLabel: "工作 Porkbun", zoneLabel: "multi.test", validationStatus: "unverified" },
+            observation: {
+              providerKind: "porkbun", observedAt: "2026-08-28T00:00:00Z", availability: "available", evidenceStatus: "confirmed",
+              zoneLabel: "multi.test", zoneStatus: "unknown", authoritativeNameservers: [], dnssecStatus: "unknown",
+              recordCounts: { a: 1, aaaa: 0, cname: 0, txt: 0, other: 0 },
+            },
+          },
+          {
+            entityId: "verified.test",
+            bindable: false,
+            zoneCandidates: [],
+            delegation: null,
+            delegationStatus: "unknown",
+            zoneBinding: { providerKind: "cloudflare", connectionLabel: "Cloudflare 主账户", zoneLabel: "verified.test", validationStatus: "verified" },
+            observation: {
+              providerKind: "cloudflare", observedAt: "2026-08-28T00:00:00Z", availability: "available", evidenceStatus: "confirmed",
+              zoneLabel: "verified.test", zoneStatus: "active", authoritativeNameservers: ["ada.ns.cloudflare.com"], dnssecStatus: "active",
+              recordCounts: { a: 1, aaaa: 0, cname: 0, txt: 0, other: 0 },
+            },
+          },
+        ],
+      },
+    })], 200);
+
+    const staticHtml = renderToStaticMarkup(<DnsVerification locale="zh-CN" view={adr0033View} onBindZone={() => undefined} />);
+    expect(staticHtml).toContain("委派冲突");
+    expect(staticHtml).toContain("未核实");
+    expect(staticHtml).toContain("已解绑");
+    expect(staticHtml).toContain("已核实");
+    expect(staticHtml.split("接替 Zone").length - 1).toBe(3);
+
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const onBindZone = vi.fn();
+    try {
+      await act(async () => {
+        root.render(<DnsVerification locale="zh-CN" view={adr0033View} onBindZone={onBindZone} />);
+      });
+      const buttons = [...container.querySelectorAll("button")];
+      const succeedButtons = buttons.filter((button) => button.textContent?.trim() === "接替 Zone");
+      await act(async () => { succeedButtons[2]!.click(); });
+
+      const select = container.querySelector<HTMLSelectElement>('[role="dialog"] select');
+      expect(select).not.toBeNull();
+      expect(select!.value).toBe("cloudflare");
+      await act(async () => {
+        select!.value = "porkbun";
+        select!.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      const ack = container.querySelector<HTMLInputElement>('[role="dialog"] input[type="checkbox"]')!;
+      const confirmBtn = () => [...container.querySelectorAll("button")].find((button) => button.textContent?.trim() === "确认归属并绑定")!;
+      expect(confirmBtn().disabled).toBe(true);
+      await act(async () => { ack.click(); });
+      expect(confirmBtn().disabled).toBe(false);
+      await act(async () => { confirmBtn().click(); });
+      expect(onBindZone).toHaveBeenCalledWith(
+        expect.objectContaining({ domainAssetId: "multi.test" }),
+        { targetProvider: "porkbun", userConfirmed: true },
+      );
+    } finally {
+      act(() => root.unmount());
+      container.remove();
+    }
   });
 });

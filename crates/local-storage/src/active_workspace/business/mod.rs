@@ -145,8 +145,14 @@ pub use godaddy_registrar::{DesktopGoDaddyConnectionState, DesktopGoDaddyConnect
 pub(crate) use godaddy_registrar::{GoDaddyConnectionSeed, GoDaddyInventoryCommit};
 pub use porkbun_delegation::DesktopPorkbunDelegationReceipt;
 pub(crate) use porkbun_delegation::PorkbunDelegationCommit;
-pub(crate) use porkbun_dns::PorkbunDnsCommit;
+pub(crate) use porkbun_dns::{
+    BindablePorkbunZone, PorkbunDnsCommit, latest_bindable_porkbun_zone,
+};
 pub use porkbun_dns::{DesktopPorkbunDnsReceipt, DesktopPorkbunDnsRecord};
+pub(crate) use provider_observations::{
+    ZoneBindTarget, cloudflare_projection_authoritative_nameservers,
+    live_zone_authoritative_nameservers,
+};
 pub use porkbun_registrar::{DesktopPorkbunConnectionState, DesktopPorkbunConnectionSummary};
 pub(crate) use porkbun_registrar::{PorkbunConnectionSeed, PorkbunInventoryCommit};
 pub use registrar_inventory::{
@@ -1346,11 +1352,13 @@ pub(crate) fn verify_rebootstrap_recovery_read_only(
 #[derive(Clone)]
 pub(crate) struct BindableZone {
     pub(crate) connection_id: String,
+    pub(crate) connection_label: String,
     pub(crate) resource_binding_digest: String,
     pub(crate) observation_digest: String,
     pub(crate) resource_label: String,
     pub(crate) generation: u64,
     pub(crate) observed_at: String,
+    pub(crate) authoritative_nameservers: Vec<String>,
 }
 
 impl BindableZone {
@@ -1373,6 +1381,46 @@ impl BindableZone {
     }
 }
 
+type BindableZoneRow = (String, String, String, String, String, i64, String, String);
+
+fn validate_bindable_zone(row: BindableZoneRow) -> Result<BindableZone, BusinessDatabaseError> {
+    let (
+        connection_id,
+        connection_label,
+        resource_binding_digest,
+        observation_digest,
+        resource_label,
+        generation,
+        observed_at,
+        nameservers_json,
+    ) = row;
+    let check = |ok: bool| ok.then_some(()).ok_or(BusinessDatabaseError::StorageRejected);
+    check(validate_sha256_hex(&resource_binding_digest).is_ok())?;
+    check(validate_sha256_hex(&observation_digest).is_ok())?;
+    check(validate_local_text(&connection_id).is_ok())?;
+    check(crate::portfolio_projection::valid_connection_label(&connection_label))?;
+    check(validate_domain_asset_id(&resource_label).is_ok())?;
+    let authoritative_nameservers: Vec<String> =
+        serde_json::from_str(&nameservers_json).map_err(|_| BusinessDatabaseError::StorageRejected)?;
+    if authoritative_nameservers.len() > 16
+        || authoritative_nameservers
+            .iter()
+            .any(|v| v.is_empty() || v.len() > 253 || v.chars().any(char::is_control))
+    {
+        return Err(BusinessDatabaseError::StorageRejected);
+    }
+    Ok(BindableZone {
+        connection_id,
+        connection_label,
+        resource_binding_digest,
+        observation_digest,
+        resource_label,
+        generation: u64::try_from(generation).map_err(|_| BusinessDatabaseError::StorageRejected)?,
+        observed_at,
+        authoritative_nameservers,
+    })
+}
+
 /// # Errors
 ///
 /// Returns `StorageRejected` when the query fails or a selected field is not in its stored form,
@@ -1382,40 +1430,41 @@ pub(crate) fn latest_bindable_zone(
     workspace_id: &str,
     entity_id: &str,
 ) -> Result<Option<BindableZone>, BusinessDatabaseError> {
-    let selected: Option<(String, String, String, String, i64, String)> = connection
+    let selected: Option<BindableZoneRow> = connection
         .prepare(
-            "SELECT c.connection_id,b.zone_digest,b.observation_digest,b.zone_name_ascii,
-                        c.active_credential_generation,b.observed_at
-                   FROM cloudflare_dns_staged_batches b
-                   JOIN domain_assets a
-                     ON a.workspace_id=b.workspace_id
-                    AND a.entity_id=b.entity_id
-                   JOIN cloudflare_credential_roots r
-                     ON r.workspace_id=b.workspace_id
-                    AND r.connection_incarnation_id=b.connection_incarnation_id
-                   JOIN local_provider_connections c
-                     ON c.workspace_id=r.workspace_id
-                    AND c.connection_id=r.logical_connection_id
-                  WHERE b.workspace_id=?1
-                    AND b.entity_id=?2
-                    AND b.entity_id=b.zone_name_ascii
-                    AND a.deleted_at IS NULL
-                    AND a.lifecycle_status IN ('active','expired','sold','dropped')
-                    AND b.visibility='committed'
-                    AND b.observation_availability='available'
-                    AND b.cloudflare_zone_status IN ('active','pending')
-                    AND r.retirement_requested_at IS NULL AND r.retired_at IS NULL
-                    AND r.known_envelope_kind='active'
-                    AND r.known_envelope_generation=c.active_credential_generation
-                    AND r.known_zone_digest=b.zone_digest
-                    AND c.provider_kind='cloudflare'
-                    AND c.lifecycle_status='active'
-                    AND c.validation_status='valid'
-                    AND c.credential_use_state='active'
-                    AND c.active_credential_generation IS NOT NULL
-                    AND c.active_credential_zone_digest=b.zone_digest
-                   ORDER BY b.observed_at DESC,b.updated_at DESC,b.staged_batch_id DESC
-                   LIMIT 1",
+            "SELECT c.connection_id,c.display_label,b.zone_digest,b.observation_digest,
+                    b.zone_name_ascii,c.active_credential_generation,b.observed_at,
+                    b.authoritative_nameservers_json
+               FROM cloudflare_dns_staged_batches b
+               JOIN domain_assets a
+                 ON a.workspace_id=b.workspace_id
+                AND a.entity_id=b.entity_id
+               JOIN cloudflare_credential_roots r
+                 ON r.workspace_id=b.workspace_id
+                AND r.connection_incarnation_id=b.connection_incarnation_id
+               JOIN local_provider_connections c
+                 ON c.workspace_id=r.workspace_id
+                AND c.connection_id=r.logical_connection_id
+              WHERE b.workspace_id=?1
+                AND b.entity_id=?2
+                AND b.entity_id=b.zone_name_ascii
+                AND a.deleted_at IS NULL
+                AND a.lifecycle_status IN ('active','expired','sold','dropped')
+                AND b.visibility='committed'
+                AND b.observation_availability='available'
+                AND b.cloudflare_zone_status IN ('active','pending')
+                AND r.retirement_requested_at IS NULL AND r.retired_at IS NULL
+                AND r.known_envelope_kind='active'
+                AND r.known_envelope_generation=c.active_credential_generation
+                AND r.known_zone_digest=b.zone_digest
+                AND c.provider_kind='cloudflare'
+                AND c.lifecycle_status='active'
+                AND c.validation_status='valid'
+                AND c.credential_use_state='active'
+                AND c.active_credential_generation IS NOT NULL
+                AND c.active_credential_zone_digest=b.zone_digest
+               ORDER BY b.observed_at DESC,b.updated_at DESC,b.staged_batch_id DESC
+               LIMIT 1",
         )
         .and_then(|mut statement| {
             statement
@@ -1427,42 +1476,14 @@ pub(crate) fn latest_bindable_zone(
                         row.get(3)?,
                         row.get(4)?,
                         row.get(5)?,
+                        row.get(6)?,
+                        row.get(7)?,
                     ))
                 })
                 .optional()
         })
         .map_err(|_| BusinessDatabaseError::StorageRejected)?;
-    let Some((
-        connection_id,
-        resource_binding_digest,
-        observation_digest,
-        resource_label,
-        generation,
-        observed_at,
-    )) = selected
-    else {
-        return Ok(None);
-    };
-    let stored = |valid: bool| {
-        if valid {
-            Ok(())
-        } else {
-            Err(BusinessDatabaseError::StorageRejected)
-        }
-    };
-    stored(validate_sha256_hex(&resource_binding_digest).is_ok())?;
-    stored(validate_sha256_hex(&observation_digest).is_ok())?;
-    stored(validate_local_text(&connection_id).is_ok())?;
-    stored(validate_domain_asset_id(&resource_label).is_ok())?;
-    Ok(Some(BindableZone {
-        connection_id,
-        resource_binding_digest,
-        observation_digest,
-        resource_label,
-        generation: u64::try_from(generation)
-            .map_err(|_| BusinessDatabaseError::StorageRejected)?,
-        observed_at,
-    }))
+    selected.map(validate_bindable_zone).transpose()
 }
 
 fn map_portfolio_read_error(error: PortfolioReadError) -> BusinessDatabaseError {

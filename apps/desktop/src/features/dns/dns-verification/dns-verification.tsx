@@ -1,4 +1,10 @@
-import type { DnsVerificationRowViewModel, DnsVerificationViewModel } from "@gooddealer/client-core";
+import {
+  launchPlatformNames,
+  type DnsVerificationRowViewModel,
+  type DnsVerificationViewModel,
+  type DnsZoneBindingCandidate,
+  type DnsZoneValidationStatus,
+} from "@gooddealer/client-core";
 import { formatDate, formatNumber, getPresentationCopy, type Locale } from "@gooddealer/i18n";
 import {
   AlertTriangleIcon,
@@ -24,7 +30,10 @@ import { useState } from "react";
 import "./dns-verification.css";
 
 type OwnershipFilter = "all" | "verified" | "pending" | "failed";
-type DnsDialog = { readonly kind: "txt" | "nameserver" | "challenge"; readonly row: DnsVerificationRowViewModel } | null;
+type DnsDialog =
+  | { readonly kind: "txt" | "nameserver" | "challenge"; readonly row: DnsVerificationRowViewModel }
+  | { readonly kind: "zone_confirm"; readonly row: DnsVerificationRowViewModel }
+  | null;
 
 export interface DnsVerificationProps {
   readonly locale: Locale;
@@ -44,8 +53,14 @@ export interface DnsVerificationProps {
   readonly onRequestTxtPlan?: (row: DnsVerificationRowViewModel) => void;
   /** Requests a high-risk Nameserver plan after the acknowledgement gate. */
   readonly onRequestNameserverPlan?: (row: DnsVerificationRowViewModel, nameservers: readonly string[]) => void;
-  /** Binds the row to the Zone the Host observed; offered only for rows that carry `bind_zone`. */
-  readonly onBindZone?: (row: DnsVerificationRowViewModel) => void;
+  /** Binds, confirms, or succeeds a row to a Host-observed DNS Zone (ADR-0033). */
+  readonly onBindZone?: (
+    row: DnsVerificationRowViewModel,
+    options?: {
+      readonly targetProvider?: DnsZoneBindingCandidate["providerKind"];
+      readonly userConfirmed?: boolean;
+    },
+  ) => void;
   /** The row whose binding is in flight; every bind action is disabled meanwhile. */
   readonly bindingId?: string | null;
   readonly onOpenAsset?: (domainAssetId: string) => void;
@@ -76,6 +91,8 @@ export function DnsVerification({ locale, view, query: hostQuery, queryError, on
   const [dialog, setDialog] = useState<DnsDialog>(null);
   const [nameservers, setNameservers] = useState(["", ""]);
   const [acknowledged, setAcknowledged] = useState(false);
+  const [selectedZoneProvider, setSelectedZoneProvider] = useState<DnsZoneBindingCandidate["providerKind"]>("cloudflare");
+  const [zoneConfirmAck, setZoneConfirmAck] = useState(false);
   const readOnly = view.readSource === "standby_cloud";
   const needle = page === undefined ? query.trim().toLowerCase() : "";
   const rows = view.rows.filter((row) =>
@@ -93,9 +110,30 @@ export function DnsVerification({ locale, view, query: hostQuery, queryError, on
       : { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false, timeZone });
   };
   const openNameserver = (row: DnsVerificationRowViewModel) => { setNameservers(["", ""]); setAcknowledged(false); setDialog({ kind: "nameserver", row }); };
+  const openZoneConfirm = (row: DnsVerificationRowViewModel) => {
+    const candidates = row.zoneCandidates ?? [];
+    const preferred = candidates.find((candidate) => candidate.action === "succeed")
+      ?? candidates.find((candidate) => candidate.action === "confirm")
+      ?? candidates[0];
+    setSelectedZoneProvider(preferred?.providerKind ?? "cloudflare");
+    setZoneConfirmAck(false);
+    setDialog({ kind: "zone_confirm", row });
+  };
 
   const ownershipConnected = view.ownershipAvailability === "available";
   const dnssecLabel = { active: copy.dnssecActive, inactive: copy.dnssecInactive, unknown: copy.dnssecUnknown, unsupported: copy.dnssecUnsupported } as const;
+  const zoneStatusBadgeMap = {
+    verified: { tone: "success", label: copy.zoneStatusVerified },
+    unverified: { tone: "warning", label: copy.zoneStatusUnverified },
+    conflicted: { tone: "danger", label: copy.zoneStatusConflicted },
+    stale: { tone: "warning", label: copy.zoneStatusStale },
+    detached: { tone: "neutral", label: copy.zoneStatusDetached },
+  } as const;
+  const zoneBindingBadge = (status: DnsZoneValidationStatus | null | undefined) => {
+    if (status === null || status === undefined) return null;
+    const entry = zoneStatusBadgeMap[status];
+    return <Badge tone={entry.tone} mono={false}>{entry.label}</Badge>;
+  };
   const ownershipBadge = (row: DnsVerificationRowViewModel) => row.ownershipStatus === "unavailable"
     ? <Badge mono={false}>{copy.notConnected}</Badge>
     : row.ownershipStatus === "verified"
@@ -138,6 +176,18 @@ export function DnsVerification({ locale, view, query: hostQuery, queryError, on
     if (row.challenge !== null) {
       return <Button size="sm" variant="ghost" onClick={() => setDialog({ kind: "challenge", row })}>{copy.viewTxt}</Button>;
     }
+    const candidates = row.zoneCandidates ?? [];
+    if (!readOnly && onBindZone !== undefined && candidates.length > 0) {
+      if (candidates.length === 1 && candidates[0]!.action === "bind" && !candidates[0]!.requiresConfirmation) {
+        return <Button size="sm" disabled={bindingId !== null} onClick={() => onBindZone(row)}>{copy.bindZone}</Button>;
+      }
+      const hasSuccession = candidates.some((candidate) => candidate.action === "succeed");
+      return (
+        <Button size="sm" disabled={bindingId !== null} onClick={() => openZoneConfirm(row)}>
+          {hasSuccession ? copy.succeedZone : copy.confirmZone}
+        </Button>
+      );
+    }
     if (can("bind_zone") && onBindZone !== undefined) {
       return <Button size="sm" disabled={bindingId !== null} onClick={() => onBindZone(row)}>{copy.bindZone}</Button>;
     }
@@ -175,7 +225,19 @@ export function DnsVerification({ locale, view, query: hostQuery, queryError, on
       ),
     },
     { key: "recordHealth", label: copy.records, width: 96, render: recordBadge },
-    { key: "providerDisplayName", label: copy.dnsProvider, muted: true, width: 112, priority: "supplementary" },
+    {
+      key: "providerDisplayName",
+      label: copy.dnsProvider,
+      muted: true,
+      width: 176,
+      priority: "supplementary",
+      render: (row) => (
+        <span className="dns-provider-cell">
+          <span>{row.providerDisplayName}</span>
+          {zoneBindingBadge(row.zoneBindingStatus)}
+        </span>
+      ),
+    },
     { key: "propagationStatus", label: copy.status, width: 112, render: statusCell },
     { key: "lastCheckedAt", label: copy.lastChecked, numeric: true, muted: true, width: 104, render: (row) => checkedAt(row.lastCheckedAt) },
     { key: "action", label: "", width: 132, align: "right", render: actionCell },
@@ -188,6 +250,10 @@ export function DnsVerification({ locale, view, query: hostQuery, queryError, on
     { value: "failed", label: copy.invalid },
   ];
   const nameserverValid = isNameserverHost(nameservers[0] ?? "") && ((nameservers[1] ?? "") === "" || isNameserverHost(nameservers[1] ?? ""));
+  const zoneConfirmDialog = dialog?.kind === "zone_confirm" ? dialog : null;
+  const zoneCandidates = zoneConfirmDialog?.row.zoneCandidates ?? [];
+  const selectedZoneCandidate = zoneCandidates.find((candidate) => candidate.providerKind === selectedZoneProvider) ?? zoneCandidates[0];
+  const zoneSuccessionSelected = selectedZoneCandidate?.action === "succeed";
 
   return (
     <section className="dns-verification" aria-label={copy.title} aria-busy={busy || undefined}>
@@ -367,6 +433,101 @@ export function DnsVerification({ locale, view, query: hostQuery, queryError, on
               <div className="dns-risk-head"><AlertTriangleIcon size={15} /><b>{copy.highRiskNameserver}</b></div>
               <span>{copy.highRiskNameserverDescription}</span>
               <div className="dns-risk-ack"><Checkbox checked={acknowledged} onChange={() => setAcknowledged((current) => !current)} label={copy.acknowledgeNameserver} /></div>
+            </div>
+          </div>
+        )}
+      </Dialog>
+      <Dialog
+        open={zoneConfirmDialog !== null}
+        onClose={() => setDialog(null)}
+        title={zoneConfirmDialog === null
+          ? copy.zoneConfirmDialogTitle
+          : `${zoneSuccessionSelected ? copy.zoneSucceedDialogTitle : copy.zoneConfirmDialogTitle} · ${zoneConfirmDialog.row.domain}`}
+        width={520}
+        danger={zoneSuccessionSelected}
+        footer={(
+          <>
+            <Button onClick={() => setDialog(null)}>{copy.cancel}</Button>
+            <Button
+              variant={zoneSuccessionSelected ? "danger" : "primary"}
+              disabled={!zoneConfirmAck || selectedZoneCandidate === undefined || bindingId !== null}
+              onClick={() => {
+                if (zoneConfirmDialog !== null && selectedZoneCandidate !== undefined) {
+                  onBindZone?.(zoneConfirmDialog.row, {
+                    targetProvider: selectedZoneCandidate.providerKind,
+                    userConfirmed: true,
+                  });
+                }
+                setDialog(null);
+              }}
+            >
+              {zoneSuccessionSelected ? copy.confirmZoneSucceedAction : copy.confirmZoneOwnershipAction}
+            </Button>
+          </>
+        )}
+      >
+        {zoneConfirmDialog === null || selectedZoneCandidate === undefined ? null : (
+          <div className="dns-dialog">
+            <div className="dns-dialog-row">
+              <span className="gd-t-label">{copy.zoneDialogCurrentBinding}</span>
+              {zoneConfirmDialog.row.providerResolved || zoneConfirmDialog.row.zoneBindingStatus !== null ? (
+                <>
+                  <span className="gd-t-body-2">{zoneConfirmDialog.row.providerDisplayName}</span>
+                  {zoneBindingBadge(zoneConfirmDialog.row.zoneBindingStatus)}
+                </>
+              ) : (
+                <span className="dns-muted">{copy.zoneDialogUnbound}</span>
+              )}
+            </div>
+            {zoneCandidates.length > 1 ? (
+              <Select
+                label={copy.zoneDialogTargetProvider}
+                size="sm"
+                options={zoneCandidates.map((candidate) => ({
+                  value: candidate.providerKind,
+                  label: `${launchPlatformNames[candidate.providerKind]} · ${candidate.connectionLabel}`,
+                }))}
+                value={selectedZoneCandidate.providerKind}
+                onChange={(event) => {
+                  const next = event.currentTarget.value;
+                  if (next === "cloudflare" || next === "porkbun") setSelectedZoneProvider(next);
+                }}
+              />
+            ) : (
+              <div className="dns-dialog-row">
+                <span className="gd-t-label">{copy.zoneDialogTargetProvider}</span>
+                <span className="gd-t-body-2">
+                  {launchPlatformNames[selectedZoneCandidate.providerKind]} · {selectedZoneCandidate.connectionLabel}
+                </span>
+              </div>
+            )}
+            <div className="dns-dialog-row">
+              <span className="gd-t-label">{copy.nameserver}</span>
+              <span className="dns-mono dns-muted">
+                {zoneConfirmDialog.row.delegatedNameservers.join(" · ") || copy.unknownNameserver}
+              </span>
+            </div>
+            <div className="dns-dialog-row">
+              <span className="gd-t-label">{copy.zoneNameservers}</span>
+              <span className="dns-mono dns-muted">
+                {selectedZoneCandidate.providerKind === "porkbun"
+                  ? copy.zoneDialogProviderNoNs
+                  : (zoneConfirmDialog.row.zoneNameservers.join(" · ") || "—")}
+              </span>
+            </div>
+            <div className={zoneSuccessionSelected ? "dns-risk" : "dns-zone-confirm-box"}>
+              <div className={zoneSuccessionSelected ? "dns-risk-head" : "dns-zone-confirm-head"}>
+                {zoneSuccessionSelected ? <AlertTriangleIcon size={15} /> : <ShieldIcon size={15} />}
+                <b>{zoneSuccessionSelected ? copy.zoneSucceedDialogTitle : copy.zoneConfirmDialogTitle}</b>
+              </div>
+              <span>{zoneSuccessionSelected ? copy.zoneSucceedDescription : copy.zoneConfirmDescription}</span>
+              <div className="dns-risk-ack">
+                <Checkbox
+                  checked={zoneConfirmAck}
+                  onChange={() => setZoneConfirmAck((current) => !current)}
+                  label={zoneSuccessionSelected ? copy.acknowledgeZoneSucceed : copy.acknowledgeZoneConfirm}
+                />
+              </div>
             </div>
           </div>
         )}

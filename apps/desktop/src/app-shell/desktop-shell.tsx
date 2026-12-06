@@ -17,7 +17,7 @@ import {
   type NavigationRailSection,
   type ToastItem,
 } from "@gooddealer/ui";
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { NativeWindow } from "./native-window";
 import type { DesktopShellStatus, ShellCommand, ShellDevice, ShellNavigationSection, ShellWindowFrame } from "./shell-contract";
@@ -54,6 +54,12 @@ const tertiaryWidth = wideWidth;
 function useElementWidth<T extends HTMLElement>(): [RefObject<T | null>, number] {
   const ref = useRef<T>(null);
   const [width, setWidth] = useState(1280);
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (element === null) return;
+    const measured = element.getBoundingClientRect().width;
+    if (measured > 0) setWidth(measured);
+  }, []);
   useEffect(() => {
     const element = ref.current;
     if (element === null || typeof ResizeObserver === "undefined") return;

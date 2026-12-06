@@ -25,13 +25,13 @@ export const presentationCopyInventory = {
   operationHistory: { source: "HistoryLog.jsx", typedBoundary: "OperationHistoryViewModel", localeKeyCount: 72, exactBrandCopyKeys: 42 },
   salesDesk: { source: "SalesDesk.jsx", typedBoundary: "SalesDeskViewModel", localeKeyCount: 85, exactBrandCopyKeys: 58 },
   activation: { source: "Onboarding.jsx", typedBoundary: "ActivationWizardViewModel", localeKeyCount: 73, exactBrandCopyKeys: 41 },
-  dnsVerification: { source: "DnsVerify.jsx", typedBoundary: "DnsVerificationViewModel", localeKeyCount: 108, exactBrandCopyKeys: 34 },
+  dnsVerification: { source: "DnsVerify.jsx", typedBoundary: "DnsVerificationViewModel", localeKeyCount: 127, exactBrandCopyKeys: 34 },
   renewalDesk: { source: "RenewDesk.jsx", typedBoundary: "RenewalDeskViewModel", localeKeyCount: 55, exactBrandCopyKeys: 27 },
   domainDetail: { source: "DomainDetail.jsx", typedBoundary: "DomainDetailViewModel", localeKeyCount: 100, exactBrandCopyKeys: 46 },
   signIn: { source: "SignIn.jsx", typedBoundary: "DesktopAuthenticationStatus", localeKeyCount: 21, exactBrandCopyKeys: 9, exactEnUSBrandCopyKeys: 8 },
 } as const satisfies Record<DesktopPresentation, PresentationCopyInventoryEntry>;
 
 export const reconciledPresentationCount = 13 as const;
-export const reconciledLocaleKeyCount = 1651 as const;
+export const reconciledLocaleKeyCount = 1670 as const;
 export const reconciledExactBrandCopyKeyCount = 504 as const;
 export const reconciledExactEnUSBrandCopyKeyCount = 8 as const;

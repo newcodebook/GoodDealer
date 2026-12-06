@@ -40,10 +40,10 @@ function read(overrides: Record<string, unknown> = {}): unknown {
       rows: [
         {
           entityId: "observed.test",
-          bindable: false, delegation: null, delegationStatus: "unknown", zoneBinding: { providerKind: "cloudflare", connectionLabel: "Cloudflare", zoneLabel: "observed.test", validationStatus: "verified" },
+          bindable: false, zoneCandidates: [], delegation: null, delegationStatus: "unknown", zoneBinding: { providerKind: "cloudflare", connectionLabel: "Cloudflare", zoneLabel: "observed.test", validationStatus: "verified" },
           observation,
         },
-        { entityId: "plain.test", bindable: false, delegation: null, delegationStatus: "unknown", zoneBinding: null, observation: null },
+        { entityId: "plain.test", bindable: false, zoneCandidates: [], delegation: null, delegationStatus: "unknown", zoneBinding: null, observation: null },
       ],
     },
     ...overrides,
@@ -54,7 +54,15 @@ describe("DNS health Host read", () => {
   it("attributes a Porkbun read to its live Porkbun binding and never shows it as current", () => {
     const porkbun = { ...observation, providerKind: "porkbun", zoneStatus: "unknown", authoritativeNameservers: [], evidenceStatus: "conflicted" };
     const binding = { providerKind: "porkbun", connectionLabel: "Porkbun", zoneLabel: "observed.test", validationStatus: "unverified" };
-    const row = { entityId: "observed.test", bindable: false, delegation: null, delegationStatus: "unknown", zoneBinding: binding, observation: porkbun };
+    const row = {
+      entityId: "observed.test",
+      bindable: false,
+      zoneCandidates: [{ providerKind: "porkbun", connectionLabel: "Porkbun", action: "confirm", requiresConfirmation: true }],
+      delegation: null,
+      delegationStatus: "unknown",
+      zoneBinding: binding,
+      observation: porkbun,
+    };
     const view = projectDnsHealthViewModel([parseDnsHealthRead(read({
       totalRows: 1, assetCount: 1, observedCount: 1, warningCount: 1, window: { startIndex: 0, size: 50, rows: [row] },
     }))], 50);
@@ -103,7 +111,7 @@ describe("DNS health Host read", () => {
     const parse = (row: Record<string, unknown>, issues = 0) => parseDnsHealthRead(read({
       totalRows: 1, delegationIssueCount: issues, window: { startIndex: 0, size: 50, rows: [row] },
     }));
-    const base = { entityId: "observed.test", bindable: false, zoneBinding: null, observation };
+    const base = { entityId: "observed.test", bindable: false, zoneCandidates: [], zoneBinding: null, observation };
     const delegation = (nameservers: string[]) => ({ nameservers, observedAt: "2026-08-28T00:00:00Z" });
     const healthy = projectDnsHealthViewModel([parse({ ...base, delegation: delegation(["ada.ns.cloudflare.com"]), delegationStatus: "healthy" })], 50);
     expect(healthy.rows[0]).toMatchObject({ delegationStatus: "healthy", delegatedNameservers: ["ada.ns.cloudflare.com"] });
@@ -132,25 +140,81 @@ describe("DNS health Host read", () => {
   it("offers binding exactly when the Host reports the row bindable", () => {
     const project = (row: Record<string, unknown>) => projectDnsHealthViewModel([parseDnsHealthRead(read({ totalRows: 1, window: { startIndex: 0, size: 50, rows: [row] } }))], 50).rows[0]!.availableActions;
     const detached = { providerKind: "cloudflare", connectionLabel: "Cloudflare", zoneLabel: "observed.test", validationStatus: "detached" };
-    expect(project({ entityId: "observed.test", zoneBinding: null, observation, bindable: true, delegation: null, delegationStatus: "unknown" })).toEqual(["bind_zone"]);
-    expect(project({ entityId: "observed.test", zoneBinding: detached, observation, bindable: true, delegation: null, delegationStatus: "unknown" })).toEqual(["bind_zone"]);
+    const bindCandidate = [{ providerKind: "cloudflare", connectionLabel: "Cloudflare", action: "bind", requiresConfirmation: false }];
+    expect(project({ entityId: "observed.test", zoneBinding: null, observation, bindable: true, zoneCandidates: bindCandidate, delegation: null, delegationStatus: "unknown" })).toEqual(["bind_zone"]);
+    expect(project({ entityId: "observed.test", zoneBinding: detached, observation, bindable: true, zoneCandidates: bindCandidate, delegation: null, delegationStatus: "unknown" })).toEqual(["bind_zone"]);
     // Confirmed evidence is not enough: a revoked credential, a changed credential generation, a
     // paused Zone or an archived asset are known only to the Host, which then reports false.
-    expect(project({ entityId: "observed.test", zoneBinding: null, observation, bindable: false, delegation: null, delegationStatus: "unknown" })).toEqual([]);
-    expect(project({ entityId: "plain.test", zoneBinding: null, observation: null, bindable: false, delegation: null, delegationStatus: "unknown" })).toEqual([]);
+    expect(project({ entityId: "observed.test", zoneBinding: null, observation, bindable: false, zoneCandidates: [], delegation: null, delegationStatus: "unknown" })).toEqual([]);
+    expect(project({ entityId: "plain.test", zoneBinding: null, observation: null, bindable: false, zoneCandidates: [], delegation: null, delegationStatus: "unknown" })).toEqual([]);
   });
 
   it("rejects a bindable row over a live binding or without its own Zone observed", () => {
     const parse = (row: Record<string, unknown>) => parseDnsHealthRead(read({ totalRows: 1, window: { startIndex: 0, size: 50, rows: [row] } }));
     const bound = { providerKind: "cloudflare", connectionLabel: "Cloudflare", zoneLabel: "observed.test", validationStatus: "verified" };
-    expect(() => parse({ entityId: "observed.test", zoneBinding: bound, observation, bindable: true, delegation: null, delegationStatus: "unknown" })).toThrow();
-    expect(() => parse({ entityId: "observed.test", zoneBinding: null, observation: { ...observation, zoneLabel: "other.test" }, bindable: true, delegation: null, delegationStatus: "unknown" })).toThrow();
-    expect(() => parse({ entityId: "plain.test", zoneBinding: null, observation: null, bindable: true, delegation: null, delegationStatus: "unknown" })).toThrow();
+    const bindCandidate = [{ providerKind: "cloudflare", connectionLabel: "Cloudflare", action: "bind", requiresConfirmation: false }];
+    expect(() => parse({ entityId: "observed.test", zoneBinding: bound, observation, bindable: true, zoneCandidates: bindCandidate, delegation: null, delegationStatus: "unknown" })).toThrow();
+    expect(() => parse({ entityId: "observed.test", zoneBinding: null, observation: { ...observation, zoneLabel: "other.test" }, bindable: true, zoneCandidates: bindCandidate, delegation: null, delegationStatus: "unknown" })).toThrow();
+    expect(() => parse({ entityId: "plain.test", zoneBinding: null, observation: null, bindable: true, zoneCandidates: bindCandidate, delegation: null, delegationStatus: "unknown" })).toThrow();
+    expect(() => parse({ entityId: "observed.test", zoneBinding: null, observation, bindable: true, zoneCandidates: [], delegation: null, delegationStatus: "unknown" })).toThrow();
     expect(() => parse({ entityId: "plain.test", zoneBinding: null, observation: null })).toThrow();
   });
 
+  it("validates ADR-0033 confirmation and succession candidates and rejects inconsistent candidate states", () => {
+    const parseRow = (row: Record<string, unknown>, issues = 0) => parseDnsHealthRead(read({
+      totalRows: 1,
+      delegationIssueCount: issues,
+      window: { startIndex: 0, size: 50, rows: [row] },
+    }));
+    const successionView = projectDnsHealthViewModel([parseRow({
+      entityId: "observed.test",
+      bindable: false,
+      zoneBinding: { providerKind: "cloudflare", connectionLabel: "Cloudflare main", zoneLabel: "observed.test", validationStatus: "conflicted" },
+      observation,
+      delegation: { nameservers: ["curitiba.ns.porkbun.com"], observedAt: "2026-08-28T00:00:00Z" },
+      delegationStatus: "mismatch",
+      zoneCandidates: [{ providerKind: "porkbun", connectionLabel: "Work Porkbun", action: "succeed", requiresConfirmation: true }],
+    }, 1)], 50);
+    expect(successionView.rows[0]).toMatchObject({
+      zoneBindingStatus: "conflicted",
+      zoneCandidates: [{ providerKind: "porkbun", connectionLabel: "Work Porkbun", action: "succeed", requiresConfirmation: true }],
+    });
+
+    const porkbunLiveToCloudflare = parseRow({
+      entityId: "observed.test",
+      bindable: false,
+      zoneBinding: { providerKind: "porkbun", connectionLabel: "Work Porkbun", zoneLabel: "observed.test", validationStatus: "unverified" },
+      observation: { ...observation, providerKind: "porkbun", zoneStatus: "unknown", authoritativeNameservers: [] },
+      delegation: { nameservers: ["ada.ns.cloudflare.com"], observedAt: "2026-08-28T00:00:00Z" },
+      delegationStatus: "unknown",
+      zoneCandidates: [
+        { providerKind: "porkbun", connectionLabel: "Work Porkbun", action: "confirm", requiresConfirmation: true },
+        { providerKind: "cloudflare", connectionLabel: "Cloudflare main", action: "succeed", requiresConfirmation: true },
+      ],
+    });
+    expect(porkbunLiveToCloudflare.window.rows[0]?.zoneCandidates).toHaveLength(2);
+
+    const pbConfirm = { providerKind: "porkbun", connectionLabel: "Work Porkbun", action: "confirm", requiresConfirmation: true };
+    const cfBind = { providerKind: "cloudflare", connectionLabel: "Cloudflare", action: "bind", requiresConfirmation: false };
+    for (const bad of [
+      // Duplicate providerKind
+      { entityId: "plain.test", bindable: false, delegation: null, delegationStatus: "unknown", zoneBinding: null, observation: null, zoneCandidates: [pbConfirm, pbConfirm] },
+      // Confirm/succeed must require confirmation
+      { entityId: "plain.test", bindable: false, delegation: null, delegationStatus: "unknown", zoneBinding: null, observation: null, zoneCandidates: [{ ...pbConfirm, requiresConfirmation: false }] },
+      { entityId: "plain.test", bindable: false, delegation: null, delegationStatus: "unknown", zoneBinding: null, observation: null, zoneCandidates: [{ providerKind: "porkbun", connectionLabel: "Work Porkbun", action: "succeed", requiresConfirmation: false }] },
+      // Bind must not come from Porkbun or claim bindable:false or require confirmation
+      { entityId: "observed.test", bindable: false, delegation: null, delegationStatus: "unknown", zoneBinding: null, observation, zoneCandidates: [{ providerKind: "porkbun", connectionLabel: "Work Porkbun", action: "bind", requiresConfirmation: false }] },
+      { entityId: "observed.test", bindable: false, delegation: null, delegationStatus: "unknown", zoneBinding: null, observation, zoneCandidates: [cfBind] },
+      { entityId: "observed.test", bindable: true, delegation: null, delegationStatus: "unknown", zoneBinding: null, observation, zoneCandidates: [{ ...cfBind, requiresConfirmation: true }] },
+      // Cloudflare candidate cannot contradict Cloudflare observation's delegation
+      { entityId: "observed.test", bindable: false, delegation: { nameservers: ["ns1.porkbun.com"], observedAt: "2026-08-28T00:00:00Z" }, delegationStatus: "mismatch", zoneBinding: null, observation, zoneCandidates: [{ providerKind: "cloudflare", connectionLabel: "Cloudflare", action: "succeed", requiresConfirmation: true }] },
+    ]) {
+      expect(() => parseRow(bad, 1), JSON.stringify(bad)).toThrow();
+    }
+  });
+
   it("treats stale or unavailable evidence as needing attention, never as current", () => {
-    const rows = [{ entityId: "observed.test", bindable: false, delegation: null, delegationStatus: "unknown", zoneBinding: null, observation: { ...observation, evidenceStatus: "stale" } }];
+    const rows = [{ entityId: "observed.test", bindable: false, zoneCandidates: [], delegation: null, delegationStatus: "unknown", zoneBinding: null, observation: { ...observation, evidenceStatus: "stale" } }];
     const view = projectDnsHealthViewModel([parseDnsHealthRead(read({ totalRows: 1, warningCount: 1, window: { startIndex: 0, size: 50, rows } }))], 50);
     // The page state follows the Host's workspace-wide warning count.
     expect(view.state).toBe("warning");
@@ -160,7 +224,7 @@ describe("DNS health Host read", () => {
 
   it("flags a confirmed but pending or unknown Zone, because delegation has not been observed", () => {
     for (const zoneStatus of ["pending", "unknown"] as const) {
-      const rows = [{ entityId: "observed.test", bindable: false, delegation: null, delegationStatus: "unknown", zoneBinding: null, observation: { ...observation, zoneStatus } }];
+      const rows = [{ entityId: "observed.test", bindable: false, zoneCandidates: [], delegation: null, delegationStatus: "unknown", zoneBinding: null, observation: { ...observation, zoneStatus } }];
       const view = projectDnsHealthViewModel([parseDnsHealthRead(read({ totalRows: 1, window: { startIndex: 0, size: 50, rows } }))], 50);
       expect(view.rows[0]?.propagationStatus).toBe("warning");
     }
@@ -169,7 +233,7 @@ describe("DNS health Host read", () => {
   it("shows a Zone bound on another launch platform without borrowing a Cloudflare observation", () => {
     const rows = [{
       entityId: "observed.test",
-      bindable: false, delegation: null, delegationStatus: "unknown", zoneBinding: { providerKind: "spaceship", connectionLabel: "Spaceship main", zoneLabel: "observed.test", validationStatus: "verified" },
+      bindable: false, zoneCandidates: [], delegation: null, delegationStatus: "unknown", zoneBinding: { providerKind: "spaceship", connectionLabel: "Spaceship main", zoneLabel: "observed.test", validationStatus: "verified" },
       observation,
     }];
     const view = projectDnsHealthViewModel([parseDnsHealthRead(read({ totalRows: 1, window: { startIndex: 0, size: 50, rows } }))], 50);
@@ -187,15 +251,15 @@ describe("DNS health Host read", () => {
     // A detached binding no longer claims the Zone, so the Cloudflare observation stands on its own.
     const detached = [{ ...rows[0], zoneBinding: { ...rows[0]!.zoneBinding, validationStatus: "detached" } }];
     const unbound = projectDnsHealthViewModel([parseDnsHealthRead(read({ totalRows: 1, window: { startIndex: 0, size: 50, rows: detached } }))], 50);
-    expect(unbound.rows[0]).toMatchObject({ providerDisplayName: "Cloudflare", providerResolved: false, propagationStatus: "current" });
+    expect(unbound.rows[0]).toMatchObject({ providerDisplayName: "Cloudflare", providerResolved: false, zoneBindingStatus: "detached", propagationStatus: "current" });
   });
 
   it("rejects a Zone bound on a platform outside ADR-0027", () => {
     for (const providerKind of ["registrar_dns", "custom", "route53"]) {
-      const rows = [{ entityId: "plain.test", bindable: false, delegation: null, delegationStatus: "unknown", zoneBinding: { providerKind, connectionLabel: "Other", zoneLabel: "plain.test", validationStatus: "verified" }, observation: null }];
+      const rows = [{ entityId: "plain.test", bindable: false, zoneCandidates: [], delegation: null, delegationStatus: "unknown", zoneBinding: { providerKind, connectionLabel: "Other", zoneLabel: "plain.test", validationStatus: "verified" }, observation: null }];
       expect(() => parseDnsHealthRead(read({ totalRows: 1, window: { startIndex: 0, size: 50, rows } }))).toThrow();
     }
-    const observed = [{ entityId: "plain.test", bindable: false, delegation: null, delegationStatus: "unknown", zoneBinding: null, observation: { ...observation, providerKind: "spaceship" } }];
+    const observed = [{ entityId: "plain.test", bindable: false, zoneCandidates: [], delegation: null, delegationStatus: "unknown", zoneBinding: null, observation: { ...observation, providerKind: "spaceship" } }];
     expect(() => parseDnsHealthRead(read({ totalRows: 1, window: { startIndex: 0, size: 50, rows: observed } }))).toThrow();
   });
 
@@ -203,9 +267,9 @@ describe("DNS health Host read", () => {
     expect(() => parseDnsHealthRead({ ...(read() as object), extra: true })).toThrow();
     const base = read() as { window: { rows: unknown[] } };
     expect(() => parseDnsHealthRead(read({ window: { startIndex: 0, size: 50, rows: [...base.window.rows].reverse() } }))).toThrow();
-    const smuggled = [{ entityId: "plain.test", bindable: false, delegation: null, delegationStatus: "unknown", zoneBinding: null, observation: { ...observation, zoneId: "0".repeat(32) } }];
+    const smuggled = [{ entityId: "plain.test", bindable: false, zoneCandidates: [], delegation: null, delegationStatus: "unknown", zoneBinding: null, observation: { ...observation, zoneId: "0".repeat(32) } }];
     expect(() => parseDnsHealthRead(read({ totalRows: 1, window: { startIndex: 0, size: 50, rows: smuggled } }))).toThrow();
-    const control = [{ entityId: "plain.test", bindable: false, delegation: null, delegationStatus: "unknown", zoneBinding: { providerKind: "cloudflare", connectionLabel: "Cloud\u0007flare", zoneLabel: "plain.test", validationStatus: "verified" }, observation: null }];
+    const control = [{ entityId: "plain.test", bindable: false, zoneCandidates: [], delegation: null, delegationStatus: "unknown", zoneBinding: { providerKind: "cloudflare", connectionLabel: "Cloud\u0007flare", zoneLabel: "plain.test", validationStatus: "verified" }, observation: null }];
     expect(() => parseDnsHealthRead(read({ totalRows: 1, window: { startIndex: 0, size: 50, rows: control } }))).toThrow();
     expect(() => parseDnsHealthRead(read({ totalRows: 1 }))).toThrow();
   });
@@ -221,7 +285,7 @@ describe("DNS health Host read", () => {
     const second = parseDnsHealthRead(read({
       readGeneration: 8,
       totalRows: 3,
-      window: { startIndex: 2, size: 50, rows: [{ entityId: "zeta.test", bindable: false, delegation: null, delegationStatus: "unknown", zoneBinding: null, observation: null }] },
+      window: { startIndex: 2, size: 50, rows: [{ entityId: "zeta.test", bindable: false, zoneCandidates: [], delegation: null, delegationStatus: "unknown", zoneBinding: null, observation: null }] },
     })) as DnsHealthRead;
     expect(() => projectDnsHealthViewModel([first, second], 3)).toThrow();
     expect(() => projectDnsHealthViewModel([first], 3)).toThrow();

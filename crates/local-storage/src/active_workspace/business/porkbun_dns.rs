@@ -5,7 +5,8 @@
 //! stays local; it has no Cloud projection.
 use super::{
     BusinessDatabase, BusinessDatabaseError, afternic::random_id, hex_digest,
-    porkbun_registrar::connection_seed,
+    porkbun_registrar::connection_seed, validate_domain_asset_id, validate_local_text,
+    validate_sha256_hex,
 };
 use crate::active_workspace::business::{DesktopPorkbunConnectionState, PorkbunConnectionSeed};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
@@ -156,18 +157,139 @@ fn in_latest_scan(
     .map_err(storage)
 }
 
-/// The asset's Zone binding this read may write: the binding digest and, when this connection
-/// already holds the binding, its status.
-struct ZoneAdmission {
-    resource: String,
-    existing: Option<String>,
+/// The latest confirmed Porkbun DNS Zone observation eligible for UI confirmation or Zone
+/// succession (ADR-0033). Both `bind_or_succeed_zone` and DNS health ask this one helper.
+#[derive(Clone)]
+pub(crate) struct BindablePorkbunZone {
+    pub(crate) connection_id: String,
+    pub(crate) connection_label: String,
+    pub(crate) resource_binding_digest: String,
+    pub(crate) observation_digest: String,
+    pub(crate) resource_label: String,
+    pub(crate) observed_at: String,
+}
+
+pub(crate) fn porkbun_zone_binding_digest(incarnation_id: &str, entity: &str) -> String {
+    hex_digest(format!("gooddealer:porkbun:zone:v1:{incarnation_id}:{entity}").as_bytes())
+}
+
+type PorkbunZoneRow = (String, String, String, Option<String>, String, String, i64);
+
+fn validate_porkbun_zone_candidate(
+    tx: &Connection,
+    workspace_id: &str,
+    entity_id: &str,
+    row: PorkbunZoneRow,
+) -> Result<Option<BindablePorkbunZone>> {
+    let (
+        connection_id,
+        incarnation_id,
+        connection_label,
+        observation_digest,
+        resource_label,
+        observed_at,
+        answered_elsewhere,
+    ) = row;
+    if answered_elsewhere != 0 || resource_label != entity_id {
+        return Ok(None);
+    }
+    if !in_latest_scan(tx, workspace_id, &connection_id, entity_id)? {
+        return Ok(None);
+    }
+    let observation_digest = observation_digest.ok_or(BusinessDatabaseError::StorageRejected)?;
+    let check = |ok: bool| ok.then_some(()).ok_or(BusinessDatabaseError::StorageRejected);
+    check(validate_local_text(&connection_id).is_ok())?;
+    check(validate_local_text(&incarnation_id).is_ok())?;
+    check(crate::portfolio_projection::valid_connection_label(&connection_label))?;
+    check(validate_sha256_hex(&observation_digest).is_ok())?;
+    check(validate_domain_asset_id(&resource_label).is_ok())?;
+    Ok(Some(BindablePorkbunZone {
+        connection_id,
+        connection_label,
+        resource_binding_digest: porkbun_zone_binding_digest(&incarnation_id, entity_id),
+        observation_digest,
+        resource_label,
+        observed_at,
+    }))
+}
+
+/// Returns the latest non-conflicted, available Porkbun DNS observation for `entity_id` through an
+/// active Porkbun connection whose latest scan still holds `entity_id`.
+///
+/// # Errors
+/// Returns `StorageRejected` when stored evidence is malformed or cannot be read.
+pub(crate) fn latest_bindable_porkbun_zone(
+    tx: &Connection,
+    workspace_id: &str,
+    entity_id: &str,
+) -> Result<Option<BindablePorkbunZone>> {
+    let selected: Option<PorkbunZoneRow> = tx
+        .query_row(
+            "SELECT r.connection_id,s.incarnation_id,c.display_label,
+                    z.normalized_evidence_sha256,z.zone_name_ascii,r.completed_at,
+                    r.answered_elsewhere
+               FROM porkbun_dns_reads r
+               JOIN domain_assets a
+                 ON a.workspace_id=r.workspace_id AND a.entity_id=r.entity_id
+               JOIN porkbun_registrar_connections s
+                 ON s.workspace_id=r.workspace_id AND s.connection_id=r.connection_id
+               JOIN local_provider_connections c
+                 ON c.workspace_id=s.workspace_id AND c.connection_id=s.connection_id
+               JOIN dns_zone_observations z
+                 ON z.workspace_id=r.workspace_id AND z.observation_run_id=r.observation_run_id
+                AND z.entity_id=r.entity_id
+              WHERE r.workspace_id=?1 AND r.entity_id=?2
+                AND r.rowid=(
+                  SELECT r2.rowid FROM porkbun_dns_reads r2
+                   WHERE r2.workspace_id=?1 AND r2.entity_id=?2
+                   ORDER BY r2.completed_at DESC,r2.rowid DESC LIMIT 1
+                )
+                AND a.deleted_at IS NULL
+                AND a.lifecycle_status IN ('active','expired','sold','dropped')
+                AND s.state='active' AND s.purged_at IS NULL
+                AND c.provider_kind='porkbun' AND c.lifecycle_status='active'
+                AND c.validation_status='valid' AND c.credential_use_state='active'
+                AND c.revoked_at IS NULL AND c.deleted_at IS NULL
+                AND json(c.capabilities_json)='[\"dns\",\"registrar\"]'
+                AND z.observation_availability='available' AND z.evidence_status='confirmed'
+                AND NOT EXISTS (
+                  SELECT 1 FROM storage_repair_receipts x
+                   WHERE x.workspace_id=?1 AND x.repair_kind='dns_zone_observation'
+                     AND x.row_key=z.zone_observation_id
+                )",
+            params![workspace_id, entity_id],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                    row.get(6)?,
+                ))
+            },
+        )
+        .optional()
+        .map_err(storage)?;
+    match selected {
+        Some(row) => validate_porkbun_zone_candidate(tx, workspace_id, entity_id, row),
+        None => Ok(None),
+    }
+}
+
+/// How this Porkbun DNS read interacts with `domain_asset_provider_bindings`.
+enum ZoneAdmission {
+    CreateInitial { resource: String },
+    RefreshLive { resource: String, status: String },
+    ObserveCandidate,
 }
 
 /// Admits one read of `entity` through `seed`, before the Provider call and again in the commit.
 ///
-/// Only the credential identity is fenced: an inventory refresh in between does not make the key
-/// that reads the Zone any less current. Any other Zone binding, live or detached, keeps the asset:
-/// ADR-0027 keeps one Zone binding per asset and replacing it waits on ADR-0033.
+/// When another binding or Cloudflare observation already exists, the read still proceeds as local
+/// candidate evidence without touching the existing binding (ADR-0033 succession waits on UI
+/// confirmation).
 fn admit(
     tx: &Connection,
     workspace: &str,
@@ -216,37 +338,35 @@ fn admit_zone(
     seed: &PorkbunConnectionSeed,
     entity: &str,
 ) -> Result<ZoneAdmission> {
-    let resource = hex_digest(
-        format!(
-            "gooddealer:porkbun:zone:v1:{}:{entity}",
-            seed.incarnation_id
-        )
-        .as_bytes(),
-    );
-    let existing: Option<(String, String, String, String)> = tx
+    let resource = porkbun_zone_binding_digest(&seed.incarnation_id, entity);
+    let live: Option<(String, String, String, String)> = tx
         .query_row(
             "SELECT connection_id,provider_kind,resource_binding_digest,validation_status
                FROM domain_asset_provider_bindings
-              WHERE workspace_id=?1 AND entity_id=?2 AND resource_kind='zone'",
+              WHERE workspace_id=?1 AND entity_id=?2 AND resource_kind='zone'
+                AND validation_status!='detached'",
             params![workspace, entity],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
         )
         .optional()
         .map_err(storage)?;
-    let existing = match existing {
-        None => None,
-        Some((connection, provider, digest, status))
-            if connection == seed.connection_id
-                && provider == "porkbun"
-                && digest == resource
-                && status != "detached" =>
-        {
-            Some(status)
+    if let Some((connection, provider, digest, status)) = live {
+        if connection == seed.connection_id && provider == "porkbun" && digest == resource {
+            return Ok(ZoneAdmission::RefreshLive {
+                resource,
+                status,
+            });
         }
-        Some(_) => return Err(BusinessDatabaseError::MutationConflict),
-    };
-    // Binding hides every other platform's evidence and nothing detaches it yet (ADR-0033), so a
-    // first binding is never taken over an asset whose Cloudflare Zone is already observed.
+        return Ok(ZoneAdmission::ObserveCandidate);
+    }
+    let any_zone_binding: bool = tx
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM domain_asset_provider_bindings
+                             WHERE workspace_id=?1 AND entity_id=?2 AND resource_kind='zone')",
+            params![workspace, entity],
+            |row| row.get(0),
+        )
+        .map_err(storage)?;
     let cloudflare_observed: bool = tx
         .query_row(
             "SELECT EXISTS (SELECT 1 FROM cloudflare_dns_projection_heads
@@ -255,14 +375,14 @@ fn admit_zone(
             |row| row.get(0),
         )
         .map_err(storage)?;
-    if existing.is_none() && cloudflare_observed {
-        return Err(BusinessDatabaseError::MutationConflict);
+    if any_zone_binding || cloudflare_observed {
+        return Ok(ZoneAdmission::ObserveCandidate);
     }
-    Ok(ZoneAdmission { resource, existing })
+    Ok(ZoneAdmission::CreateInitial { resource })
 }
 
-/// Creates the asset's first Zone binding as `unverified` or refreshes this connection's own,
-/// keeping its status. Returns the binding status after the write.
+/// Creates the asset's first Zone binding as `unverified`, refreshes this connection's own live
+/// binding keeping its status, or leaves existing/detached bindings untouched (`"unchanged"`).
 fn bind_zone(
     tx: &Connection,
     workspace: &str,
@@ -272,35 +392,62 @@ fn bind_zone(
     observation_digest: &str,
     at: &str,
 ) -> Result<String> {
-    let ZoneAdmission { resource, existing } = admission;
-    let sequence: i64 = tx
-        .query_row(
-            "UPDATE active_workspace_metadata SET local_commit_sequence=local_commit_sequence+1,
-               updated_at=?1 WHERE singleton=1 RETURNING local_commit_sequence",
-            [at],
-            |row| row.get(0),
-        )
-        .map_err(|_| BusinessDatabaseError::SequenceExhausted)?;
-    if let Some(status) = existing {
-        tx.execute(
-            "UPDATE domain_asset_provider_bindings SET observation_digest=?1,local_commit_sequence=?2,
-               last_observed_at=?3,updated_at=?3
-             WHERE workspace_id=?4 AND entity_id=?5 AND resource_kind='zone' AND connection_id=?6
-               AND resource_binding_digest=?7",
-            params![observation_digest, sequence, at, workspace, entity, seed.connection_id, resource],
-        )
-        .map_err(storage)?;
-        Ok(status)
-    } else {
-        tx.execute(
-            "INSERT INTO domain_asset_provider_bindings (workspace_id,entity_id,connection_id,provider_kind,
-               resource_kind,resource_binding_digest,observation_digest,resource_label,binding_generation,
-               local_commit_sequence,validation_status,last_observed_at,created_at,updated_at)
-             VALUES (?1,?2,?3,'porkbun','zone',?4,?5,?2,1,?6,'unverified',?7,?7,?7)",
-            params![workspace, entity, seed.connection_id, resource, observation_digest, sequence, at],
-        )
-        .map_err(storage)?;
-        Ok("unverified".to_owned())
+    match admission {
+        ZoneAdmission::ObserveCandidate => Ok("unchanged".to_owned()),
+        ZoneAdmission::RefreshLive { resource, status } => {
+            let sequence: i64 = tx
+                .query_row(
+                    "UPDATE active_workspace_metadata SET local_commit_sequence=local_commit_sequence+1,
+                       updated_at=?1 WHERE singleton=1 RETURNING local_commit_sequence",
+                    [at],
+                    |row| row.get(0),
+                )
+                .map_err(|_| BusinessDatabaseError::SequenceExhausted)?;
+            tx.execute(
+                "UPDATE domain_asset_provider_bindings SET observation_digest=?1,local_commit_sequence=?2,
+                   last_observed_at=?3,updated_at=?3
+                 WHERE workspace_id=?4 AND entity_id=?5 AND resource_kind='zone' AND connection_id=?6
+                   AND resource_binding_digest=?7",
+                params![
+                    observation_digest,
+                    sequence,
+                    at,
+                    workspace,
+                    entity,
+                    seed.connection_id,
+                    resource
+                ],
+            )
+            .map_err(storage)?;
+            Ok(status)
+        }
+        ZoneAdmission::CreateInitial { resource } => {
+            let sequence: i64 = tx
+                .query_row(
+                    "UPDATE active_workspace_metadata SET local_commit_sequence=local_commit_sequence+1,
+                       updated_at=?1 WHERE singleton=1 RETURNING local_commit_sequence",
+                    [at],
+                    |row| row.get(0),
+                )
+                .map_err(|_| BusinessDatabaseError::SequenceExhausted)?;
+            tx.execute(
+                "INSERT INTO domain_asset_provider_bindings (workspace_id,entity_id,connection_id,provider_kind,
+                   resource_kind,resource_binding_digest,observation_digest,resource_label,binding_generation,
+                   local_commit_sequence,validation_status,last_observed_at,created_at,updated_at)
+                 VALUES (?1,?2,?3,'porkbun','zone',?4,?5,?2,1,?6,'unverified',?7,?7,?7)",
+                params![
+                    workspace,
+                    entity,
+                    seed.connection_id,
+                    resource,
+                    observation_digest,
+                    sequence,
+                    at
+                ],
+            )
+            .map_err(storage)?;
+            Ok("unverified".to_owned())
+        }
     }
 }
 
@@ -444,8 +591,11 @@ impl BusinessDatabase {
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(storage)?;
         let admission = admit(&tx, workspace, seed, input.entity_id)?;
-        // Porkbun answering that the Zone is served elsewhere is no basis for a first binding.
-        if input.answered_elsewhere && admission.existing.is_none() {
+        // Porkbun answering that the Zone is served elsewhere is no basis for creating a first
+        // binding or recording succession candidate evidence.
+        if input.answered_elsewhere
+            && !matches!(admission, ZoneAdmission::RefreshLive { .. })
+        {
             return Err(BusinessDatabaseError::MutationConflict);
         }
         let status = bind_zone(
@@ -724,7 +874,7 @@ mod tests {
     }
 
     #[test]
-    fn an_asset_outside_the_latest_scan_or_bound_elsewhere_is_refused() {
+    fn an_asset_outside_the_latest_scan_is_refused_and_bound_elsewhere_records_candidate_evidence() {
         let (mut db, seed) = connected(0x83);
         let other = super::super::DomainAssetWrite {
             entity_id: "other.test".to_owned(),
@@ -759,20 +909,21 @@ mod tests {
                 b = "b".repeat(64),
             ))
             .unwrap();
-        // Even a detached binding from another platform keeps the asset until ADR-0033 decides.
+        // ADR-0033: an earlier/detached Zone binding does not block reading Porkbun DNS as candidate
+        // evidence, while auto-rebind stays off and answered_elsewhere still fails closed.
+        db.porkbun_dns_preflight(&seed, ZONE).unwrap();
         assert_eq!(
-            db.porkbun_dns_preflight(&seed, ZONE),
-            Err(BusinessDatabaseError::MutationConflict)
-        );
-        assert_eq!(
-            commit(&mut db, &seed, ZONE, &records(), false, AT),
+            commit(&mut db, &seed, ZONE, &records(), true, AT),
             Err(BusinessDatabaseError::MutationConflict)
         );
         assert_eq!(counts(&db), (0, 0, 0, 0, 1));
+        let receipt = commit(&mut db, &seed, ZONE, &records(), false, AT).unwrap();
+        assert_eq!(receipt.binding_status, "unchanged");
+        assert_eq!(counts(&db), (1, 1, 4, 1, 1));
     }
 
     #[test]
-    fn a_first_read_never_binds_over_other_evidence() {
+    fn a_first_read_records_candidate_evidence_without_overwriting_other_evidence() {
         let (mut db, seed) = connected(0x85);
         // Porkbun answering that another nameserver serves the Zone is no basis for binding it.
         assert_eq!(
@@ -780,7 +931,8 @@ mod tests {
             Err(BusinessDatabaseError::MutationConflict)
         );
         assert_eq!(counts(&db), (0, 0, 0, 0, 0));
-        // An asset whose Cloudflare Zone is already observed keeps that evidence visible.
+        // An asset whose Cloudflare Zone is already observed keeps that evidence visible, while
+        // Porkbun's non-conflicted read lands locally as candidate evidence without binding.
         db.store
             .fixture_connection()
             .execute(
@@ -790,15 +942,15 @@ mod tests {
                 params![ZONE, AT, "c".repeat(64)],
             )
             .unwrap();
+        db.porkbun_dns_preflight(&seed, ZONE).unwrap();
         assert_eq!(
-            db.porkbun_dns_preflight(&seed, ZONE),
-            Err(BusinessDatabaseError::MutationConflict)
-        );
-        assert_eq!(
-            commit(&mut db, &seed, ZONE, &records(), false, AT),
+            commit(&mut db, &seed, ZONE, &records(), true, AT),
             Err(BusinessDatabaseError::MutationConflict)
         );
         assert_eq!(counts(&db), (0, 0, 0, 0, 0));
+        let receipt = commit(&mut db, &seed, ZONE, &records(), false, AT).unwrap();
+        assert_eq!(receipt.binding_status, "unchanged");
+        assert_eq!(counts(&db), (1, 1, 4, 1, 0));
     }
 
     #[test]

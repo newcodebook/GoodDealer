@@ -156,10 +156,16 @@ describe("Desktop Tauri local-business adapter", () => {
     for (const invalid of [
       { ...receipt, entityId: "other.test" }, { ...receipt, readGeneration: 6 },
       { ...receipt, disposition: "replayed", readGeneration: 3 }, { ...receipt, token: "canary" },
+      { ...receipt, providerKind: "porkbun" },
     ]) {
       invokeMock.mockResolvedValueOnce(invalid);
       await expect(port.bindDomainAssetProvider(request)).rejects.toThrow();
     }
+    const porkbunRequest = { ...request, targetProvider: "porkbun" as const, userConfirmed: true };
+    const porkbunReceipt = { ...receipt, providerKind: "porkbun" as const };
+    invokeMock.mockResolvedValueOnce(porkbunReceipt);
+    await expect(port.bindDomainAssetProvider(porkbunRequest)).resolves.toEqual(porkbunReceipt);
+    expect(invokeMock).toHaveBeenLastCalledWith("local_domain_asset_provider_bind", { request: porkbunRequest });
     invokeMock.mockClear();
     await expect(port.bindDomainAssetProvider({ ...request, workspaceId: "canary" } as never)).rejects.toThrow();
     expect(invokeMock).not.toHaveBeenCalled();
@@ -211,7 +217,7 @@ describe("Desktop Tauri local-business adapter", () => {
       assetCount: 1,
       observedCount: 0,
       warningCount: 0, delegationIssueCount: 0,
-      window: { startIndex: 0, size: 200, rows: [{ entityId: "example.test", bindable: false, delegation: null, delegationStatus: "unknown", zoneBinding: null, observation: null }] },
+      window: { startIndex: 0, size: 200, rows: [{ entityId: "example.test", bindable: false, zoneCandidates: [], delegation: null, delegationStatus: "unknown", zoneBinding: null, observation: null }] },
     };
     const port = createLocalDnsHealthPort();
     invokeMock.mockResolvedValueOnce(read);

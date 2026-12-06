@@ -116,6 +116,14 @@ impl BusinessDatabase {
             ],
         )
         .map_err(storage)?;
+        let nameservers_set: BTreeSet<String> = input.nameservers.iter().cloned().collect();
+        super::provider_observations::reconcile_live_zone_binding_with_delegation(
+            &tx,
+            workspace,
+            input.entity_id,
+            &nameservers_set,
+            input.at,
+        )?;
         tx.execute(
             "UPDATE active_workspace_metadata SET last_successful_provider_observation_at=?1,updated_at=?1
              WHERE singleton=1",
@@ -390,5 +398,106 @@ mod tests {
             Err(BusinessDatabaseError::MutationStale)
         );
         assert!(stored(&db).is_empty());
+    }
+
+    #[test]
+    fn delegation_reconciles_live_cloudflare_binding_without_touching_porkbun_or_detached() {
+        const T2: &str = "2026-11-24T02:00:00Z";
+        const T3: &str = "2026-11-24T03:00:00Z";
+        const T4: &str = "2026-11-24T04:00:00Z";
+        let (mut db, seed) = connected(0x94);
+        observe_cloudflare(&mut db, &["ada.ns.cloudflare.com", "bob.ns.cloudflare.com"]);
+        db.store
+            .fixture_connection()
+            .execute(
+                "INSERT INTO domain_asset_provider_bindings
+                 (workspace_id,entity_id,connection_id,provider_kind,resource_kind,
+                  resource_binding_digest,observation_digest,resource_label,binding_generation,
+                  local_commit_sequence,validation_status,verified_at,last_observed_at,created_at,updated_at)
+                 VALUES ('workspace-local',?1,'cf-observe','cloudflare','zone',?2,?2,?1,1,5,'verified',?3,?3,?3,?3)",
+                params![DOMAIN, "e".repeat(64), AT],
+            )
+            .unwrap();
+
+        let status = |db: &BusinessDatabase| -> (String, Option<String>) {
+            db.store
+                .raw_connection()
+                .query_row(
+                    "SELECT validation_status,verified_at
+                       FROM domain_asset_provider_bindings
+                      WHERE entity_id=?1 AND resource_kind='zone' AND validation_status!='detached'",
+                    [DOMAIN],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .unwrap()
+        };
+
+        // Mismatching delegation marks Cloudflare binding conflicted (without detaching) and clears verified_at.
+        commit(
+            &mut db,
+            &seed,
+            DOMAIN,
+            &hosts(&["ns1.porkbun.com", "ns2.porkbun.com"]),
+            LATER,
+        )
+        .unwrap();
+        assert_eq!(status(&db), ("conflicted".to_owned(), None));
+
+        // Matching delegation promotes conflicted Cloudflare binding back to verified.
+        commit(
+            &mut db,
+            &seed,
+            DOMAIN,
+            &hosts(&["ada.ns.cloudflare.com", "bob.ns.cloudflare.com"]),
+            T2,
+        )
+        .unwrap();
+        assert_eq!(status(&db), ("verified".to_owned(), Some(T2.to_owned())));
+
+        // Empty (unresolved) delegation marks Cloudflare binding conflicted too.
+        commit(&mut db, &seed, DOMAIN, &[], T3).unwrap();
+        assert_eq!(status(&db), ("conflicted".to_owned(), None));
+
+        // Detaching Cloudflare and binding Porkbun keeps detached Cloudflare untouched and Porkbun unverified.
+        db.store
+            .fixture_connection()
+            .execute(
+                "UPDATE domain_asset_provider_bindings
+                    SET validation_status='detached',verified_at=NULL,updated_at=?1
+                  WHERE entity_id=?2 AND connection_id='cf-observe' AND resource_kind='zone'",
+                params![T4, DOMAIN],
+            )
+            .unwrap();
+        db.store
+            .fixture_connection()
+            .execute(
+                "INSERT INTO domain_asset_provider_bindings
+                 (workspace_id,entity_id,connection_id,provider_kind,resource_kind,
+                  resource_binding_digest,observation_digest,resource_label,binding_generation,
+                  local_commit_sequence,validation_status,last_observed_at,created_at,updated_at)
+                 VALUES ('workspace-local',?1,?2,'porkbun','zone',?3,?3,?1,1,9,'unverified',?4,?4,?4)",
+                params![DOMAIN, seed.connection_id, "d".repeat(64), T4],
+            )
+            .unwrap();
+        commit(
+            &mut db,
+            &seed,
+            DOMAIN,
+            &hosts(&["ns1.porkbun.com"]),
+            "2026-11-24T05:00:00Z",
+        )
+        .unwrap();
+        assert_eq!(status(&db), ("unverified".to_owned(), None));
+        let cf_status: String = db
+            .store
+            .raw_connection()
+            .query_row(
+                "SELECT validation_status FROM domain_asset_provider_bindings
+                  WHERE entity_id=?1 AND connection_id='cf-observe' AND resource_kind='zone'",
+                [DOMAIN],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(cf_status, "detached");
     }
 }

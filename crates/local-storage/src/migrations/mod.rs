@@ -37,7 +37,9 @@ use crate::active_workspace::schema::{
     SELLERHUB_CREATE_DNS_SCOPE_MIGRATION_ID, SELLERHUB_CREATE_DNS_SCOPE_MIGRATION_OWNER,
     SELLERHUB_CREATE_DNS_SCOPE_MIGRATION_SQL, SELLERHUB_DNS_PARENT_GATE_MIGRATION_ID,
     SELLERHUB_DNS_PARENT_GATE_MIGRATION_OWNER, SELLERHUB_DNS_PARENT_GATE_MIGRATION_SQL,
-    SELLERHUB_DNS_VERIFICATION_MIGRATION_ID,
+    SELLERHUB_DNS_VERIFICATION_MIGRATION_ID, ZONE_PROVIDER_BINDING_SUCCESSION_MIGRATION_ID,
+    ZONE_PROVIDER_BINDING_SUCCESSION_MIGRATION_OWNER,
+    ZONE_PROVIDER_BINDING_SUCCESSION_MIGRATION_SQL,
 };
 use rusqlite::{Connection, TransactionBehavior, params};
 use sha2::{Digest, Sha256};
@@ -426,6 +428,11 @@ const ACTIVE_MIGRATIONS: &[ActiveMigration] = &[
         owner: "active-workspace/registrar-registration-date",
         sql: include_str!("../active_workspace/registrar_registration_date.sql"),
     },
+    ActiveMigration {
+        id: ZONE_PROVIDER_BINDING_SUCCESSION_MIGRATION_ID,
+        owner: ZONE_PROVIDER_BINDING_SUCCESSION_MIGRATION_OWNER,
+        sql: ZONE_PROVIDER_BINDING_SUCCESSION_MIGRATION_SQL,
+    },
 ];
 
 /// Migrations that rebuild a table other tables reference. SQLite cannot alter a column CHECK, and
@@ -795,7 +802,7 @@ mod tests {
         reason = "the manifest test intentionally enumerates the complete schema in one proof"
     )]
     fn complete_business_schema_matches_the_fail_closed_manifest() {
-        assert_eq!(super::ACTIVE_MIGRATIONS.len(), 65);
+        assert_eq!(super::ACTIVE_MIGRATIONS.len(), 66);
         assert!(!super::ACTIVE_MIGRATIONS[0].sql.contains("ALTER TABLE"));
         let mut connection = Connection::open_in_memory().unwrap();
         connection
@@ -1985,6 +1992,9 @@ mod sellerhub_inventory_tests;
 
 #[cfg(test)]
 mod porkbun_dns_tests;
+
+#[cfg(test)]
+mod zone_binding_tests;
 
 #[cfg(test)]
 pub(crate) fn test_pre_listing_write_connection() -> Connection {

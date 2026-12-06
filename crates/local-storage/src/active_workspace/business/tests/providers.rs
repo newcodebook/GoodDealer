@@ -1117,3 +1117,249 @@ fn provider_binding_rejections_are_zero_write() {
         assert_eq!(database.provider_binding_snapshot_for_test(), before);
     }
 }
+
+#[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "exercises end-to-end ADR-0033 delegation conflict, Porkbun succession, and Cloudflare revival"
+)]
+fn adr_0033_zone_binding_succession_and_delegation_ownership() {
+    use crate::active_workspace::business::{
+        DesktopPorkbunDnsRecord, PorkbunDelegationCommit, PorkbunDnsCommit, PorkbunInventoryCommit,
+        ZoneBindTarget,
+        registrar_inventory::{DesktopRegistrationFact, DesktopRegistrationStanding},
+    };
+    const T1: &str = "2026-09-20T00:00:00Z";
+    const T2: &str = "2026-09-21T00:00:00Z";
+    const T3: &str = "2026-09-22T00:00:00Z";
+    const T4: &str = "2026-09-23T00:00:00Z";
+
+    let mut database = binding_database();
+    database
+        .bind_latest_cloudflare_zone("example.com", true, true, T1, || Ok(()))
+        .unwrap();
+
+    let pb_seed = database
+        .prepare_porkbun_connection("Porkbun Main", T1, ("device-1", 1), || Ok(()))
+        .unwrap();
+    let fact = DesktopRegistrationFact {
+        domain: "example.com".to_owned(),
+        registered_on: "2025-01-01".to_owned(),
+        expires_on: Some("2028-01-01".to_owned()),
+        auto_renew: Some(true),
+        locked: Some(true),
+        standing: DesktopRegistrationStanding::Active,
+    };
+    database
+        .import_porkbun_inventory(
+            &PorkbunInventoryCommit {
+                seed: &pb_seed,
+                registrations: std::slice::from_ref(&fact),
+                device_id: "device-1",
+                lease_epoch: 1,
+                at: T1,
+            },
+            || Ok(()),
+        )
+        .unwrap();
+    let pb_seed = database.porkbun_connection(&pb_seed.connection_id).unwrap();
+
+    // Candidate DNS read through Porkbun preserves existing Cloudflare binding.
+    let dns_records = [DesktopPorkbunDnsRecord {
+        record_id: "1".to_owned(),
+        owner_name_ascii: "example.com".to_owned(),
+        record_type: "A".to_owned(),
+        content: "192.0.2.10".to_owned(),
+        ttl_seconds: 600,
+        priority: None,
+    }];
+    let read_receipt = database
+        .commit_porkbun_dns_observation(
+            &PorkbunDnsCommit {
+                seed: &pb_seed,
+                entity_id: "example.com",
+                records: &dns_records,
+                answered_elsewhere: false,
+                at: T1,
+            },
+            || Ok(()),
+        )
+        .unwrap();
+    assert_eq!(read_receipt.binding_status, "unchanged");
+
+    // While delegation matches Cloudflare's authoritative NS (`ns1.example.test`), Porkbun succession refuses even if user_confirmed = true.
+    database
+        .commit_porkbun_delegation_observation(
+            &PorkbunDelegationCommit {
+                seed: &pb_seed,
+                entity_id: "example.com",
+                nameservers: &["ns1.example.test".to_owned()],
+                at: T2,
+            },
+            || Ok(()),
+        )
+        .unwrap();
+    let health_cf_ok = database.read_dns_health(0, 10, "").unwrap();
+    assert_eq!(health_cf_ok.window.rows[0].delegation_status, "healthy");
+    assert!(health_cf_ok.window.rows[0].zone_candidates.is_empty());
+    assert_eq!(
+        database.bind_or_succeed_zone(
+            "example.com",
+            ZoneBindTarget::Porkbun,
+            true,
+            true,
+            true,
+            T2,
+            || Ok(()),
+        ),
+        Err(BusinessDatabaseError::MutationConflict)
+    );
+
+    // Switching registrar delegation away marks Cloudflare conflicted (without detaching) and unlocks Porkbun succession.
+    database
+        .commit_porkbun_delegation_observation(
+            &PorkbunDelegationCommit {
+                seed: &pb_seed,
+                entity_id: "example.com",
+                nameservers: &["ns1.porkbun.com".to_owned()],
+                at: T3,
+            },
+            || Ok(()),
+        )
+        .unwrap();
+    let health_conflict = database.read_dns_health(0, 10, "").unwrap();
+    let row = &health_conflict.window.rows[0];
+    assert!(!row.bindable);
+    assert_eq!(row.delegation_status, "mismatch");
+    assert_eq!(
+        row.zone_binding.as_ref().unwrap().validation_status,
+        "conflicted"
+    );
+    assert_eq!(row.zone_candidates.len(), 1);
+    assert_eq!(row.zone_candidates[0].provider_kind, "porkbun");
+    assert_eq!(row.zone_candidates[0].connection_label, "Porkbun Main");
+    assert_eq!(row.zone_candidates[0].action, "succeed");
+    assert!(row.zone_candidates[0].requires_confirmation);
+
+    // Cloudflare bind refuses against mismatching delegation even if user_confirmed = true.
+    assert_eq!(
+        database.bind_or_succeed_zone(
+            "example.com",
+            ZoneBindTarget::Cloudflare,
+            true,
+            true,
+            true,
+            T3,
+            || Ok(()),
+        ),
+        Err(BusinessDatabaseError::MutationConflict)
+    );
+    // Porkbun succession refuses without explicit user confirmation.
+    assert_eq!(
+        database.bind_or_succeed_zone(
+            "example.com",
+            ZoneBindTarget::Porkbun,
+            false,
+            true,
+            true,
+            T3,
+            || Ok(()),
+        ),
+        Err(BusinessDatabaseError::MutationConflict)
+    );
+
+    // Confirmed Porkbun succession detaches Cloudflare (keeping row) and verifies Porkbun.
+    let pb_receipt = database
+        .bind_or_succeed_zone(
+            "example.com",
+            ZoneBindTarget::Porkbun,
+            true,
+            true,
+            true,
+            T3,
+            || Ok(()),
+        )
+        .unwrap();
+    assert_eq!(pb_receipt.disposition, "committed");
+    assert_eq!(pb_receipt.provider_kind, "porkbun");
+    assert_eq!(pb_receipt.validation_status, "verified");
+
+    // Replaying Porkbun verification returns replayed.
+    let pb_replay = database
+        .bind_or_succeed_zone(
+            "example.com",
+            ZoneBindTarget::Porkbun,
+            true,
+            false,
+            false,
+            T3,
+            || Ok(()),
+        )
+        .unwrap();
+    assert_eq!(pb_replay.disposition, "replayed");
+
+    let health_pb = database.read_dns_health(0, 10, "").unwrap();
+    assert_eq!(health_pb.total_rows, 1);
+    let pb_row = &health_pb.window.rows[0];
+    assert_eq!(
+        pb_row.zone_binding.as_ref().unwrap().provider_kind,
+        "porkbun"
+    );
+    assert_eq!(
+        pb_row.zone_binding.as_ref().unwrap().validation_status,
+        "verified"
+    );
+    assert_eq!(pb_row.observation.as_ref().unwrap().provider_kind, "porkbun");
+    assert!(pb_row.zone_candidates.is_empty());
+
+    // Delegating back to Cloudflare's NS enables Cloudflare succession, reviving the detached Cloudflare row.
+    database
+        .commit_porkbun_delegation_observation(
+            &PorkbunDelegationCommit {
+                seed: &pb_seed,
+                entity_id: "example.com",
+                nameservers: &["ns1.example.test".to_owned()],
+                at: T4,
+            },
+            || Ok(()),
+        )
+        .unwrap();
+    let health_back = database.read_dns_health(0, 10, "").unwrap();
+    assert_eq!(health_back.window.rows[0].zone_candidates.len(), 1);
+    assert_eq!(
+        health_back.window.rows[0].zone_candidates[0].provider_kind,
+        "cloudflare"
+    );
+    assert_eq!(
+        health_back.window.rows[0].zone_candidates[0].action,
+        "succeed"
+    );
+
+    let cf_back = database
+        .bind_or_succeed_zone(
+            "example.com",
+            ZoneBindTarget::Cloudflare,
+            true,
+            true,
+            true,
+            T4,
+            || Ok(()),
+        )
+        .unwrap();
+    assert_eq!(cf_back.disposition, "committed");
+    assert_eq!(cf_back.provider_kind, "cloudflare");
+    let counts: (i64, i64, i64) = database
+        .store
+        .raw_connection()
+        .query_row(
+            "SELECT count(*),
+                    coalesce(sum(validation_status!='detached'),0),
+                    coalesce(sum(validation_status='detached'),0)
+               FROM domain_asset_provider_bindings
+              WHERE entity_id='example.com' AND resource_kind='zone'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(counts, (2, 1, 1));
+}

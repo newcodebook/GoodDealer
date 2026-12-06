@@ -39,9 +39,9 @@ export const localDomainAssetCreateRequestSchema = z.object({ mutationId: mutati
   entityId: canonicalDomainNameSchema.refine((domain) => /[a-z]/u.test(domain.split(".").at(-1) ?? ""), "domain name requires a non-numeric public suffix"),
 }) }).strict();
 export const localDomainAssetDeleteRequestSchema = z.object({ mutationId: mutationIdSchema, expectedReadGeneration: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), expectedAssetVersion: z.number().int().positive().max(Number.MAX_SAFE_INTEGER), entityId: z.string().min(3).max(253) }).strict();
-export const localDomainAssetProviderBindingRequestSchema = z.object({ schemaVersion: z.literal(1), expectedReadGeneration: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), entityId: canonicalDomainNameSchema }).strict();
+export const localDomainAssetProviderBindingRequestSchema = z.object({ schemaVersion: z.literal(1), expectedReadGeneration: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), entityId: canonicalDomainNameSchema, targetProvider: z.enum(["cloudflare", "porkbun"]).optional(), userConfirmed: z.boolean().optional() }).strict();
 export const localDomainAssetMutationReceiptSchema = z.object({ schemaVersion: z.literal(1), disposition: z.enum(["committed", "replayed"]), operation: z.enum(["create", "re_add", "edit", "delete"]), mutationId: mutationIdSchema, entityId: z.string().min(3).max(253), localCommitSequence: z.number().int().positive().max(Number.MAX_SAFE_INTEGER), deviceMutationSequence: z.number().int().positive().max(Number.MAX_SAFE_INTEGER), baseServerRevision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), activeLeaseEpoch: z.number().int().positive().max(Number.MAX_SAFE_INTEGER), committedAt: z.iso.datetime(), readGeneration: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER) }).strict();
-export const localDomainAssetProviderBindingReceiptSchema = z.object({ schemaVersion: z.literal(1), disposition: z.enum(["committed", "replayed"]), entityId: canonicalDomainNameSchema, providerKind: z.literal("cloudflare"), resourceKind: z.literal("zone"), resourceBindingDigest: z.string().regex(/^[0-9a-f]{64}$/u), resourceLabel: canonicalDomainNameSchema, bindingGeneration: z.number().int().positive().max(Number.MAX_SAFE_INTEGER), validationStatus: z.literal("verified"), verifiedAt: z.iso.datetime(), lastObservedAt: z.iso.datetime(), localCommitSequence: z.number().int().positive().max(Number.MAX_SAFE_INTEGER), readGeneration: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER) }).strict();
+export const localDomainAssetProviderBindingReceiptSchema = z.object({ schemaVersion: z.literal(1), disposition: z.enum(["committed", "replayed"]), entityId: canonicalDomainNameSchema, providerKind: z.enum(["cloudflare", "porkbun"]), resourceKind: z.literal("zone"), resourceBindingDigest: z.string().regex(/^[0-9a-f]{64}$/u), resourceLabel: canonicalDomainNameSchema, bindingGeneration: z.number().int().positive().max(Number.MAX_SAFE_INTEGER), validationStatus: z.literal("verified"), verifiedAt: z.iso.datetime(), lastObservedAt: z.iso.datetime(), localCommitSequence: z.number().int().positive().max(Number.MAX_SAFE_INTEGER), readGeneration: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER) }).strict();
 export type LocalDomainAssetEditRequest = z.infer<typeof localDomainAssetEditRequestSchema>;
 export type LocalDomainAssetCreateRequest = z.infer<typeof localDomainAssetCreateRequestSchema>;
 export type LocalDomainAssetDeleteRequest = z.infer<typeof localDomainAssetDeleteRequestSchema>;
@@ -76,6 +76,10 @@ export class ValidatingPortfolioProviderBindingPort implements PortfolioProvider
     );
     if (receipt.entityId !== parsedRequest.entityId || receipt.resourceLabel !== parsedRequest.entityId) {
       throw new TypeError("provider binding receipt entity does not match the request");
+    }
+    const expectedProvider = parsedRequest.targetProvider ?? "cloudflare";
+    if (receipt.providerKind !== expectedProvider) {
+      throw new TypeError("provider binding receipt provider does not match the request");
     }
     if (receipt.disposition === "committed" && receipt.readGeneration !== parsedRequest.expectedReadGeneration + 1) {
       throw new TypeError("provider binding receipt generation does not advance exactly once");

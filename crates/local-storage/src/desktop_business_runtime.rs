@@ -115,13 +115,18 @@ pub struct DesktopDomainAssetDeleteRequest {
     pub(crate) entity_id: String,
 }
 
-/// Binds one existing asset to the latest Host-verified Cloudflare Zone observation.
+/// Binds one existing asset to a Host-verified DNS Zone observation or executes ADR-0033 Zone
+/// succession / confirmation.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DesktopDomainAssetProviderBindingRequest {
     pub(crate) schema_version: u8,
     pub(crate) expected_read_generation: u64,
     pub(crate) entity_id: String,
+    #[serde(default)]
+    pub(crate) target_provider: Option<String>,
+    #[serde(default)]
+    pub(crate) user_confirmed: bool,
 }
 
 /// Repairs one category of stored rows that reads reject (ADR-0019). The category is the settings
@@ -693,13 +698,20 @@ impl DesktopBusinessRuntime {
         if request.schema_version != 1 || request.expected_read_generation > MAX_SAFE_INTEGER {
             return Err(BusinessDatabaseError::MutationStale);
         }
+        let target = match request.target_provider.as_deref() {
+            None | Some("cloudflare") => crate::active_workspace::business::ZoneBindTarget::Cloudflare,
+            Some("porkbun") => crate::active_workspace::business::ZoneBindTarget::Porkbun,
+            Some(_) => return Err(BusinessDatabaseError::InvalidInput),
+        };
         let same_generation = request.expected_read_generation == self.read_generation;
         if same_generation && !self.has_read_generation_capacity() {
             return Err(BusinessDatabaseError::SequenceExhausted);
         }
         let allow_new = same_generation;
-        let receipt = self.database.bind_latest_cloudflare_zone(
+        let receipt = self.database.bind_or_succeed_zone(
             &request.entity_id,
+            target,
+            request.user_confirmed,
             allow_new,
             self.has_read_generation_capacity(),
             &context.committed_at,
@@ -1493,6 +1505,8 @@ mod tests {
             schema_version: 1,
             expected_read_generation: generation,
             entity_id: "example.com".into(),
+            target_provider: None,
+            user_confirmed: false,
         };
         let before = runtime.database.provider_binding_snapshot_for_test();
         assert_eq!(
@@ -1571,6 +1585,8 @@ mod tests {
                 schema_version,
                 expected_read_generation,
                 entity_id: "example.com".into(),
+                target_provider: None,
+                user_confirmed: false,
             };
             assert_eq!(
                 runtime
@@ -1618,6 +1634,21 @@ mod tests {
                     .is_err()
             );
         }
+        let context =
+            BusinessMutationContext::new("device-one".into(), 1, "2026-09-16T12:01:00Z".into())
+                .unwrap();
+        let invalid = valid.replace(
+            "\"entityId\":\"example.com\"",
+            "\"entityId\":\"example.com\",\"targetProvider\":\"spaceship\"",
+        );
+        let parsed: DesktopDomainAssetProviderBindingRequest =
+            serde_json::from_str(&invalid).expect("wire");
+        let (_dir, mut rt) = runtime();
+        assert_eq!(
+            rt.bind_domain_asset_provider_guarded(parsed, &context, || Ok(()))
+                .unwrap_err(),
+            BusinessDatabaseError::InvalidInput
+        );
         let missing_schema = valid.replace("\"schemaVersion\":1,", "");
         assert!(
             serde_json::from_str::<DesktopDomainAssetProviderBindingRequest>(&missing_schema)
@@ -1632,6 +1663,18 @@ mod tests {
                 serde_json::from_str::<DesktopDomainAssetProviderBindingRequest>(&invalid).is_err()
             );
         }
+        assert!(
+            serde_json::from_str::<DesktopDomainAssetProviderBindingRequest>(
+                r#"{"schemaVersion":1,"expectedReadGeneration":0,"entityId":"example.com","userConfirmed":null}"#,
+            )
+            .is_err()
+        );
+        let porkbun_request: DesktopDomainAssetProviderBindingRequest = serde_json::from_str(
+            r#"{"schemaVersion":1,"expectedReadGeneration":0,"entityId":"example.com","targetProvider":"porkbun","userConfirmed":true}"#,
+        )
+        .expect("porkbun wire");
+        assert_eq!(porkbun_request.target_provider.as_deref(), Some("porkbun"));
+        assert!(porkbun_request.user_confirmed);
     }
 
     #[test]

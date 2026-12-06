@@ -73,9 +73,16 @@ describe("canonical domain names and CSV import", () => {
     await expect(port.bindDomainAssetProvider(bindingRequest)).resolves.toEqual(bindingReceipt);
     expect(boundary).toHaveBeenCalledWith(bindingRequest);
     expectTypeOf<keyof PortfolioProviderBindingPort>().toEqualTypeOf<"bindDomainAssetProvider">();
+
+    const porkbunRequest = { ...bindingRequest, targetProvider: "porkbun" as const, userConfirmed: true };
+    const porkbunReceipt = { ...bindingReceipt, providerKind: "porkbun" as const };
+    const pbBoundary = vi.fn(async () => porkbunReceipt);
+    const pbPort = new ValidatingPortfolioProviderBindingPort({ bindDomainAssetProvider: pbBoundary });
+    await expect(pbPort.bindDomainAssetProvider(porkbunRequest)).resolves.toEqual(porkbunReceipt);
+    expect(pbBoundary).toHaveBeenCalledWith(porkbunRequest);
   });
 
-  it("rejects authority selectors before invoking the binding boundary", async () => {
+  it("rejects authority selectors and invalid target providers before invoking the binding boundary", async () => {
     const boundary = vi.fn(async () => bindingReceipt);
     const port = new ValidatingPortfolioProviderBindingPort({ bindDomainAssetProvider: boundary });
     for (const field of ["workspaceId", "connectionId", "credentialRef", "resourceId", "providerToken", "extra"]) {
@@ -84,14 +91,17 @@ describe("canonical domain names and CSV import", () => {
     for (const invalid of [
       { ...bindingRequest, schemaVersion: 2 }, { ...bindingRequest, expectedReadGeneration: -1 },
       { ...bindingRequest, expectedReadGeneration: Number.MAX_SAFE_INTEGER + 1 },
+      { ...bindingRequest, targetProvider: "spaceship" },
+      { ...bindingRequest, userConfirmed: "yes" },
     ]) await expect(port.bindDomainAssetProvider(invalid as never)).rejects.toThrow();
     expect(boundary).not.toHaveBeenCalled();
   });
 
-  it("rejects malformed, uncorrelated and incorrectly advancing binding receipts", async () => {
+  it("rejects malformed, uncorrelated, provider-mismatched and incorrectly advancing binding receipts", async () => {
     for (const invalid of [
       { ...bindingReceipt, deviceSecret: "canary" }, { ...bindingReceipt, providerToken: "canary" },
       { ...bindingReceipt, entityId: "other.test" }, { ...bindingReceipt, resourceLabel: "other.test" },
+      { ...bindingReceipt, providerKind: "porkbun" },
       { ...bindingReceipt, readGeneration: 4 }, { ...bindingReceipt, readGeneration: 6 },
       { ...bindingReceipt, disposition: "replayed", readGeneration: 3 },
       { ...bindingReceipt, schemaVersion: 2 }, { ...bindingReceipt, bindingGeneration: 0 },
@@ -99,6 +109,8 @@ describe("canonical domain names and CSV import", () => {
       const port = new ValidatingPortfolioProviderBindingPort({ bindDomainAssetProvider: async () => invalid });
       await expect(port.bindDomainAssetProvider(bindingRequest)).rejects.toThrow();
     }
+    const mismatchedPbPort = new ValidatingPortfolioProviderBindingPort({ bindDomainAssetProvider: async () => bindingReceipt });
+    await expect(mismatchedPbPort.bindDomainAssetProvider({ ...bindingRequest, targetProvider: "porkbun", userConfirmed: true })).rejects.toThrow();
   });
 
   it("accepts replay at the expected generation and after intervening Host commits", async () => {

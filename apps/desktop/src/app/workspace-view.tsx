@@ -968,10 +968,20 @@ function DnsHealthRoute({ locale, ports, readGeneration, writable, onStale, onPu
   // read-only surface is never handed the write.
   const bindProvider = writable ? ports.business.bindDomainAssetProvider : undefined;
   const bindZone = bindProvider !== undefined
-    ? (row: { readonly domainAssetId: string }) => {
+    ? (
+      row: { readonly domainAssetId: string },
+      options?: { readonly targetProvider?: "cloudflare" | "porkbun"; readonly userConfirmed?: boolean },
+    ) => {
       if (bindingId !== null) return;
       setBindingId(row.domainAssetId);
-      void bindProvider.call(ports.business, { schemaVersion: 1, expectedReadGeneration: readGeneration, entityId: row.domainAssetId as CanonicalDomainName })
+      const request = {
+        schemaVersion: 1 as const,
+        expectedReadGeneration: readGeneration,
+        entityId: row.domainAssetId as CanonicalDomainName,
+        ...(options?.targetProvider === undefined ? {} : { targetProvider: options.targetProvider }),
+        ...(options?.userConfirmed === undefined ? {} : { userConfirmed: options.userConfirmed }),
+      };
+      void bindProvider.call(ports.business, request)
         .then((receipt) => readAuthoritativeWorkspacePublication(ports, receipt.readGeneration))
         .then(onPublication, onFailure)
         .finally(() => setBindingId(null));

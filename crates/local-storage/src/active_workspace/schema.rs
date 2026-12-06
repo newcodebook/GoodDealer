@@ -1707,3 +1707,10 @@ pub(crate) const SELLERHUB_DNS_PARENT_GATE_MIGRATION_OWNER: &str =
     "active-workspace/spaceship-sellerhub-dns-parent-gate";
 pub(crate) const SELLERHUB_DNS_PARENT_GATE_MIGRATION_SQL: &str =
     include_str!("spaceship_sellerhub_dns_parent_gate.sql");
+
+// ADR-0033: Zone binding succession evolves through a forward migration; listing_provider_binding.sql stays immutable.
+pub(crate) const ZONE_PROVIDER_BINDING_SUCCESSION_MIGRATION_ID: i64 = 202_612_060_001;
+pub(crate) const ZONE_PROVIDER_BINDING_SUCCESSION_MIGRATION_OWNER: &str =
+    "active-workspace/zone-provider-binding-succession";
+pub(crate) const ZONE_PROVIDER_BINDING_SUCCESSION_MIGRATION_SQL: &str =
+    include_str!("zone_provider_binding_succession.sql");

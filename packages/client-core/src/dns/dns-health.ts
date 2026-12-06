@@ -8,12 +8,25 @@ import type { DnsVerificationRowViewModel, DnsVerificationViewModel } from "../v
 
 const safeCount = z.number().int().nonnegative().max(1_024);
 
+const dnsZoneValidationStatusSchema = z.enum(["unverified", "verified", "stale", "conflicted", "detached"]);
+
 const dnsZoneBindingSchema = z.object({
   providerKind: launchPlatformKindSchema,
   connectionLabel: connectionLabelSchema,
   zoneLabel: canonicalDomainNameSchema,
-  validationStatus: z.enum(["unverified", "verified", "stale", "conflicted", "detached"]),
+  validationStatus: dnsZoneValidationStatusSchema,
 }).strict();
+
+/** Host-admitted Zone binding or succession candidate; connection IDs and digests stay in the Host. */
+export const dnsZoneBindingCandidateSchema = z.object({
+  providerKind: z.enum(["cloudflare", "porkbun"]),
+  connectionLabel: connectionLabelSchema,
+  action: z.enum(["bind", "confirm", "succeed"]),
+  requiresConfirmation: z.boolean(),
+}).strict();
+
+export type DnsZoneValidationStatus = z.infer<typeof dnsZoneValidationStatusSchema>;
+export type DnsZoneBindingCandidate = z.infer<typeof dnsZoneBindingCandidateSchema>;
 
 /** The platform whose connection committed the observation; only these two observe Zones today. */
 const dnsZoneObservationSummarySchema = z.object({
@@ -59,22 +72,66 @@ const dnsHealthRowSchema = z.object({
   entityId: canonicalDomainNameSchema,
   zoneBinding: dnsZoneBindingSchema.nullable(),
   observation: dnsZoneObservationSummarySchema.nullable(),
-  /** The Host's verdict that binding the Zone would be admitted now; the only basis for offering it. */
+  /** The Host's verdict that binding the Zone directly would be admitted now; the only basis for offering it. */
   bindable: z.boolean(),
+  zoneCandidates: z.array(dnsZoneBindingCandidateSchema).max(2).readonly(),
   delegation: dnsDelegationSchema.nullable(),
   delegationStatus: z.enum(["healthy", "mismatch", "unresolved", "unknown"]),
 }).strict().superRefine((row, context) => {
   if (row.delegationStatus !== expectedDelegationStatus(row.delegation, row.observation)) {
     context.addIssue({ code: "custom", path: ["delegationStatus"], message: "delegation status disagrees with its evidence" });
   }
-  // The Host binds only from an observation of the asset's own Zone and never over a live binding,
-  // so a row claiming otherwise is inconsistent and rejected rather than offered.
+  const providers = new Set<string>();
+  for (const [index, candidate] of row.zoneCandidates.entries()) {
+    if (providers.has(candidate.providerKind)) {
+      context.addIssue({ code: "custom", path: ["zoneCandidates", index, "providerKind"], message: "duplicate zone binding candidate provider" });
+      break;
+    }
+    providers.add(candidate.providerKind);
+  }
   const live = row.zoneBinding !== null && row.zoneBinding.validationStatus !== "detached";
-  if (row.bindable && (live || row.observation?.zoneLabel !== row.entityId)) {
-    context.addIssue({ code: "custom", path: ["bindable"], message: "a bindable row needs an unbound asset and its own Zone observed" });
+  const hasDirectBind = row.zoneCandidates.some(
+    (candidate) => candidate.providerKind === "cloudflare" && candidate.action === "bind" && !candidate.requiresConfirmation,
+  );
+  if (row.bindable !== hasDirectBind) {
+    context.addIssue({ code: "custom", path: ["bindable"], message: "bindable must match an unconfirmed Cloudflare bind candidate" });
+  }
+  // The Host binds directly only from an observation of the asset's own Cloudflare Zone, never over
+  // a live binding, and never when delegation contradicts it.
+  if (row.bindable && (
+    live
+    || row.observation?.providerKind !== "cloudflare"
+    || row.observation.zoneLabel !== row.entityId
+    || row.delegationStatus === "mismatch"
+    || row.delegationStatus === "unresolved"
+  )) {
+    context.addIssue({ code: "custom", path: ["bindable"], message: "a bindable row needs an unbound asset and non-contradicting Cloudflare Zone observed" });
+  }
+  for (const [index, candidate] of row.zoneCandidates.entries()) {
+    if (candidate.action === "bind") {
+      if (
+        candidate.providerKind !== "cloudflare"
+        || candidate.requiresConfirmation
+        || live
+        || !row.bindable
+        || row.observation?.providerKind !== "cloudflare"
+        || row.observation.zoneLabel !== row.entityId
+      ) {
+        context.addIssue({ code: "custom", path: ["zoneCandidates", index], message: "direct bind candidate is only valid for an unbound bindable Cloudflare Zone" });
+      }
+    } else if (!candidate.requiresConfirmation) {
+      context.addIssue({ code: "custom", path: ["zoneCandidates", index, "requiresConfirmation"], message: "confirm and succeed candidates always require explicit confirmation" });
+    }
+    if (
+      candidate.providerKind === "cloudflare"
+      && row.observation?.providerKind === "cloudflare"
+      && (row.delegationStatus === "mismatch" || row.delegationStatus === "unresolved")
+    ) {
+      context.addIssue({ code: "custom", path: ["zoneCandidates", index], message: "Cloudflare candidate cannot contradict delegation" });
+    }
   }
   // The Host joins a Porkbun observation only through the asset's own live Porkbun binding, and
-  // binding is offered only from Cloudflare evidence.
+  // direct binding is offered only from Cloudflare evidence.
   if (row.observation?.providerKind === "porkbun"
     && (!live || row.zoneBinding?.providerKind !== "porkbun" || row.bindable)) {
     context.addIssue({ code: "custom", path: ["observation"], message: "a Porkbun observation needs the live Porkbun binding" });
@@ -174,6 +231,8 @@ function projectRow(row: DnsHealthRow): DnsVerificationRowViewModel {
     recordCount,
     providerDisplayName: bound ? row.zoneBinding!.connectionLabel : observation === null ? "—" : launchPlatformNames[observation.providerKind],
     providerResolved: bound,
+    zoneBindingStatus: row.zoneBinding?.validationStatus ?? null,
+    zoneCandidates: row.zoneCandidates.map((candidate) => ({ ...candidate })),
     propagationStatus: observationStatus(observation),
     lastCheckedAt: observation?.observedAt ?? null,
     records: [],

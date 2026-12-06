@@ -4,6 +4,7 @@ import {
   projectDnsHealthViewModel,
   projectDnsVerificationViewModel,
   type ConflictCenterViewModel,
+  type DnsHealthRead,
   type DnsVerificationViewModel,
 } from "@gooddealer/client-core";
 
@@ -161,19 +162,83 @@ export function mockConflictCenter(conflicts: readonly MockConflict[], canResolv
   });
 }
 
-/** The production DNS page state: Host Zone observations projected without ownership or delegation. */
-export function mockDnsHealthView(): DnsVerificationViewModel {
-  const observation = (zoneLabel: string, nameservers: readonly string[], dnssecStatus: "active" | "inactive" | "unknown", zoneStatus: "active" | "pending") => ({
-    providerKind: "cloudflare" as const,
-    observedAt: "2026-08-20T05:48:00Z",
+export type MockDnsHealthRow = DnsHealthRead["window"]["rows"][number];
+
+const cfObservation = (zoneLabel: string, nameservers: readonly string[], dnssecStatus: "active" | "inactive" | "unknown", zoneStatus: "active" | "pending") => ({
+  providerKind: "cloudflare" as const,
+  observedAt: "2026-08-20T05:48:00Z",
+  availability: "available" as const,
+  evidenceStatus: "confirmed" as const,
+  zoneLabel,
+  zoneStatus,
+  authoritativeNameservers: [...nameservers],
+  dnssecStatus,
+  recordCounts: { a: 2, aaaa: 0, cname: 1, txt: 2, other: 1 },
+});
+
+export function porkbunObservation(zoneLabel: string) {
+  return {
+    providerKind: "porkbun" as const,
+    observedAt: "2026-08-20T05:52:00Z",
     availability: "available" as const,
     evidenceStatus: "confirmed" as const,
     zoneLabel,
-    zoneStatus,
-    authoritativeNameservers: [...nameservers],
-    dnssecStatus,
-    recordCounts: { a: 2, aaaa: 0, cname: 1, txt: 2, other: 1 },
-  });
+    zoneStatus: "unknown" as const,
+    authoritativeNameservers: [],
+    dnssecStatus: "unknown" as const,
+    recordCounts: { a: 2, aaaa: 0, cname: 1, txt: 1, other: 0 },
+  };
+}
+
+export function initialMockDnsHealthRows(): readonly MockDnsHealthRow[] {
+  return [
+    {
+      entityId: "goldrail.com",
+      bindable: false,
+      zoneCandidates: [],
+      delegation: { nameservers: ["ada.ns.cloudflare.com", "bob.ns.cloudflare.com"], observedAt: "2026-08-20T06:00:00Z" },
+      delegationStatus: "healthy",
+      zoneBinding: { providerKind: "cloudflare", connectionLabel: "Cloudflare 主账户", zoneLabel: "goldrail.com", validationStatus: "verified" },
+      observation: cfObservation("goldrail.com", ["ada.ns.cloudflare.com", "bob.ns.cloudflare.com"], "active", "active"),
+    },
+    {
+      entityId: "helio.systems",
+      bindable: true,
+      zoneCandidates: [{ providerKind: "cloudflare", connectionLabel: "Cloudflare 主账户", action: "bind", requiresConfirmation: false }],
+      delegation: null,
+      delegationStatus: "unknown",
+      zoneBinding: null,
+      observation: cfObservation("helio.systems", ["kai.ns.cloudflare.com"], "inactive", "pending"),
+    },
+    {
+      entityId: "mint.money",
+      bindable: false,
+      zoneCandidates: [{ providerKind: "porkbun", connectionLabel: "工作 Porkbun", action: "confirm", requiresConfirmation: true }],
+      delegation: null,
+      delegationStatus: "unknown",
+      zoneBinding: { providerKind: "porkbun", connectionLabel: "工作 Porkbun", zoneLabel: "mint.money", validationStatus: "unverified" },
+      observation: porkbunObservation("mint.money"),
+    },
+    {
+      entityId: "north.capital",
+      bindable: false,
+      zoneCandidates: [{ providerKind: "porkbun", connectionLabel: "工作 Porkbun", action: "succeed", requiresConfirmation: true }],
+      delegation: { nameservers: ["curitiba.ns.porkbun.com", "fortaleza.ns.porkbun.com"], observedAt: "2026-08-20T06:01:00Z" },
+      delegationStatus: "mismatch",
+      zoneBinding: { providerKind: "cloudflare", connectionLabel: "Cloudflare 主账户", zoneLabel: "north.capital", validationStatus: "conflicted" },
+      observation: cfObservation("north.capital", ["ada.ns.cloudflare.com", "bob.ns.cloudflare.com"], "active", "active"),
+    },
+  ];
+}
+
+/** The production DNS page state: Host Zone observations, delegation checks, and ADR-0033 candidates. */
+export function mockDnsHealthView(rows: readonly MockDnsHealthRow[] = initialMockDnsHealthRows()): DnsVerificationViewModel {
+  const observedCount = rows.filter((row) => row.observation !== null).length;
+  const warningCount = rows.filter((row) =>
+    row.observation !== null
+    && (row.observation.availability !== "available" || row.observation.evidenceStatus !== "confirmed" || row.observation.zoneStatus !== "active"),
+  ).length;
+  const delegationIssueCount = rows.filter((row) => row.delegationStatus === "mismatch" || row.delegationStatus === "unresolved").length;
   return projectDnsHealthViewModel([parseDnsHealthRead({
     schemaVersion: 1,
     kind: "dns_health",
@@ -186,22 +251,15 @@ export function mockDnsHealthView(): DnsVerificationViewModel {
       lastSuccessfulProviderObservationAt: "2026-08-20T05:48:00Z",
       canEdit: true,
     },
-    totalRows: 3,
-    assetCount: 3,
-    observedCount: 2,
-    warningCount: 1, delegationIssueCount: 0,
+    totalRows: rows.length,
+    assetCount: rows.length,
+    observedCount,
+    warningCount,
+    delegationIssueCount,
     window: {
       startIndex: 0,
       size: 50,
-      rows: [
-        {
-          entityId: "goldrail.com",
-          bindable: false, delegation: null, delegationStatus: "unknown", zoneBinding: { providerKind: "cloudflare", connectionLabel: "Cloudflare 主账户", zoneLabel: "goldrail.com", validationStatus: "verified" },
-          observation: observation("goldrail.com", ["ada.ns.cloudflare.com", "bob.ns.cloudflare.com"], "active", "active"),
-        },
-        { entityId: "helio.systems", bindable: false, delegation: null, delegationStatus: "unknown", zoneBinding: null, observation: observation("helio.systems", ["kai.ns.cloudflare.com"], "inactive", "pending") },
-        { entityId: "north.capital", bindable: false, delegation: null, delegationStatus: "unknown", zoneBinding: { providerKind: "spaceship", connectionLabel: "Spaceship", zoneLabel: "north.capital", validationStatus: "unverified" }, observation: null },
-      ],
+      rows: [...rows],
     },
   })], 50);
 }

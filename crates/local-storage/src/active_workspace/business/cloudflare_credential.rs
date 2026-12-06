@@ -1798,6 +1798,12 @@ fn commit_staged_observation(
     transaction.execute("INSERT INTO cloudflare_dns_source_heads (workspace_id,entity_id,lease_epoch,source_sequence,updated_at) VALUES (?1,?2,?3,?4,?5) ON CONFLICT(workspace_id,entity_id) DO UPDATE SET lease_epoch=excluded.lease_epoch,source_sequence=excluded.source_sequence,updated_at=excluded.updated_at",params![workspace_id,batch.2,batch.3,source,batch.4]).map_err(|_|BusinessDatabaseError::StorageRejected)?;
     transaction.execute("INSERT INTO cloudflare_dns_projection_outbox (workspace_id,observation_id,entity_id,lease_epoch,source_sequence,observed_at,projection_json,canonical_request_digest,state) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,'pending')",params![workspace_id,batch.0,batch.2,batch.3,source,batch.4,projection_json,projection_digest]).map_err(|_|BusinessDatabaseError::StorageRejected)?;
     transaction.execute("INSERT INTO cloudflare_dns_projection_heads (workspace_id,entity_id,lease_epoch,source_sequence,observation_id,observed_at,projection_digest,updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?6) ON CONFLICT(workspace_id,entity_id) DO UPDATE SET lease_epoch=excluded.lease_epoch,source_sequence=excluded.source_sequence,observation_id=excluded.observation_id,observed_at=excluded.observed_at,projection_digest=excluded.projection_digest,updated_at=excluded.updated_at",params![workspace_id,batch.2,batch.3,source,batch.0,batch.4,projection_digest]).map_err(|_|BusinessDatabaseError::StorageRejected)?;
+    super::provider_observations::reconcile_live_zone_binding_with_latest_delegation(
+        transaction,
+        workspace_id,
+        &batch.2,
+        &batch.4,
+    )?;
     Ok(())
 }
 

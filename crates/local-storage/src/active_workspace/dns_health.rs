@@ -8,11 +8,16 @@
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
+use std::collections::BTreeSet;
 
 use crate::portfolio_projection::{
     PortfolioReadError, PortfolioReadFreshness, valid_connection_label, validate_timestamp,
 };
 
+use super::business::{
+    cloudflare_projection_authoritative_nameservers, latest_bindable_porkbun_zone,
+    latest_bindable_zone, live_zone_authoritative_nameservers,
+};
 use super::launch_platforms::LAUNCH_PLATFORMS;
 use super::portfolio::{read_freshness, validate_workspace};
 
@@ -52,16 +57,28 @@ pub struct DnsHealthRow {
     pub entity_id: String,
     pub zone_binding: Option<DnsZoneBinding>,
     pub observation: Option<DnsZoneObservationSummary>,
-    /// Whether binding the Zone would be admitted now: the Host's own bind selection finds
-    /// evidence for it and no live or conflicting binding stands in the way. The Renderer offers
-    /// "Bind Zone" only on this, never from the observation it shows.
+    /// Whether binding the Zone directly (without confirmation) would be admitted now: the Host's
+    /// own Cloudflare bind selection finds evidence for it, delegation does not contradict it, and
+    /// no live or other Zone binding stands in the way.
     pub bindable: bool,
+    /// Host-admitted Zone binding or succession candidates for this asset (ADR-0033). Connection
+    /// identifiers and resource digests stay in the Host.
+    pub zone_candidates: Vec<DnsZoneBindingCandidate>,
     /// The latest registry nameserver read for the asset, through any registrar connection.
     pub delegation: Option<DnsDelegationSummary>,
     /// `healthy` when that set equals the shown Zone observation's nameservers, `mismatch` when it
     /// differs, `unresolved` when the registry lists none, and `unknown` without a delegation read
     /// or without an available observation that names nameservers.
     pub delegation_status: String,
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DnsZoneBindingCandidate {
+    pub provider_kind: String,
+    pub connection_label: String,
+    pub action: String,
+    pub requires_confirmation: bool,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
@@ -141,10 +158,18 @@ const PREFIX: &str = "(?2 = '' OR (a.entity_id >= ?2 AND a.entity_id < ?3))";
 /// as unbound or unobserved instead of failing the page.
 const ZONE_JOINS: &str = "
      LEFT JOIN domain_asset_provider_bindings b
-       ON b.workspace_id = a.workspace_id AND b.entity_id = a.entity_id AND b.resource_kind = 'zone'
-      AND NOT EXISTS (SELECT 1 FROM storage_repair_receipts x
-                      WHERE x.workspace_id = a.workspace_id AND x.repair_kind = 'dns_binding'
-                        AND x.row_key = a.entity_id)
+       ON b.rowid = (
+            SELECT b2.rowid FROM domain_asset_provider_bindings b2
+             WHERE b2.workspace_id = a.workspace_id AND b2.entity_id = a.entity_id
+               AND b2.resource_kind = 'zone'
+               AND NOT EXISTS (SELECT 1 FROM storage_repair_receipts x
+                               WHERE x.workspace_id = a.workspace_id AND x.repair_kind = 'dns_binding'
+                                 AND x.row_key = a.entity_id)
+             ORDER BY (b2.validation_status != 'detached') DESC,
+                      b2.local_commit_sequence DESC,
+                      b2.updated_at DESC,
+                      b2.rowid DESC
+             LIMIT 1)
      LEFT JOIN local_provider_connections c
        ON c.workspace_id = b.workspace_id AND c.connection_id = b.connection_id
      LEFT JOIN cloudflare_dns_projection_heads h
@@ -309,17 +334,20 @@ fn workspace_counts(
         .map_err(|_| PortfolioReadError::StorageRejected)
 }
 
-/// One page row: the validated projection plus the Host's bind and delegation verdicts.
+/// One page row: the validated projection plus the Host's bind, candidate, and delegation verdicts.
 fn page_row(
     connection: &Connection,
     workspace_id: &str,
     raw: RawRow,
 ) -> Result<DnsHealthRow, PortfolioReadError> {
     let mut row = project_row(raw)?;
-    row.bindable = row_bindable(connection, workspace_id, &row.entity_id)?;
     row.delegation = row_delegation(connection, workspace_id, &row.entity_id)?;
     row.delegation_status =
         delegation_status(row.delegation.as_ref(), row.observation.as_ref()).to_owned();
+    let (bindable, zone_candidates) =
+        row_zone_admission(connection, workspace_id, &row.entity_id, row.delegation.as_ref())?;
+    row.bindable = bindable;
+    row.zone_candidates = zone_candidates;
     Ok(row)
 }
 
@@ -708,36 +736,245 @@ fn project_row(raw: RawRow) -> Result<DnsHealthRow, PortfolioReadError> {
         zone_binding,
         observation,
         bindable: false,
+        zone_candidates: Vec::new(),
         delegation: None,
         delegation_status: "unknown".to_owned(),
     })
 }
 
-/// Whether the Host would bind this asset's Zone now. It asks the bind's own evidence query, then
-/// applies the bind's identity rule to an existing binding: none, or a detached one for the same
-/// connection, Zone and name at no newer credential generation. A live binding is never offered
-/// again here, even where the bind would refresh it. Malformed evidence fails the page closed; the
-/// staged-batch CHECKs keep both digests canonical hex and the evidence must name its asset's own
-/// canonical ID, so only a corrupted database reaches that, and it is not counted separately.
-fn row_bindable(
+type LiveZoneRow = (String, String, String, String, String, i64, String);
+
+fn exact_zone_row_compatible(
     connection: &Connection,
     workspace_id: &str,
     entity_id: &str,
+    connection_id: &str,
+    digest: &str,
+    expected_provider: &str,
+    max_generation: u64,
 ) -> Result<bool, PortfolioReadError> {
-    let Some(zone) = super::business::latest_bindable_zone(connection, workspace_id, entity_id)
+    let exact: Option<(String, String, i64)> = connection
+        .query_row(
+            "SELECT provider_kind,resource_label,binding_generation
+               FROM domain_asset_provider_bindings
+              WHERE workspace_id=?1 AND entity_id=?2 AND resource_kind='zone'
+                AND connection_id=?3 AND resource_binding_digest=?4",
+            params![workspace_id, entity_id, connection_id, digest],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()
+        .map_err(|_| PortfolioReadError::StorageRejected)?;
+    let Some((provider, label, generation)) = exact else {
+        return Ok(true);
+    };
+    let generation =
+        u64::try_from(generation).map_err(|_| PortfolioReadError::ProjectionRejected)?;
+    Ok(provider == expected_provider && label == entity_id && generation <= max_generation)
+}
+
+fn has_other_zone_binding(
+    connection: &Connection,
+    workspace_id: &str,
+    entity_id: &str,
+    connection_id: &str,
+    digest: &str,
+) -> Result<bool, PortfolioReadError> {
+    connection
+        .query_row(
+            "SELECT EXISTS (
+               SELECT 1 FROM domain_asset_provider_bindings
+                WHERE workspace_id=?1 AND entity_id=?2 AND resource_kind='zone'
+                  AND NOT (connection_id=?3 AND resource_binding_digest=?4)
+             )",
+            params![workspace_id, entity_id, connection_id, digest],
+            |row| row.get(0),
+        )
+        .map_err(|_| PortfolioReadError::StorageRejected)
+}
+
+fn cloudflare_zone_candidate(
+    connection: &Connection,
+    workspace_id: &str,
+    entity_id: &str,
+    delegated: Option<&BTreeSet<String>>,
+    live: Option<&LiveZoneRow>,
+) -> Result<Option<DnsZoneBindingCandidate>, PortfolioReadError> {
+    let Some(zone) = latest_bindable_zone(connection, workspace_id, entity_id)
         .map_err(|_| PortfolioReadError::ProjectionRejected)?
     else {
-        return Ok(false);
+        return Ok(None);
     };
     if zone.resource_label != entity_id {
-        return Ok(false);
+        return Ok(None);
     }
-    let existing: Option<(String, String, String, String, i64, String)> = connection
+    let zone_ns: BTreeSet<String> = zone.authoritative_nameservers.iter().cloned().collect();
+    let delegation_matches =
+        delegated.is_some_and(|d| !d.is_empty() && !zone_ns.is_empty() && *d == zone_ns);
+    if delegated.is_some() && !delegation_matches {
+        return Ok(None);
+    }
+    if !exact_zone_row_compatible(
+        connection,
+        workspace_id,
+        entity_id,
+        &zone.connection_id,
+        &zone.resource_binding_digest,
+        "cloudflare",
+        zone.generation,
+    )? {
+        return Ok(None);
+    }
+    if let Some((conn, prov, dig, _obs, lbl, raw_generation, status)) = live {
+        let generation =
+            u64::try_from(*raw_generation).map_err(|_| PortfolioReadError::ProjectionRejected)?;
+        if zone.admits_existing(conn, prov, dig, lbl, generation) {
+            if status == "verified" {
+                return Ok(None);
+            }
+            return Ok(Some(DnsZoneBindingCandidate {
+                provider_kind: "cloudflare".to_owned(),
+                connection_label: zone.connection_label,
+                action: "confirm".to_owned(),
+                requires_confirmation: true,
+            }));
+        }
+        return Ok(Some(DnsZoneBindingCandidate {
+            provider_kind: "cloudflare".to_owned(),
+            connection_label: zone.connection_label,
+            action: "succeed".to_owned(),
+            requires_confirmation: true,
+        }));
+    }
+    if has_other_zone_binding(
+        connection,
+        workspace_id,
+        entity_id,
+        &zone.connection_id,
+        &zone.resource_binding_digest,
+    )? {
+        return Ok(Some(DnsZoneBindingCandidate {
+            provider_kind: "cloudflare".to_owned(),
+            connection_label: zone.connection_label,
+            action: "succeed".to_owned(),
+            requires_confirmation: true,
+        }));
+    }
+    Ok(Some(DnsZoneBindingCandidate {
+        provider_kind: "cloudflare".to_owned(),
+        connection_label: zone.connection_label,
+        action: "bind".to_owned(),
+        requires_confirmation: false,
+    }))
+}
+
+fn porkbun_zone_candidate(
+    connection: &Connection,
+    workspace_id: &str,
+    entity_id: &str,
+    delegated: Option<&BTreeSet<String>>,
+    live: Option<&LiveZoneRow>,
+) -> Result<Option<DnsZoneBindingCandidate>, PortfolioReadError> {
+    let Some(pb) = latest_bindable_porkbun_zone(connection, workspace_id, entity_id)
+        .map_err(|_| PortfolioReadError::ProjectionRejected)?
+    else {
+        return Ok(None);
+    };
+    if pb.resource_label != entity_id {
+        return Ok(None);
+    }
+    if !exact_zone_row_compatible(
+        connection,
+        workspace_id,
+        entity_id,
+        &pb.connection_id,
+        &pb.resource_binding_digest,
+        "porkbun",
+        1,
+    )? {
+        return Ok(None);
+    }
+    let same_live = live.is_some_and(|(conn, prov, dig, _, lbl, _, _)| {
+        conn == &pb.connection_id
+            && prov == "porkbun"
+            && dig == &pb.resource_binding_digest
+            && lbl == &pb.resource_label
+    });
+    if let Some(d) = delegated
+        && !d.is_empty()
+    {
+        let matches_live_other = if let Some((old_conn, old_prov, ..)) = live
+            && !same_live
+        {
+            live_zone_authoritative_nameservers(connection, workspace_id, entity_id, old_prov, old_conn)
+                .map_err(|_| PortfolioReadError::ProjectionRejected)?
+                .is_some_and(|ns| *d == ns)
+        } else {
+            false
+        };
+        let matches_unbound_cf = if same_live {
+            false
+        } else {
+            cloudflare_projection_authoritative_nameservers(connection, workspace_id, entity_id)
+                .map_err(|_| PortfolioReadError::ProjectionRejected)?
+                .is_some_and(|ns| *d == ns)
+        };
+        if matches_live_other || matches_unbound_cf {
+            return Ok(None);
+        }
+    }
+    if let Some((_, _, _, _obs, _, _, status)) = live {
+        if same_live {
+            if status == "verified" {
+                return Ok(None);
+            }
+            return Ok(Some(DnsZoneBindingCandidate {
+                provider_kind: "porkbun".to_owned(),
+                connection_label: pb.connection_label,
+                action: "confirm".to_owned(),
+                requires_confirmation: true,
+            }));
+        }
+        return Ok(Some(DnsZoneBindingCandidate {
+            provider_kind: "porkbun".to_owned(),
+            connection_label: pb.connection_label,
+            action: "succeed".to_owned(),
+            requires_confirmation: true,
+        }));
+    }
+    let action = if has_other_zone_binding(
+        connection,
+        workspace_id,
+        entity_id,
+        &pb.connection_id,
+        &pb.resource_binding_digest,
+    )? {
+        "succeed"
+    } else {
+        "confirm"
+    };
+    Ok(Some(DnsZoneBindingCandidate {
+        provider_kind: "porkbun".to_owned(),
+        connection_label: pb.connection_label,
+        action: action.to_owned(),
+        requires_confirmation: true,
+    }))
+}
+
+/// Evaluates whether direct Cloudflare binding (`bindable`) or any ADR-0033 confirmation/succession
+/// candidate would be admitted right now by `bind_or_succeed_zone`.
+fn row_zone_admission(
+    connection: &Connection,
+    workspace_id: &str,
+    entity_id: &str,
+    delegation: Option<&DnsDelegationSummary>,
+) -> Result<(bool, Vec<DnsZoneBindingCandidate>), PortfolioReadError> {
+    let live: Option<LiveZoneRow> = connection
         .query_row(
-            "SELECT connection_id, provider_kind, resource_binding_digest, resource_label,
-                    binding_generation, validation_status
+            "SELECT connection_id,provider_kind,resource_binding_digest,observation_digest,
+                    resource_label,binding_generation,validation_status
                FROM domain_asset_provider_bindings
-              WHERE workspace_id = ?1 AND entity_id = ?2 AND resource_kind = 'zone'",
+              WHERE workspace_id=?1 AND entity_id=?2 AND resource_kind='zone'
+                AND validation_status!='detached'",
             params![workspace_id, entity_id],
             |row| {
                 Ok((
@@ -747,18 +984,37 @@ fn row_bindable(
                     row.get(3)?,
                     row.get(4)?,
                     row.get(5)?,
+                    row.get(6)?,
                 ))
             },
         )
         .optional()
         .map_err(|_| PortfolioReadError::StorageRejected)?;
-    Ok(match existing {
-        None => true,
-        Some((connection_id, provider_kind, digest, label, generation, status)) => {
-            let generation =
-                u64::try_from(generation).map_err(|_| PortfolioReadError::ProjectionRejected)?;
-            status == "detached"
-                && zone.admits_existing(&connection_id, &provider_kind, &digest, &label, generation)
-        }
-    })
+    let delegated: Option<BTreeSet<String>> =
+        delegation.map(|value| value.nameservers.iter().cloned().collect());
+    let mut candidates = Vec::new();
+    if let Some(cf) = cloudflare_zone_candidate(
+        connection,
+        workspace_id,
+        entity_id,
+        delegated.as_ref(),
+        live.as_ref(),
+    )? {
+        candidates.push(cf);
+    }
+    if let Some(pb) = porkbun_zone_candidate(
+        connection,
+        workspace_id,
+        entity_id,
+        delegated.as_ref(),
+        live.as_ref(),
+    )? {
+        candidates.push(pb);
+    }
+    let bindable = candidates.iter().any(|candidate| {
+        candidate.provider_kind == "cloudflare"
+            && candidate.action == "bind"
+            && !candidate.requires_confirmation
+    });
+    Ok((bindable, candidates))
 }
