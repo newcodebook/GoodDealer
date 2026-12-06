@@ -11,6 +11,7 @@ export * from "./afternic-listing-plan";
 export * from "./sellerhub-bin-price";
 export * from "./sellerhub-delist";
 export * from "./atom-standard-delist";
+export * from "./atom-standard-listing";
 
 export * from "./sellerhub-create";
 export * from "./sellerhub-dns-verification";

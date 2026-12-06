@@ -18,10 +18,11 @@ const OBSERVATION_MINIMUM_SPACING: Duration = Duration::from_secs(15);
 const OBSERVATION_LIMIT: usize = 4;
 
 // Each durable market capability gets a turn in the same slot.
-const DURABLE_MARKET_STEPS: [ProviderOperation; 7] = [
+const DURABLE_MARKET_STEPS: [ProviderOperation; 8] = [
     ProviderOperation::AfternicDelistStep,
     ProviderOperation::AfternicListingWriteStep,
     ProviderOperation::AtomStandardDelistStep,
+    ProviderOperation::AtomStandardListingStep,
     ProviderOperation::SellerHubDelistStep,
     ProviderOperation::SellerHubBinStep,
     ProviderOperation::SellerHubCreateStep,
@@ -34,6 +35,7 @@ pub(crate) enum ProviderOperation {
     AfternicDelistStep,
     AfternicListingWriteStep,
     AtomStandardDelistStep,
+    AtomStandardListingStep,
     SellerHubDelistStep,
     SellerHubBinStep,
     SellerHubCreateStep,
@@ -175,6 +177,7 @@ impl ProviderOperation {
             Self::AfternicDelistStep
                 | Self::AfternicListingWriteStep
                 | Self::AtomStandardDelistStep
+                | Self::AtomStandardListingStep
                 | Self::SellerHubDelistStep
                 | Self::SellerHubBinStep
                 | Self::SellerHubCreateStep
@@ -191,6 +194,7 @@ impl ProviderOperation {
             Self::SellerHubDnsStep => "spaceship:sellerhub-dns-verification",
             Self::SellerHubBinStep => "spaceship:sellerhub-bin-price",
             Self::AtomStandardDelistStep => "atom:standard-delist",
+            Self::AtomStandardListingStep => "atom:standard-listing",
             Self::SellerHubDelistStep => "spaceship:sellerhub-delist",
             Self::AfternicConnect { .. } => "afternic:new-connection",
             Self::SpaceshipConnect { .. } => "spaceship:new-connection",
@@ -315,6 +319,7 @@ impl ProviderRecoveryOutcome {
             | ProviderOperation::PorkbunDnsObserve { .. }
             | ProviderOperation::PorkbunDelegationObserve { .. } => self.porkbun,
             ProviderOperation::AtomStandardDelistStep
+            | ProviderOperation::AtomStandardListingStep
             | ProviderOperation::AtomConnect { .. }
             | ProviderOperation::AtomRefresh { .. }
             | ProviderOperation::AtomRevoke { .. } => self.atom,
@@ -473,6 +478,7 @@ impl ProviderAdmissionState {
             ProviderOperation::AfternicDelistStep
             | ProviderOperation::AfternicListingWriteStep
             | ProviderOperation::AtomStandardDelistStep
+            | ProviderOperation::AtomStandardListingStep
             | ProviderOperation::SellerHubDelistStep
             | ProviderOperation::SellerHubBinStep
             | ProviderOperation::SellerHubCreateStep
@@ -1187,7 +1193,7 @@ mod tests {
                     tokio::task::yield_now().await;
                     let mut items = record.lock().unwrap();
                     items.push(operation);
-                    if items.len() < 15 {
+                    if items.len() < 17 {
                         wake.wake_durable_operations();
                     } else {
                         wake.cancel();
@@ -1209,6 +1215,7 @@ mod tests {
                 ProviderOperation::AfternicDelistStep,
                 ProviderOperation::AfternicListingWriteStep,
                 ProviderOperation::AtomStandardDelistStep,
+                ProviderOperation::AtomStandardListingStep,
                 ProviderOperation::SellerHubDelistStep,
                 ProviderOperation::SellerHubBinStep,
                 ProviderOperation::SellerHubCreateStep,
@@ -1216,6 +1223,7 @@ mod tests {
                 ProviderOperation::AfternicDelistStep,
                 ProviderOperation::AfternicListingWriteStep,
                 ProviderOperation::AtomStandardDelistStep,
+                ProviderOperation::AtomStandardListingStep,
                 ProviderOperation::SellerHubDelistStep,
                 ProviderOperation::SellerHubBinStep,
                 ProviderOperation::SellerHubCreateStep,

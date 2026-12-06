@@ -110,6 +110,7 @@ pub(crate) enum EvidenceSignaturePurpose {
     SellerHubDnsVerificationApproval,
     SellerHubDelistApproval,
     AtomStandardDelistApproval,
+    AtomStandardListingApproval,
     DeviceAudit,
     ExecutionFact,
 }

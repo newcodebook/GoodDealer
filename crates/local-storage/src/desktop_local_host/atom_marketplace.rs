@@ -21,7 +21,10 @@ use sha2::{Digest, Sha256};
 
 #[path = "atom_standard_delist.rs"]
 mod delist;
+#[path = "atom_standard_listing.rs"]
+mod listing;
 pub use delist::{DesktopAtomStandardDelistClaim, DesktopAtomStandardDelistWork};
+pub use listing::{DesktopAtomStandardListingClaim, DesktopAtomStandardListingWork};
 
 /// Opaque Native-only receipt for one exact credential incarnation and scan head.
 pub struct DesktopAtomConnection {

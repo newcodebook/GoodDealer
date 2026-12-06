@@ -9,6 +9,7 @@ export { AfternicListingWritePanel } from "./afternic-listing-write-panel";
 export { SellerHubBinPricePanel } from "./sellerhub-bin-price-panel";
 export { SellerHubDelistPanel } from "./sellerhub-delist-panel";
 export { AtomStandardDelistPanel } from "./atom-standard-delist-panel";
+export { AtomStandardListingPanel } from "./atom-standard-listing-panel";
 
 export { SellerHubCreatePanel } from "./sellerhub-create-panel";
 export { BatchWorkbench, type BatchWorkbenchPanelKey, type BatchWorkbenchProps } from "./batch-workbench";

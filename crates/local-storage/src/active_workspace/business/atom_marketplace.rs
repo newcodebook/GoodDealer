@@ -509,6 +509,36 @@ fn insert_scan_request(
     Ok(())
 }
 
+pub(super) fn queue_scan_in_transaction(
+    tx: &Connection,
+    workspace: &str,
+    id: &str,
+    execution: (&str, u64),
+) -> Result<AtomConnectionSeed> {
+    if !is_uuid_v4(id) {
+        return Err(BusinessDatabaseError::InvalidInput);
+    }
+    let seed = connection_seed(tx, workspace, id)?;
+    super::execution_evidence::require_no_barrier(tx, workspace)?;
+    if seed.state == DesktopAtomConnectionState::Revoked {
+        return Err(BusinessDatabaseError::MutationStale);
+    }
+    if !seed.has_scan_for(execution.0, execution.1) {
+        tx.execute(
+            "UPDATE atom_marketplace_connections SET scan_pending=1 WHERE workspace_id=?1 AND connection_id=?2",
+            params![workspace, id],
+        )
+        .map_err(storage)?;
+        tx.execute(
+            "DELETE FROM atom_marketplace_pending_scans WHERE workspace_id=?1 AND connection_id=?2",
+            params![workspace, id],
+        )
+        .map_err(storage)?;
+        insert_scan_request(tx, workspace, &seed, execution)?;
+    }
+    connection_seed(tx, workspace, id)
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopAtomConnectionSummary {
@@ -935,29 +965,7 @@ impl BusinessDatabase {
             .fixture_connection()
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(storage)?;
-        let seed = connection_seed(&tx, workspace, id)?;
-        let handoff: bool = tx
-            .query_row(
-                "SELECT EXISTS (SELECT 1 FROM device_handoff_barriers WHERE workspace_id=?1)",
-                [workspace],
-                |row| row.get(0),
-            )
-            .map_err(storage)?;
-        if seed.state == DesktopAtomConnectionState::Revoked || handoff {
-            return Err(BusinessDatabaseError::MutationStale);
-        }
-        if !seed.has_scan_for(execution.0, execution.1) {
-            tx.execute(
-                "UPDATE atom_marketplace_connections SET scan_pending=1 WHERE workspace_id=?1 AND connection_id=?2",
-                params![workspace,id],
-            ).map_err(storage)?;
-            tx.execute(
-                "DELETE FROM atom_marketplace_pending_scans WHERE workspace_id=?1 AND connection_id=?2",
-                params![workspace,id],
-            ).map_err(storage)?;
-            insert_scan_request(&tx, workspace, &seed, execution)?;
-        }
-        let seed = connection_seed(&tx, workspace, id)?;
+        let seed = queue_scan_in_transaction(&tx, workspace, id, execution)?;
         let _guard = guard()?;
         tx.commit().map_err(storage)?;
         Ok(seed)

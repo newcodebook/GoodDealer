@@ -11,6 +11,7 @@ export type BatchWorkbenchPanelKey =
   | "sellerhub_create"
   | "sellerhub_price"
   | "sellerhub_delist"
+  | "atom_create"
   | "atom_delist";
 
 type WorkbenchTab = "afternic" | "sellerhub" | "atom" | "history";
@@ -32,6 +33,7 @@ function tabForPanel(panel: BatchWorkbenchPanelKey): Exclude<WorkbenchTab, "hist
     case "sellerhub_price":
     case "sellerhub_delist":
       return "sellerhub";
+    case "atom_create":
     case "atom_delist":
       return "atom";
   }
@@ -47,13 +49,13 @@ function defaultActionSelection(
       : panels.sellerhub_price !== null
         ? "sellerhub_price"
         : "sellerhub_delist",
-    atom: "atom_delist",
+    atom: panels.atom_create !== null ? "atom_create" : "atom_delist",
   };
 }
 
 /**
  * Single-focus batch operations workbench: switches cleanly across connected providers,
- * action types, and task history without stacking six full forms vertically.
+ * action types, and task history without stacking all full forms vertically.
  */
 export function BatchWorkbench({ locale, prefill, panels, history, historyCount }: BatchWorkbenchProps) {
   const copy = getPresentationCopy(locale, "batchOperation");
@@ -64,7 +66,7 @@ export function BatchWorkbench({ locale, prefill, panels, history, historyCount 
   if (panels.sellerhub_create !== null || panels.sellerhub_price !== null || panels.sellerhub_delist !== null) {
     tabs.push({ key: "sellerhub", label: copy.workbenchTabSellerHub });
   }
-  if (panels.atom_delist !== null) {
+  if (panels.atom_create !== null || panels.atom_delist !== null) {
     tabs.push({ key: "atom", label: copy.workbenchTabAtom });
   }
   tabs.push({
@@ -109,8 +111,11 @@ export function BatchWorkbench({ locale, prefill, panels, history, historyCount 
       if (panels.sellerhub_delist !== null) items.push({ value: "sellerhub_delist", label: copy.workbenchActionDelist });
       return items;
     }
-    if (activeTab === "atom" && panels.atom_delist !== null) {
-      return [{ value: "atom_delist", label: copy.workbenchActionDelist }];
+    if (activeTab === "atom") {
+      const items: SegmentedControlItem<BatchWorkbenchPanelKey>[] = [];
+      if (panels.atom_create !== null) items.push({ value: "atom_create", label: copy.workbenchActionCreate });
+      if (panels.atom_delist !== null) items.push({ value: "atom_delist", label: copy.workbenchActionDelist });
+      return items;
     }
     return [];
   })();

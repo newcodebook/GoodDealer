@@ -2,9 +2,10 @@
 use super::ProviderCredentialError;
 use crate::native_cloud_runtime::NativeCloudCancelFence;
 use gooddealer_local_storage::{
-    DesktopAtomConnection, DesktopAtomConnectionState, DesktopAtomListingFact,
-    DesktopAtomListingObservation, DesktopAtomListingState, DesktopAtomMarketplaceStatus,
-    DesktopAtomStandardDelistClaim, DesktopAtomStandardDelistWork, DesktopLocalHost,
+    AtomStandardListingReadback, DesktopAtomConnection, DesktopAtomConnectionState,
+    DesktopAtomListingFact, DesktopAtomListingObservation, DesktopAtomListingState,
+    DesktopAtomMarketplaceStatus, DesktopAtomStandardDelistClaim, DesktopAtomStandardDelistWork,
+    DesktopAtomStandardListingClaim, DesktopAtomStandardListingWork, DesktopLocalHost,
     DesktopLocalHostError, DesktopNativeCloudAdmission, ProviderAdmission,
     ProviderStoredCredentialBinding,
 };
@@ -435,16 +436,230 @@ impl Run {
     ) -> std::result::Result<(), AtomError> {
         self.delist_dispatch_admission(claim).map(|_| ())
     }
+
+    pub(crate) async fn standard_listing_step(self: &Arc<Self>) -> Result<bool> {
+        let run = Arc::clone(self);
+        let loaded = tauri::async_runtime::spawn_blocking(move || {
+            let work = run.commit(|host| {
+                host.next_atom_standard_listing_work(host.begin_native_cloud_run()?)
+            })?;
+            Ok::<_, ProviderCredentialError>(work.map(|work| {
+                let credential = work.connection().and_then(|slot| {
+                    load_atom_credential_guarded(&Slot(slot), &mut || {
+                        run.listing_read_guard(&work)
+                    })
+                    .ok()
+                    .flatten()
+                });
+                (work, credential)
+            }))
+        })
+        .await
+        .map_err(|_| ProviderCredentialError::Unavailable)??;
+        let Some((work, credential)) = loaded else {
+            return Ok(false);
+        };
+        let client = AtomPortfolioClient::production().map_err(native_error)?;
+        if work.reconciliation_only() {
+            return self
+                .reconcile_standard_listing(&client, work, credential.as_ref())
+                .await;
+        }
+        let inventory = if let Some(credential) = &credential {
+            let mut guard = || self.listing_read_guard(&work);
+            let read = tokio::select! {
+                biased;
+                _ = self.power.wait_for_epoch_change(self.epoch) => Err(AtomError::AuthorityStale),
+                result = async {
+                    let slot = work.connection().ok_or(AtomError::AuthorityStale)?;
+                    let binding = Slot(slot).provider_binding()?;
+                    let admission = self.listing_read_admission(&work)?;
+                    client
+                        .scan(credential, &admission, Some(&binding), &mut guard)
+                        .await
+                } => result,
+            };
+            read.ok().map(|found| {
+                found
+                    .listings
+                    .into_iter()
+                    .map(|row| row.domain)
+                    .collect::<Vec<_>>()
+            })
+        } else {
+            None
+        };
+        let run = Arc::clone(self);
+        let claim = tauri::async_runtime::spawn_blocking(move || {
+            let _power = run
+                .power
+                .hold_write_epoch(run.epoch)
+                .map_err(|_| ProviderCredentialError::Host)?;
+            run.cancel
+                .commit(|| {
+                    run.host
+                        .commit_atom_standard_listing_preflight(work, inventory.as_deref())
+                })
+                .ok_or(ProviderCredentialError::Host)?
+                .map_err(host_error)
+        })
+        .await
+        .map_err(|_| ProviderCredentialError::Unavailable)??;
+        if let (Some(claim), Some(credential)) = (claim, credential) {
+            let (domain, price_whole_usd) = claim.details();
+            let mut guard = || self.listing_dispatch_guard(&claim);
+            // The committed claim is consumed by this single send. Later turns reconcile via GET.
+            let _ = tokio::select! {
+                biased;
+                _ = self.power.wait_for_epoch_change(self.epoch) => Err(AtomError::AuthorityStale),
+                result = async {
+                    let slot = claim.connection().ok_or(AtomError::AuthorityStale)?;
+                    let binding = Slot(slot).provider_binding()?;
+                    let admission = self.listing_dispatch_admission(&claim)?;
+                    client
+                        .send_standard_listing(
+                            &credential,
+                            domain,
+                            price_whole_usd,
+                            &admission,
+                            Some(&binding),
+                            &mut guard,
+                        )
+                        .await
+                } => result,
+            };
+        }
+        Ok(true)
+    }
+
+    async fn reconcile_standard_listing(
+        self: &Arc<Self>,
+        client: &AtomPortfolioClient,
+        work: DesktopAtomStandardListingWork,
+        credential: Option<&AtomCredential>,
+    ) -> Result<bool> {
+        let read = match credential {
+            Some(credential) => {
+                let mut guard = || self.listing_read_guard(&work);
+                tokio::select! {
+                    biased;
+                    _ = self.power.wait_for_epoch_change(self.epoch) => Err(AtomError::AuthorityStale),
+                    result = async {
+                        let slot = work.connection().ok_or(AtomError::AuthorityStale)?;
+                        let binding = Slot(slot).provider_binding()?;
+                        let admission = self.listing_read_admission(&work)?;
+                        client
+                            .observe_listing(
+                                credential,
+                                work.domain(),
+                                &admission,
+                                Some(&binding),
+                                &mut guard,
+                            )
+                            .await
+                    } => result,
+                }
+            }
+            None => Err(AtomError::CustodyMismatch),
+        };
+        if matches!(read, Err(AtomError::AuthorityStale)) {
+            return Ok(false);
+        }
+        let retry = matches!(read, Err(AtomError::RateLimited)).then_some(60);
+        let outcome = match read {
+            Ok(row) => classify_listing_readback(&work, &row),
+            Err(_) => AtomStandardListingReadback::ReadFailed,
+        };
+        let run = Arc::clone(self);
+        tauri::async_runtime::spawn_blocking(move || {
+            run.commit(|host| host.settle_atom_standard_listing(&work, outcome, retry))
+        })
+        .await
+        .map_err(|_| ProviderCredentialError::Unavailable)??;
+        Ok(true)
+    }
+
+    fn listing_read_admission(
+        &self,
+        work: &DesktopAtomStandardListingWork,
+    ) -> std::result::Result<ProviderAdmission, AtomError> {
+        drop(self.hold_power()?);
+        let admission = self
+            .host
+            .recheck_atom_standard_listing_read(work)
+            .map_err(|_| AtomError::AuthorityStale)?;
+        drop(self.hold_power()?);
+        Ok(admission)
+    }
+
+    fn listing_read_guard(
+        &self,
+        work: &DesktopAtomStandardListingWork,
+    ) -> std::result::Result<(), AtomError> {
+        self.listing_read_admission(work).map(|_| ())
+    }
+
+    fn listing_dispatch_admission(
+        &self,
+        claim: &DesktopAtomStandardListingClaim,
+    ) -> std::result::Result<ProviderAdmission, AtomError> {
+        let check_power = || {
+            self.power
+                .hold_write_epoch(self.epoch)
+                .map_err(|_| AtomError::AuthorityStale)
+        };
+        drop(check_power()?);
+        let admission = self
+            .cancel
+            .commit(|| self.host.recheck_atom_standard_listing_dispatch(claim))
+            .ok_or(AtomError::AuthorityStale)?
+            .map_err(|_| AtomError::AuthorityStale)?;
+        drop(check_power()?);
+        if self.cancel.is_cancelled() {
+            return Err(AtomError::AuthorityStale);
+        }
+        Ok(admission)
+    }
+
+    fn listing_dispatch_guard(
+        &self,
+        claim: &DesktopAtomStandardListingClaim,
+    ) -> std::result::Result<(), AtomError> {
+        self.listing_dispatch_admission(claim).map(|_| ())
+    }
+}
+
+fn classify_listing_readback(
+    work: &DesktopAtomStandardListingWork,
+    row: &AtomListing,
+) -> AtomStandardListingReadback {
+    if row.domain != work.domain() {
+        return AtomStandardListingReadback::TermsUnconfirmed;
+    }
+    match (row.reports_standard(), row.state, row.selling_price_whole_usd()) {
+        (true, AtomListingState::SellerApproved, Some(price))
+            if price == work.price_whole_usd() =>
+        {
+            AtomStandardListingReadback::Listed
+        }
+        (true, AtomListingState::Unclassified, _) => {
+            AtomStandardListingReadback::VerificationPending
+        }
+        (_, AtomListingState::TransferComplete, _) => AtomStandardListingReadback::StateBlocked,
+        _ => AtomStandardListingReadback::TermsUnconfirmed,
+    }
 }
 
 fn exact_observation(row: AtomListing) -> DesktopAtomListingObservation {
     let reported_standard = row.reports_standard();
+    let selling_price_whole_usd = row.selling_price_whole_usd();
     let fact = listing_fact(row);
     DesktopAtomListingObservation {
         domain: fact.domain,
         resource_digest: fact.resource_digest,
         state: fact.state,
         reported_standard,
+        selling_price_whole_usd,
     }
 }
 

@@ -34,6 +34,7 @@ pub struct DesktopAtomListingObservation {
     pub resource_digest: String,
     pub state: DesktopAtomListingState,
     pub reported_standard: bool,
+    pub selling_price_whole_usd: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -814,6 +815,7 @@ mod tests {
             resource_digest: listing.resource_digest,
             state: listing.state,
             reported_standard: false,
+            selling_price_whole_usd: None,
         };
         assert_eq!(
             db.claim_atom_standard_delist(&first, &observed, AT, &context, &mut signer, || Ok(())),

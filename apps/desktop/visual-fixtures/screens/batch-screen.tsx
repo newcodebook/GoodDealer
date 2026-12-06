@@ -4,6 +4,7 @@ import type {
   AfternicListingWritePort,
   AtomMarketplacePort,
   AtomStandardDelistPort,
+  AtomStandardListingPort,
   SellerHubBinPricePort,
   SellerHubCreatePort,
   SellerHubDelistPort,
@@ -16,6 +17,7 @@ import {
   AfternicDelistPanel,
   AfternicListingWritePanel,
   AtomStandardDelistPanel,
+  AtomStandardListingPanel,
   BatchDetail,
   BatchList,
   BatchWorkbench,
@@ -140,6 +142,12 @@ const mockAtomDelistPort: AtomStandardDelistPort = {
   approve: neverCalled,
 };
 
+const mockAtomListingPort: AtomStandardListingPort = {
+  status: async () => ({ schemaVersion: 1, writeQualified: true, writeEntitled: true, executionAvailable: true, recent: [], plan: null }),
+  preview: neverCalled,
+  approve: neverCalled,
+};
+
 /** Batch list ↔ detail with a simulated approval → execution → result run for the draft batch. */
 export function BatchScreen({ variant, platform, onNavigateScreen }: {
   readonly variant: BatchVariant;
@@ -204,6 +212,7 @@ export function BatchScreen({ variant, platform, onNavigateScreen }: {
             sellerhub_create: <SellerHubCreatePanel locale={locale} port={mockSellerHubCreatePort} connectionsPort={mockSellerHubConnPort} readOnly={false} onChanged={() => undefined} />,
             sellerhub_price: <SellerHubBinPricePanel locale={locale} port={mockSellerHubPricePort} connectionsPort={mockSellerHubConnPort} readOnly={false} onChanged={() => undefined} />,
             sellerhub_delist: <SellerHubDelistPanel locale={locale} port={mockSellerHubDelistPort} connectionsPort={mockSellerHubConnPort} readOnly={false} onChanged={() => undefined} />,
+            atom_create: <AtomStandardListingPanel locale={locale} port={mockAtomListingPort} connectionsPort={mockAtomConnPort} readOnly={false} />,
             atom_delist: <AtomStandardDelistPanel locale={locale} port={mockAtomDelistPort} connectionsPort={mockAtomConnPort} readOnly={false} />,
           }}
           history={listNode}

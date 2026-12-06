@@ -1714,3 +1714,9 @@ pub(crate) const ZONE_PROVIDER_BINDING_SUCCESSION_MIGRATION_OWNER: &str =
     "active-workspace/zone-provider-binding-succession";
 pub(crate) const ZONE_PROVIDER_BINDING_SUCCESSION_MIGRATION_SQL: &str =
     include_str!("zone_provider_binding_succession.sql");
+
+pub(crate) const ATOM_STANDARD_LISTING_APPROVAL_MIGRATION_ID: i64 = 202_612_060_002;
+pub(crate) const ATOM_STANDARD_LISTING_APPROVAL_MIGRATION_OWNER: &str =
+    "active-workspace/atom-standard-listing-approval";
+pub(crate) const ATOM_STANDARD_LISTING_APPROVAL_MIGRATION_SQL: &str =
+    include_str!("atom_standard_listing_approval.sql");

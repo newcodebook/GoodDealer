@@ -101,11 +101,19 @@ pub use wire::verify_rebootstrap_plan_digest;
 mod aliyun_registrar;
 mod atom_marketplace;
 mod atom_standard_delist;
+mod atom_standard_listing;
 pub(crate) use atom_standard_delist::AtomStandardDelistWorkSeed;
+pub(crate) use atom_standard_listing::AtomStandardListingWorkSeed;
 pub use atom_standard_delist::{
     DesktopAtomListingObservation, DesktopAtomStandardDelistApproveRequest,
     DesktopAtomStandardDelistPreview, DesktopAtomStandardDelistPreviewRequest,
     DesktopAtomStandardDelistStatus, DesktopAtomStandardDelistStatusRequest,
+};
+pub use atom_standard_listing::{
+    AtomStandardListingReadback, DesktopAtomStandardListingApproveRequest,
+    DesktopAtomStandardListingPreview, DesktopAtomStandardListingPreviewRequest,
+    DesktopAtomStandardListingStatus, DesktopAtomStandardListingStatusRequest,
+    DesktopAtomStandardListingTerms,
 };
 mod cloudflare_credential;
 mod cloudflare_registrar;

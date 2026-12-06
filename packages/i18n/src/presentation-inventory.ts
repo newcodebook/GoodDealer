@@ -18,7 +18,7 @@ export const presentationCopyInventory = {
   // The shell also owns the kit's shared controls (controls.jsx), such as pagination labels.
   shell: { source: ["Shell.jsx", "controls.jsx"], typedBoundary: "DesktopShellViewModel", localeKeyCount: 97, exactBrandCopyKeys: 20 },
   assetLibrary: { source: "AssetLibrary.jsx", typedBoundary: "AssetLibraryViewModel", localeKeyCount: 70, exactBrandCopyKeys: 36 },
-  batchOperation: { source: "BatchPreview.jsx", typedBoundary: "BatchOperationViewModel", localeKeyCount: 412, exactBrandCopyKeys: 93 },
+  batchOperation: { source: "BatchPreview.jsx", typedBoundary: "BatchOperationViewModel", localeKeyCount: 429, exactBrandCopyKeys: 93 },
   conflictCenter: { source: "ConflictCenter.jsx", typedBoundary: "ConflictCenterViewModel", localeKeyCount: 35, exactBrandCopyKeys: 19 },
   manualTaskInbox: { source: "TaskInbox.jsx", typedBoundary: "ManualTaskInboxViewModel", localeKeyCount: 47, exactBrandCopyKeys: 19 },
   settings: { source: "SettingsPanel.jsx", typedBoundary: "ComposedSettingsViewModel", localeKeyCount: 476, exactBrandCopyKeys: 60 },
@@ -32,6 +32,6 @@ export const presentationCopyInventory = {
 } as const satisfies Record<DesktopPresentation, PresentationCopyInventoryEntry>;
 
 export const reconciledPresentationCount = 13 as const;
-export const reconciledLocaleKeyCount = 1670 as const;
+export const reconciledLocaleKeyCount = 1687 as const;
 export const reconciledExactBrandCopyKeyCount = 504 as const;
 export const reconciledExactEnUSBrandCopyKeyCount = 8 as const;

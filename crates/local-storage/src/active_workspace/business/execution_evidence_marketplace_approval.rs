@@ -19,6 +19,7 @@ pub(in crate::active_workspace::business) enum ApprovalPurpose {
     SellerHubDnsVerification,
     SellerHubDelist,
     AtomStandardDelist,
+    AtomStandardListing,
 }
 
 struct ApprovalScope {
@@ -114,6 +115,21 @@ impl ApprovalPurpose {
                 envelope_domain: "GOODDEALER-ATOM-STANDARD-DELIST-ITEM-APPROVAL-ENVELOPE-V1",
                 target_set_domain: "GOODDEALER-ATOM-STANDARD-DELIST-TARGET-SET-V1",
                 signing_purpose: EvidenceSignaturePurpose::AtomStandardDelistApproval,
+            },
+            Self::AtomStandardListing => ApprovalScope {
+                provider: "atom",
+                capability: ATOM_MARKETPLACE_WRITE,
+                action: "add_standard",
+                audit_target: "atom_standard_listing_approval",
+                plan_kind: "atom_standard_listing",
+                attempt_target: "atom_standard_listing_attempt",
+                claim_event: "atom_standard_listing_dispatch_claimed",
+                dispatch_key_domain: "GOODDEALER-ATOM-STANDARD-LISTING-LOCAL-DISPATCH-KEY-V1",
+                approval_type: "gd.atom-standard-listing-item-approval.v1",
+                signature_domain: "GOODDEALER-ATOM-STANDARD-LISTING-ITEM-APPROVAL-V1",
+                envelope_domain: "GOODDEALER-ATOM-STANDARD-LISTING-ITEM-APPROVAL-ENVELOPE-V1",
+                target_set_domain: "GOODDEALER-ATOM-STANDARD-LISTING-TARGET-SET-V1",
+                signing_purpose: EvidenceSignaturePurpose::AtomStandardListingApproval,
             },
         }
     }
@@ -502,27 +518,38 @@ pub(in crate::active_workspace::business) fn record_reconciliation(
             | ApprovalPurpose::SellerHubDnsVerification
             | ApprovalPurpose::SellerHubDelist => ("matched", None),
             ApprovalPurpose::SellerHubCreateListing => ("published", None),
+            ApprovalPurpose::AtomStandardListing => ("listed", None),
             ApprovalPurpose::AtomStandardDelist => return Err(rejected()),
         },
         ReconciliationOutcome::Different => {
-            let result = if matches!(purpose, ApprovalPurpose::SellerHubCreateListing) {
+            let result = if matches!(
+                purpose,
+                ApprovalPurpose::SellerHubCreateListing | ApprovalPurpose::AtomStandardListing
+            ) {
                 "terms_unconfirmed"
             } else {
                 "different"
             };
             (result, Some("postcondition_pending"))
         }
-        ReconciliationOutcome::OwnershipPending
-            if matches!(purpose, ApprovalPurpose::SellerHubCreateListing) =>
-        {
-            ("ownership_pending", Some("ownership_verifying"))
-        }
+        ReconciliationOutcome::OwnershipPending => match purpose {
+            ApprovalPurpose::SellerHubCreateListing => {
+                ("ownership_pending", Some("ownership_verifying"))
+            }
+            ApprovalPurpose::AtomStandardListing => {
+                ("verification_pending", Some("ownership_verifying"))
+            }
+            _ => return Err(rejected()),
+        },
         ReconciliationOutcome::StateBlocked
-            if matches!(purpose, ApprovalPurpose::SellerHubCreateListing) =>
+            if matches!(
+                purpose,
+                ApprovalPurpose::SellerHubCreateListing | ApprovalPurpose::AtomStandardListing
+            ) =>
         {
             ("state_blocked", Some("not_on_sale"))
         }
-        ReconciliationOutcome::OwnershipPending | ReconciliationOutcome::StateBlocked => {
+        ReconciliationOutcome::StateBlocked => {
             return Err(rejected());
         }
         ReconciliationOutcome::ReadFailed => ("read_failed", Some("read_failed")),
@@ -560,7 +587,8 @@ pub(in crate::active_workspace::business) fn has_unattested_attempt(
                 workspace,
             )?
             || has_unattested_attempt_for(ApprovalPurpose::SellerHubDelist, conn, workspace)?
-            || has_unattested_attempt_for(ApprovalPurpose::AtomStandardDelist, conn, workspace)?,
+            || has_unattested_attempt_for(ApprovalPurpose::AtomStandardDelist, conn, workspace)?
+            || has_unattested_attempt_for(ApprovalPurpose::AtomStandardListing, conn, workspace)?,
     )
 }
 

@@ -34,10 +34,11 @@ describe("BatchWorkbench", () => {
     sellerhub_create: <div>SELLERHUB_CREATE_PANEL</div>,
     sellerhub_price: <div>SELLERHUB_PRICE_PANEL</div>,
     sellerhub_delist: <div>SELLERHUB_DELIST_PANEL</div>,
+    atom_create: <div>ATOM_CREATE_PANEL</div>,
     atom_delist: <div>ATOM_DELIST_PANEL</div>,
   };
 
-  it("mounts only the selected provider action panel or history instead of stacking all six", () => {
+  it("mounts only the selected provider action panel or history instead of stacking all panels", () => {
     act(() => {
       root.render(
         <BatchWorkbench
@@ -51,7 +52,7 @@ describe("BatchWorkbench", () => {
     });
 
     expect(container.textContent).toContain("AFTERNIC_WRITE_PANEL");
-    for (const hidden of ["AFTERNIC_DELIST_PANEL", "SELLERHUB_CREATE_PANEL", "ATOM_DELIST_PANEL", "HISTORY_LIST"]) {
+    for (const hidden of ["AFTERNIC_DELIST_PANEL", "SELLERHUB_CREATE_PANEL", "ATOM_CREATE_PANEL", "ATOM_DELIST_PANEL", "HISTORY_LIST"]) {
       expect(container.textContent).not.toContain(hidden);
     }
 
@@ -65,9 +66,9 @@ describe("BatchWorkbench", () => {
     expect(container.textContent).toContain("SELLERHUB_PRICE_PANEL");
 
     clickButton("Atom");
+    expect(container.textContent).toContain("ATOM_CREATE_PANEL");
+    clickButton("批量下架");
     expect(container.textContent).toContain("ATOM_DELIST_PANEL");
-    // Atom has a single operation so no redundant sub-action selector is rendered.
-    expect(container.querySelector('[role="radiogroup"]')).toBeNull();
 
     clickButton("任务记录");
     expect(container.textContent).toContain("HISTORY_LIST");
@@ -85,6 +86,7 @@ describe("BatchWorkbench", () => {
             sellerhub_create: null,
             sellerhub_price: null,
             sellerhub_delist: null,
+            atom_create: null,
             atom_delist: null,
           }}
           history={<div>HISTORY_LIST</div>}

@@ -14,6 +14,7 @@ import {
   type CloudflareRegistrarAccountPort,
   type AtomMarketplacePort,
   type AtomStandardDelistPort,
+  type AtomStandardListingPort,
   type SedoMarketplacePort,
   type AfternicDelistPort,
   type AfternicListingPlanPort,
@@ -87,6 +88,7 @@ export interface AuthoritativeWorkspacePorts {
   readonly sellerhubDns?: SellerHubDnsPort;
   readonly sellerhubDelist?: SellerHubDelistPort;
   readonly atomStandardDelist?: AtomStandardDelistPort;
+  readonly atomStandardListing?: AtomStandardListingPort;
   readonly aliyun?: AliyunRegistrarPort;
   readonly godaddy?: GoDaddyRegistrarPort;
   readonly porkbun?: PorkbunRegistrarPort;

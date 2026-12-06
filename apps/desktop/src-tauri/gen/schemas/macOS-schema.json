@@ -465,6 +465,24 @@
           "markdownDescription": "Enables the atom_standard_delist_status command without any pre-configured scope."
         },
         {
+          "description": "Enables the atom_standard_listing_approve command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-atom-standard-listing-approve",
+          "markdownDescription": "Enables the atom_standard_listing_approve command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the atom_standard_listing_preview command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-atom-standard-listing-preview",
+          "markdownDescription": "Enables the atom_standard_listing_preview command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the atom_standard_listing_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-atom-standard-listing-status",
+          "markdownDescription": "Enables the atom_standard_listing_status command without any pre-configured scope."
+        },
+        {
           "description": "Enables the cloudflare_connection_activate command without any pre-configured scope.",
           "type": "string",
           "const": "allow-cloudflare-connection-activate",
@@ -1033,6 +1051,24 @@
           "type": "string",
           "const": "deny-atom-standard-delist-status",
           "markdownDescription": "Denies the atom_standard_delist_status command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the atom_standard_listing_approve command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-atom-standard-listing-approve",
+          "markdownDescription": "Denies the atom_standard_listing_approve command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the atom_standard_listing_preview command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-atom-standard-listing-preview",
+          "markdownDescription": "Denies the atom_standard_listing_preview command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the atom_standard_listing_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-atom-standard-listing-status",
+          "markdownDescription": "Denies the atom_standard_listing_status command without any pre-configured scope."
         },
         {
           "description": "Denies the cloudflare_connection_activate command without any pre-configured scope.",

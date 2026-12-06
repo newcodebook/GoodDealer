@@ -441,6 +441,14 @@ impl NativeCloudCoordinator {
                                     wake.wake_durable_operations();
                                 }
                                 projection.wake();
+                            } else if matches!(operation, ProviderOperation::AtomStandardListingStep) {
+                                let run = Arc::new(crate::provider_credential_orchestrator::atom::Run::new(
+                                    host, cancel, power, true,
+                                ));
+                                if run.standard_listing_step().await.unwrap_or(false) {
+                                    wake.wake_durable_operations();
+                                }
+                                projection.wake();
                             } else if matches!(operation, ProviderOperation::SellerHubDelistStep) {
                                 let run = Arc::new(crate::provider_credential_orchestrator::spaceship::Run::new(
                                     host, cancel, power, true,
@@ -597,6 +605,14 @@ impl NativeCloudCoordinator {
     pub(crate) fn wake_atom_standard_delist(&self) {
         self.provider.wake_durable_operations();
         self.wake();
+    }
+
+    pub(crate) fn atom_standard_listing_execution_available(&self) -> bool {
+        self.atom_standard_delist_execution_available()
+    }
+
+    pub(crate) fn wake_atom_standard_listing(&self) {
+        self.wake_atom_standard_delist();
     }
 
     pub(crate) fn afternic_execution_available(&self) -> bool {
@@ -987,6 +1003,7 @@ async fn run_provider_operation(
         ProviderOperation::AfternicDelistStep
         | ProviderOperation::AfternicListingWriteStep
         | ProviderOperation::AtomStandardDelistStep
+        | ProviderOperation::AtomStandardListingStep
         | ProviderOperation::SellerHubDelistStep
         | ProviderOperation::SellerHubBinStep
         | ProviderOperation::SellerHubCreateStep
