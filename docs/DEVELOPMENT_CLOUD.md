@@ -29,14 +29,14 @@ Desktop / developer
 | 公网 origin | `https://api.gooddealer.com`；Cloudflare 橙云开启。 |
 | VPS | `207.180.208.139`；同机还运行其他业务，禁止覆盖全局 Nginx、Docker 或防火墙配置。 |
 | Cloud 服务 | `gooddealer-cloud-development.service`；专用 `gooddealer` 用户；只监听 `127.0.0.1:3100`。 |
-| Account Web | `https://account.gooddealer.com`；静态文件位于 `/var/www/account.gooddealer.com`，同源 `/v1/*` 与 `/billing/approval/*` 代理到 Cloud，其余路径（含 `/billing/success`、`/billing/cancel`）回退到 `index.html`。自 release `20261031T150554Z-account-web-react` 起为 React + Vite 构建（`GOODDEALER_ACCOUNT_WEB_ENVIRONMENT=staging`），只组合 access 与 License；上一份静态构件保留为同目录 `.previous-<UTC>` 以便回滚。注册、Resend 验证邮件、密码登录、session discovery、恢复和服务端退出此前已由真实无数据库权限测试用户走通；新界面的真实账户旅程待复验。 |
+| Account Web | `https://account.gooddealer.com`；静态文件位于 `/var/www/account.gooddealer.com`，同源 `/v1/*` 与 `/billing/approval/*` 代理到 Cloud，其余路径（含 `/billing/success`、`/billing/cancel`）回退到 `index.html`。当前发布于 `20261207T123907Z-p1-review-bb221954`（React + Vite 构建，`GOODDEALER_ACCOUNT_WEB_ENVIRONMENT=staging`，只组合 access 与 License）；上一份静态构件保留为 `/var/www/account.gooddealer.com.previous-20261207T123907Z-p1-review-bb221954` 以便回滚。注册、Resend 验证邮件、密码登录、session discovery、恢复和服务端退出此前已由真实无数据库权限测试用户走通；新界面的真实账户旅程待复验。 |
 | Provider worker | `gooddealer-provider-worker-development.service`；专用 Unix/数据库身份；每 5 秒有界 drain provider operation、receipt、reconciliation、due-authority 与 release 作业。 |
 | 开发邮件 | `gooddealer-mailpit-development.service`；无持久数据库，SMTP/API 分别只监听 `127.0.0.1:1025` 与 `127.0.0.1:8025`，不经 Nginx 或 Cloudflare 暴露。 |
 | Migration 服务 | `gooddealer-cloud-development-migrate.service`；专用 `gooddealer-migrator` 用户；按发布运行的 oneshot，常态为 `inactive`。 |
-| Cloud 发布目录 | `/opt/gooddealer-development/releases/<release-id>`；`/opt/gooddealer-development/current` 当前指向 `20261126T030916Z-grant-revision-c8d91f4`，完整源码提交 `c8d91f46c46af6234dca3798332447cad47947a4`（88 条迁移；202611260001 为 Grant 在商业能力变化时分配新的商业 revision，桌面授权下限不再拒绝新增能力的同 revision Grant）。受控备份位于 `/root/gooddealer-cutover-backups/20261126T030916Z-grant-revision-c8d91f4`。上一 release `20261126T020327Z-unified-read-deddbd7` 保留用于回滚。 |
+| Cloud 发布目录 | `/opt/gooddealer-development/releases/<release-id>`；`/opt/gooddealer-development/current` 当前指向 `20261207T123907Z-p1-review-bb221954`，完整源码提交 `bb221954508a4f5cc74898c4a2305f90e400733f`（基于已验证冻结候选 `4936efcfcbcb7ddc767536772522cdcfd65daff5`，92 条迁移；本次新增纯云恢复 `202612060001` 与 Sedo 写入/同步拒绝证据 `202612060002`–`202612070001`）。受控备份位于 `/root/gooddealer-cutover-backups/20261207T123907Z-p1-review-bb221954`。上一 release `20261126T030916Z-grant-revision-c8d91f4` 保留用于回滚。 |
 | Node/pnpm | Node `26.12.1`、pnpm `12.16.1`，必须与仓库 `package.json` 的 `packageManager` 和 `engines` 一致；当前 release 已使用这组精确工具链安装依赖并构建。systemd unit 固定调用 `/opt/gooddealer-development/runtime/node/bin/node`，该路径是指向 `runtime/node-26.12.1`（官方 tarball，按 `SHASUMS256.txt` 校验）的链接；Node 26 不再附带 corepack，pnpm 以 npm 安装在同一 runtime 内。上一版 `runtime/node-24.18.1` 保留，代码回滚到旧 release 时须同时把链接指回它。 |
 | PostgreSQL | `gooddealer-postgres-development` 容器；PostgreSQL `18.4`；只映射 `127.0.0.1:55433`。该版本低于仓库锁定的 18.6 资格版本，只是开发运行事实。 |
-| 数据库 | `gooddealer_development`；migrator `gooddealer_cloud_owner` 与普通 App、Account API、Identity capability issuer、Provider ingress、Provider worker 五个 runtime 登录角色相互隔离。2026-11-20 只读复核时为 `f872727` 的 71 条；随后于 2026-11-25（`a1fd98a`）前进至 85 条（含 Afternic Listing 写入及复核证据、SellerHub 证据迁移），并于 2026-11-26 随当前 release `c8d91f4` 前进至完整 88 条迁移（含 Grant 商业 revision `202611260001`）。部署审查中五个 runtime 登录隔离，12 个相关角色均为 `NOSUPERUSER NOBYPASSRLS`。 |
+| 数据库 | `gooddealer_development`；migrator `gooddealer_cloud_owner` 与普通 App、Account API、Identity capability issuer、Provider ingress、Provider worker 五个 runtime 登录角色相互隔离。2026-11-20 只读复核时为 `f872727` 的 71 条；随后于 `a1fd98a` 前进至 85 条、`c8d91f4` 前进至 88 条（含 Grant 商业 revision `202611260001`），并于 2026-12-07 随当前 release `20261207T123907Z-p1-review-bb221954`（`bb221954`）前向迁移至完整 92 条迁移（新增 `202612060001`–`202612070001`）。部署审查中五个 runtime 登录隔离，12 个相关角色均为 `NOSUPERUSER NOBYPASSRLS NOCREATEROLE`。 |
 | PostgreSQL 持久卷 | `gooddealer-postgres-development-data`；禁止因测试、发布或排障重建。 |
 | Nginx 站点 | `/etc/nginx/conf.d/api.gooddealer.com.conf`；只拥有该域名，不得修改其他站点。 |
 | Account Nginx 站点 | `/etc/nginx/conf.d/account.gooddealer.com.conf`；Cloudflare origin lock、HSTS、CSP 与 `no-store` 已启用。 |
@@ -50,11 +50,11 @@ API、Identity capability issuer、Provider ingress、Provider worker 五个相�
 `gooddealer-migrator` 身份和 Owner URL 应用迁移；Owner 凭据不进入常驻 Cloud 进程。源码迁移的完整有序目录以
 [`apps/cloud/src/db/migrations.ts`](../apps/cloud/src/db/migrations.ts) 为准，不能用本文的历史部署数量代替。
 M015 已是规范化商业 baseline，不存在 M018 compatibility migration；M019 前必须由角色管理员运行
-受控 role provisioning。当前已实际部署 `c8d91f4`（含设备授权、交接、引导、强制接管、Afternic Listing 写入与复核证据、SellerHub 证据与 Grant 商业 revision 在内的 88 条迁移与源码）；
-这不代表真实设备旅程、真实 Afternic 写入或真实 SellerHub 卖家账户已经完成验收；不得
+受控 role provisioning。当前已实际部署 `20261207T123907Z-p1-review-bb221954`（`bb221954`，基于冻结验证候选 `4936efcf`，含设备授权、交接、引导、强制接管、纯云恢复及受控 `rebootstrap/reopen`、Afternic/SellerHub/Atom/Sedo 写入与拒绝证据、Grant 商业 revision 在内的 92 条迁移与源码）；
+这不代表真实设备旅程、真实 Afternic/Spaceship/Atom/Sedo 写入或外部 Gate 已经完成验收；不得
 通过修改 ledger 或 checksum alias 绕过漂移检查。
 
-最新部署记录显示 Cloud、worker 均 active，migrator 为 inactive、最近结果为 success；2026-11-25 `a1fd98a` 发布已将 `spaceship:marketplace:observe/write` 加入开发商业配置（与 Afternic observe/write 并列），2026-11-26 `c8d91f4` 接入 Grant 商业 revision 账本。当前开发环境配置仍未开放 Atom、Spaceship Registrar 或阿里云 Registrar 的观察能力。
+最新部署记录显示 Cloud、worker 均 active，migrator 为 inactive、最近结果为 success；`/etc/gooddealer/commercial/development.json` 已于 2026-12-07 补齐 `"cloudflare:dns:write"` 与 `"sedo:marketplace:write"`，现包含全部 18 项 `featureEntitlements`（覆盖 `DESKTOP_COMMERCIAL_CAPABILITIES` 全部 16 项能力及 `feature:portfolio`/`feature:provider-read`；修改前备份位于同目录 `development.json.bak-before-20261207T123907Z-p1-review-bb221954`）。需要注意：**已有 Stripe test 订阅的商业快照不会仅因配置更新自动刷新**，仍需该订阅触发下一次 `customer.subscription.*` webhook 事件（例如在 Stripe Test Dashboard / CLI 更新一条无关 metadata）后再由 Desktop 刷新 Grant。
 开发组合根已装配独立 Identity ingress、Argon2id 账号访问服务、loopback Mailpit outbox worker，以及
 Stripe 官方 SDK 的 test-mode catalog、Checkout、webhook 和退款 adapter；PayPal 保持失败关闭。
 同一 API 组合根只有在 `GOODDEALER_DEPLOYMENT_ENV=staging`、
@@ -215,6 +215,16 @@ Ed25519 复验，同时只输出布尔结果。不得直接输出短期 token、
 代码回滚只能把 `current` 原子指回已验证的前一 release 并重启服务。数据库 migration 是前向且带
 checksum 的；只有确认旧代码与当前 schema 兼容时才能回滚代码。禁止通过删除表、migration ledger
 或 PostgreSQL volume 回滚。若 schema 不兼容，停止并制定具名恢复方案。
+
+## 2026-12-07 实际发布证据
+
+本次发布使用 clean `bb221954508a4f5cc74898c4a2305f90e400733f`（基于完整通过双 `umask` `pnpm check:candidate` 的候选快照 `4936efcfcbcb7ddc767536772522cdcfd65daff5`），发布 ID 为 `20261207T123907Z-p1-review-bb221954`；VPS 使用锁定 Node `26.12.1` / `pnpm 12.16.1` 执行 `pnpm install --frozen-lockfile`、`@gooddealer/cloud typecheck`、`desktop-registry` SHA-256 核对（`1eabbd28707953d3d36f3f183e8602aa6c41f47c94bae430a07680918e027223`）与 `@gooddealer/account-web` staging 构建。源码 `git archive` tar.gz SHA-256 为 `e5b991c3328e0b613666742b120d98c3351ee91ff4c7c9f9c839afe0a423f535`。
+
+受控备份目录 `/root/gooddealer-cutover-backups/20261207T123907Z-p1-review-bb221954`（`0700`，内部文件 `0600`）保存 `database.dump`（经 `pg_restore --list` 验证可读）、`schema-before.sql`、`expected-catalog.json`、`preflight.json`、`schema-snapshot.json`、`migration-result.json`、`cutover-result.json` 与 `commercial-development.json.bak`（商业配置文件同目录另有 `development.json.bak-before-20261207T123907Z-p1-review-bb221954`，`0640`）。本次切换另按用户明确授权轮换了已过期的 OpenBao AppRole 7 天 SecretID（`secret_id_ttl: 604800`，详见 [OpenBao 运行手册](DEVELOPMENT_OPENBAO.md)）。
+
+停写期间精确核对既有 88 条迁移前缀后，原子切换 `current` 并通过 `gooddealer-cloud-development-migrate.service` 前向应用 `202612060001`–`202612070001` 至完整 92 条；商业配置原子补齐至 18 项权益并通过新 release 的 `parseStripeTestProviderConfiguration` 校验；Account Web 通过 `renameat2(RENAME_EXCHANGE)` 原子切换，旧目录保留为 `/var/www/account.gooddealer.com.previous-20261207T123907Z-p1-review-bb221954`。未更改 Nginx、防火墙、数据库 volume、PostgreSQL 18.4 版本或旧 OpenBao。
+
+发布后复核：7 个相关服务均 `active`、migrator 为 `inactive`/`Result=success`、相关端口均只监听 `127.0.0.1`、`nginx -t` 通过；`/proc/<MainPID>/environ` 证实不存在 Owner URL 且 5 个 runtime 数据库连接池互异；12 个 `gooddealer_*`/`gd_*` PostgreSQL 角色均为 `NOSUPERUSER NOBYPASSRLS NOCREATEROLE`；公网 `api.gooddealer.com` 返回 `401/400/401`、`account.gooddealer.com` 返回 `200`、直连源站与伪造 `CF-Connecting-IP` 均返回 `403`；以受限 `gooddealer` 用户和最新 release 代码执行 OpenBao 5 用途 Transit 冒烟通过（`signedPurposes: 5`、`wrongPurposeRejected: 20`、`probeClaimsOnly: true`）。此次发布不代表真实账号写入、PostgreSQL 18.6 资格或外部发行资格已完成验收。
 
 ## 2026-11-19 实际发布证据
 

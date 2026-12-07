@@ -41,7 +41,7 @@ SellerHub 下架在精确资源 GET 返回不可用的响应时，会以同一�
 
 本轮追加 SQLCipher 迁移 `202611240001` 的 DNS gate 和 `202611240002` 的父计划预览准入。真实 Cloudflare/SellerHub 联合接口、双系统实机和发行资格仍未取得。
 父计划的原始预览期限也约束 DNS gate，过期后客户状态为 `expired`，DNS 子计划不能释放父 POST。
-共享开发 Cloud 当前 release 仍为 `20261126T030916Z-grant-revision-c8d91f4`（`c8d91f4`，远端暂未执行新迁移升级，已应用包含 030–033 与 Grant revision 在内的 88 条迁移，商业配置包含 Afternic 与 SellerHub observe/write，具体记录见[开发 Cloud](DEVELOPMENT_CLOUD.md)）；本仓库 Cloud 迁移目录另已合入 `202612060001`–`202612070001`（纯云恢复工作流、Sedo 写入及同步拒绝证据）待后续发布。Afternic/Spaceship 真实测试凭据已在先前联调中接入，Atom/Sedo 真实账号接入留待最终验证，各平台真实读写全闭环与生产资格仍待完成。
+共享开发 Cloud 当前 release 已于 2026-12-07 升级至 `20261207T123907Z-p1-review-bb221954`（`bb221954`，基于冻结验证候选 `4936efcf`，已前向应用 `202612060001`–`202612070001` 至完整 92 条迁移，商业配置包含 `DESKTOP_COMMERCIAL_CAPABILITIES` 全部 16 项能力及 `feature:portfolio`/`feature:provider-read` 共 18 项权益，并已轮换 OpenBao AppRole SecretID，具体记录见[开发 Cloud](DEVELOPMENT_CLOUD.md)）。Afternic/Spaceship 真实测试凭据已在先前联调中接入，Atom/Sedo 真实账号接入与各平台真实读写全闭环及生产资格仍待完成。
 
 Sedo 使用与其他市场分立的 `sedo:marketplace:observe` 与 `sedo:marketplace:write` 签名权限。设置通过固定 Native 窗口录入四项凭据，完整官方 XML 预检后才建槽。刷新先落盘，同一连接 incarnation、设备和 Lease 重开后从首面读取。资产、Outbox、原 Listing 绑定、价格观察和扫描回执同事务提交。源清单缺席只撤去旧观察的新鲜度，账户内记录保留官方 `forsale` 和 `fixedprice`，当前挂牌状态仍为未知。断开先撤销后精确清理槽位。批量页的 Sedo 写入标签支持 `DomainInsert`、`DomainEdit`、`DomainDelete`（单计划至多 50 个域名，币种限定 EUR/USD/GBP），对 `DomainInsert` 强制呈现并确认 Sedo Parking 托管披露，批准冻结项并由本机发出唯一请求后按同批次共享的完整 `DomainListExtended` 扫描精确回读对账（仅 `DomainInsert` 可进入 `pending_review`，`waiting_remote` 按 `30s–600s` 渐进退避复查；官方响应返回同步业务拒绝时不再额外全量扫描，直接落盘 `failed_final` / `provider_rejected` 解锁后续重提）。
 

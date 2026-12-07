@@ -54,8 +54,9 @@
 因此 `approle` 认证挂载点单独 tune 为 `max_lease_ttl=168h`；token 仍受角色 `token_max_ttl`
 3600 秒约束。每次签发后都要核对响应中的 `secret_id_ttl` 为 604800，不能只看角色配置。
 2026-11-25 前的 SecretID 实际只有 24 小时，过期后 AppRole 登录返回 400。Cloud 的 Lease 续签
-和授权因此失败关闭，只返回 503/403，不留日志。当前 SecretID 于 2026-11-25 12:33 CET 签发，
-2026-12-02 12:33 CET 到期。
+和授权因此失败关闭，只返回 503/403，不留日志。此前 `2026-11-25` 签发的 SecretID 已于 `2026-12-02` 过期；
+经用户授权，于 `2026-12-07T12:41:26Z` 通过 TLS 校验隧道重签并原子替换 `authority-approle.json`（权限 `root:gooddealer 0640`），
+确认 `secret_id_ttl` 为 `604800`（到期 `2026-12-14T12:41:26Z`）且 `approle/login` 返回 `200`（`lease_duration: 900`）。
 
 ## 五种用途与最小权限
 
@@ -82,7 +83,7 @@ bootstrap 五个 keyring。每个 keyring 的 active 精确引用 verifierKeys �
 
 2026-11-19 在新 release 中，以受限 `gooddealer` 进程运行真实 `OpenBaoTransitSigner`、
 `OpenBaoAppRoleTokenSource` 和生产 keyring parser：五用途签名成功，二十次错用途公钥验签全部
-拒绝。探针使用公开历史协议 fixture claims，没有签发当前账户授权，也不替代真实登录、
+拒绝。2026-12-07 轮换 SecretID 并切换至 release `20261207T123907Z-p1-review-bb221954` 后，以当前 release 源码和 `gooddealer` 用户复跑同一五用途探针再次通过（`signedPurposes: 5, wrongPurposeRejected: 20`）。探针使用公开历史协议 fixture claims，没有签发当前账户授权，也不替代真实登录、
 Standby 交接、引导、强制接管或业务执行的正向验收。
 
 Transit 401/403 只失效被拒绝的内存 token，重新登录并重试一次；旧请求不能清除并发新 token。
