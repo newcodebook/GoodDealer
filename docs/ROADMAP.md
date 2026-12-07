@@ -48,7 +48,7 @@ Spaceship 的 Registrar 和 SellerHub 已分别接通 Native 首次库存预检�
 
 GoDaddy 已接通独立的官方 v3 Registrar 账户归集、持久刷新及资产和续费投影；生产账户和目标系统仍需取证。Porkbun 已在源码组合同样的官方 v3 账户归集，以及同一连接的 DNS 记录只读读取（本地证据与 `unverified` Zone 绑定）和注册局委派读取（DNS 页据此比对委派并计数 NS 异常），真实账户与资格待验收。
 
-普通交接来源现已组合真实签名执行证据、三流封链、持久原请求对账、崩溃续作与设置确认入口；无已初始化副本的目标已可发现、一次确认后安装最后成功同步的资产/代次/墓碑并激活，或安全终止该次引导；未知结果及重开按持久原身份对账，Active 身份早于激活回执到达时保持受限，回执与新上下文齐备后开放业务。精确终止且可证明未写库的安装现可保留原始终态后重新确认接收；可能已写库仍保留并要求恢复。强制接管已组合专用重新认证、一次预览批准、持久等待/取消、期限后首次云恢复与激活；已有副本替换及无来源 Lease 云恢复仍未交付；首次安装的最终源码证据见执行台账，真实双设备验收仍待取得。Windows custody/录入与真实依赖目标编译已完成，双系统实机资格和恢复发布继续取证；平台线继续 Afternic 上架、改价与自动验证。
+普通交接来源现已组合真实签名执行证据、三流封链、持久原请求对账、崩溃续作与设置确认入口；无已初始化副本的目标已可发现、一次确认后安装最后成功同步的资产/代次/墓碑并激活，或安全终止该次引导；未知结果及重开按持久原身份对账，Active 身份早于激活回执到达时保持受限，回执与新上下文齐备后开放业务。精确终止且可证明未写库的安装现可保留原始终态后重新确认接收；可能已写库仍保留并要求恢复。强制接管已组合专用重新认证、一次预览批准、持久等待/取消、期限后首次云恢复与激活；无持有来源 Lease 的全新 Standby 纯云恢复已交付本机组合，Cloud `rebootstrap/reopen` 单事务端点已实现；Native 生产 `apply_rebootstrap_plan` 仍失败关闭，已有副本替换仍未交付；首次安装的最终源码证据见执行台账，真实双设备验收仍待取得。Windows custody/录入与真实依赖目标编译已完成，双系统实机资格和恢复发布继续取证；平台线继续 Afternic 上架、改价与自动验证。
 
 ## 当前执行顺序
 
@@ -66,9 +66,9 @@ v1 按以下阶段推进。阶段编号只表示顺序，不是新的工作包�
 | **4. 当前范围全系统 V1 汇合验收** | V1 | 在同一候选快照上覆盖账号/商业授权、Desktop OAuth/Grant/Lease、本地业务、同步/Conflict Center、Cloudflare、Cloud/PostgreSQL 和 Tauri/Rust，并完成独立复审。通过即为 ADR-0027 所说的“Cloudflare 路径稳定”。 | 阶段 3。 |
 | **5. 两平台实际能力与必要共用合同** | C1、L1、H1、D1 | 复用已完成连接/角色/Listing 绑定结构，以 Cloudflare 与 Afternic 真实客户步骤验证共用面；实现具名权限、持久计划/对账、必要 DNS 与所有权验证，资金逐笔确认。Cloudflare 其余能力按依赖接续。 | 所需授权、连接与已核实协议就绪；不以前一阶段全量验收或全部 Cloudflare 写能力为 Afternic 前置。十二平台 Service 骨架按 ADR-0027 保留，不把骨架视为已交付能力。 |
 | **6. Afternic 与统一资产归集** | C1、L1、H1、D1 | 优先完成现有资产来源归集、Afternic Listing 与整批一次确认、结果对账。 | 所需连接/计划/授权基础就绪；不要求先完成所有 Cloudflare 写能力。 |
-| **7. Atom（含 AtomRegistrar）** | C1、D1 | 官方库存、持久刷新及重开续读已组合。批量操作已接上 Standard 下架预览、一次确认、单次发送和重开只读对账。继续取得认证缺席证据，并推进上架、自动验证及其余能力。 | 具名开发准入、获 Seller API 访问的账号及受控 Standard 挂牌。 |
+| **7. Atom（含 AtomRegistrar）** | C1、D1 | 官方库存、持久刷新及重开续读已组合。批量操作已接上 Standard 上架（`add_standard`）与下架预览、一次确认、单次发送和重开只读对账。继续取得认证账号闭环证据，并推进自动验证及其余能力。 | 具名开发准入、获 Seller API 访问的账号及受控 Standard 挂牌。 |
 | **8. Spaceship（含 SellerHub）** | C1、D1 | 统一 registrar/dns/marketplace 连接；验证记录获取、DNS 发布与平台复核。 | 所需框架与 DNS Service 就绪，可与其他平台实现交叠。 |
-| **9. Sedo** | C1、D1 | Basic XML POST 账户库存已组合。接续批量上下架、改价和异步验证，并核实 parking 副作用。 | 认证库存全程、账户精确写后对账及目标系统资格。 |
+| **9. Sedo** | C1、D1 | Basic XML POST 账户库存及批量 Listing 写入（`DomainInsert`/`DomainEdit`/`DomainDelete`，含 parking 披露、终端拒绝落盘与渐进退避对账）已在源码组合。接续最终真实账号接入验收与异步所有权验证。 | 认证库存全程、账户精确写后对账及目标系统资格。 |
 | **10. 易名、阿里云、22.cn 与其余注册商** | C1、L1、H1、D1 | 按易名 → 阿里云 → 22.cn 的市场优先级交付资产归集及上下架；继续完成 GoDaddy、Porkbun、Dynadot、Namecheap 和 Cloudflare 全部目标能力。 | 各平台所需依赖就绪；注册商/DNS 读取优先服务实际资产来源，可先于对应市场写入。 |
 | **11. 1.0 资格与发行** | V1 与外部资格 | 关闭 Q-CF、Q-PROV 及下方其余外部资格，取得 `1.0.0` / `stable` 批准（ADR-0018）。 | 阶段 5–10 全部达到终止条件。 |
 
@@ -86,7 +86,7 @@ v1 按以下阶段推进。阶段编号只表示顺序，不是新的工作包�
   600 s 混合负载与容器 SIGKILL 崩溃恢复证据（`wp2-workspace-sync-durability`，已确认写入无丢失）；完整 RLS
   资格、超过 10 分钟的长稳与操作系统级故障仍未取得。另需 Q-OPS/Q-AUDIT、Q-CF、Q-PROV、payment/live sales、
   Q-NATIVE 和 Q-REL 各自的证据。
-- **可恢复性交付。** 产品负责人于 2026-11-18 明确要求换机云恢复与独立业务备份。GDBK v2 独立备份已实现创建、隔离离线查看/导出及授权新增/空字段补齐，并取得 Linux GTK 与源库移除后的离线证据；Windows/macOS 互恢复和目标平台发布故障资格仍待验收。安装绑定 GDBK v1 与生产 continuity/rebootstrap 仍缺少 native picker/稳定 handle、真实 KEK custody、独立 non-rollbackable anchor、true create-only slot custody、safe active-DB move detection 与目标平台故障证据，保持 `unavailable`。Cloud 恢复仍须交付已有副本替换、无来源 Lease 场景及真实双设备验收。三条路径的边界见 [ADR-0023](adr/0023-business-backup-and-recovery.md)，不得互相替代。
+- **可恢复性交付。** 产品负责人于 2026-11-18 明确要求换机云恢复与独立业务备份。GDBK v2 独立备份已实现创建、隔离离线查看/导出及授权新增/空字段补齐，并取得 Linux GTK 与源库移除后的离线证据；Windows/macOS 互恢复和目标平台发布故障资格仍待验收。安装绑定 GDBK v1 与生产 continuity/rebootstrap 仍缺少 native picker/稳定 handle、真实 KEK custody、独立 non-rollbackable anchor、true create-only slot custody、safe active-DB move detection 与目标平台故障证据，保持 `unavailable`。无来源 Lease 的全新 Standby 纯云恢复及 Cloud `rebootstrap/reopen` 端点已实现；Cloud/Native 恢复仍须交付 Native 生产 `apply_rebootstrap_plan`、已有副本强制替换及真实双设备验收。三条路径的边界见 [ADR-0023](adr/0023-business-backup-and-recovery.md)，不得互相替代。
 
 ### 终止条件
 
@@ -124,6 +124,6 @@ ADR-0027 的自研私有 API 开发路径，人工页面交接用于尚不可执
 Sedo → 易名 → 阿里云 → 22.cn，资产来源与 DNS 依赖同步推进。
 浏览器自动化、非域名 Provider 产品、清单外平台、团队/多工作区、凭据迁移和 CSV import 仍是排除项。
 当前生产源码已组合 Cloudflare Zone/DNS 与 Registrar 读取、Afternic 库存及持久挂牌写入、Spaceship
-Registrar/SellerHub、Atom 下架、GoDaddy/Porkbun/Sedo/阿里云账户归集等局部路径。各平台真实账号、
+Registrar/SellerHub（含一口价改价、上架与下架）、Atom 库存与 Standard 上下架、Sedo 库存与批量 Listing 写入、GoDaddy/Porkbun/阿里云账户归集及 ADR-0033 注册商委派/Porkbun DNS 绑定模型等局部路径。各平台真实账号、
 自动所有权验证闭环、逐项生产资格与全系统验收仍按当前实现和验证边界逐项推进。
 完整验收定义见 [VERIFICATION.md](VERIFICATION.md)。
