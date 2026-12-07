@@ -269,14 +269,22 @@ export function createPostgresCloudPublicHttp(
     const tenantTransactions = new TenantTransactionRunner(pool);
     const revisions = new PostgresWorkspaceRevisionRepository();
     const mutations = new PostgresWorkspaceMutationRepository();
+    const portfolio = new PostgresPortfolioRepository();
+    const checkpoints = new PostgresWorkspaceCheckpointReader(
+      tenantTransactions,
+      new PostgresCheckpointRepository(),
+      mutations,
+      revisions,
+      portfolio,
+    );
     const readers = new PostgresReaderCursorService({
       transactions: tenantTransactions,
       revisions,
       cursors: new PostgresReaderCursorRepository(),
       pages: new PostgresReaderMutationPage(mutations),
+      rebootstrapCheckpoints: checkpoints,
       tokenKey: workspaceSyncTokenKey,
     });
-    const portfolio = new PostgresPortfolioRepository();
     return new PostgresWorkspaceSyncApplication({
       authority: new PostgresDesktopSyncAuthority(accountTransactions),
       workspaces,
@@ -288,13 +296,7 @@ export function createPostgresCloudPublicHttp(
         mutations,
       }),
       readers,
-      checkpoints: new PostgresWorkspaceCheckpointReader(
-        tenantTransactions,
-        new PostgresCheckpointRepository(),
-        mutations,
-        revisions,
-        portfolio,
-      ),
+      checkpoints,
       receipts: new PostgresWorkspaceMutationReceiptReader({ transactions: tenantTransactions, repository: mutations }),
     });
   })();

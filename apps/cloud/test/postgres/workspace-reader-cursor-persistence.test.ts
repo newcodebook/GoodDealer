@@ -359,13 +359,18 @@ describe("PostgreSQL ReaderCursor persistence", () => {
 
 class TestRevisionLock implements ReaderWorkspaceRevisionLockPort {
   async lock(transaction: TenantTransaction) {
-    const result = await transaction.query<{ server_revision: string; compacted_through_server_revision: string }>(
-      `SELECT server_revision, compacted_through_server_revision FROM workspace_revisions
+    const result = await transaction.query<{
+      workspace_schema_version: string;
+      server_revision: string;
+      compacted_through_server_revision: string;
+    }>(
+      `SELECT workspace_schema_version, server_revision, compacted_through_server_revision FROM workspace_revisions
        WHERE account_id = $1 AND workspace_id = $2 FOR UPDATE`,
       [transaction.scope.accountId, transaction.scope.workspaceId],
     );
     const row = result.rows[0];
     return row === undefined ? null : {
+      workspaceSchemaVersion: Number(row.workspace_schema_version),
       serverRevision: Number(row.server_revision),
       compactedThroughServerRevision: Number(row.compacted_through_server_revision),
     };

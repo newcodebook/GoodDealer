@@ -961,11 +961,20 @@ describe("deterministic checkpoint rebuild", () => {
       read: (tx: TenantTransaction) => revisions.read(tx),
       lock: (tx: TenantTransaction) => revisions.lock(tx),
     };
+    const realRevRepo = new PostgresWorkspaceRevisionRepository();
+    const checkpointReader = new PostgresWorkspaceCheckpointReader(
+      transactions,
+      checkpoints,
+      persistedMutations,
+      realRevRepo,
+      portfolio,
+    );
     const readers = new PostgresReaderCursorService({
       transactions,
       revisions: realRevisions,
       cursors: readerRepo,
       pages: new PostgresReaderMutationPage(persistedMutations),
+      rebootstrapCheckpoints: checkpointReader,
       leaseTtlSeconds: 60,
       tokenKey: Buffer.alloc(32, 9),
     });
@@ -978,7 +987,6 @@ describe("deterministic checkpoint rebuild", () => {
       await readerRepo.retire(tx, current, "ttl_expired");
     });
 
-    const realRevRepo = new PostgresWorkspaceRevisionRepository();
     const app = new PostgresWorkspaceSyncApplication({
       authority: {
         resolveSessionDevice: async () => ({ deviceId, role: "standby" }),
@@ -987,7 +995,7 @@ describe("deterministic checkpoint rebuild", () => {
       workspaces: { resolve: async () => tenantA },
       mutations: { ingest: async () => ({ accepted: false, code: "MUTATION_DEVICE_NOT_ACTIVE" }) },
       readers,
-      checkpoints: new PostgresWorkspaceCheckpointReader(transactions, checkpoints, persistedMutations, realRevRepo, portfolio),
+      checkpoints: checkpointReader,
     });
     const principal = { accountId: tenantA.accountId, sessionId: "rebootstrap-session", clientKind: "desktop" as const };
     // Initially pull rejects with SYNC_REBOOTSTRAP_REQUIRED and null checkpoint (none published yet).
@@ -1015,13 +1023,53 @@ describe("deterministic checkpoint rebuild", () => {
       checkpointDigest: "A".repeat(43),
     }, principal)).resolves.toMatchObject({ accepted: false, code: "SYNC_REBOOTSTRAP_REQUIRED" });
 
-    // Valid reopen advances cursor generation, sets baseline, and releases the recovery pin.
+    // Atomicity check: if releasing the recovery pin fails mid-transaction, the cursor stays retired.
+    const failingReaders = new PostgresReaderCursorService({
+      transactions,
+      revisions: realRevisions,
+      cursors: readerRepo,
+      pages: new PostgresReaderMutationPage(persistedMutations),
+      rebootstrapCheckpoints: {
+        verifyAvailableInTransaction: (tx, head, input) => checkpointReader.verifyAvailableInTransaction(tx, head, input),
+        releaseRecoveryPinInTransaction: async () => {
+          throw new Error("simulated recovery pin release failure");
+        },
+      },
+      leaseTtlSeconds: 60,
+      tokenKey: Buffer.alloc(32, 9),
+    });
+    const failingApp = new PostgresWorkspaceSyncApplication({
+      authority: {
+        resolveSessionDevice: async () => ({ deviceId, role: "standby" }),
+        resolveActiveDevice: async () => null,
+      },
+      workspaces: { resolve: async () => tenantA },
+      mutations: { ingest: async () => ({ accepted: false, code: "MUTATION_DEVICE_NOT_ACTIVE" }) },
+      readers: failingReaders,
+      checkpoints: checkpointReader,
+    });
     const reopenReq = {
       schemaVersion: 3,
       baselineServerRevision: plan!.pinnedHeadRevision,
       checkpointId: plan!.checkpoint.checkpointId,
       checkpointDigest: plan!.checkpoint.checkpointDigest,
     };
+    await expect(failingApp.rebootstrapReopen(reopenReq, principal)).rejects.toThrow("simulated recovery pin release failure");
+    await transactions.withTenant(tenantA, async (tx) => {
+      const stillRetired = await readerRepo.lock(tx, deviceId);
+      expect(stillRetired).toMatchObject({
+        status: "retired",
+        generation: 1,
+        resumeRequirement: "rebootstrap_required",
+      });
+    });
+    const pinsStillHeld = await ownerPool.query<{ count: string }>(
+      "SELECT count(*)::text AS count FROM workspace_checkpoint_pins WHERE account_id = $1 AND consumer_kind = 'recovery' AND released_at IS NULL",
+      [tenantA.accountId],
+    );
+    expect(pinsStillHeld.rows[0]?.count).toBe("1");
+
+    // Valid reopen advances cursor generation, sets baseline, and releases the recovery pin.
     await expect(app.rebootstrapReopen(reopenReq, principal)).resolves.toEqual({
       schemaVersion: 3,
       accepted: true,
@@ -1034,6 +1082,14 @@ describe("deterministic checkpoint rebuild", () => {
       accepted: true,
       baselineServerRevision: 1,
       cursorGeneration: 2,
+    });
+    // A baseline older than the pinned checkpoint rejects with SYNC_REBOOTSTRAP_REQUIRED.
+    await expect(app.rebootstrapReopen({
+      ...reopenReq,
+      baselineServerRevision: 0,
+    }, principal)).resolves.toMatchObject({
+      accepted: false,
+      code: "SYNC_REBOOTSTRAP_REQUIRED",
     });
     const pinsAfter = await ownerPool.query<{ count: string }>(
       "SELECT count(*)::text AS count FROM workspace_checkpoint_pins WHERE account_id = $1 AND consumer_kind = 'recovery' AND released_at IS NULL",
@@ -1060,6 +1116,33 @@ describe("deterministic checkpoint rebuild", () => {
       baselineServerRevision: 1,
       cursorGeneration: 3,
     });
+
+    // Reopening an unretired cursor at a mismatched baseline refuses without touching its active recovery pin.
+    const activeDeviceId = `${tenantA.accountId}-device-active`;
+    expect(await readers.open(tenantA, { deviceId: activeDeviceId, atRevision: 0 })).toMatchObject({ accepted: true });
+    const appActive = new PostgresWorkspaceSyncApplication({
+      authority: {
+        resolveSessionDevice: async () => ({ deviceId: activeDeviceId, role: "standby" }),
+        resolveActiveDevice: async () => null,
+      },
+      workspaces: { resolve: async () => tenantA },
+      mutations: { ingest: async () => ({ accepted: false, code: "MUTATION_DEVICE_NOT_ACTIVE" }) },
+      readers,
+      checkpoints: checkpointReader,
+    });
+    const planActive = await appActive.rebootstrap({ schemaVersion: 3 }, principal) as import("@gooddealer/protocol/workspace").RebootstrapPlan | null;
+    expect(planActive?.checkpoint.checkpointId).toBe(plan!.checkpoint.checkpointId);
+    await expect(appActive.rebootstrapReopen({
+      schemaVersion: 3,
+      baselineServerRevision: 1,
+      checkpointId: planActive!.checkpoint.checkpointId,
+      checkpointDigest: planActive!.checkpoint.checkpointDigest,
+    }, principal)).resolves.toMatchObject({ accepted: false, code: "SYNC_CURSOR_CONFLICT" });
+    const pinsUnretired = await ownerPool.query<{ count: string }>(
+      "SELECT count(*)::text AS count FROM workspace_checkpoint_pins WHERE account_id = $1 AND consumer_kind = 'recovery' AND released_at IS NULL",
+      [tenantA.accountId],
+    );
+    expect(pinsUnretired.rows[0]?.count).toBe("1");
   });
 });
 

@@ -121,26 +121,15 @@ export class PostgresWorkspaceSyncApplication implements WorkspaceSyncApplicatio
     if (context === null || this.dependencies.readers.reopenRetiredForDevice === undefined) {
       return rejectedRebootstrapReopen("SYNC_AUTHORIZATION_REJECTED");
     }
-    if (this.dependencies.checkpoints.verifyAvailableCheckpoint !== undefined) {
-      const verified = await this.dependencies.checkpoints.verifyAvailableCheckpoint(context.scope, {
-        checkpointId: request.data.checkpointId,
-        checkpointDigest: request.data.checkpointDigest,
-        baselineServerRevision: request.data.baselineServerRevision,
-      });
-      if (!verified.valid) {
-        return rejectedRebootstrapReopen(
-          verified.reason === "tenant_unresolved" ? "SYNC_TENANT_UNRESOLVED" : "SYNC_REBOOTSTRAP_REQUIRED",
-        );
-      }
-    }
     const reopened = await this.dependencies.readers.reopenRetiredForDevice(context.scope, {
       deviceId: context.deviceId,
       baselineServerRevision: request.data.baselineServerRevision,
+      checkpointId: request.data.checkpointId,
+      checkpointDigest: request.data.checkpointDigest,
     });
     if (!reopened.accepted) {
       return rejectedRebootstrapReopen(mapPullCode(reopened.code));
     }
-    await this.dependencies.checkpoints.releaseRecoveryPin?.(context.scope, context.deviceId);
     return workspaceRebootstrapReopenResponseSchema.parse({
       schemaVersion: WORKSPACE_SYNC_SCHEMA_VERSION,
       accepted: true,

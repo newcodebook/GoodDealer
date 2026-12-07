@@ -171,10 +171,8 @@ describe("workspace sync push rejection mapping", () => {
 });
 
 describe("workspace rebootstrap cursor reopen application", () => {
-  it("pins rebootstrap plans for the caller device and reopens retired cursors on verified checkpoint", async () => {
+  it("pins rebootstrap plans for the caller device and delegates atomic reopen to readers", async () => {
     const readRebootstrapPlan = vi.fn(async () => ({ schemaVersion: 3 }) as never);
-    const verifyAvailableCheckpoint = vi.fn(async () => ({ valid: true as const }));
-    const releaseRecoveryPin = vi.fn(async () => undefined);
     const reopenRetiredForDevice = vi.fn(async () => ({
       accepted: true as const,
       cursor: {
@@ -198,8 +196,6 @@ describe("workspace rebootstrap cursor reopen application", () => {
       checkpoints: {
         readLatestAvailable: vi.fn(async () => checkpoint),
         readRebootstrapPlan,
-        verifyAvailableCheckpoint,
-        releaseRecoveryPin,
       },
     });
     await expect(application.rebootstrap({ schemaVersion: 3 }, principal)).resolves.toEqual({ schemaVersion: 3 });
@@ -217,20 +213,18 @@ describe("workspace rebootstrap cursor reopen application", () => {
       baselineServerRevision: 4,
       cursorGeneration: 2,
     });
-    expect(verifyAvailableCheckpoint).toHaveBeenCalledWith(scope, {
+    expect(reopenRetiredForDevice).toHaveBeenCalledWith(scope, {
+      deviceId: "device-sync",
+      baselineServerRevision: 4,
       checkpointId: checkpoint.checkpointId,
       checkpointDigest: checkpoint.checkpointDigest,
-      baselineServerRevision: 4,
     });
-    expect(reopenRetiredForDevice).toHaveBeenCalledWith(scope, { deviceId: "device-sync", baselineServerRevision: 4 });
-    expect(releaseRecoveryPin).toHaveBeenCalledWith(scope, "device-sync");
 
-    verifyAvailableCheckpoint.mockResolvedValueOnce({ valid: false as const, reason: "rebootstrap_required" } as never);
+    reopenRetiredForDevice.mockResolvedValueOnce({ accepted: false, code: "READER_CURSOR_COMPACTION_RACE" } as never);
     await expect(application.rebootstrapReopen(req, principal)).resolves.toMatchObject({
       accepted: false,
       code: "SYNC_REBOOTSTRAP_REQUIRED",
     });
-    expect(reopenRetiredForDevice).toHaveBeenCalledTimes(1);
 
     await expect(application.rebootstrapReopen({ ...req, deviceId: "spoof" }, principal)).resolves.toMatchObject({
       accepted: false,

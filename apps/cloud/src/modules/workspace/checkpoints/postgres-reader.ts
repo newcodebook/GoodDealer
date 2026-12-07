@@ -13,7 +13,7 @@ import {
   type RebootstrapPlan,
 } from "@gooddealer/protocol/workspace";
 
-import { TenantTransactionRunner } from "../../../db/index";
+import { type TenantTransaction, TenantTransactionRunner } from "../../../db/index";
 import type { WorkspaceTenantScope } from "../tenant-scope";
 import type { CheckpointPortfolioSnapshotPort } from "./postgres-ports";
 import { PostgresCheckpointRepository, type PersistentCheckpoint } from "./postgres-repository";
@@ -26,15 +26,20 @@ export interface WorkspaceCheckpointReaderPort {
     scope: WorkspaceTenantScope,
     options?: { readonly consumerId?: string },
   ): Promise<RebootstrapPlan | null>;
-  verifyAvailableCheckpoint?(
-    scope: WorkspaceTenantScope,
+  verifyAvailableInTransaction?(
+    transaction: TenantTransaction,
+    head: {
+      readonly workspaceSchemaVersion: number;
+      readonly serverRevision: number;
+      readonly compactedThroughServerRevision: number;
+    },
     input: {
       readonly checkpointId: string;
       readonly checkpointDigest: string;
       readonly baselineServerRevision: number;
     },
-  ): Promise<{ readonly valid: true } | { readonly valid: false; readonly reason: "tenant_unresolved" | "rebootstrap_required" }>;
-  releaseRecoveryPin?(scope: WorkspaceTenantScope, consumerId: string): Promise<void>;
+  ): Promise<boolean>;
+  releaseRecoveryPinInTransaction?(transaction: TenantTransaction, consumerId: string): Promise<void>;
 }
 
 /** Checkpoint-owned, tenant-scoped read boundary for sync recovery hints. */
@@ -156,42 +161,38 @@ export class PostgresWorkspaceCheckpointReader implements WorkspaceCheckpointRea
       : undefined);
   }
 
-  async verifyAvailableCheckpoint(
-    scope: WorkspaceTenantScope,
+  async verifyAvailableInTransaction(
+    transaction: TenantTransaction,
+    head: {
+      readonly workspaceSchemaVersion: number;
+      readonly serverRevision: number;
+      readonly compactedThroughServerRevision: number;
+    },
     input: {
       readonly checkpointId: string;
       readonly checkpointDigest: string;
       readonly baselineServerRevision: number;
     },
-  ): Promise<{ readonly valid: true } | { readonly valid: false; readonly reason: "tenant_unresolved" | "rebootstrap_required" }> {
-    return this.transactions.withTenant(scope, async (transaction) => {
-      const head = await this.revisions.read(transaction);
-      if (head === null) return { valid: false, reason: "tenant_unresolved" } as const;
-      const checkpoint = await this.checkpoints.read(transaction, input.checkpointId);
-      if (
-        checkpoint === null ||
-        checkpoint.status !== "available" ||
-        checkpoint.descriptor.checkpointDigest !== input.checkpointDigest ||
-        checkpoint.descriptor.workspaceSchemaVersion !== head.workspaceSchemaVersion ||
-        checkpoint.descriptor.throughServerRevision > input.baselineServerRevision ||
-        input.baselineServerRevision > head.serverRevision ||
-        input.baselineServerRevision < head.compactedThroughServerRevision ||
-        !(await this.mutations.hasCompleteRange(
-          transaction,
-          checkpoint.descriptor.throughServerRevision,
-          input.baselineServerRevision,
-        ))
-      ) {
-        return { valid: false, reason: "rebootstrap_required" } as const;
-      }
-      return { valid: true } as const;
-    }, { readOnly: true });
+  ): Promise<boolean> {
+    const checkpoint = await this.checkpoints.read(transaction, input.checkpointId);
+    return (
+      checkpoint !== null &&
+      checkpoint.status === "available" &&
+      checkpoint.descriptor.checkpointDigest === input.checkpointDigest &&
+      checkpoint.descriptor.workspaceSchemaVersion === head.workspaceSchemaVersion &&
+      checkpoint.descriptor.throughServerRevision <= input.baselineServerRevision &&
+      input.baselineServerRevision <= head.serverRevision &&
+      input.baselineServerRevision >= head.compactedThroughServerRevision &&
+      (await this.mutations.hasCompleteRange(
+        transaction,
+        checkpoint.descriptor.throughServerRevision,
+        input.baselineServerRevision,
+      ))
+    );
   }
 
-  async releaseRecoveryPin(scope: WorkspaceTenantScope, consumerId: string): Promise<void> {
-    await this.transactions.withTenant(scope, async (transaction) => {
-      await this.checkpoints.releaseRecoveryPinsByPrefix(transaction, recoveryPinPrefix(consumerId));
-    });
+  async releaseRecoveryPinInTransaction(transaction: TenantTransaction, consumerId: string): Promise<void> {
+    await this.checkpoints.releaseRecoveryPinsByPrefix(transaction, recoveryPinPrefix(consumerId));
   }
 
   async #hasUsableRange(
