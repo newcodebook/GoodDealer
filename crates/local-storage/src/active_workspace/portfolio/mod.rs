@@ -138,10 +138,6 @@ impl<'a> ActivePortfolioReader<'a> {
         )
     }
 
-    #[expect(
-        clippy::too_many_lines,
-        reason = "the bounded projection query remains contiguous for workspace and ordering review"
-    )]
     pub(crate) fn read_asset_library_with_cache(
         &self,
         requested_workspace_id: &str,
@@ -150,6 +146,40 @@ impl<'a> ActivePortfolioReader<'a> {
         query: &str,
         sales_cache: &super::sales::SalesCache,
     ) -> Result<AssetLibraryReadSnapshot, PortfolioReadError> {
+        match self.read_asset_library_once(
+            requested_workspace_id,
+            (start_index, size),
+            query,
+            sales_cache,
+            true,
+        )? {
+            Some(snapshot) => Ok(snapshot),
+            None => self
+                .read_asset_library_once(
+                    requested_workspace_id,
+                    (start_index, size),
+                    query,
+                    sales_cache,
+                    false,
+                )?
+                .ok_or(PortfolioReadError::StorageRejected),
+        }
+    }
+
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the bounded projection query remains contiguous for workspace and ordering review"
+    )]
+    fn read_asset_library_once(
+        &self,
+        requested_workspace_id: &str,
+        window: (u32, u16),
+        query: &str,
+        sales_cache: &super::sales::SalesCache,
+        use_cache: bool,
+    ) -> Result<Option<AssetLibraryReadSnapshot>, PortfolioReadError> {
+        let (start_index, size) = window;
+        let before = super::sales::data_generation(self.connection)?;
         let transaction = self
             .connection
             .unchecked_transaction()
@@ -245,22 +275,37 @@ impl<'a> ActivePortfolioReader<'a> {
         let metadata = read_freshness(&transaction)?;
         drop(statement);
         drop(value_statement);
+        // ADR-0034: portfolio rows and `MergedDesk` are read inside the same SQLite snapshot
+        // transaction with generation-checked cache reuse so counts and rows stay consistent.
+        let (desk, hit) = super::sales::read_or_merge_desk_in_tx(
+            &transaction,
+            requested_workspace_id,
+            sales_cache,
+            before,
+            use_cache,
+        )?;
         transaction
             .commit()
             .map_err(|_| PortfolioReadError::StorageRejected)?;
-        // ADR-0034: compute `listing_count` and row listings from `MergedDesk` in its own
-        // snapshot after releasing the portfolio read transaction.
-        let (listing_count, listings) =
-            super::sales::ActiveSalesReader::new(self.connection, sales_cache)
-                .asset_library_listings(
-                    requested_workspace_id,
-                    &query,
-                    rows.iter().map(|row| row.id.as_str()),
-                )?;
+        if !super::sales::finalize_desk_cache(
+            self.connection,
+            requested_workspace_id,
+            sales_cache,
+            before,
+            &desk,
+            hit,
+        )? {
+            return Ok(None);
+        }
+        let (listing_count, listings) = super::sales::slice_asset_library_listings(
+            &desk,
+            &query,
+            rows.iter().map(|row| row.id.as_str()),
+        )?;
         for (row, listing) in rows.iter_mut().zip(listings) {
             row.listing = listing;
         }
-        Ok(AssetLibraryReadSnapshot {
+        Ok(Some(AssetLibraryReadSnapshot {
             schema_version: 3,
             kind: "asset_library".to_owned(),
             read_generation: 0,
@@ -278,7 +323,7 @@ impl<'a> ActivePortfolioReader<'a> {
                 size,
                 rows,
             },
-        })
+        }))
     }
 
     pub(crate) fn read_domain_detail(

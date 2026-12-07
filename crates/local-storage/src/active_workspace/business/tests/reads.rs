@@ -2729,3 +2729,115 @@ fn asset_library_listing_count_handles_mixed_bound_and_unbound_rows() {
         "2200"
     );
 }
+
+fn insert_asset_with_active_listing(connection: &mut rusqlite::Connection, index: usize) {
+    let domain = format!("d{index:04}.test");
+    let run = format!("run-snap-{index:04}");
+    let listing = format!("listing-snap-{index:04}");
+    let seq = i64::try_from(index + 1).unwrap();
+    let tx = connection
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .unwrap();
+    tx.execute(
+        "INSERT INTO domain_assets (workspace_id,entity_id,lifecycle_status,created_at,updated_at,local_commit_sequence)
+         VALUES ('workspace-local',?1,'active',?2,?2,?3)",
+        rusqlite::params![domain, TIMESTAMP, seq],
+    )
+    .unwrap();
+    tx.execute(
+        "INSERT INTO provider_observation_runs (workspace_id,observation_run_id,connection_id,observation_capability,started_at,status)
+         VALUES ('workspace-local',?1,'market-1','marketplace',?2,'running')",
+        rusqlite::params![run, TIMESTAMP],
+    )
+    .unwrap();
+    tx.execute(
+        "INSERT INTO provider_observation_targets (workspace_id,observation_run_id,entity_id,ordinal,status,requested_at)
+         VALUES ('workspace-local',?1,?2,0,'requested',?3)",
+        rusqlite::params![run, domain, TIMESTAMP],
+    )
+    .unwrap();
+    tx.execute(
+        "INSERT INTO marketplace_listing_observations (workspace_id,listing_observation_id,observation_run_id,entity_id,marketplace_kind,listing_status,asking_price_currency,asking_price_amount,observed_at,provider_version_token,observation_availability,evidence_status)
+         VALUES ('workspace-local',?1,?2,?3,'atom','active','USD','1200',?4,'v','available','confirmed')",
+        rusqlite::params![listing, run, domain, TIMESTAMP],
+    )
+    .unwrap();
+    complete_observation_run(&tx, &run, &domain);
+    tx.commit().unwrap();
+}
+
+#[test]
+fn read_asset_library_and_listings_share_one_sqlite_snapshot_under_concurrent_writes() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let directory = tempdir().unwrap();
+    let path = directory.path().join("workspace.db");
+    let mut reader = BusinessDatabase::open(
+        &path,
+        &LocalDatabaseKey::from_bytes([0x31; 32]),
+        "workspace-local",
+    )
+    .unwrap();
+    reader
+        .store
+        .fixture_connection()
+        .execute(
+            "INSERT INTO local_provider_connections (workspace_id,connection_id,provider_kind,display_label,active_credential_changed_at,capabilities_json)
+             VALUES ('workspace-local','market-1','atom','Market',?1,'[\"marketplace\"]')",
+            [TIMESTAMP],
+        )
+        .unwrap();
+    let mut writer = crate::active_workspace::open_keyed(&path, &[0x31; 32]).unwrap();
+    writer
+        .busy_timeout(std::time::Duration::from_secs(5))
+        .unwrap();
+    insert_asset_with_active_listing(&mut writer, 0);
+
+    // Warm the reader's cached MergedDesk, write atomically on `writer`, and verify cache invalidation.
+    let first = reader.read_asset_library(0, 200, "").unwrap();
+    assert_eq!(first.total_rows, 1);
+    assert_eq!(first.listing_count, 1);
+    assert!(first.window.rows[0].listing.is_some());
+    assert_eq!(reader.read_asset_library(0, 200, "").unwrap(), first);
+
+    insert_asset_with_active_listing(&mut writer, 1);
+    let second = reader.read_asset_library(0, 200, "").unwrap();
+    assert_eq!(second.total_rows, 2);
+    assert_eq!(second.listing_count, 2);
+    assert!(second.window.rows.iter().all(|row| row.listing.is_some()));
+
+    let done = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            for index in 2..120 {
+                insert_asset_with_active_listing(&mut writer, index);
+                std::thread::yield_now();
+            }
+            done.store(true, Ordering::Release);
+        });
+        while !done.load(Ordering::Acquire) {
+            let snapshot = reader.read_asset_library(0, 200, "").unwrap();
+            assert_eq!(snapshot.listing_count, snapshot.total_rows);
+            assert_eq!(
+                u32::try_from(snapshot.window.rows.len()).unwrap(),
+                snapshot.total_rows
+            );
+            assert!(snapshot.window.rows.iter().all(|row| {
+                row.listing
+                    .as_ref()
+                    .is_some_and(|listing| listing.listing_status == "active")
+            }));
+        }
+    });
+
+    let final_snap = reader.read_asset_library(0, 200, "").unwrap();
+    assert_eq!(final_snap.total_rows, 120);
+    assert_eq!(final_snap.listing_count, 120);
+    assert!(
+        final_snap
+            .window
+            .rows
+            .iter()
+            .all(|row| row.listing.is_some())
+    );
+}

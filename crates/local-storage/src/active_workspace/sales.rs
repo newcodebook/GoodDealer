@@ -720,11 +720,94 @@ pub(super) fn data_generation(
 }
 
 /// Every listed domain of the workspace, merged and in domain order, with the desk's metrics.
-struct MergedDesk {
+pub(super) struct MergedDesk {
     rows: Vec<DeskRow>,
     active: usize,
     active_or_reserved: usize,
     listed_value: Option<SalesMoney>,
+}
+
+pub(super) fn read_or_merge_desk_in_tx(
+    tx: &Connection,
+    requested_workspace_id: &str,
+    cache: &SalesCache,
+    before: DataGeneration,
+    use_cache: bool,
+) -> Result<(Arc<MergedDesk>, bool), PortfolioReadError> {
+    let cached = if use_cache {
+        cache
+            .0
+            .borrow()
+            .as_ref()
+            .filter(|(workspace, generation, _)| {
+                workspace == requested_workspace_id && *generation == before
+            })
+            .map(|(_, _, desk)| Arc::clone(desk))
+    } else {
+        None
+    };
+    let hit = cached.is_some();
+    let desk = match cached {
+        Some(desk) => desk,
+        None => Arc::new(merge_desk(tx, requested_workspace_id)?),
+    };
+    Ok((desk, hit))
+}
+
+pub(super) fn finalize_desk_cache(
+    connection: &Connection,
+    requested_workspace_id: &str,
+    cache: &SalesCache,
+    before: DataGeneration,
+    desk: &Arc<MergedDesk>,
+    hit: bool,
+) -> Result<bool, PortfolioReadError> {
+    if data_generation(connection)? == before {
+        *cache.0.borrow_mut() = Some((requested_workspace_id.to_owned(), before, Arc::clone(desk)));
+        Ok(true)
+    } else if hit {
+        *cache.0.borrow_mut() = None;
+        Ok(false)
+    } else {
+        Ok(true)
+    }
+}
+
+/// Both the filtered `listing_count` metric (`active` or `reserved` on at least one current
+/// market) and the listing of each asset in `entity_ids`, from the same merged desk the sales desk
+/// pages, so the asset library, domain detail and sales show one listing fact (ADR-0034).
+pub(super) fn slice_asset_library_listings<'id>(
+    desk: &MergedDesk,
+    canonical_query: &str,
+    entity_ids: impl IntoIterator<Item = &'id str>,
+) -> Result<(u32, Vec<Option<ListingSummary>>), PortfolioReadError> {
+    let active_or_reserved = if canonical_query.is_empty() {
+        desk.active_or_reserved
+    } else {
+        let upper = format!("{canonical_query}{{");
+        let start = desk
+            .rows
+            .partition_point(|row| row.entity_id.as_bytes() < canonical_query.as_bytes());
+        let end = desk
+            .rows
+            .partition_point(|row| row.entity_id.as_bytes() < upper.as_bytes());
+        desk.rows[start..end]
+            .iter()
+            .filter(|row| row.has_active_or_reserved)
+            .count()
+    };
+    let listing_count =
+        u32::try_from(active_or_reserved).map_err(|_| PortfolioReadError::ProjectionRejected)?;
+    let summaries = entity_ids
+        .into_iter()
+        .map(|id| {
+            desk.rows
+                .binary_search_by(|row| row.entity_id.as_bytes().cmp(id.as_bytes()))
+                .ok()
+                .map(|index| desk.rows[index].summary())
+        })
+        .collect();
+    Ok((listing_count, summaries))
 }
 
 pub(crate) struct ActiveSalesReader<'a> {
@@ -751,52 +834,6 @@ impl<'a> ActiveSalesReader<'a> {
                 .read_once(requested_workspace_id, start_index, size, false)?
                 .ok_or(PortfolioReadError::StorageRejected),
         }
-    }
-
-    /// Both the filtered `listing_count` metric (`active` or `reserved` on at least one current
-    /// market) and the listing of each asset in `entity_ids`, from the same merged desk the sales
-    /// desk pages, so the asset library, domain detail and sales show one listing fact (ADR-0034).
-    pub(crate) fn asset_library_listings<'id>(
-        &self,
-        requested_workspace_id: &str,
-        canonical_query: &str,
-        entity_ids: impl IntoIterator<Item = &'id str>,
-    ) -> Result<(u32, Vec<Option<ListingSummary>>), PortfolioReadError> {
-        let desk = match self.desk(requested_workspace_id, true)? {
-            Some((desk, _)) => desk,
-            None => {
-                self.desk(requested_workspace_id, false)?
-                    .ok_or(PortfolioReadError::StorageRejected)?
-                    .0
-            }
-        };
-        let active_or_reserved = if canonical_query.is_empty() {
-            desk.active_or_reserved
-        } else {
-            let upper = format!("{canonical_query}{{");
-            let start = desk
-                .rows
-                .partition_point(|row| row.entity_id.as_bytes() < canonical_query.as_bytes());
-            let end = desk
-                .rows
-                .partition_point(|row| row.entity_id.as_bytes() < upper.as_bytes());
-            desk.rows[start..end]
-                .iter()
-                .filter(|row| row.has_active_or_reserved)
-                .count()
-        };
-        let listing_count = u32::try_from(active_or_reserved)
-            .map_err(|_| PortfolioReadError::ProjectionRejected)?;
-        let summaries = entity_ids
-            .into_iter()
-            .map(|id| {
-                desk.rows
-                    .binary_search_by(|row| row.entity_id.as_bytes().cmp(id.as_bytes()))
-                    .ok()
-                    .map(|index| desk.rows[index].summary())
-            })
-            .collect();
-        Ok((listing_count, summaries))
     }
 
     /// One read; `None` when `use_cache` served a desk whose generation moved during the read.
@@ -854,32 +891,25 @@ impl<'a> ActiveSalesReader<'a> {
             .unchecked_transaction()
             .map_err(|_| PortfolioReadError::StorageRejected)?;
         validate_workspace(&transaction, requested_workspace_id)?;
-        let cached = if use_cache {
-            self.cache
-                .0
-                .borrow()
-                .as_ref()
-                .filter(|(workspace, generation, _)| {
-                    workspace == requested_workspace_id && *generation == before
-                })
-                .map(|(_, _, desk)| Arc::clone(desk))
-        } else {
-            None
-        };
-        let hit = cached.is_some();
-        let desk = match cached {
-            Some(desk) => desk,
-            None => Arc::new(merge_desk(&transaction, requested_workspace_id)?),
-        };
+        let (desk, hit) = read_or_merge_desk_in_tx(
+            &transaction,
+            requested_workspace_id,
+            self.cache,
+            before,
+            use_cache,
+        )?;
         let freshness = read_freshness(&transaction)?;
         transaction
             .commit()
             .map_err(|_| PortfolioReadError::StorageRejected)?;
-        if data_generation(self.connection)? == before {
-            *self.cache.0.borrow_mut() =
-                Some((requested_workspace_id.to_owned(), before, Arc::clone(&desk)));
-        } else if hit {
-            *self.cache.0.borrow_mut() = None;
+        if !finalize_desk_cache(
+            self.connection,
+            requested_workspace_id,
+            self.cache,
+            before,
+            &desk,
+            hit,
+        )? {
             return Ok(None);
         }
         Ok(Some((desk, freshness)))
