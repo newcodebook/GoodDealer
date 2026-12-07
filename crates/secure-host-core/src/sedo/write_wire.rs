@@ -4,18 +4,29 @@ use serde::Deserialize;
 
 pub(super) const MAX_WRITE_BYTES: usize = 256 * 1024;
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum WriteError {
     CredentialsRequired,
     Forbidden,
     Unavailable,
     ProviderFault,
+    ItemRejected,
     Malformed,
 }
 
 type Result<T> = std::result::Result<T, WriteError>;
 
 const INVALID: WriteError = WriteError::Malformed;
+const ALLOWED_ITEM_TYPES: &[&str] = &[
+    "tns:DomainInsertResponse",
+    "tns:DomainInsertResponse[]",
+    "tns:DomainEditResponse",
+    "tns:DomainEditResponse[]",
+    "tns:DomainDeleteResponse",
+    "tns:DomainDeleteResponse[]",
+    "xsd:struct",
+    "SOAP-ENC:Struct",
+];
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -44,8 +55,8 @@ impl WriteText {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ListDocument {
-    #[serde(rename = "@ver")]
-    version: String,
+    #[serde(rename = "@ver", default)]
+    version: Option<String>,
     #[serde(rename = "@xmlns", default)]
     xmlns: Option<String>,
     #[serde(rename = "item", default)]
@@ -55,6 +66,8 @@ struct ListDocument {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct WriteItem {
+    #[serde(rename = "@type", default)]
+    kind: Option<String>,
     domain: WriteText,
     status: WriteText,
     message: WriteText,
@@ -63,8 +76,8 @@ struct WriteItem {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct FaultDocument {
-    #[serde(rename = "@ver")]
-    version: String,
+    #[serde(rename = "@ver", default)]
+    version: Option<String>,
     faultcode: WriteText,
     faultstring: WriteText,
 }
@@ -150,7 +163,11 @@ pub(super) fn parse_write_receipt(bytes: &[u8], expected_domain: &str) -> Result
     match envelope {
         Envelope::Fault => {
             let fault: FaultDocument = quick_xml::de::from_str(text).map_err(|_| INVALID)?;
-            if fault.version != "1.0" {
+            if fault
+                .version
+                .as_deref()
+                .is_some_and(|version| version != "1.0")
+            {
                 return Err(INVALID);
             }
             fault.faultstring.into_text(4096)?;
@@ -159,7 +176,10 @@ pub(super) fn parse_write_receipt(bytes: &[u8], expected_domain: &str) -> Result
         }
         Envelope::List => {
             let doc: ListDocument = quick_xml::de::from_str(text).map_err(|_| INVALID)?;
-            if doc.version != "1.0"
+            if doc
+                .version
+                .as_deref()
+                .is_some_and(|version| version != "1.0")
                 || doc.xmlns.as_deref().is_some_and(|ns| {
                     ns.len() > 128
                         || !ns.starts_with("https://api.sedo.com/")
@@ -170,19 +190,26 @@ pub(super) fn parse_write_receipt(bytes: &[u8], expected_domain: &str) -> Result
                 return Err(INVALID);
             }
             let item = doc.entries.into_iter().next().ok_or(INVALID)?;
+            if item
+                .kind
+                .as_deref()
+                .is_some_and(|kind| !ALLOWED_ITEM_TYPES.contains(&kind))
+            {
+                return Err(INVALID);
+            }
             let domain = item.domain.into_text(253)?;
             if domain != expected_domain {
                 return Err(INVALID);
             }
             let status = item.status.into_text(16)?;
-            let message = item.message.into_text(4096)?;
-            if status == "Ok" {
-                if !message.is_empty() {
-                    return Err(INVALID);
-                }
+            let _message = item.message.into_text(4096)?;
+            if matches!(status.as_str(), "Ok" | "ok") {
                 return Ok(());
             }
-            Err(map_fault_code(&status)?)
+            Err(match map_fault_code(&status)? {
+                WriteError::ProviderFault => WriteError::ItemRejected,
+                other => other,
+            })
         }
     }
 }
@@ -196,6 +223,10 @@ mod tests {
         for xml in [
             r#"<?xml version="1.0" encoding="UTF-8"?><SEDOLIST ver="1.0"><item><domain type="xsd:string">example.com</domain><status type="xsd:string">Ok</status><message type="xsd:string"></message></item></SEDOLIST>"#,
             r#"<?xml version="1.0" encoding="UTF-8"?><SEDOLIST xmlns="https://api.sedo.com/api/v1/" ver="1.0"><item><domain>example.com</domain><status>Ok</status><message/></item></SEDOLIST>"#,
+            r#"<?xml version="1.0" encoding="UTF-8"?><SEDOLIST xmlns="https://api.sedo.com/api/v1/"><item type="tns:DomainInsertResponse[]"><domain type="xsd:string">example.com</domain><status type="xsd:string">ok</status><message type="xsd:string">Domain inserted</message></item></SEDOLIST>"#,
+            r#"<SEDOLIST><item type="tns:DomainEditResponse[]"><domain>example.com</domain><status>ok</status><message>Updated</message></item></SEDOLIST>"#,
+            r#"<SEDOLIST ver="1.0"><item type="tns:DomainDeleteResponse[]"><domain>example.com</domain><status>ok</status><message/></item></SEDOLIST>"#,
+            r#"<SEDOLIST ver="1.0"><item type="SOAP-ENC:Struct"><domain>example.com</domain><status>Ok</status><message>ok</message></item></SEDOLIST>"#,
         ] {
             assert_eq!(parse_write_receipt(xml.as_bytes(), "example.com"), Ok(()));
         }
@@ -208,14 +239,39 @@ mod tests {
             parse_write_receipt(auth_fault, "example.com"),
             Err(WriteError::CredentialsRequired)
         );
-        let item_fault = br#"<SEDOLIST ver="1.0"><item><domain>example.com</domain><status>E200</status><message>Already in database</message></item></SEDOLIST>"#;
+        let top_fault = br"<SEDOFAULT><faultcode>E200</faultcode><faultstring>Backend fault</faultstring></SEDOFAULT>";
         assert_eq!(
-            parse_write_receipt(item_fault, "example.com"),
+            parse_write_receipt(top_fault, "example.com"),
             Err(WriteError::ProviderFault)
         );
+        let item_fault = br#"<SEDOLIST ver="1.0"><item type="tns:DomainInsertResponse[]"><domain>example.com</domain><status>E201</status><message>Belongs to another user</message></item></SEDOLIST>"#;
+        assert_eq!(
+            parse_write_receipt(item_fault, "example.com"),
+            Err(WriteError::ItemRejected)
+        );
+        let item_unavailable = br#"<SEDOLIST ver="1.0"><item><domain>example.com</domain><status>E11</status><message>Rate limit</message></item></SEDOLIST>"#;
+        assert_eq!(
+            parse_write_receipt(item_unavailable, "example.com"),
+            Err(WriteError::Unavailable)
+        );
+        let item_creds = br#"<SEDOLIST ver="1.0"><item><domain>example.com</domain><status>E2</status><message>Auth error</message></item></SEDOLIST>"#;
+        assert_eq!(
+            parse_write_receipt(item_creds, "example.com"),
+            Err(WriteError::CredentialsRequired)
+        );
+        let too_long = "x".repeat(4097);
+        let long_message = format!(
+            r#"<SEDOLIST ver="1.0"><item><domain>example.com</domain><status>ok</status><message>{too_long}</message></item></SEDOLIST>"#
+        );
+        let control_message = "<SEDOLIST ver=\"1.0\"><item><domain>example.com</domain><status>ok</status><message>bad\x07msg</message></item></SEDOLIST>";
         for bad in [
             r#"<SEDOLIST ver="1.0"><item><domain>other.com</domain><status>Ok</status><message/></item></SEDOLIST>"#,
-            r#"<SEDOLIST ver="1.0"><item><domain>example.com</domain><status>Ok</status><message>unexpected</message></item></SEDOLIST>"#,
+            r#"<SEDOLIST ver="2.0"><item><domain>example.com</domain><status>Ok</status><message/></item></SEDOLIST>"#,
+            r#"<SEDOFAULT ver="2.0"><faultcode>E200</faultcode><faultstring>Bad ver</faultstring></SEDOFAULT>"#,
+            r#"<SEDOLIST ver="1.0"><item type="tns:Bogus"><domain>example.com</domain><status>ok</status><message/></item></SEDOLIST>"#,
+            r#"<SEDOLIST ver="1.0"><item extra="1"><domain>example.com</domain><status>ok</status><message/></item></SEDOLIST>"#,
+            &long_message,
+            control_message,
             r#"<SEDOLIST ver="1.0"></SEDOLIST>"#,
             r#"<SEDOLIST ver="1.0"><item><domain>example.com</domain><status>Ok</status><message/></item><item><domain>second.com</domain><status>Ok</status><message/></item></SEDOLIST>"#,
             r#"<SEDOLIST ver="1.0"><item><domain>example.com</domain><status>Unknown</status><message/></item></SEDOLIST>"#,

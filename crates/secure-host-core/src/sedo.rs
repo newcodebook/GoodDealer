@@ -39,6 +39,7 @@ pub enum SedoError {
     RateLimited,
     Unavailable,
     ProviderFault,
+    ListingRejected,
     ProtocolRejected,
 }
 
@@ -56,6 +57,7 @@ impl fmt::Display for SedoError {
             Self::RateLimited => "sedo_rate_limited",
             Self::Unavailable => "sedo_unavailable",
             Self::ProviderFault => "sedo_provider_fault",
+            Self::ListingRejected => "sedo_listing_rejected",
             Self::ProtocolRejected => "sedo_protocol_rejected",
         })
     }
@@ -372,13 +374,7 @@ impl SedoPortfolioClient {
             guard,
         )
         .await?;
-        write_wire::parse_write_receipt(&bytes, domain).map_err(|error| match error {
-            write_wire::WriteError::CredentialsRequired => SedoError::AuthenticationRequired,
-            write_wire::WriteError::Forbidden => SedoError::Forbidden,
-            write_wire::WriteError::Unavailable => SedoError::Unavailable,
-            write_wire::WriteError::ProviderFault => SedoError::ProviderFault,
-            write_wire::WriteError::Malformed => SedoError::ProtocolRejected,
-        })?;
+        write_wire::parse_write_receipt(&bytes, domain).map_err(map_write_error)?;
         guard()
     }
 
@@ -452,6 +448,17 @@ impl SedoPortfolioClient {
             .body(fields.finish())
             .build()
             .map_err(|_| SedoError::InputRejected)
+    }
+}
+
+const fn map_write_error(error: write_wire::WriteError) -> SedoError {
+    match error {
+        write_wire::WriteError::CredentialsRequired => SedoError::AuthenticationRequired,
+        write_wire::WriteError::Forbidden => SedoError::Forbidden,
+        write_wire::WriteError::Unavailable => SedoError::Unavailable,
+        write_wire::WriteError::ProviderFault => SedoError::ProviderFault,
+        write_wire::WriteError::ItemRejected => SedoError::ListingRejected,
+        write_wire::WriteError::Malformed => SedoError::ProtocolRejected,
     }
 }
 
@@ -796,5 +803,19 @@ mod tests {
             .await;
         assert_eq!(admitted, Err(SedoError::AuthorityStale));
         assert_eq!(guard_calls, 1);
+    }
+
+    #[test]
+    fn maps_official_write_receipts_and_item_rejections() {
+        let ok_xml = br#"<?xml version="1.0" encoding="UTF-8"?><SEDOLIST xmlns="https://api.sedo.com/api/v1/"><item type="tns:DomainInsertResponse[]"><domain type="xsd:string">example.com</domain><status type="xsd:string">ok</status><message type="xsd:string">Queued</message></item></SEDOLIST>"#;
+        assert_eq!(
+            write_wire::parse_write_receipt(ok_xml, "example.com").map_err(map_write_error),
+            Ok(())
+        );
+        let rejected_xml = br#"<SEDOLIST ver="1.0"><item type="tns:DomainInsertResponse[]"><domain>example.com</domain><status>E201</status><message>Owned elsewhere</message></item></SEDOLIST>"#;
+        assert_eq!(
+            write_wire::parse_write_receipt(rejected_xml, "example.com").map_err(map_write_error),
+            Err(SedoError::ListingRejected)
+        );
     }
 }

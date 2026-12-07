@@ -703,7 +703,7 @@ const fn native_error(error: SedoError) -> ProviderCredentialError {
         }
         SedoError::RateLimited => ProviderCredentialError::ProviderRetryLater,
         SedoError::Unavailable => ProviderCredentialError::ProviderUnreachable,
-        SedoError::ProviderFault | SedoError::ProtocolRejected => {
+        SedoError::ProviderFault | SedoError::ListingRejected | SedoError::ProtocolRejected => {
             ProviderCredentialError::ProviderResponseRejected
         }
     }
