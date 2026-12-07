@@ -85,6 +85,7 @@ export const sedoListingWriteReconciledAuditPayloadSchema = z.discriminatedUnion
   }).strict(),
   z.object({ ...reconciliation, outcome: z.literal("different"), reason: z.literal("postcondition_pending") }).strict(),
   z.object({ ...reconciliation, outcome: z.literal("read_failed"), reason: z.literal("read_failed") }).strict(),
+  z.object({ ...reconciliation, outcome: z.literal("rejected"), reason: z.literal("provider_rejected") }).strict(),
 ]);
 
 export const sedoListingWriteClaimPayloadSchema = z.object({

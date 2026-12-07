@@ -161,7 +161,7 @@ export const sedoListingWriteStatusRequestSchema = z.object({
   planId: reference.nullable(),
 }).strict();
 
-const refusedReasonSchema = z.enum(["precondition_changed", "connection_changed", "provider_state_blocked"]);
+const refusedReasonSchema = z.enum(["precondition_changed", "connection_changed", "provider_state_blocked", "provider_rejected"]);
 const planStateSchema = z.enum(["awaiting_approval", "expired", "executing", "completed", "partially_failed"]);
 
 const itemStatusSchema = z.discriminatedUnion("state", [

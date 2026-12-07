@@ -485,6 +485,7 @@ pub(in crate::active_workspace::business) enum ReconciliationOutcome {
     OwnershipPending,
     StateBlocked,
     ReadFailed,
+    Rejected,
 }
 
 #[expect(
@@ -612,6 +613,12 @@ pub(in crate::active_workspace::business) fn record_reconciliation(
             return Err(rejected());
         }
         ReconciliationOutcome::ReadFailed => ("read_failed", Some("read_failed")),
+        ReconciliationOutcome::Rejected => match purpose {
+            ApprovalPurpose::SedoListingWriteInsert
+            | ApprovalPurpose::SedoListingWriteEdit
+            | ApprovalPurpose::SedoListingWriteDelete => ("rejected", Some("provider_rejected")),
+            _ => return Err(rejected()),
+        },
     };
     audit(
         tx,

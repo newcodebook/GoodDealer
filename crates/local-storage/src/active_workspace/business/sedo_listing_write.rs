@@ -867,6 +867,37 @@ mod tests {
     use crate::active_workspace::business::{LocalDatabaseKey, SedoMarketplaceInventoryCommit};
     use crate::{DesktopSedoConnectionState, DesktopSedoMarketplaceListingFact};
 
+    const AT: &str = "2026-12-06T00:00:00Z";
+
+    fn open_connected_sedo_db(
+        context: &ExecutionEvidenceContext,
+    ) -> (tempfile::TempDir, BusinessDatabase, String) {
+        let dir = crate::test_tempdir::tempdir().unwrap();
+        let key = LocalDatabaseKey::from_bytes([0x67; 32]);
+        let mut db =
+            BusinessDatabase::open(&dir.path().join("workspace.db"), &key, "workspace-local")
+                .unwrap();
+        let source = (
+            context.source_device_id.as_str(),
+            context.active_lease_epoch,
+        );
+        let connection = db
+            .prepare_sedo_connection("Sedo", AT, source, || Ok(()))
+            .unwrap();
+        db.import_sedo_inventory(
+            &SedoMarketplaceInventoryCommit {
+                seed: &connection,
+                listings: &[],
+                device_id: source.0,
+                lease_epoch: source.1,
+                at: AT,
+            },
+            || Ok(()),
+        )
+        .unwrap();
+        (dir, db, connection.connection_id)
+    }
+
     fn insert_asset(db: &mut BusinessDatabase, domain: &str, at: &str) {
         let tx = db.store.fixture_connection().transaction().unwrap();
         crate::active_workspace::business::assets::import_discovered_asset(
@@ -924,7 +955,6 @@ mod tests {
         reason = "verifies insert/edit/delete lifecycles, single claim, readback states, refusal, and SQL trigger guards"
     )]
     fn sedo_listing_write_vertical_lifecycle_and_negative_guards() {
-        const AT: &str = "2026-12-06T00:00:00Z";
         let dir = crate::test_tempdir::tempdir().unwrap();
         let key = LocalDatabaseKey::from_bytes([0x67; 32]);
         let mut db =
@@ -1423,5 +1453,186 @@ mod tests {
             )
             .unwrap();
         assert_eq!(revoked.state, DesktopSedoConnectionState::Revoked);
+    }
+
+    #[test]
+    fn sedo_listing_write_provider_rejection_unblocks_domain() {
+        let (ctx, mut signer) = execution_evidence::test_context("workspace-local", AT);
+        let (_dir, mut db, connection_id) = open_connected_sedo_db(&ctx);
+        insert_asset(&mut db, "reject.test", AT);
+        let preview = db
+            .preview_sedo_listing_write(
+                &DesktopSedoListingWritePreviewRequest {
+                    schema_version: 1,
+                    connection_id: connection_id.clone(),
+                    action: DesktopSedoWriteAction::DomainInsert,
+                    parking_disclosure_acknowledged: true,
+                    items: vec![insert_input("reject.test", 15_000)],
+                },
+                AT,
+                AT,
+                || Ok(()),
+            )
+            .unwrap();
+        db.approve_sedo_listing_write(
+            &DesktopSedoListingWriteApproveRequest {
+                schema_version: 1,
+                plan_id: preview.plan_id.clone(),
+                plan_hash: preview.plan_hash,
+            },
+            AT,
+            &ctx,
+            &mut signer,
+            |_| Ok(()),
+        )
+        .unwrap();
+        let work = db
+            .next_sedo_queued_listing_write_work(&ctx, true)
+            .unwrap()
+            .unwrap();
+        db.claim_sedo_listing_write(&work, &[], AT, &ctx, &mut signer, || Ok(()))
+            .unwrap();
+        assert!(
+            db.next_sedo_queued_listing_write_work(&ctx, true)
+                .unwrap()
+                .is_none()
+        );
+
+        let mut reconcile = work;
+        reconcile.mark_reconciliation_only();
+        db.settle_sedo_listing_write_observation(
+            &reconcile,
+            SedoListingWriteReadback::Rejected,
+            None,
+            "2026-12-06T00:00:02Z",
+            &ctx,
+            &mut signer,
+            || Ok(()),
+        )
+        .unwrap();
+        let finished = db
+            .read_sedo_listing_write_status(
+                &DesktopSedoListingWriteStatusRequest {
+                    schema_version: 1,
+                    plan_id: Some(preview.plan_id),
+                },
+                "2026-12-06T00:00:03Z",
+                true,
+                true,
+                true,
+            )
+            .unwrap()
+            .plan
+            .unwrap();
+        assert_eq!(finished.state, "partially_failed");
+        assert_eq!(finished.items[0].state, "failed_final");
+        assert_eq!(finished.items[0].reason, Some("provider_rejected"));
+
+        let retry_preview = db.preview_sedo_listing_write(
+            &DesktopSedoListingWritePreviewRequest {
+                schema_version: 1,
+                connection_id,
+                action: DesktopSedoWriteAction::DomainInsert,
+                parking_disclosure_acknowledged: true,
+                items: vec![insert_input("reject.test", 15_000)],
+            },
+            "2026-12-06T00:00:05Z",
+            "2026-12-06T00:00:05Z",
+            || Ok(()),
+        );
+        assert!(retry_preview.is_ok());
+    }
+
+    #[test]
+    fn sedo_listing_write_progressive_backoff_and_waiting_guard() {
+        let (ctx, mut signer) = execution_evidence::test_context("workspace-local", AT);
+        let (_dir, mut db, connection_id) = open_connected_sedo_db(&ctx);
+        insert_asset(&mut db, "slow-review.test", AT);
+        let preview = db
+            .preview_sedo_listing_write(
+                &DesktopSedoListingWritePreviewRequest {
+                    schema_version: 1,
+                    connection_id,
+                    action: DesktopSedoWriteAction::DomainInsert,
+                    parking_disclosure_acknowledged: true,
+                    items: vec![insert_input("slow-review.test", 15_000)],
+                },
+                AT,
+                AT,
+                || Ok(()),
+            )
+            .unwrap();
+        db.approve_sedo_listing_write(
+            &DesktopSedoListingWriteApproveRequest {
+                schema_version: 1,
+                plan_id: preview.plan_id.clone(),
+                plan_hash: preview.plan_hash,
+            },
+            AT,
+            &ctx,
+            &mut signer,
+            |_| Ok(()),
+        )
+        .unwrap();
+        let work = db
+            .next_sedo_listing_write_work(&ctx, true)
+            .unwrap()
+            .unwrap();
+        db.claim_sedo_listing_write(&work, &[], AT, &ctx, &mut signer, || Ok(()))
+            .unwrap();
+
+        for (now_ts, expected_due) in [
+            ("2026-12-06T00:00:02Z", "2026-12-06T00:00:32Z"),
+            ("2026-12-06T00:00:32Z", "2026-12-06T00:01:32Z"),
+            ("2026-12-06T00:01:32Z", "2026-12-06T00:03:32Z"),
+            ("2026-12-06T00:03:32Z", "2026-12-06T00:08:32Z"),
+            ("2026-12-06T00:08:32Z", "2026-12-06T00:18:32Z"),
+        ] {
+            let poll_ctx = execution_evidence::test_context("workspace-local", now_ts).0;
+            let poll_work = db
+                .next_sedo_listing_write_work(&poll_ctx, false)
+                .unwrap()
+                .unwrap();
+            if now_ts != "2026-12-06T00:00:02Z" {
+                assert_eq!(
+                    db.settle_sedo_listing_write_observation(
+                        &poll_work,
+                        SedoListingWriteReadback::Rejected,
+                        None,
+                        now_ts,
+                        &poll_ctx,
+                        &mut signer,
+                        || Ok(()),
+                    ),
+                    Err(BusinessDatabaseError::MutationStale)
+                );
+            }
+            db.settle_sedo_listing_write_observation(
+                &poll_work,
+                SedoListingWriteReadback::PendingReview,
+                None,
+                now_ts,
+                &poll_ctx,
+                &mut signer,
+                || Ok(()),
+            )
+            .unwrap();
+            let status = db
+                .read_sedo_listing_write_status(
+                    &DesktopSedoListingWriteStatusRequest {
+                        schema_version: 1,
+                        plan_id: Some(preview.plan_id.clone()),
+                    },
+                    now_ts,
+                    true,
+                    true,
+                    true,
+                )
+                .unwrap();
+            assert_eq!(
+                status.plan.unwrap().items[0].retry_at.as_deref(),
+                Some(expected_due)
+            );
+        }
     }
 }

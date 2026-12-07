@@ -86,16 +86,21 @@ function parseSedoRows(options: {
   });
 }
 
-function formatTermsSummary(locale: Locale, terms: SedoListingWriteTerms): string {
-  if (terms.action === "domain_delete") return "DomainDelete";
+function formatTermsSummary(
+  locale: Locale,
+  copy: ReturnType<typeof getPresentationCopy<"batchOperation">>,
+  terms: SedoListingWriteTerms,
+): string {
+  if (terms.action === "domain_delete") return copy.sedoListingWriteActionDelete;
   const fmt = (cents: number | null) => {
     if (cents === null) return "—";
     const amount = centsToDecimal(cents);
     const display = formatMoney(locale, amount, terms.currency);
     return display === "—" ? `${terms.currency} ${amount}` : display;
   };
-  const mode = !terms.forSale ? "Not for sale" : terms.fixedPrice ? "BIN" : "Offer";
-  return `${mode} · ${fmt(terms.priceCents)} / min ${fmt(terms.minimumPriceCents)}`;
+  if (!terms.forSale) return copy.sedoListingWriteModeNotForSale;
+  const mode = terms.fixedPrice ? copy.sedoListingWriteModeBin : copy.sedoListingWriteModeOffer;
+  return `${mode} · ${fmt(terms.priceCents)} / ${copy.sedoListingWriteMinimumLabel} ${fmt(terms.minimumPriceCents)}`;
 }
 
 export function SedoListingWritePanel({ locale, port, connectionsPort, readOnly, onChanged, initialText = "" }: {
@@ -272,6 +277,11 @@ export function SedoListingWritePanel({ locale, port, connectionsPort, readOnly,
     matched: copy.sedoListingWriteMatched,
     failed_final: copy.atomDelistRefused,
   };
+  const actionLabel: Record<SedoWriteAction, string> = {
+    domain_insert: copy.sedoListingWriteActionInsert,
+    domain_edit: copy.sedoListingWriteActionEdit,
+    domain_delete: copy.sedoListingWriteActionDelete,
+  };
   const message = notice === "read" ? copy.sedoListingWriteLoadFailed
     : notice === "preview" ? copy.sedoListingWritePreviewFailed
       : notice === "approve" ? copy.sellerHubBinApproveUnknown
@@ -409,7 +419,7 @@ export function SedoListingWritePanel({ locale, port, connectionsPort, readOnly,
           { value: "", label: copy.sedoListingWriteRecent },
           ...status.recent.map(row => ({
             value: row.planId,
-            label: `${row.connectionLabel} · ${row.action} · ${row.count} · ${row.planId.slice(-8)}`,
+            label: `${row.connectionLabel} · ${actionLabel[row.action]} · ${row.count} · ${row.planId.slice(-8)}`,
           })),
         ]}
       />
@@ -426,8 +436,8 @@ export function SedoListingWritePanel({ locale, port, connectionsPort, readOnly,
         </tr></thead>
         <tbody>{plan.items.map(item => <tr key={item.terms.domain}>
           <th scope="row">{item.terms.domain}</th>
-          <td>{formatTermsSummary(locale, item.terms)}</td>
-          <td>{itemText[item.state]}</td>
+          <td>{formatTermsSummary(locale, copy, item.terms)}</td>
+          <td>{item.state === "failed_final" && item.reason === "provider_rejected" ? copy.sedoListingWriteProviderRejected : itemText[item.state]}</td>
         </tr>)}</tbody>
       </table></div>
       {mayApprove && <Button type="button" variant="primary" disabled={busy} onClick={() => {

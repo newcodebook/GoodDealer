@@ -12,6 +12,8 @@ use crate::active_workspace::schema::{
     ATOM_STANDARD_LISTING_APPROVAL_MIGRATION_ID, ATOM_STANDARD_LISTING_APPROVAL_MIGRATION_OWNER,
     ATOM_STANDARD_LISTING_APPROVAL_MIGRATION_SQL, SEDO_LISTING_WRITE_APPROVAL_MIGRATION_ID,
     SEDO_LISTING_WRITE_APPROVAL_MIGRATION_OWNER, SEDO_LISTING_WRITE_APPROVAL_MIGRATION_SQL,
+    SEDO_LISTING_WRITE_REJECTION_MIGRATION_ID, SEDO_LISTING_WRITE_REJECTION_MIGRATION_OWNER,
+    SEDO_LISTING_WRITE_REJECTION_MIGRATION_SQL,
     SELLERHUB_CREATE_DNS_SCOPE_MIGRATION_ID, SELLERHUB_CREATE_DNS_SCOPE_MIGRATION_OWNER,
     SELLERHUB_CREATE_DNS_SCOPE_MIGRATION_SQL, SELLERHUB_DNS_PARENT_GATE_MIGRATION_ID,
     SELLERHUB_DNS_PARENT_GATE_MIGRATION_OWNER, SELLERHUB_DNS_PARENT_GATE_MIGRATION_SQL,
@@ -446,6 +448,11 @@ const ACTIVE_MIGRATIONS: &[ActiveMigration] = &[
         owner: SEDO_LISTING_WRITE_APPROVAL_MIGRATION_OWNER,
         sql: SEDO_LISTING_WRITE_APPROVAL_MIGRATION_SQL,
     },
+    ActiveMigration {
+        id: SEDO_LISTING_WRITE_REJECTION_MIGRATION_ID,
+        owner: SEDO_LISTING_WRITE_REJECTION_MIGRATION_OWNER,
+        sql: SEDO_LISTING_WRITE_REJECTION_MIGRATION_SQL,
+    },
 ];
 
 /// Migrations that rebuild a table other tables reference. SQLite cannot alter a column CHECK, and
@@ -817,7 +824,7 @@ mod tests {
         reason = "the manifest test intentionally enumerates the complete schema in one proof"
     )]
     fn complete_business_schema_matches_the_fail_closed_manifest() {
-        assert_eq!(super::ACTIVE_MIGRATIONS.len(), 68);
+        assert_eq!(super::ACTIVE_MIGRATIONS.len(), 69);
         assert!(!super::ACTIVE_MIGRATIONS[0].sql.contains("ALTER TABLE"));
         let mut connection = Connection::open_in_memory().unwrap();
         connection

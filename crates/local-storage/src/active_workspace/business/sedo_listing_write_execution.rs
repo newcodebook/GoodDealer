@@ -63,13 +63,14 @@ impl SedoListingWriteWorkSeed {
     }
 }
 
-/// Exact readback classification from complete Sedo `DomainListExtended` account scan.
+/// Exact classification from `DomainInsert`/`DomainEdit`/`DomainDelete` reply or `DomainListExtended`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SedoListingWriteReadback {
     Matched,
     PendingReview,
     Different,
     ReadFailed,
+    Rejected,
 }
 
 impl SedoListingWriteReadback {
@@ -85,6 +86,7 @@ impl SedoListingWriteReadback {
                 Some("postcondition_pending"),
             ),
             Self::ReadFailed => (ReconciliationOutcome::ReadFailed, Some("read_failed")),
+            Self::Rejected => (ReconciliationOutcome::Rejected, Some("provider_rejected")),
         }
     }
 }
@@ -104,12 +106,23 @@ fn require_remote_precondition(
     Ok(())
 }
 
+const fn progressive_backoff_seconds(prior_results: i64) -> u32 {
+    match prior_results {
+        ..=0 => 30,
+        1 => 60,
+        2 => 120,
+        3 => 300,
+        _ => 600,
+    }
+}
+
 fn compute_retry_due(
     tx: &Connection,
     occurred_at: &str,
+    prior_results: i64,
     retry_after_seconds: Option<u32>,
 ) -> Result<String> {
-    let retry = retry_after_seconds.unwrap_or(30).max(30);
+    let retry = progressive_backoff_seconds(prior_results).max(retry_after_seconds.unwrap_or(30));
     let due: String = tx
         .query_row(
             "SELECT strftime('%Y-%m-%dT%H:%M:%SZ',?1,'+'||?2||' seconds')",
@@ -191,6 +204,7 @@ fn finish_operation(
 struct SedoReconciliationWrite<'a> {
     workspace: &'a str,
     work: &'a SedoListingWriteWorkSeed,
+    readback: SedoListingWriteReadback,
     at: &'a str,
     audit_id: &'a str,
     audit_digest: &'a str,
@@ -206,18 +220,29 @@ fn persist_sedo_reconciliation_outcome(
     write: &SedoReconciliationWrite<'_>,
 ) -> Result<()> {
     let item = &write.work.target.item_id;
-    let (status, completed_at, next_read) = if write.reason.is_none() {
-        ("succeeded", Some(write.at), None)
-    } else {
-        (
+    let prior_results: i64 = tx
+        .query_row(
+            "SELECT coalesce(max(result_version),0) FROM operation_results
+             WHERE workspace_id=?1 AND operation_id=?2 AND item_id=?3",
+            params![write.workspace, write.work.operation_id, item],
+            |row| row.get(0),
+        )
+        .map_err(storage)?;
+    let (status, completed_at, next_read) = match write.readback {
+        SedoListingWriteReadback::Matched => ("succeeded", Some(write.at), None),
+        SedoListingWriteReadback::Rejected => ("failed_final", Some(write.at), None),
+        SedoListingWriteReadback::PendingReview
+        | SedoListingWriteReadback::Different
+        | SedoListingWriteReadback::ReadFailed => (
             "waiting_remote",
             None,
             Some(compute_retry_due(
                 tx,
                 write.occurred_at,
+                prior_results,
                 write.retry_after_seconds,
             )?),
-        )
+        ),
     };
     let sequence = next_sequence(tx, write.at)?;
     tx.execute(
@@ -237,14 +262,13 @@ fn persist_sedo_reconciliation_outcome(
     tx.execute(
         "INSERT INTO operation_results(workspace_id,operation_id,plan_id,item_id,attempt_number,result_version,
           outcome,result_json,evidence_digest,observed_at)
-         SELECT ?1,?2,?3,?4,1,coalesce(max(result_version),0)+1,?5,
-             json_object('schemaVersion',1,'auditEventId',?6,'reason',?7),?8,?9
-         FROM operation_results WHERE workspace_id=?1 AND operation_id=?2 AND item_id=?4",
+         VALUES(?1,?2,?3,?4,1,?5,?6,json_object('schemaVersion',1,'auditEventId',?7,'reason',?8),?9,?10)",
         params![
             write.workspace,
             write.work.operation_id,
             write.work.plan_id,
             item,
+            prior_results + 1,
             status,
             write.audit_id,
             write.reason,
@@ -261,6 +285,8 @@ fn persist_sedo_reconciliation_outcome(
             (write.source_device_id, write.active_lease_epoch),
         )?;
         finish_operation(tx, write.work, write.workspace, write.at, sequence)?;
+    } else if status == "failed_final" {
+        finish_operation(tx, write.work, write.workspace, write.at, sequence)?;
     }
     Ok(())
 }
@@ -270,6 +296,26 @@ impl BusinessDatabase {
         &self,
         context: &ExecutionEvidenceContext,
         allow_write: bool,
+    ) -> Result<Option<SedoListingWriteWorkSeed>> {
+        self.next_sedo_listing_write_work_filtered(context, allow_write, false)
+    }
+
+    pub(crate) fn next_sedo_queued_listing_write_work(
+        &self,
+        context: &ExecutionEvidenceContext,
+        allow_write: bool,
+    ) -> Result<Option<SedoListingWriteWorkSeed>> {
+        if !allow_write {
+            return Ok(None);
+        }
+        self.next_sedo_listing_write_work_filtered(context, true, true)
+    }
+
+    fn next_sedo_listing_write_work_filtered(
+        &self,
+        context: &ExecutionEvidenceContext,
+        allow_write: bool,
+        queued_only: bool,
     ) -> Result<Option<SedoListingWriteWorkSeed>> {
         let workspace = &self.workspace_id;
         if context.workspace_id != *workspace {
@@ -286,7 +332,7 @@ impl BusinessDatabase {
                  WHERE a.workspace_id=?1 AND p.operation_kind=?2 AND p.phase='executing'
                    AND o.phase='running' AND a.attempt_number=1
                    AND (a.retry_after IS NULL OR a.retry_after<=?3)
-                   AND ((a.status IN ('running','waiting_remote') AND EXISTS(
+                   AND ((NOT ?11 AND a.status IN ('running','waiting_remote') AND EXISTS(
                      SELECT 1 FROM sedo_marketplace_connections c JOIN domain_assets d ON d.workspace_id=c.workspace_id
                      WHERE c.workspace_id=a.workspace_id AND c.connection_id=i.connection_id
                        AND c.state='active' AND c.purged_at IS NULL
@@ -312,7 +358,8 @@ impl BusinessDatabase {
                     context.source_installation_digest,
                     execution_evidence::sql(context.credential_epoch)?,
                     context.signing_key_id,
-                    execution_evidence::sql(context.signing_key_version)?
+                    execution_evidence::sql(context.signing_key_version)?,
+                    queued_only
                 ],
                 |row| {
                     Ok((
@@ -586,9 +633,9 @@ impl BusinessDatabase {
             return Err(STALE);
         }
         let item = &work.target.item_id;
-        let started_at: String = tx
+        let (started_at, attempt_status): (String, String) = tx
             .query_row(
-                "SELECT a.started_at FROM operation_attempts a JOIN operations o USING(workspace_id,operation_id,plan_id)
+                "SELECT a.started_at,a.status FROM operation_attempts a JOIN operations o USING(workspace_id,operation_id,plan_id)
                  JOIN operation_plans p USING(workspace_id,plan_id)
                  WHERE a.workspace_id=?1 AND a.operation_id=?2 AND a.plan_id=?3 AND a.item_id=?4
                    AND a.attempt_number=1 AND a.request_digest=?5 AND a.status IN ('running','waiting_remote')
@@ -602,11 +649,14 @@ impl BusinessDatabase {
                     work.retry_after,
                     KIND
                 ],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()
             .map_err(storage)?
             .ok_or(STALE)?;
+        if readback == SedoListingWriteReadback::Rejected && attempt_status != "running" {
+            return Err(STALE);
+        }
         let at = observed_at.max(&started_at);
         let (outcome, reason) = readback.evidence();
         let (audit_id, audit_digest) = marketplace_approval::record_reconciliation(
@@ -624,6 +674,7 @@ impl BusinessDatabase {
             &SedoReconciliationWrite {
                 workspace,
                 work,
+                readback,
                 at,
                 audit_id: &audit_id,
                 audit_digest: &audit_digest,

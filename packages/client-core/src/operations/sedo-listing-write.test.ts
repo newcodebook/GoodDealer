@@ -123,6 +123,33 @@ describe("sedo-listing-write boundary", () => {
     });
     expect(status.plan?.items[0]!.state).toBe("pending_review");
 
+    const rejectedStatus = parseSedoListingWriteStatus({
+      schemaVersion: 1,
+      writeQualified: true,
+      writeEntitled: true,
+      executionAvailable: true,
+      recent: [{ planId: PLAN_ID, connectionLabel: "Sedo", action: "domain_insert", createdAt: NOW, phase: "completed", count: 1 }],
+      plan: {
+        planId: PLAN_ID,
+        connectionId: CONNECTION_ID,
+        action: "domain_insert",
+        planHash: HASH,
+        expiresAt: LATER,
+        state: "partially_failed",
+        items: [{
+          terms: preview.items[0]!,
+          state: "failed_final",
+          reason: "provider_rejected",
+          retryAt: null,
+        }],
+      },
+    });
+    expect(rejectedStatus.plan?.items[0]).toMatchObject({
+      state: "failed_final",
+      reason: "provider_rejected",
+      retryAt: null,
+    });
+
     expect(() => parseSedoListingWriteStatus({
       schemaVersion: 1,
       writeQualified: true,

@@ -697,6 +697,14 @@ describe("PostgreSQL execution context historical evidence", () => {
         .resolves.toMatchObject({outcome:"pending",code:"ORIGINAL_FACT_MISSING"});
       await expect(current.audits.ingest({schemaVersion:1,event},current.principal))
         .resolves.toMatchObject({outcome:"accepted"});
+      const rejected=current.audit({...event,auditEventId:"00000000-0000-4000-8000-000000009901",
+        auditSequence:2,previousHash:event.eventHash,
+        payloadRedacted:{...event.payloadRedacted,outcome:"rejected",reason:"provider_rejected"}});
+      await expect(current.audits.ingest({schemaVersion:1,event:rejected},current.principal))
+        .resolves.toMatchObject({outcome:"accepted"});
+      const badRejected={...rejected,auditEventId:"00000000-0000-4000-8000-000000009902",
+        payloadRedacted:{...rejected.payloadRedacted,reason:"postcondition_pending"}};
+      expect(()=>current.audit(badRejected)).toThrow();
       await expect(current.facts.ingest({schemaVersion:1,fact:current.fact},current.principal))
         .resolves.toMatchObject({outcome:"quarantined",receipt:{reason:"authorization"}});
       expect((await ownerPool.query("SELECT count(*)::int AS count FROM execution_fact_drain_records")).rows).toEqual([{count:1}]);

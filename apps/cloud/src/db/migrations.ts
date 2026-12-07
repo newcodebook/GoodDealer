@@ -7,6 +7,7 @@ import { executionAtomStandardListingEvidenceMigration } from "../modules/execut
 import { grantCommercialRevisionMigration } from "../modules/devices/migrations/202611260001-grant-commercial-revision";
 import { recoveryActivationWorkflowMigration } from "../modules/devices/migrations/202612060001-recovery-activation-workflow";
 import { auditSedoListingWriteEvidenceMigration } from "../modules/audit/migrations/202612060002-audit-sedo-listing-write-evidence";
+import { auditSedoListingWriteRejectionMigration } from "../modules/audit/migrations/202612070001-audit-sedo-listing-write-rejection";
 import { executionSedoListingWriteEvidenceMigration } from "../modules/execution-ledger/migrations/202612060003-execution-sedo-listing-write-evidence";
 import { executionSellerHubCreateListingEvidenceMigration } from "../modules/execution-ledger/migrations/202611200006-execution-sellerhub-create-listing-evidence";
 import { auditSellerHubCreateListingEvidenceMigration } from "../modules/audit/migrations/202611200005-audit-sellerhub-create-listing-evidence";
@@ -184,6 +185,7 @@ export const cloudMigrations: readonly CloudMigration[] = [
   recoveryActivationWorkflowMigration,
   auditSedoListingWriteEvidenceMigration,
   executionSedoListingWriteEvidenceMigration,
+  auditSedoListingWriteRejectionMigration,
 ];
 
 // Validate ordering and checksums when the catalog is imported, before any database access.

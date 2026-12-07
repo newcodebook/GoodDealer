@@ -235,6 +235,25 @@ impl DesktopLocalHost {
         &self,
         admission: DesktopNativeCloudAdmission,
     ) -> Result<Option<DesktopSedoListingWriteWork>, DesktopLocalHostError> {
+        self.select_sedo_listing_write_work(admission, false)
+    }
+
+    /// Selects one due queued Sedo write attempt while previously dispatched batch items stay in `running`.
+    ///
+    /// # Errors
+    /// Refuses stale authorization, withdrawn write authority, handoff barrier, or corrupt persisted claims.
+    pub fn next_sedo_queued_listing_write_work(
+        &self,
+        admission: DesktopNativeCloudAdmission,
+    ) -> Result<Option<DesktopSedoListingWriteWork>, DesktopLocalHostError> {
+        self.select_sedo_listing_write_work(admission, true)
+    }
+
+    fn select_sedo_listing_write_work(
+        &self,
+        admission: DesktopNativeCloudAdmission,
+        queued_only: bool,
+    ) -> Result<Option<DesktopSedoListingWriteWork>, DesktopLocalHostError> {
         let selected = self.with_sync_runtime(Some(&admission.inner), |sync, db, run| {
             let run = run.ok_or(DesktopSyncError::StaleAuthority)?;
             sync.recheck_sync_run(db, run)?;
@@ -242,9 +261,12 @@ impl DesktopLocalHost {
             require_provider_dispatch(db)?;
             let context = self.execution_evidence_context(run)?;
             let writable = require_write(sync, run).is_ok();
-            let Some(seed) = db
-                .next_sedo_listing_write_work(&context, writable)
-                .map_err(database_error)?
+            let Some(seed) = if queued_only {
+                db.next_sedo_queued_listing_write_work(&context, writable)
+            } else {
+                db.next_sedo_listing_write_work(&context, writable)
+            }
+            .map_err(database_error)?
             else {
                 return Ok(None);
             };

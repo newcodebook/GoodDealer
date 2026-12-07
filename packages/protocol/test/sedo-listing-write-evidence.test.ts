@@ -105,6 +105,17 @@ describe("Sedo listing write evidence", () => {
         ...base, action, outcome: "matched", reason: null,
       }).success).toBe(true);
     }
+    for (const action of ["domain_insert", "domain_edit", "domain_delete"] as const) {
+      expect(sedoListingWriteReconciledAuditPayloadSchema.safeParse({
+        ...base, action, outcome: "rejected", reason: "provider_rejected",
+      }).success).toBe(true);
+      expect(sedoListingWriteReconciledAuditPayloadSchema.safeParse({
+        ...base, action, outcome: "rejected", reason: "postcondition_pending",
+      }).success).toBe(false);
+      expect(sedoListingWriteReconciledAuditPayloadSchema.safeParse({
+        ...base, action, outcome: "rejected", reason: null,
+      }).success).toBe(false);
+    }
     expect(sedoListingWriteReconciledAuditPayloadSchema.safeParse({
       ...base, action: "domain_insert", outcome: "matched", reason: "postcondition_pending",
     }).success).toBe(false);

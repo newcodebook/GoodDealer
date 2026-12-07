@@ -13,9 +13,47 @@ use gooddealer_secure_host_core::{
     SedoCurrency, SedoError, SedoGuard, SedoListing, SedoPortfolioClient, SedoWriteEntry,
     load_sedo_credential_guarded, publish_sedo_credential_guarded, purge_sedo_credential_guarded,
 };
+use std::collections::HashSet;
 use std::sync::Arc;
 
 type Result<T> = std::result::Result<T, ProviderCredentialError>;
+const MAX_LISTING_WRITE_STEP_BATCH: usize = 50;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DispatchOutcome {
+    ProceedToReconcile,
+    ProviderRejected,
+    Stale,
+}
+
+const fn dispatch_outcome_from_result(
+    result: std::result::Result<(), SedoError>,
+) -> DispatchOutcome {
+    match result {
+        Err(SedoError::AuthorityStale) => DispatchOutcome::Stale,
+        Err(SedoError::ListingRejected) => DispatchOutcome::ProviderRejected,
+        Ok(()) | Err(_) => DispatchOutcome::ProceedToReconcile,
+    }
+}
+
+fn work_slot_key(work: &DesktopSedoListingWriteWork) -> Option<(String, String)> {
+    work.connection().map(|slot| {
+        (
+            slot.connection_digest().to_owned(),
+            slot.connection_incarnation().to_owned(),
+        )
+    })
+}
+
+fn classify_reconcile_outcome(
+    terms: &DesktopSedoListingWriteTerms,
+    rows: Option<&[SedoListing]>,
+) -> SedoListingWriteReadback {
+    match rows {
+        Some(rows) => classify_listing_write_readback(terms, rows),
+        None => SedoListingWriteReadback::ReadFailed,
+    }
+}
 
 struct Slot<'a>(&'a DesktopSedoConnection);
 
@@ -43,6 +81,244 @@ impl SedoCredentialPlan for Slot<'_> {
     }
     fn public_proof(&self) -> &str {
         self.0.public_proof()
+    }
+}
+
+trait SedoBatchDriver {
+    type Work: Sized;
+    type Claim: Send;
+
+    fn work_domain(work: &Self::Work) -> &str;
+    fn work_slot(work: &Self::Work) -> Option<(String, String)>;
+    fn work_reconcile_only(work: &Self::Work) -> bool;
+    async fn load_work(&mut self, queued_only: bool) -> Result<Option<Self::Work>>;
+    async fn fetch_preflight(
+        &mut self,
+        work: &Self::Work,
+    ) -> std::result::Result<Option<Arc<[DesktopSedoListingObservation]>>, SedoError>;
+    async fn commit_preflight(
+        &mut self,
+        work: Self::Work,
+        inventory: Option<Arc<[DesktopSedoListingObservation]>>,
+    ) -> Result<Option<Self::Claim>>;
+    async fn dispatch(&mut self, claim: &Self::Claim) -> DispatchOutcome;
+    fn claim_into_work(&mut self, claim: Self::Claim) -> Self::Work;
+    async fn fetch_reconcile(
+        &mut self,
+        work: &Self::Work,
+    ) -> std::result::Result<Vec<SedoListing>, SedoError>;
+    fn admit_read(&self, work: &Self::Work) -> bool;
+    fn classify(&self, work: &Self::Work, rows: Option<&[SedoListing]>)
+    -> SedoListingWriteReadback;
+    async fn settle(
+        &mut self,
+        work: Self::Work,
+        outcome: SedoListingWriteReadback,
+        retry: Option<u32>,
+    ) -> Result<()>;
+}
+
+async fn execute_reconcile_batch<D: SedoBatchDriver>(
+    driver: &mut D,
+    first_work: D::Work,
+) -> Result<bool> {
+    let slot_key = D::work_slot(&first_work);
+    let read = driver.fetch_reconcile(&first_work).await;
+    if matches!(read, Err(SedoError::AuthorityStale)) {
+        return Ok(false);
+    }
+    let retry = matches!(read, Err(SedoError::RateLimited)).then_some(60);
+    let shared_rows = read.as_deref().ok();
+    let mut settled_domains = HashSet::new();
+    let mut current = first_work;
+    while settled_domains.len() < MAX_LISTING_WRITE_STEP_BATCH {
+        if !settled_domains.is_empty() && !driver.admit_read(&current) {
+            return Ok(false);
+        }
+        let outcome = driver.classify(&current, shared_rows);
+        let domain = D::work_domain(&current).to_owned();
+        driver.settle(current, outcome, retry).await?;
+        settled_domains.insert(domain);
+        if settled_domains.len() >= MAX_LISTING_WRITE_STEP_BATCH {
+            break;
+        }
+        let Some(next_work) = driver.load_work(false).await? else {
+            break;
+        };
+        if !D::work_reconcile_only(&next_work)
+            || D::work_slot(&next_work) != slot_key
+            || settled_domains.contains(D::work_domain(&next_work))
+        {
+            break;
+        }
+        current = next_work;
+    }
+    Ok(true)
+}
+
+async fn execute_dispatch_batch<D: SedoBatchDriver>(
+    driver: &mut D,
+    first_work: D::Work,
+) -> Result<bool> {
+    let slot_key = D::work_slot(&first_work);
+    let preflight_inventory = match driver.fetch_preflight(&first_work).await {
+        Ok(inventory) => inventory,
+        Err(SedoError::AuthorityStale) => return Ok(false),
+        Err(_) => None,
+    };
+    let mut seen_domains = HashSet::new();
+    let mut dispatched = Vec::new();
+    let mut current = first_work;
+    while seen_domains.len() < MAX_LISTING_WRITE_STEP_BATCH {
+        seen_domains.insert(D::work_domain(&current).to_owned());
+        if let Some(claim) = driver
+            .commit_preflight(current, preflight_inventory.clone())
+            .await?
+        {
+            match driver.dispatch(&claim).await {
+                DispatchOutcome::Stale => return Ok(false),
+                DispatchOutcome::ProviderRejected => {
+                    let rejected_work = driver.claim_into_work(claim);
+                    driver
+                        .settle(rejected_work, SedoListingWriteReadback::Rejected, None)
+                        .await?;
+                }
+                DispatchOutcome::ProceedToReconcile => {
+                    dispatched.push(driver.claim_into_work(claim));
+                }
+            }
+        }
+        if seen_domains.len() >= MAX_LISTING_WRITE_STEP_BATCH {
+            break;
+        }
+        let Some(next_work) = driver.load_work(true).await? else {
+            break;
+        };
+        if D::work_slot(&next_work) != slot_key || seen_domains.contains(D::work_domain(&next_work))
+        {
+            break;
+        }
+        current = next_work;
+    }
+    let Some(first_dispatched) = dispatched.first() else {
+        return Ok(true);
+    };
+    let read = driver.fetch_reconcile(first_dispatched).await;
+    if matches!(read, Err(SedoError::AuthorityStale)) {
+        return Ok(false);
+    }
+    let retry = matches!(read, Err(SedoError::RateLimited)).then_some(60);
+    let shared_rows = read.as_deref().ok();
+    for work in dispatched {
+        if !driver.admit_read(&work) {
+            return Ok(false);
+        }
+        let outcome = driver.classify(&work, shared_rows);
+        driver.settle(work, outcome, retry).await?;
+    }
+    Ok(true)
+}
+
+async fn execute_listing_write_step<D: SedoBatchDriver>(driver: &mut D) -> Result<bool> {
+    let Some(first_work) = driver.load_work(false).await? else {
+        return Ok(false);
+    };
+    if D::work_reconcile_only(&first_work) {
+        return execute_reconcile_batch(driver, first_work).await;
+    }
+    execute_dispatch_batch(driver, first_work).await
+}
+
+struct ProductionBatchDriver<'a> {
+    run: &'a Arc<Run>,
+    client: &'a SedoPortfolioClient,
+    credential: Option<SedoCredential>,
+}
+
+impl SedoBatchDriver for ProductionBatchDriver<'_> {
+    type Work = DesktopSedoListingWriteWork;
+    type Claim = DesktopSedoListingWriteClaim;
+
+    fn work_domain(work: &Self::Work) -> &str {
+        work.domain()
+    }
+    fn work_slot(work: &Self::Work) -> Option<(String, String)> {
+        work_slot_key(work)
+    }
+    fn work_reconcile_only(work: &Self::Work) -> bool {
+        work.reconciliation_only()
+    }
+    async fn load_work(&mut self, queued_only: bool) -> Result<Option<Self::Work>> {
+        let need_credential = self.credential.is_none();
+        let Some((work, credential)) = self
+            .run
+            .load_listing_write_work(queued_only, need_credential)
+            .await?
+        else {
+            return Ok(None);
+        };
+        if need_credential {
+            self.credential = credential;
+        }
+        Ok(Some(work))
+    }
+    async fn fetch_preflight(
+        &mut self,
+        work: &Self::Work,
+    ) -> std::result::Result<Option<Arc<[DesktopSedoListingObservation]>>, SedoError> {
+        Ok(self
+            .run
+            .read_listing_write_preflight_inventory(self.client, work, self.credential.as_ref())
+            .await?
+            .map(Arc::from))
+    }
+    async fn commit_preflight(
+        &mut self,
+        work: Self::Work,
+        inventory: Option<Arc<[DesktopSedoListingObservation]>>,
+    ) -> Result<Option<Self::Claim>> {
+        self.run
+            .commit_listing_write_preflight(work, inventory)
+            .await
+    }
+    async fn dispatch(&mut self, claim: &Self::Claim) -> DispatchOutcome {
+        let Some(credential) = self.credential.as_ref() else {
+            return DispatchOutcome::Stale;
+        };
+        self.run
+            .dispatch_listing_write_mutation(self.client, claim, credential)
+            .await
+    }
+    fn claim_into_work(&mut self, claim: Self::Claim) -> Self::Work {
+        claim.into_work()
+    }
+    async fn fetch_reconcile(
+        &mut self,
+        work: &Self::Work,
+    ) -> std::result::Result<Vec<SedoListing>, SedoError> {
+        self.run
+            .fetch_reconciliation_inventory(self.client, work, self.credential.as_ref())
+            .await
+    }
+    fn admit_read(&self, work: &Self::Work) -> bool {
+        self.run.listing_write_read_admission(work).is_ok()
+    }
+    fn classify(
+        &self,
+        work: &Self::Work,
+        rows: Option<&[SedoListing]>,
+    ) -> SedoListingWriteReadback {
+        classify_reconcile_outcome(work.terms(), rows)
+    }
+    async fn settle(
+        &mut self,
+        work: Self::Work,
+        outcome: SedoListingWriteReadback,
+        retry: Option<u32>,
+    ) -> Result<()> {
+        self.run
+            .settle_listing_write_work(work, outcome, retry)
+            .await
     }
 }
 
@@ -310,42 +586,56 @@ impl Run {
     }
 
     pub(crate) async fn listing_write_step(self: &Arc<Self>) -> Result<bool> {
+        let client = SedoPortfolioClient::production().map_err(native_error)?;
+        let mut driver = ProductionBatchDriver {
+            run: self,
+            client: &client,
+            credential: None,
+        };
+        execute_listing_write_step(&mut driver).await
+    }
+
+    async fn load_listing_write_work(
+        self: &Arc<Self>,
+        queued_only: bool,
+        load_credential: bool,
+    ) -> Result<Option<(DesktopSedoListingWriteWork, Option<SedoCredential>)>> {
         let run = Arc::clone(self);
-        let loaded = tauri::async_runtime::spawn_blocking(move || {
-            let work = run
-                .commit(|host| host.next_sedo_listing_write_work(host.begin_native_cloud_run()?))?;
+        tauri::async_runtime::spawn_blocking(move || {
+            let work = run.commit(|host| {
+                let admission = host.begin_native_cloud_run()?;
+                if queued_only {
+                    host.next_sedo_queued_listing_write_work(admission)
+                } else {
+                    host.next_sedo_listing_write_work(admission)
+                }
+            })?;
             Ok::<_, ProviderCredentialError>(work.map(|work| {
-                let credential = work.connection().and_then(|slot| {
-                    load_sedo_credential_guarded(&Slot(slot), &mut || {
-                        run.listing_write_read_guard(&work)
+                let credential = if load_credential {
+                    work.connection().and_then(|slot| {
+                        load_sedo_credential_guarded(&Slot(slot), &mut || {
+                            run.listing_write_read_guard(&work)
+                        })
+                        .ok()
+                        .flatten()
                     })
-                    .ok()
-                    .flatten()
-                });
+                } else {
+                    None
+                };
                 (work, credential)
             }))
         })
         .await
-        .map_err(|_| ProviderCredentialError::Unavailable)??;
-        let Some((work, credential)) = loaded else {
-            return Ok(false);
-        };
-        let client = SedoPortfolioClient::production().map_err(native_error)?;
-        if work.reconciliation_only() {
-            return self
-                .reconcile_listing_write(&client, work, credential.as_ref())
-                .await;
-        }
-        let inventory = match self
-            .read_listing_write_preflight_inventory(&client, &work, credential.as_ref())
-            .await
-        {
-            Ok(inventory) => inventory,
-            Err(SedoError::AuthorityStale) => return Ok(false),
-            Err(_) => None,
-        };
+        .map_err(|_| ProviderCredentialError::Unavailable)?
+    }
+
+    async fn commit_listing_write_preflight(
+        self: &Arc<Self>,
+        work: DesktopSedoListingWriteWork,
+        inventory: Option<Arc<[DesktopSedoListingObservation]>>,
+    ) -> Result<Option<DesktopSedoListingWriteClaim>> {
         let run = Arc::clone(self);
-        let claim = tauri::async_runtime::spawn_blocking(move || {
+        tauri::async_runtime::spawn_blocking(move || {
             let _power = run
                 .power
                 .hold_write_epoch(run.epoch)
@@ -359,20 +649,21 @@ impl Run {
                 .map_err(host_error)
         })
         .await
-        .map_err(|_| ProviderCredentialError::Unavailable)??;
-        if let (Some(claim), Some(credential)) = (claim, credential) {
-            if !self
-                .dispatch_listing_write_mutation(&client, &claim, &credential)
-                .await
-            {
-                return Ok(false);
-            }
-            let work = claim.into_work();
-            let _ = self
-                .reconcile_listing_write(&client, work, Some(&credential))
-                .await?;
-        }
-        Ok(true)
+        .map_err(|_| ProviderCredentialError::Unavailable)?
+    }
+
+    async fn settle_listing_write_work(
+        self: &Arc<Self>,
+        work: DesktopSedoListingWriteWork,
+        outcome: SedoListingWriteReadback,
+        retry: Option<u32>,
+    ) -> Result<()> {
+        let run = Arc::clone(self);
+        tauri::async_runtime::spawn_blocking(move || {
+            run.commit(|host| host.settle_sedo_listing_write(&work, outcome, retry))
+        })
+        .await
+        .map_err(|_| ProviderCredentialError::Unavailable)?
     }
 
     async fn read_listing_write_preflight_inventory(
@@ -405,7 +696,7 @@ impl Run {
         client: &SedoPortfolioClient,
         claim: &DesktopSedoListingWriteClaim,
         credential: &SedoCredential,
-    ) -> bool {
+    ) -> DispatchOutcome {
         let terms = claim.terms().clone();
         let mut guard = || self.listing_write_dispatch_guard(claim);
         // The committed claim authorizes at most one mutation request; never retry the write.
@@ -455,48 +746,31 @@ impl Run {
                 }
             } => result,
         };
-        !matches!(sent, Err(SedoError::AuthorityStale))
+        dispatch_outcome_from_result(sent)
     }
 
-    async fn reconcile_listing_write(
-        self: &Arc<Self>,
+    async fn fetch_reconciliation_inventory(
+        &self,
         client: &SedoPortfolioClient,
-        work: DesktopSedoListingWriteWork,
+        work: &DesktopSedoListingWriteWork,
         credential: Option<&SedoCredential>,
-    ) -> Result<bool> {
-        let read = match credential {
-            Some(credential) => {
-                let mut guard = || self.listing_write_read_guard(&work);
-                tokio::select! {
-                    biased;
-                    _ = self.power.wait_for_epoch_change(self.epoch) => Err(SedoError::AuthorityStale),
-                    result = async {
-                        let slot = work.connection().ok_or(SedoError::AuthorityStale)?;
-                        let binding = Slot(slot).provider_binding()?;
-                        let admission = self.listing_write_read_admission(&work)?;
-                        client
-                            .inventory(credential, &admission, Some(&binding), &mut guard)
-                            .await
-                    } => result,
-                }
-            }
-            None => Err(SedoError::CustodyMismatch),
+    ) -> std::result::Result<Vec<SedoListing>, SedoError> {
+        let Some(credential) = credential else {
+            return Err(SedoError::CustodyMismatch);
         };
-        if matches!(read, Err(SedoError::AuthorityStale)) {
-            return Ok(false);
+        let mut guard = || self.listing_write_read_guard(work);
+        tokio::select! {
+            biased;
+            _ = self.power.wait_for_epoch_change(self.epoch) => Err(SedoError::AuthorityStale),
+            result = async {
+                let slot = work.connection().ok_or(SedoError::AuthorityStale)?;
+                let binding = Slot(slot).provider_binding()?;
+                let admission = self.listing_write_read_admission(work)?;
+                client
+                    .inventory(credential, &admission, Some(&binding), &mut guard)
+                    .await
+            } => result,
         }
-        let retry = matches!(read, Err(SedoError::RateLimited)).then_some(60);
-        let outcome = match read {
-            Ok(rows) => classify_listing_write_readback(work.terms(), &rows),
-            Err(_) => SedoListingWriteReadback::ReadFailed,
-        };
-        let run = Arc::clone(self);
-        tauri::async_runtime::spawn_blocking(move || {
-            run.commit(|host| host.settle_sedo_listing_write(&work, outcome, retry))
-        })
-        .await
-        .map_err(|_| ProviderCredentialError::Unavailable)??;
-        Ok(true)
     }
 
     fn listing_write_read_admission(
@@ -789,6 +1063,206 @@ mod tests {
                 &[row("gone.test", Some(25_000), SedoCurrency::Usd)],
             ),
             SedoListingWriteReadback::Different
+        );
+    }
+
+    #[test]
+    fn dispatch_outcome_isolates_synchronous_business_rejections() {
+        assert_eq!(
+            dispatch_outcome_from_result(Ok(())),
+            DispatchOutcome::ProceedToReconcile
+        );
+        assert_eq!(
+            dispatch_outcome_from_result(Err(SedoError::ListingRejected)),
+            DispatchOutcome::ProviderRejected
+        );
+        assert_eq!(
+            dispatch_outcome_from_result(Err(SedoError::AuthorityStale)),
+            DispatchOutcome::Stale
+        );
+        for uncertain in [
+            SedoError::Unavailable,
+            SedoError::RateLimited,
+            SedoError::ProtocolRejected,
+            SedoError::ProviderFault,
+            SedoError::AuthenticationRequired,
+            SedoError::Forbidden,
+        ] {
+            assert_eq!(
+                dispatch_outcome_from_result(Err(uncertain)),
+                DispatchOutcome::ProceedToReconcile
+            );
+        }
+    }
+
+    #[derive(Clone)]
+    struct MockWork {
+        domain: String,
+        slot: String,
+        reconcile_only: bool,
+        outcome: SedoListingWriteReadback,
+    }
+
+    struct MockDriver {
+        items: std::collections::VecDeque<MockWork>,
+        reject_domains: std::collections::HashSet<String>,
+        preflight_scans: usize,
+        reconcile_scans: usize,
+        dispatched: Vec<String>,
+        settled: Vec<(String, SedoListingWriteReadback)>,
+    }
+
+    impl MockDriver {
+        fn new(items: Vec<MockWork>) -> Self {
+            Self {
+                items: items.into(),
+                reject_domains: std::collections::HashSet::new(),
+                preflight_scans: 0,
+                reconcile_scans: 0,
+                dispatched: Vec::new(),
+                settled: Vec::new(),
+            }
+        }
+    }
+
+    impl SedoBatchDriver for MockDriver {
+        type Work = MockWork;
+        type Claim = MockWork;
+
+        fn work_domain(work: &Self::Work) -> &str {
+            &work.domain
+        }
+        fn work_slot(work: &Self::Work) -> Option<(String, String)> {
+            Some((work.slot.clone(), "inc-1".to_owned()))
+        }
+        fn work_reconcile_only(work: &Self::Work) -> bool {
+            work.reconcile_only
+        }
+        fn load_work(
+            &mut self,
+            queued_only: bool,
+        ) -> impl Future<Output = Result<Option<Self::Work>>> {
+            let result = if queued_only {
+                let Some(pos) = self.items.iter().position(|w| !w.reconcile_only) else {
+                    return std::future::ready(Ok(None));
+                };
+                Ok(self.items.remove(pos))
+            } else {
+                Ok(self.items.pop_front())
+            };
+            std::future::ready(result)
+        }
+        fn fetch_preflight(
+            &mut self,
+            _work: &Self::Work,
+        ) -> impl Future<
+            Output = std::result::Result<Option<Arc<[DesktopSedoListingObservation]>>, SedoError>,
+        > {
+            self.preflight_scans += 1;
+            std::future::ready(Ok(Some(Arc::from(Vec::new()))))
+        }
+        fn commit_preflight(
+            &mut self,
+            work: Self::Work,
+            _inventory: Option<Arc<[DesktopSedoListingObservation]>>,
+        ) -> impl Future<Output = Result<Option<Self::Claim>>> {
+            std::future::ready(Ok(Some(work)))
+        }
+        fn dispatch(&mut self, claim: &Self::Claim) -> impl Future<Output = DispatchOutcome> {
+            self.dispatched.push(claim.domain.clone());
+            std::future::ready(if self.reject_domains.contains(&claim.domain) {
+                DispatchOutcome::ProviderRejected
+            } else {
+                DispatchOutcome::ProceedToReconcile
+            })
+        }
+        fn claim_into_work(&mut self, claim: Self::Claim) -> Self::Work {
+            claim
+        }
+        fn fetch_reconcile(
+            &mut self,
+            _work: &Self::Work,
+        ) -> impl Future<Output = std::result::Result<Vec<SedoListing>, SedoError>> {
+            self.reconcile_scans += 1;
+            std::future::ready(Ok(Vec::new()))
+        }
+        fn admit_read(&self, _work: &Self::Work) -> bool {
+            true
+        }
+        fn classify(
+            &self,
+            work: &Self::Work,
+            _rows: Option<&[SedoListing]>,
+        ) -> SedoListingWriteReadback {
+            work.outcome
+        }
+        fn settle(
+            &mut self,
+            work: Self::Work,
+            outcome: SedoListingWriteReadback,
+            _retry: Option<u32>,
+        ) -> impl Future<Output = Result<()>> {
+            self.settled.push((work.domain, outcome));
+            std::future::ready(Ok(()))
+        }
+    }
+
+    #[tokio::test]
+    async fn shares_inventory_snapshots_and_skips_reconcile_scan_on_rejection() {
+        let queued = (1..=5)
+            .map(|idx| MockWork {
+                domain: format!("q{idx}.test"),
+                slot: "slot-a".to_owned(),
+                reconcile_only: false,
+                outcome: SedoListingWriteReadback::PendingReview,
+            })
+            .collect();
+        let mut dispatch_driver = MockDriver::new(queued);
+        assert!(
+            execute_listing_write_step(&mut dispatch_driver)
+                .await
+                .unwrap()
+        );
+        assert_eq!(dispatch_driver.preflight_scans, 1);
+        assert_eq!(dispatch_driver.reconcile_scans, 1);
+        assert_eq!(dispatch_driver.dispatched.len(), 5);
+        assert_eq!(dispatch_driver.settled.len(), 5);
+
+        let waiting = (1..=5)
+            .map(|idx| MockWork {
+                domain: format!("w{idx}.test"),
+                slot: "slot-a".to_owned(),
+                reconcile_only: true,
+                outcome: SedoListingWriteReadback::PendingReview,
+            })
+            .collect();
+        let mut reconcile_driver = MockDriver::new(waiting);
+        assert!(
+            execute_listing_write_step(&mut reconcile_driver)
+                .await
+                .unwrap()
+        );
+        assert_eq!(reconcile_driver.preflight_scans, 0);
+        assert_eq!(reconcile_driver.reconcile_scans, 1);
+        assert_eq!(reconcile_driver.settled.len(), 5);
+
+        let mut rejected_driver = MockDriver::new(vec![MockWork {
+            domain: "rej.test".to_owned(),
+            slot: "slot-a".to_owned(),
+            reconcile_only: false,
+            outcome: SedoListingWriteReadback::PendingReview,
+        }]);
+        rejected_driver.reject_domains.insert("rej.test".to_owned());
+        assert!(
+            execute_listing_write_step(&mut rejected_driver)
+                .await
+                .unwrap()
+        );
+        assert_eq!(rejected_driver.preflight_scans, 1);
+        assert_eq!(rejected_driver.reconcile_scans, 0);
+        assert_eq!(
+            rejected_driver.settled,
+            vec![("rej.test".to_owned(), SedoListingWriteReadback::Rejected)]
         );
     }
 }

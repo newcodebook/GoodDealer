@@ -1726,3 +1726,9 @@ pub(crate) const SEDO_LISTING_WRITE_APPROVAL_MIGRATION_OWNER: &str =
     "active-workspace/sedo-listing-write-approval";
 pub(crate) const SEDO_LISTING_WRITE_APPROVAL_MIGRATION_SQL: &str =
     include_str!("sedo_listing_write_approval.sql");
+
+pub(crate) const SEDO_LISTING_WRITE_REJECTION_MIGRATION_ID: i64 = 202_612_070_001;
+pub(crate) const SEDO_LISTING_WRITE_REJECTION_MIGRATION_OWNER: &str =
+    "active-workspace/sedo-listing-write-rejection";
+pub(crate) const SEDO_LISTING_WRITE_REJECTION_MIGRATION_SQL: &str =
+    include_str!("sedo_listing_write_rejection.sql");

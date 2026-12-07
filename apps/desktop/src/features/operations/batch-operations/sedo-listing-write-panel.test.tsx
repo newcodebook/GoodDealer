@@ -145,4 +145,119 @@ describe("SedoListingWritePanel", () => {
       container.remove();
     }
   });
+
+  it("localizes terms summaries, history actions, and provider_rejected outcomes in zh-CN", async () => {
+    const deletePlanId = "aa000000-0000-4000-8000-000000000004";
+    const port: SedoListingWritePort = {
+      preview: vi.fn(),
+      approve: vi.fn(),
+      status: vi.fn<SedoListingWritePort["status"]>(async () => ({
+        schemaVersion: 1,
+        writeQualified: true,
+        writeEntitled: true,
+        executionAvailable: true,
+        recent: [
+          { planId, connectionLabel: "Sedo 账户", action: "domain_insert", createdAt, phase: "completed", count: 3 },
+          { planId: deletePlanId, connectionLabel: "Sedo 账户", action: "domain_delete", createdAt, phase: "awaiting_approval", count: 1 },
+        ],
+        plan: {
+          planId,
+          connectionId,
+          action: "domain_insert",
+          planHash,
+          expiresAt,
+          state: "partially_failed",
+          items: [
+            {
+              terms: {
+                action: "domain_insert",
+                domain: "bin.test",
+                forSale: true,
+                fixedPrice: true,
+                priceCents: 20_000,
+                minimumPriceCents: 5_000,
+                currency: "EUR",
+                domainLanguage: "en",
+                parkingDisclosureAcknowledged: true,
+              },
+              state: "matched",
+              reason: null,
+              retryAt: null,
+            },
+            {
+              terms: {
+                action: "domain_insert",
+                domain: "offer.test",
+                forSale: true,
+                fixedPrice: false,
+                priceCents: null,
+                minimumPriceCents: 1_000,
+                currency: "EUR",
+                domainLanguage: "en",
+                parkingDisclosureAcknowledged: true,
+              },
+              state: "failed_final",
+              reason: "provider_rejected",
+              retryAt: null,
+            },
+            {
+              terms: {
+                action: "domain_insert",
+                domain: "park.test",
+                forSale: false,
+                fixedPrice: false,
+                priceCents: null,
+                minimumPriceCents: null,
+                currency: "EUR",
+                domainLanguage: "en",
+                parkingDisclosureAcknowledged: true,
+              },
+              state: "pending_review",
+              reason: "postcondition_pending",
+              retryAt: expiresAt,
+            },
+          ],
+        },
+      })),
+    };
+    const connectionsPort: SedoMarketplacePort = {
+      status: async () => ({
+        schemaVersion: 1,
+        laneState: "ready",
+        capturable: true,
+        observeEntitled: true,
+        observeQualified: true,
+        lastOperation: null,
+        connections: [],
+      }),
+      submit: vi.fn(),
+    };
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => root.render(
+        <SedoListingWritePanel locale="zh-CN" port={port} connectionsPort={connectionsPort} readOnly />,
+      ));
+      const historyOptions = [...container.querySelectorAll("option")].map(o => o.textContent ?? "");
+      expect(historyOptions.some(text => text.includes("新增挂牌 (DomainInsert)"))).toBe(true);
+      expect(historyOptions.some(text => text.includes("移除挂牌 (DomainDelete)"))).toBe(true);
+      expect(historyOptions.some(text => text.includes("· domain_insert ·") || text.includes("· domain_delete ·"))).toBe(false);
+
+      const tableText = container.querySelector("table")?.textContent ?? "";
+      expect(tableText).toContain("一口价");
+      expect(tableText).toContain("接受报价");
+      expect(tableText).toContain("最低价");
+      expect(tableText).toContain("暂不出售");
+      expect(tableText).toContain("被 Sedo 拒绝");
+      expect(tableText).not.toContain("Not for sale");
+      expect(tableText).not.toContain("BIN");
+      expect(tableText).not.toContain("Offer");
+      expect(tableText).not.toContain("min ");
+      expect(tableText).not.toContain("DomainDelete");
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
 });

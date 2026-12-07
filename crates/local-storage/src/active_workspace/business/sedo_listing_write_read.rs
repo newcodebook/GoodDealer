@@ -52,7 +52,7 @@ pub(crate) struct DesktopSedoListingWriteItemStatus {
     pub(crate) terms: DesktopSedoListingWriteTerms,
     pub(crate) state: &'static str,
     pub(crate) reason: Option<&'static str>,
-    retry_at: Option<String>,
+    pub(super) retry_at: Option<String>,
 }
 
 fn parse_action(raw: &str) -> Result<DesktopSedoWriteAction> {
@@ -293,6 +293,9 @@ fn read_item_attempt_status(
         }
         ("failed_final", Some("provider_state_blocked"), _) => {
             Ok(("failed_final", Some("provider_state_blocked"), None))
+        }
+        ("failed_final", Some("provider_rejected"), Some("rejected")) => {
+            Ok(("failed_final", Some("provider_rejected"), None))
         }
         _ => Err(bad),
     }
