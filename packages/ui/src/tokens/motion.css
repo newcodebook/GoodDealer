@@ -24,6 +24,7 @@
 /* strike / seal award */
 @keyframes gd-strike-press{0%,18%{transform:scale(1)}22%{transform:scale(.965)}30%{transform:scale(1.008)}37%,100%{transform:scale(1)}}
 @keyframes gd-strike-detail{0%,18%{transform:scale(.35);opacity:0}25%{transform:scale(1.03);opacity:1}30%{transform:scale(1)}82%{transform:scale(1);opacity:1}95%,100%{transform:scale(.35);opacity:0}}
+@keyframes gd-strike-detail-once{0%,18%{transform:scale(.35);opacity:0}25%{transform:scale(1.03);opacity:1}32%,100%{transform:scale(1);opacity:1}}
 @keyframes gd-strike-flash{0%,18%{opacity:0}24%{opacity:.8}42%,100%{opacity:0}}
 @keyframes gd-strike-shock{0%,19%{transform:scale(1);opacity:0}23%{opacity:.6}46%{transform:scale(1.8);opacity:0}100%{opacity:0}}
 @keyframes gd-award-sweep{0%,30%{transform:translateX(-70px)}58%{transform:translateX(70px)}100%{transform:translateX(70px)}}
@@ -32,6 +33,10 @@
 @keyframes gd-seam-r{0%,12%{transform:translateX(9px)}42%{transform:translateX(0)}82%{transform:translateX(0)}100%{transform:translateX(9px)}}
 @keyframes gd-seam-dim{0%,12%{opacity:.78}42%,82%{opacity:1}100%{opacity:.78}}
 @keyframes gd-seam-seal{0%,36%{opacity:0}44%{opacity:.95}56%{opacity:.28}80%{opacity:.28}90%,100%{opacity:0}}
+@keyframes gd-seam-l-once{0%,12%{transform:translateX(-9px)}42%,100%{transform:translateX(0)}}
+@keyframes gd-seam-r-once{0%,12%{transform:translateX(9px)}42%,100%{transform:translateX(0)}}
+@keyframes gd-seam-dim-once{0%,12%{opacity:.78}42%,100%{opacity:1}}
+@keyframes gd-seam-seal-once{0%,36%{opacity:0}44%{opacity:.95}58%,100%{opacity:.28}}
 /* ripple (sand-flow) */
 @keyframes gd-ripple{0%{transform:scale(.42);opacity:0}18%{opacity:.55}100%{transform:scale(1.5);opacity:0}}
 @keyframes gd-ripple-node{0%,100%{opacity:.18}50%{opacity:.6}}
@@ -44,13 +49,19 @@
 @keyframes gd-fill-in{0%,40%{fill-opacity:0}62%{fill-opacity:1}100%{fill-opacity:1}}
 /* unlock (keyhole) */
 @keyframes gd-unlock-turn{0%,20%{transform:rotate(0)}40%{transform:rotate(-98deg)}48%,78%{transform:rotate(-90deg)}92%,100%{transform:rotate(0)}}
+@keyframes gd-unlock-turn-once{0%,20%{transform:rotate(0)}40%{transform:rotate(-98deg)}48%,100%{transform:rotate(-90deg)}}
 @keyframes gd-unlock-flash{0%,34%{opacity:0}46%{opacity:.9}66%,100%{opacity:0}}
 @keyframes gd-unlock-core{0%,34%{opacity:0}48%,78%{opacity:.5}92%,100%{opacity:0}}
+@keyframes gd-unlock-core-once{0%,34%{opacity:0}48%,100%{opacity:.5}}
 /* failover (active-lease) */
 @keyframes gd-fo-goldL{0%,40%{opacity:1}50%{opacity:0}84%{opacity:0}96%,100%{opacity:1}}
 @keyframes gd-fo-blueL{0%,44%{opacity:0}54%{opacity:1}82%{opacity:1}92%,100%{opacity:0}}
 @keyframes gd-fo-blueR{0%,40%{opacity:1}50%{opacity:0}84%{opacity:0}96%,100%{opacity:1}}
 @keyframes gd-fo-goldR{0%,44%{opacity:0}54%{opacity:1}82%{opacity:1}92%,100%{opacity:0}}
+@keyframes gd-fo-goldL-once{0%,40%{opacity:1}50%,100%{opacity:0}}
+@keyframes gd-fo-blueL-once{0%,44%{opacity:0}54%,100%{opacity:1}}
+@keyframes gd-fo-blueR-once{0%,40%{opacity:1}50%,100%{opacity:0}}
+@keyframes gd-fo-goldR-once{0%,44%{opacity:0}54%,100%{opacity:1}}
 @keyframes gd-fo-tok{0%,24%{transform:translateX(0);opacity:0}30%{opacity:1}47%{transform:translateX(36px);opacity:1}53%{transform:translateX(36px);opacity:0}100%{transform:translateX(36px);opacity:0}}
 @keyframes gd-fo-glow{0%,30%{opacity:0}47%{opacity:.9}62%,100%{opacity:0}}
 @keyframes gd-fo-pulse{0%,20%,100%{transform:scale(1)}10%{transform:scale(1.13)}}
@@ -68,7 +79,7 @@
 .gd-seam .hr{animation:gd-seam-r var(--gd-motion-seam) var(--gd-ease-inout) infinite,gd-seam-dim var(--gd-motion-seam) ease-in-out infinite}
 .gd-seam .seal{animation:gd-seam-seal var(--gd-motion-seam) var(--gd-ease-out) infinite}
 .gd-ripple .r{transform-origin:center;transform-box:fill-box;animation:gd-ripple var(--gd-motion-ripple) var(--gd-ease-out) infinite}
-.gd-ripple .r2{animation-delay:1s}.gd-ripple .r3{animation-delay:2s}
+.gd-ripple .r2{animation-delay:-1s}.gd-ripple .r3{animation-delay:-2s}
 .gd-ripple .node{animation:gd-ripple-node var(--gd-motion-ripple) ease-in-out infinite}
 .gd-spin{perspective:640px}
 .gd-spin .mk{transform-style:preserve-3d;animation:gd-spin var(--gd-motion-spin) var(--gd-ease-inout) infinite}
@@ -91,6 +102,17 @@
 @media (prefers-reduced-motion:reduce){
 .gd-strike *,.gd-seam *,.gd-ripple *,.gd-spin *,.gd-gilt *,.gd-draw *,.gd-unlock *,.gd-failover *,.gd-active *{animation:none!important}
 .gd-draw .solid{fill-opacity:1}.gd-draw .ln{stroke-dashoffset:0}
+.gd-strike .detail{transform:scale(1);opacity:1}
+.gd-seam .hl,.gd-seam .hr{transform:translateX(0);opacity:1}
+.gd-seam .seal{opacity:.28}
+.gd-unlock.gd-motion--once .key{transform:rotate(-90deg)}
+.gd-unlock.gd-motion--once .kcore{opacity:.5}
+.gd-failover.gd-motion--once .goldL,.gd-failover.gd-motion--once .blueR{opacity:0}
+.gd-failover.gd-motion--once .blueL,.gd-failover.gd-motion--once .goldR{opacity:1}
+.gd-ripple .r{opacity:.36}
+.gd-ripple .r2{transform:scale(1.25);opacity:.22}
+.gd-ripple .r3{transform:scale(1.5);opacity:.12}
+.gd-ripple .node{opacity:.45}
 }
 
 /* Shared lightweight UI spinner */

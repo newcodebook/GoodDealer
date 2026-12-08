@@ -36,7 +36,7 @@
   transition: transform var(--dur-base) var(--ease-out);
 }
 .gd-switch input:checked + .gd-switch-track {
-  background: var(--gd-blue);
+  background: var(--gd-blue-fill);
 }
 .gd-switch input:checked + .gd-switch-track:after {
   transform: translateX(13px);

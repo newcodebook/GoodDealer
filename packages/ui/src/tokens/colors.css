@@ -94,4 +94,10 @@
 --gd-danger-fill-hover:#AE3725;
 --gd-danger-hover:#DF523A;
 --gd-danger-active:#962C1C;
+/* Brand motion metallic highlight/rim stops (mirrored from brand/guidelines/brand-motion.html
+   & brand/assets/graphics/seal.svg so SVG components in @gooddealer/ui stay token-only). */
+--gd-gold-rim:#7A5A18;
+--gd-gold-gleam:#F7E4A8;
+--gd-gold-flash:#FFF7E0;
+--gd-gold-sheen:#FFFDF5;
 }

@@ -41,8 +41,8 @@
 }
 .gd-check input:checked + .gd-check-box,
 .gd-check-box--ind {
-  background: var(--gd-blue);
-  border-color: var(--gd-blue);
+  background: var(--gd-blue-fill);
+  border-color: var(--gd-blue-fill);
 }
 .gd-check svg {
   display: none;

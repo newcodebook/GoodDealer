@@ -31,4 +31,20 @@ describe("ToastRegion", () => {
     expect(html).toContain("Synced locally");
     expect(html).toContain('aria-label="Dismiss"');
   });
+
+  it("renders info toasts with status role and InfoIcon distinct from CheckIcon", () => {
+    const infoHtml = renderToStaticMarkup(
+      <ToastRegion label="Notifications" items={[{ id: "1", tone: "info", title: "Re-adding domain" }]} />,
+    );
+    const successHtml = renderToStaticMarkup(
+      <ToastRegion label="Notifications" items={[{ id: "2", tone: "success", title: "Added domain" }]} />,
+    );
+    expect(infoHtml).toContain("gd-toast--info");
+    expect(infoHtml).toContain('role="status"');
+    const infoSvg = infoHtml.match(/<svg[^>]*>.*?<\/svg>/u)?.[0];
+    const successSvg = successHtml.match(/<svg[^>]*>.*?<\/svg>/u)?.[0];
+    expect(infoSvg).toBeDefined();
+    expect(successSvg).toBeDefined();
+    expect(infoSvg).not.toBe(successSvg);
+  });
 });

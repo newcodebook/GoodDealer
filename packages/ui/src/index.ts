@@ -32,6 +32,8 @@ export type { StatusBarProps } from "./components/status-bar/status-bar";
 
 export { Badge } from "./components/badge/badge";
 export type { BadgeProps, BadgeTone } from "./components/badge/badge";
+export { BrandMotion } from "./components/brand-motion/brand-motion";
+export type { BrandMotionPlay, BrandMotionProps, BrandMotionVariant } from "./components/brand-motion/brand-motion";
 export { Skeleton } from "./components/skeleton/skeleton";
 export type { SkeletonProps } from "./components/skeleton/skeleton";
 
@@ -88,7 +90,7 @@ export { ToastRegion } from "./components/toast/toast";
 export type { ToastItem, ToastRegionProps, ToastTone } from "./components/toast/toast";
 export {
   AlertTriangleIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, CoinsIcon, CopyIcon,
-  DatabaseIcon, DownloadIcon, ExternalLinkIcon, FileTextIcon, GlobeIcon, HistoryIcon, InboxIcon,
+  DatabaseIcon, DownloadIcon, ExternalLinkIcon, FileTextIcon, GlobeIcon, HistoryIcon, InboxIcon, InfoIcon,
   KeyRoundIcon, LifeBuoyIcon, ListChecksIcon, LogOutIcon, MailIcon,
   MonitorIcon, PauseIcon, PlayIcon, ReceiptIcon, RefreshCwIcon, SearchIcon, SettingsIcon,
   ShieldAlertIcon, ShieldCheckIcon, ShieldIcon, UploadIcon, XIcon,

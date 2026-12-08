@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { AlertTriangleIcon, CheckIcon, ShieldAlertIcon, XIcon } from "../icon/icon";
+import { AlertTriangleIcon, CheckIcon, InfoIcon, ShieldAlertIcon, XIcon } from "../icon/icon";
 import { IconButton } from "../icon-button/icon-button";
 import "./toast.css";
 
@@ -31,7 +31,7 @@ function renderToastIcon(tone: ToastTone): ReactNode {
   if (tone === "danger") {
     return <ShieldAlertIcon size={14} />;
   }
-  return <CheckIcon size={14} />;
+  return <InfoIcon size={14} />;
 }
 
 /**
