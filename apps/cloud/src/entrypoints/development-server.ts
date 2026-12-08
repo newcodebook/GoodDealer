@@ -159,6 +159,7 @@ async function startDevelopmentServer(): Promise<void> {
     desktopAccessTokens: new PostgresDesktopAccessTokenVerifier(new AccountTransactionRunner(pool)),
     commercialCheckoutCatalog: commercialProviders.checkoutCatalog,
     commercialCheckoutGateways: commercialProviders.checkoutGateways,
+    commercialCapabilityPolicy: commercialProviders.capabilityPolicy,
     workspaceSyncTokenKey: requiredBase64UrlKey("GOODDEALER_WORKSPACE_SYNC_TOKEN_KEY"),
     preAuthRateLimit: rateLimit,
     sessionRateLimit: rateLimit,

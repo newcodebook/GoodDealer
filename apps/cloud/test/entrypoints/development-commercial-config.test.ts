@@ -64,6 +64,43 @@ describe("Stripe test provider configuration", () => {
     }
   });
 
+  it("accepts separated providerCapabilities, bundle entitlements, and kill-switches while rejecting unsafe kill-switches", () => {
+    const base = configuration();
+    const separated = parseStripeTestProviderConfiguration({
+      ...base,
+      policy: {
+        ...base.policy,
+        featureEntitlements: ["bundle:pro-providers", "feature:portfolio", "feature:provider-read"],
+        providerCapabilities: ["afternic:marketplace:observe", "afternic:marketplace:write", "cloudflare:dns:observe"],
+        disabledCapabilities: ["afternic:marketplace:write"],
+      },
+    });
+    expect(separated.policy.providerCapabilities).toEqual([
+      "afternic:marketplace:observe",
+      "afternic:marketplace:write",
+      "cloudflare:dns:observe",
+    ]);
+    expect(separated.policy.disabledCapabilities).toEqual(["afternic:marketplace:write"]);
+
+    expect(() => parseStripeTestProviderConfiguration({
+      ...base,
+      policy: {
+        ...base.policy,
+        featureEntitlements: ["bundle:pro-providers", "feature:portfolio"],
+        providerCapabilities: ["afternic:marketplace:observe", "afternic:marketplace:write"],
+        disabledCapabilities: ["afternic:marketplace:observe"],
+      },
+    })).toThrow(/disabled capabilities leave an invalid Provider capability dependency/u);
+
+    expect(() => parseStripeTestProviderConfiguration({
+      ...base,
+      policy: {
+        ...base.policy,
+        featureEntitlements: ["bundle:pro-providers", "feature:portfolio"],
+      },
+    })).toThrow(/requires explicit providerCapabilities/u);
+  });
+
   it("rejects writes without their explicit observation dependency", () => {
     expect(() => parseStripeTestProviderConfiguration({
       ...configuration(), policy: { ...configuration().policy,

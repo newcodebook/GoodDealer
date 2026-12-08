@@ -48,6 +48,7 @@ function transaction(options: {
       if (text.includes("device_account_states")) return { rows: [{ status: "bound" }] };
       if (text.includes("licensing_api.read_authoritative_entitlement_snapshot")) return { rows: [options.authority ?? {
         source_revision: 1,
+        plan: "pro",
         state: "active",
         commercial_expires_at: new Date("2026-09-15T01:00:00Z"),
         feature_entitlements: ["cloudflare:dns:observe"],
@@ -174,7 +175,11 @@ describe("Cloudflare observation ingress", () => {
     ["session extra column", { device: { device_id: "device-a", token: "forbidden" } }],
     ["lease malformed epoch", { lease: { lease_epoch: "01", device_id: "device-a" } }],
     ["commercial invalid date", { authority: {
-      source_revision: 1, state: "active", commercial_expires_at: "not-a-time",
+      source_revision: 1, plan: "pro", state: "active", commercial_expires_at: "not-a-time",
+      feature_entitlements: ["cloudflare:dns:observe"], trusted_now: new Date("2026-09-15T00:00:00Z"),
+    } }],
+    ["commercial invalid plan", { authority: {
+      source_revision: 1, plan: "INVALID PLAN", state: "active", commercial_expires_at: new Date("2026-09-15T01:00:00Z"),
       feature_entitlements: ["cloudflare:dns:observe"], trusted_now: new Date("2026-09-15T00:00:00Z"),
     } }],
   ])("fails closed on corrupt %s database row", async (_name, options) => {
@@ -185,5 +190,39 @@ describe("Cloudflare observation ingress", () => {
     });
     await expect(service.submit(request, principal)).resolves.toBeNull();
     expect(tx.queries.some((query) => query.includes("INSERT INTO cloudflare_dns_observation_receipts"))).toBe(false);
+  });
+
+  it("evaluates cloudflare:dns:observe against the controlled capability policy and honors kill-switches", async () => {
+    const { createCommercialCapabilityPolicy } = await import("../src/modules/licensing/index");
+    const enabledTx = transaction({
+      authority: {
+        source_revision: 1,
+        plan: "pro",
+        state: "active",
+        commercial_expires_at: new Date("2026-09-15T01:00:00Z"),
+        feature_entitlements: ["bundle:pro-providers", "feature:portfolio"],
+        trusted_now: new Date("2026-09-15T00:00:00Z"),
+      },
+    });
+    const allowedService = new PostgresCloudflareDnsObservationIngress({
+      transactions: { withAccountCredential: async (_credential, _purpose, operation) => operation(enabledTx as any) },
+      workspaces: { resolveLocked: async () => ({ accountId: "account-a", workspaceId: "workspace-a" }) },
+      capabilityPolicy: createCommercialCapabilityPolicy({
+        planCapabilities: { pro: ["cloudflare:dns:observe"] },
+      }),
+    });
+    await expect(allowedService.submit(request, principal)).resolves.toMatchObject({ accepted: true });
+
+    const blockedTx = transaction();
+    const blockedService = new PostgresCloudflareDnsObservationIngress({
+      transactions: { withAccountCredential: async (_credential, _purpose, operation) => operation(blockedTx as any) },
+      workspaces: { resolveLocked: async () => ({ accountId: "account-a", workspaceId: "workspace-a" }) },
+      capabilityPolicy: createCommercialCapabilityPolicy({
+        planCapabilities: { pro: ["cloudflare:dns:observe"] },
+        disabledCapabilities: ["cloudflare:dns:observe"],
+      }),
+    });
+    await expect(blockedService.submit(request, principal)).resolves.toBeNull();
+    expect(blockedTx.queries.some((query) => query.includes("INSERT INTO cloudflare_dns_observation_receipts"))).toBe(false);
   });
 });

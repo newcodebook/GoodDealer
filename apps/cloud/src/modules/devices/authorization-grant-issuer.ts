@@ -7,8 +7,6 @@ import {
 } from "@gooddealer/protocol/account";
 import {
   DESKTOP_AUTHORIZATION_GRANT_SCHEMA_VERSION,
-  DESKTOP_COMMERCIAL_CAPABILITIES,
-  desktopCommercialCapabilitiesSchema,
   desktopAuthorizationGrantSchema,
   encodeDesktopAuthorizationGrantSignatureTranscript,
   activeDeviceLeaseEnvelopeSchema,
@@ -19,6 +17,10 @@ import {
   encodeDomainSeparatedWireValue,
   identifier,
 } from "@gooddealer/protocol/wire";
+import {
+  resolveCommercialCapabilities,
+  type CommercialCapabilityPolicy,
+} from "../licensing/index";
 
 // This is the stable logical key identity, not the Grant wire version. The v4 transcript domain
 // separates the revised claims while deployment keeps its existing purpose-specific key.
@@ -49,19 +51,22 @@ export class DenyingDesktopAuthorizationGrantSigner implements DesktopAuthorizat
 }
 
 /**
- * The commercial terms a Grant would carry for one locked snapshot: the release's capability
- * catalog intersected with the snapshot's entitlements, and the snapshot's own digest. The Grant
- * revision ledger (`device_grant_commercial_revision`) keys on both, so a release that changes
- * the intersection moves the Grant to a new revision instead of widening an issued one.
+ * The commercial terms a Grant would carry for one locked snapshot: either resolved through the
+ * controlled plan-capability policy (minus kill-switches) or, without one, intersected directly
+ * with `snapshot.featureEntitlements`, alongside the snapshot's digest. The Grant revision ledger
+ * (`device_grant_commercial_revision`) keys on both, so any change in policy or capability
+ * catalog moves the Grant to a new revision instead of mutating historical orders.
  */
-export function grantCommercialTerms(snapshot: AuthoritativeEntitlementSnapshot): {
+export function grantCommercialTerms(
+  snapshot: AuthoritativeEntitlementSnapshot,
+  capabilityPolicy?: CommercialCapabilityPolicy,
+): {
   readonly capabilities: DesktopAuthorizationGrant["commercialAuthority"]["capabilities"];
   readonly snapshotDigest: string;
 } {
   const parsed = authoritativeEntitlementSnapshotSchema.parse(snapshot);
   return {
-    capabilities: desktopCommercialCapabilitiesSchema.parse(DESKTOP_COMMERCIAL_CAPABILITIES
-      .filter((capability) => parsed.featureEntitlements.includes(capability))),
+    capabilities: [...resolveCommercialCapabilities(parsed, capabilityPolicy)],
     snapshotDigest: authoritativeEntitlementSnapshotDigest(parsed, sha256),
   };
 }
@@ -75,7 +80,10 @@ export type DesktopAuthorizationGrantIssueResult =
  * custody; this service independently verifies its returned envelope before publication.
  */
 export class DesktopAuthorizationGrantIssuer {
-  constructor(private readonly signer: DesktopAuthorizationGrantSigner) {}
+  constructor(
+    private readonly signer: DesktopAuthorizationGrantSigner,
+    private readonly capabilityPolicy?: CommercialCapabilityPolicy,
+  ) {}
 
   async issue(input: {
     readonly accountId: string;
@@ -108,7 +116,7 @@ export class DesktopAuthorizationGrantIssuer {
     if (!Number.isSafeInteger(input.grantRevision) || input.grantRevision < snapshot.sourceRevision) {
       throw new TypeError("Grant revision must not precede the entitlement revision");
     }
-    const { capabilities } = grantCommercialTerms(snapshot);
+    const { capabilities } = grantCommercialTerms(snapshot, this.capabilityPolicy);
     // The digest commits to the snapshot as published at this Grant revision, so two Grants that
     // differ in capabilities never share a revision or a digest.
     const entitlementProjectionDigest = authoritativeEntitlementSnapshotDigest(

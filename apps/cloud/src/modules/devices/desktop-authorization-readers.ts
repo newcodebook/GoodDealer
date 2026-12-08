@@ -3,12 +3,14 @@ import {
   type AuthoritativeEntitlementSnapshot,
 } from "@gooddealer/protocol/account";
 import {
-  DESKTOP_COMMERCIAL_CAPABILITIES,
-  desktopCommercialCapabilitiesSchema,
   type ActiveDeviceLeaseEnvelope,
 } from "@gooddealer/protocol/devices";
 import type { AccountTransaction } from "../../db/index";
 import type { PublicPrincipal } from "../../entrypoints/ports/public-session";
+import {
+  resolveCommercialCapabilities,
+  type CommercialCapabilityPolicy,
+} from "../licensing/index";
 import type { ActiveDeviceLeaseVerifier } from "./active-device-lease-verifier";
 import { grantCommercialTerms } from "./authorization-grant-issuer";
 
@@ -21,30 +23,37 @@ interface CommercialAuthority {
   readonly trustedNow: string;
 }
 
-/** Exact feature intersection; no feature aliases or implicit Provider grants. */
-export function authorizesGrant({ snapshot, trustedNow }: CommercialAuthority): boolean {
-  return (
-    snapshot.state === "active" &&
-    snapshot.commercialExpiresAt !== null &&
-    snapshot.commercialExpiresAt > trustedNow &&
-    desktopCommercialCapabilitiesSchema.safeParse(
-      DESKTOP_COMMERCIAL_CAPABILITIES.filter((capability) =>
-        snapshot.featureEntitlements.includes(capability),
-      ),
-    ).success
-  );
+/** Exact feature resolution; fails closed on invalid capability dependencies or aliases. */
+export function authorizesGrant(
+  { snapshot, trustedNow }: CommercialAuthority,
+  capabilityPolicy?: CommercialCapabilityPolicy,
+): boolean {
+  if (
+    snapshot.state !== "active"
+    || snapshot.commercialExpiresAt === null
+    || snapshot.commercialExpiresAt <= trustedNow
+  ) {
+    return false;
+  }
+  try {
+    resolveCommercialCapabilities(snapshot, capabilityPolicy);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
  * Resolves the Grant revision for the locked snapshot's commercial terms from the owner-only
  * ledger. The ledger moves to a new revision whenever those terms change, including when this
- * release's capability catalog changes what the same entitlement yields.
+ * release's capability catalog or controlled plan policy changes what the entitlement yields.
  */
 export async function resolveGrantRevision(
   transaction: AccountTransaction,
   snapshot: AuthoritativeEntitlementSnapshot,
+  capabilityPolicy?: CommercialCapabilityPolicy,
 ): Promise<number | null> {
-  const terms = grantCommercialTerms(snapshot);
+  const terms = grantCommercialTerms(snapshot, capabilityPolicy);
   const result = await transaction.query<{ revision: string | number }>(
     "SELECT public.device_grant_commercial_revision($1::bigint,$2::text,$3::text[]) AS revision",
     [snapshot.sourceRevision, terms.snapshotDigest, [...terms.capabilities]],

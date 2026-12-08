@@ -20,6 +20,7 @@ import {
   CommercialPurchaseConflictError,
   PostgresCommercialAggregateRepository,
   ProviderDispatchExecutor,
+  type CommercialCapabilityPolicy,
   type CommercialCheckoutApplicationPort,
   type CommercialCheckoutCatalog,
   type CommercialProviderMutationGateway,
@@ -173,6 +174,7 @@ export interface PostgresCloudPublicHttpDependencies
   readonly desktopAccessTokens: DesktopAccessTokenVerifierPort;
   readonly commercialCheckoutCatalog: CommercialCheckoutCatalog;
   readonly commercialCheckoutGateways: readonly CommercialProviderMutationGateway[];
+  readonly commercialCapabilityPolicy?: CommercialCapabilityPolicy;
   readonly workspaceSyncTokenKey?: Uint8Array;
 }
 
@@ -209,6 +211,7 @@ export function createPostgresCloudPublicHttp(
     activeDeviceLeaseVerifier,
     commercialCheckoutCatalog,
     commercialCheckoutGateways,
+    commercialCapabilityPolicy,
     workspaceSyncTokenKey,
     ...http
   } = deps;
@@ -243,9 +246,10 @@ export function createPostgresCloudPublicHttp(
     : new PostgresDesktopAuthorizationApplicationService(
       identityTransactions,
       workspaces,
-      new DesktopAuthorizationGrantIssuer(desktopAuthorizationSigner),
+      new DesktopAuthorizationGrantIssuer(desktopAuthorizationSigner, commercialCapabilityPolicy),
       activeDeviceLeaseVerifier,
       new DesktopStandbyGrantIssuer(desktopStandbySigner),
+      commercialCapabilityPolicy,
     );
   let commercialCheckout: CommercialCheckoutApplicationPort = denyingCommercialCheckout;
   if (identityTransactions !== undefined && providerWorkerPool !== undefined) {
@@ -317,7 +321,16 @@ export function createPostgresCloudPublicHttp(
         capabilityKeys: bootstrapVerificationKeys, leaseSigner: activeDeviceLeaseSigner, leaseVerifier: activeDeviceLeaseVerifier,
       }) }),
       ...(identityTransactions === undefined ? {} : { targetBootstrap: new PostgresTargetBootstrapControl(identityTransactions, workspaces, new PostgresBootstrapCheckpointPort()) }),
-      ...(identityTransactions === undefined ? {} : { desktopExecutionContext: new PostgresDesktopExecutionContextService(identityTransactions, workspaces, new DesktopAuthorizationGrantIssuer(desktopAuthorizationSigner), activeDeviceLeaseVerifier, new DesktopExecutionContextIssuer(desktopExecutionContextSigner)) }),
+      ...(identityTransactions === undefined ? {} : {
+        desktopExecutionContext: new PostgresDesktopExecutionContextService(
+          identityTransactions,
+          workspaces,
+          new DesktopAuthorizationGrantIssuer(desktopAuthorizationSigner, commercialCapabilityPolicy),
+          activeDeviceLeaseVerifier,
+          new DesktopExecutionContextIssuer(desktopExecutionContextSigner),
+          commercialCapabilityPolicy,
+        ),
+      }),
       commercialCheckout,
       ...(workspaceSync === undefined ? {} : { workspaceSync }),
       ...(workspaceSync === undefined || identityTransactions === undefined ? {} : {
@@ -353,6 +366,7 @@ export function createPostgresCloudPublicHttp(
         cloudflareDnsObservation: new PostgresCloudflareDnsObservationIngress({
           transactions: identityTransactions,
           workspaces,
+          ...(commercialCapabilityPolicy === undefined ? {} : { capabilityPolicy: commercialCapabilityPolicy }),
         }),
       }),
     },

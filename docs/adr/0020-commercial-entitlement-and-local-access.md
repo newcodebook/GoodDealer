@@ -44,27 +44,15 @@ Cloud transport，Provider 外部操作还必须满足操作自身的最小能�
 
 Active Grant v4 使用 `gd.desktop-authorization-grant.v4` 和
 `GOODDEALER-DESKTOP-AUTHORIZATION-GRANT-V4` 签名域。`commercialAuthority` v2 的
-`capabilities` 是当前锁定 Licensing 权威快照 `featureEntitlements` 与封闭能力集的精确交集：
-`afternic:marketplace:observe`、`afternic:marketplace:write`、`cloudflare:dns:observe`。
-集合按 ASCII 升序、无重复，允许空集合；空集合保留有效本地商业 scopes，但没有 Provider 权限。
-Afternic write 必须同时有 observe，否则受控配置和签发均拒绝，不自动补权。
+`capabilities` 是当前发布封闭能力集 `DESKTOP_COMMERCIAL_CAPABILITIES` 的严格升序无重复子集；允许空集合，空集合保留有效本地商业 scopes，但没有 Provider 权限。任何写能力（例如 `afternic:marketplace:write`、`atom:marketplace:write`、`cloudflare:dns:write`、`sedo:marketplace:write`、`spaceship:marketplace:write`）必须同时具备其对应的 observe 能力，否则受控配置、策略构建与签发均拒绝，不自动补权。
 
-不得从计划名称、旧 Cloudflare 权限、平台名录或 Active 角色推导 Afternic 权限。
-运营只能通过受控配置和可信权益对账产生新的 revision/digest，不改写历史购买事实。
-Host 在每次网络边界和最终提交同时核对当前具名权限、连接代次和对应能力的独立资格。
-`provider:execute` 是分类概念，不能仅由 Active 角色向 Renderer 宣告可执行。
+Licensing 快照只冻结商业档位与组合权益（如 `plan` 与 `bundle:pro-providers` 等历史账单事实），不再强迫历史订单快照写死每项细分平台权限字符串。当 Cloud 组合注入受控、启动期严格校验的 `CommercialCapabilityPolicy`（按 `plan -> 平台能力清单` 映射，并扣除运维紧急关停 `disabledCapabilities`）时，Grant 签发与 Cloud 观测入口按当前有效策略为 `snapshot.plan` 解析具名能力，未配置的未知计划失败关闭返回空集合；若未注入策略（或未启用策略），则退回 `DESKTOP_COMMERCIAL_CAPABILITIES ∩ snapshot.featureEntitlements` 的精确交集，绝不从裸计划名称无配置自动赋权。
 
-Native 授权地板保存已验签的能力集合。相同商业 revision 或相同投影 digest 的权限与期限必须一致；
-新 revision 与新 digest 可以增加或撤销权限。旧地板记录只保留其当时明确授予的 Cloudflare singleton，
-不能推断新增权限；所有 epoch、签发时间和最后本机 Active epoch 的未知语义保持不变。
+当新版本为既有套餐上线新平台能力或运维通过 `disabledCapabilities` 紧急关闭单项能力时，Cloud 的 Grant 修订账本（`device_grant_commercial_revisions`，仅 owner 可读写）会对比每个账户最近一次签发所用的 Licensing revision、快照 digest 与解析后的有效能力集合；三者任一变化时 Grant revision 严格递增，账本首次建立时从 Licensing revision + 1 开始，以越过旧版本可能已签发的同号 Grant。Grant 的 digest 取对应 Grant revision 的快照，因此新 revision 必然带新 digest，现有活跃订阅用户无需等待支付回调或改写历史订单，在下次 Grant 刷新即可按 Native 防回滚地板规则自动获得或撤销对应能力。Licensing revision 低于账本记录时视为过期并拒绝签发。
 
-Grant 中的商业 revision 与 digest 由 Cloud 的 Grant 修订账本给出，而不是直接取自 Licensing。
-Grant 的能力是权益与当前发布的能力目录的交集，所以新版本认出新能力时，同一 Licensing revision
-可能产生不同的能力集合。账本（`device_grant_commercial_revisions`，仅 owner 可读写）为每个账户
-记录最近一次签发所用的 Licensing revision、快照 digest 与能力集合；三者任一变化时 Grant revision
-严格递增，账本首次建立时从 Licensing revision + 1 开始，以越过旧版本可能已签发的同号 Grant。
-Grant 的 digest 取对应 Grant revision 的快照，因此新 revision 必然带新 digest，Native 地板规则不变。
-Licensing revision 低于账本记录时视为过期并拒绝签发。Licensing 状态与续费作业不受影响。
+不得从旧 Cloudflare 权限、平台名录或 Active 角色推导 Afternic 等其余平台权限；运营变更只能通过受控配置与策略上线产生新的 Grant revision/digest。Host 在每次网络边界和最终提交同时核对当前具名权限、连接代次和对应能力的独立资格。`provider:execute` 是分类概念，不能仅由 Active 角色向 Renderer 宣告可执行。
+
+Native 授权地板保存已验签的能力集合。相同商业 revision 或相同投影 digest 的权限与期限必须一致；新 revision 与新 digest 可以增加或撤销权限。旧地板记录只保留其当时明确授予的 Cloudflare singleton，不能推断新增权限；所有 epoch、签发时间和最后本机 Active epoch 的未知语义保持不变。
 
 ## 商业计划、退款与 Provider
 

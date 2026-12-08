@@ -17,6 +17,7 @@ import type { LockedDefaultWorkspaceAuthorityPort } from "../workspace/default-w
 import { readDesktopSessionAuthority } from "./desktop-session-authority";
 import { DesktopStandbyGrantIssuer } from "./standby-grant-issuer";
 import { DesktopAuthorizationGrantIssuer } from "./authorization-grant-issuer";
+import type { CommercialCapabilityPolicy } from "../licensing/index";
 import type { ActiveDeviceLeaseVerifier } from "./active-device-lease-verifier";
 
 import { isPostgresAuthorizationFailure, authorizesGrant, readCurrentCommercialAuthority, readCurrentIdentity, resolveGrantRevision, readCurrentLease, grantAuthorityStillCurrent, canonicalSecond } from "./desktop-authorization-readers";
@@ -35,6 +36,7 @@ implements DesktopAuthorizationApplicationPort {
     private readonly issuer: DesktopAuthorizationGrantIssuer,
     private readonly leaseVerifier: ActiveDeviceLeaseVerifier,
     private readonly standbyIssuer: DesktopStandbyGrantIssuer,
+    private readonly capabilityPolicy?: CommercialCapabilityPolicy,
   ) {}
 
   async issue(
@@ -76,8 +78,12 @@ implements DesktopAuthorizationApplicationPort {
       const commercial = await readCurrentCommercialAuthority(transaction);
       // The locked snapshot may authorize local business without any Provider capability. A
       // malformed dependency (write without observation) is denied before reaching the signer.
-      if (commercial === null || !authorizesGrant(commercial)) return null;
-      const grantRevision = await resolveGrantRevision(transaction, commercial.snapshot);
+      if (commercial === null || !authorizesGrant(commercial, this.capabilityPolicy)) return null;
+      const grantRevision = await resolveGrantRevision(
+        transaction,
+        commercial.snapshot,
+        this.capabilityPolicy,
+      );
       if (grantRevision === null) return null;
       const result = await this.issuer.issue({
         accountId: principal.accountId,
@@ -92,7 +98,7 @@ implements DesktopAuthorizationApplicationPort {
       const currentCommercial = await readCurrentCommercialAuthority(transaction);
       if (
         currentCommercial === null
-        || !authorizesGrant(currentCommercial)
+        || !authorizesGrant(currentCommercial, this.capabilityPolicy)
         || !Buffer.from(encodeAuthoritativeEntitlementSnapshotDigestInput(currentCommercial.snapshot))
           .equals(Buffer.from(encodeAuthoritativeEntitlementSnapshotDigestInput(commercial.snapshot)))
       ) return null;

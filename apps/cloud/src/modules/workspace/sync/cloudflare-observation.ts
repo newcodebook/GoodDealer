@@ -9,6 +9,7 @@ import { identifier } from "@gooddealer/protocol/wire";
 
 import type { AccountTransaction, IdentityCapabilityTransactionRunner, TenantTransaction } from "../../../db/index";
 import type { PublicPrincipal } from "../../../entrypoints/ports/public-session";
+import { resolveCommercialCapabilities, type CommercialCapabilityPolicy } from "../../licensing/index";
 import type { LockedDefaultWorkspaceAuthorityPort } from "../default-workspace/index";
 import { MAX_CLOUDFLARE_DNS_SOURCE_ADVANCE } from "@gooddealer/protocol/workspace-observations/cloudflare-dns";
 
@@ -26,6 +27,7 @@ export class PostgresCloudflareDnsObservationIngress implements CloudflareDnsObs
   constructor(private readonly dependencies: {
     readonly transactions: Pick<IdentityCapabilityTransactionRunner, "withAccountCredential">;
     readonly workspaces: Pick<LockedDefaultWorkspaceAuthorityPort, "resolveLocked">;
+    readonly capabilityPolicy?: CommercialCapabilityPolicy;
   }) {}
 
   async submit(value: unknown, principal: PublicPrincipal): Promise<CloudflareDnsProjectionAck | null> {
@@ -107,11 +109,18 @@ export class PostgresCloudflareDnsObservationIngress implements CloudflareDnsObs
 
     const deviceId = await this.lockNewObservationDeviceAuthority(transaction, principal);
     if (deviceId === null) return null;
-    const commercial = await transaction.query<Record<string, unknown>>("SELECT source_revision, state, commercial_expires_at, feature_entitlements, trusted_now FROM licensing_api.read_authoritative_entitlement_snapshot()");
+    const commercial = await transaction.query<Record<string, unknown>>("SELECT source_revision, plan, state, commercial_expires_at, feature_entitlements, trusted_now FROM licensing_api.read_authoritative_entitlement_snapshot()");
     const authority = parseAuthorityRows(commercial.rows)[0];
     if (commercial.rows.length !== 1 || authority === undefined || authority.state !== "active"
-      || authority.commercialExpiresAt <= authority.trustedNow
-      || !authority.featureEntitlements.includes("cloudflare:dns:observe")) return null;
+      || authority.commercialExpiresAt <= authority.trustedNow) return null;
+    try {
+      if (!resolveCommercialCapabilities(
+        { plan: authority.plan, featureEntitlements: authority.featureEntitlements },
+        this.dependencies.capabilityPolicy,
+      ).includes("cloudflare:dns:observe")) return null;
+    } catch {
+      return null;
+    }
     const lease = await transaction.query<Record<string, unknown>>(
       `SELECT lease.lease_epoch, lease.device_id
          FROM device_active_leases lease
@@ -377,6 +386,7 @@ function parseBindingRows(rows: unknown): Array<{ readonly status: string }> {
 
 function parseAuthorityRows(rows: unknown): Array<{
   readonly sourceRevision: number;
+  readonly plan: string;
   readonly state: string;
   readonly commercialExpiresAt: number;
   readonly trustedNow: number;
@@ -384,15 +394,16 @@ function parseAuthorityRows(rows: unknown): Array<{
 }> {
   if (!Array.isArray(rows)) throw new ObservationRejectedError();
   return rows.map((row) => {
-    if (!exactKeys(row, ["source_revision", "state", "commercial_expires_at", "feature_entitlements", "trusted_now"])) throw new ObservationRejectedError();
+    if (!exactKeys(row, ["source_revision", "plan", "state", "commercial_expires_at", "feature_entitlements", "trusted_now"])) throw new ObservationRejectedError();
     const value = row as Record<string, unknown>;
     const sourceRevision = parseSafePositive(value.source_revision);
     const commercialExpiresAt = toMillis(value.commercial_expires_at as Date | string | undefined);
     const trustedNow = toMillis(value.trusted_now as Date | string | undefined);
     if (sourceRevision === null || commercialExpiresAt === null || trustedNow === null || value.state !== "active"
+      || typeof value.plan !== "string" || !/^[a-z][a-z0-9_-]{0,63}$/u.test(value.plan)
       || !Array.isArray(value.feature_entitlements)
       || value.feature_entitlements.some((item) => typeof item !== "string" || !/^[!-~]{1,160}$/u.test(item))) throw new ObservationRejectedError();
-    return { sourceRevision, state: "active", commercialExpiresAt, trustedNow, featureEntitlements: value.feature_entitlements };
+    return { sourceRevision, plan: value.plan, state: "active", commercialExpiresAt, trustedNow, featureEntitlements: value.feature_entitlements };
   });
 }
 

@@ -176,6 +176,56 @@ describe("Desktop authorization Grant issuer", () => {
     expect(signer.calls).toBe(0);
   });
 
+  it("resolves active Grant capabilities through an injected CommercialCapabilityPolicy and fails closed for unknown plans", async () => {
+    const { createCommercialCapabilityPolicy } = await import("../src/modules/licensing/index");
+    const policy = createCommercialCapabilityPolicy({
+      planCapabilities: {
+        pro: ["cloudflare:dns:observe", "sedo:marketplace:observe", "sedo:marketplace:write"],
+      },
+      disabledCapabilities: ["sedo:marketplace:write"],
+    });
+    const issuer = new DesktopAuthorizationGrantIssuer(new FixedGrantSigner(false), policy);
+    const issued = await issuer.issue({
+      accountId: "account-a",
+      deviceId: "device-a",
+      workspaceId: "workspace-a",
+      activeDeviceLease: lease,
+      authoritativeEntitlementSnapshot: {
+        ...commercialSnapshot,
+        plan: "pro",
+        featureEntitlements: ["bundle:pro-providers", "feature:portfolio"],
+      },
+      grantRevision: 3,
+      trustedNow: "2026-08-30T00:00:00Z",
+    });
+    expect(issued).toMatchObject({
+      issued: true,
+      grant: {
+        commercialAuthority: {
+          capabilities: ["cloudflare:dns:observe", "sedo:marketplace:observe"],
+        },
+      },
+    });
+
+    const unknownPlan = await issuer.issue({
+      accountId: "account-a",
+      deviceId: "device-a",
+      workspaceId: "workspace-a",
+      activeDeviceLease: lease,
+      authoritativeEntitlementSnapshot: {
+        ...commercialSnapshot,
+        plan: "legacy-other",
+        featureEntitlements: ["cloudflare:dns:observe"],
+      },
+      grantRevision: 3,
+      trustedNow: "2026-08-30T00:00:00Z",
+    });
+    expect(unknownPlan).toMatchObject({
+      issued: true,
+      grant: { commercialAuthority: { capabilities: [] } },
+    });
+  });
+
   it("rejects a correctly signed but substituted capability set", async () => {
     await expect(new DesktopAuthorizationGrantIssuer(new FixedGrantSigner(false, true)).issue({
       accountId: "account-a", deviceId: "device-a", workspaceId: "workspace-a", activeDeviceLease: lease,

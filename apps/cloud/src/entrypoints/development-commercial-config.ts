@@ -1,6 +1,14 @@
 import { readFile } from "node:fs/promises";
-import { DESKTOP_COMMERCIAL_CAPABILITIES, desktopCommercialCapabilitiesSchema } from "@gooddealer/protocol/devices";
+import {
+  DESKTOP_COMMERCIAL_CAPABILITIES,
+  desktopCommercialCapabilitiesSchema,
+  desktopCommercialCapabilitySchema,
+  type DesktopCommercialCapability,
+} from "@gooddealer/protocol/devices";
 
+import {
+  COMMERCIAL_PRO_BUNDLE_ENTITLEMENT,
+} from "../modules/licensing/index";
 import {
   createStripeTestProviderComposition,
   type CommercialProviderComposition,
@@ -38,23 +46,43 @@ export function parseStripeTestProviderConfiguration(value: unknown): StripeTest
     "campaign",
   ]);
   const returnUrls = exactRecord(root.returnUrls, ["successUrl", "cancelUrl"]);
-  const policy = exactRecord(root.policy, [
-    "subscriptionPlan",
-    "fixedTermPlan",
-    "featureEntitlements",
-    "offlineGraceSeconds",
-    "credentialRefreshSeconds",
-  ]);
+  const policy = exactRecordWithOptional(
+    root.policy,
+    [
+      "subscriptionPlan",
+      "fixedTermPlan",
+      "featureEntitlements",
+      "offlineGraceSeconds",
+      "credentialRefreshSeconds",
+    ],
+    ["providerCapabilities", "disabledCapabilities"],
+  );
   const campaign = stripe.campaign === null ? null : parseCampaign(stripe.campaign);
   const featureEntitlements = stringArray(policy.featureEntitlements, "feature entitlements");
   if (!strictlyAscending(featureEntitlements)) {
     throw new TypeError("feature entitlements must be strictly ascending");
   }
+  const providerCapabilities = policy.providerCapabilities === undefined
+    ? undefined
+    : parseCapabilityArray(policy.providerCapabilities, "provider capabilities", true);
+  const disabledCapabilities = policy.disabledCapabilities === undefined
+    ? undefined
+    : parseCapabilityArray(policy.disabledCapabilities, "disabled capabilities", false);
+  if (providerCapabilities === undefined && featureEntitlements.includes(COMMERCIAL_PRO_BUNDLE_ENTITLEMENT)) {
+    throw new TypeError(`${COMMERCIAL_PRO_BUNDLE_ENTITLEMENT} requires explicit providerCapabilities`);
+  }
   // A plan can authorize local business without Provider access. Writes, when explicitly
   // configured, need their observation capability so every unknown result can be reconciled.
-  if (!desktopCommercialCapabilitiesSchema.safeParse(DESKTOP_COMMERCIAL_CAPABILITIES
-    .filter((capability) => featureEntitlements.includes(capability))).success) {
+  const baseCapabilities = providerCapabilities ?? DESKTOP_COMMERCIAL_CAPABILITIES
+    .filter((capability) => featureEntitlements.includes(capability));
+  if (!desktopCommercialCapabilitiesSchema.safeParse(baseCapabilities).success) {
     throw new TypeError("feature entitlements contain an invalid Provider capability dependency");
+  }
+  const disabledSet = new Set(disabledCapabilities ?? []);
+  if (!desktopCommercialCapabilitiesSchema.safeParse(
+    baseCapabilities.filter((capability) => !disabledSet.has(capability)),
+  ).success) {
+    throw new TypeError("disabled capabilities leave an invalid Provider capability dependency");
   }
   return {
     apiKey: secret(stripe.apiKey, /^(?:sk|rk)_test_[A-Za-z0-9_]+$/u, "Stripe test API key"),
@@ -71,6 +99,8 @@ export function parseStripeTestProviderConfiguration(value: unknown): StripeTest
       subscriptionPlan: identifier(policy.subscriptionPlan, /^[a-z][a-z0-9_-]{0,63}$/u, "subscription plan"),
       fixedTermPlan: identifier(policy.fixedTermPlan, /^[a-z][a-z0-9_-]{0,63}$/u, "fixed-term plan"),
       featureEntitlements,
+      ...(providerCapabilities === undefined ? {} : { providerCapabilities }),
+      ...(disabledCapabilities === undefined ? {} : { disabledCapabilities }),
       offlineGraceSeconds: boundedSeconds(policy.offlineGraceSeconds, "offline grace"),
       credentialRefreshSeconds: boundedSeconds(policy.credentialRefreshSeconds, "credential refresh"),
     },
@@ -95,21 +125,52 @@ function parseCampaign(value: unknown): NonNullable<StripeTestProviderConfigurat
 }
 
 function exactRecord(value: unknown, keys: readonly string[]): Record<string, unknown> {
+  return exactRecordWithOptional(value, keys, []);
+}
+
+function exactRecordWithOptional(
+  value: unknown,
+  requiredKeys: readonly string[],
+  optionalKeys: readonly string[],
+): Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new TypeError("commercial provider configuration is invalid");
   }
+  const allowedKeys = [...requiredKeys, ...optionalKeys];
   const prototype = Object.getPrototypeOf(value);
   const ownKeys = Reflect.ownKeys(value);
   if ((prototype !== Object.prototype && prototype !== null)
-    || ownKeys.length !== keys.length
-    || ownKeys.some((key) => typeof key !== "string" || !keys.includes(key))) {
+    || ownKeys.some((key) => typeof key !== "string" || !allowedKeys.includes(key))
+    || requiredKeys.some((key) => !ownKeys.includes(key))) {
     throw new TypeError("commercial provider configuration is invalid");
   }
   const descriptors = Object.getOwnPropertyDescriptors(value);
-  if (keys.some((key) => descriptors[key]?.enumerable !== true || !("value" in descriptors[key]!))) {
+  if (ownKeys.some((key) => typeof key === "string" && (descriptors[key]?.enumerable !== true || !("value" in descriptors[key]!)))) {
     throw new TypeError("commercial provider configuration is invalid");
   }
   return value as Record<string, unknown>;
+}
+
+function parseCapabilityArray(
+  value: unknown,
+  label: string,
+  requireDependencyPair: boolean,
+): DesktopCommercialCapability[] {
+  if (!Array.isArray(value) || value.length > DESKTOP_COMMERCIAL_CAPABILITIES.length) {
+    throw new TypeError(`${label} is invalid`);
+  }
+  const parsed: DesktopCommercialCapability[] = value.map((item) => {
+    const result = desktopCommercialCapabilitySchema.safeParse(item);
+    if (!result.success) throw new TypeError(`${label} is invalid`);
+    return result.data;
+  });
+  if (!strictlyAscending(parsed)) {
+    throw new TypeError(`${label} must be strictly ascending`);
+  }
+  if (requireDependencyPair && !desktopCommercialCapabilitiesSchema.safeParse(parsed).success) {
+    throw new TypeError(`${label} contain an invalid Provider capability dependency`);
+  }
+  return parsed;
 }
 
 function secret(value: unknown, pattern: RegExp, label: string): string {

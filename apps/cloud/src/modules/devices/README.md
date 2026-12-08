@@ -125,10 +125,13 @@ it grants no new Lease or mutation permission. The real OAuth `desktop_login` al
 for a new normal switch only through the account's exact personal-default binding; it cannot choose
 an arbitrary workspace. PostgreSQL coverage is beside switch request/drain persistence and OAuth.
 
-Active authorization uses Grant v4 and commercialAuthority v2. Capabilities are the strict, sorted,
-unique intersection of the locked Licensing featureEntitlements with the closed Provider set.
-An empty set preserves local business scopes without Provider permission; Afternic write without
-observe is rejected. The existing logical Grant signing purpose `.v3` and `grant_v3` key registry
+Active authorization uses Grant v4 and commercialAuthority v2. When a controlled
+`CommercialCapabilityPolicy` is supplied (production / development composition), capabilities are
+resolved from the account's locked plan minus operational `disabledCapabilities` kill-switches and
+fail closed to `[]` for unknown plans; without a policy, resolution remains the exact, sorted,
+unique intersection of locked Licensing `featureEntitlements` with the closed Provider set.
+In either mode an empty set preserves local business scopes without Provider permission, and writes
+without their paired observation capability are rejected before signing or configuration load. The existing logical Grant signing purpose `.v3` and `grant_v3` key registry
 remain stable; the v4 wire and transcript domain distinguish the payload, not a fourth key purpose.
 
 Execution evidence now has a separate Active-only context issuer and historical verification port.

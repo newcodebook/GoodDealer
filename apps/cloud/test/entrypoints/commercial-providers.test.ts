@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { createCommercialProviderComposition } from "../../src/entrypoints/commercial-providers";
+import {
+  createCommercialProviderComposition,
+  createStripeTestProviderComposition,
+} from "../../src/entrypoints/commercial-providers";
+import {
+  COMMERCIAL_PRO_BUNDLE_ENTITLEMENT,
+  createCommercialCapabilityPolicy,
+} from "../../src/modules/licensing/index";
 
 const stripeOnlyConfiguration = () => ({
   stripe: {
@@ -71,5 +78,65 @@ describe("commercial provider production composition", () => {
         credentialRefreshSeconds: 86_400,
       }],
     })).toThrow(/PayPal catalog entries require configured PayPal credentials/u);
+  });
+
+  it("fails closed when bundle:pro-providers is configured without an explicit capabilityPolicy", () => {
+    const configuration = stripeOnlyConfiguration();
+    expect(() => createCommercialProviderComposition({
+      ...configuration,
+      subscriptionPlans: [{
+        ...configuration.subscriptionPlans[0]!,
+        featureEntitlements: [COMMERCIAL_PRO_BUNDLE_ENTITLEMENT, "feature:portfolio"],
+      }],
+    })).toThrow(/requires an explicit capabilityPolicy/u);
+    expect(() => createCommercialProviderComposition({
+      ...configuration,
+      fixedTermPolicy: {
+        ...configuration.fixedTermPolicy,
+        featureEntitlements: [COMMERCIAL_PRO_BUNDLE_ENTITLEMENT, "feature:portfolio"],
+      },
+    })).toThrow(/requires an explicit capabilityPolicy/u);
+
+    const policy = createCommercialCapabilityPolicy({
+      planCapabilities: {
+        pro: ["afternic:marketplace:observe", "afternic:marketplace:write"],
+        "ten-year": ["cloudflare:dns:observe"],
+      },
+    });
+    const accepted = createCommercialProviderComposition({
+      ...configuration,
+      subscriptionPlans: [{
+        ...configuration.subscriptionPlans[0]!,
+        featureEntitlements: [COMMERCIAL_PRO_BUNDLE_ENTITLEMENT, "feature:portfolio"],
+      }],
+      fixedTermPolicy: {
+        ...configuration.fixedTermPolicy,
+        featureEntitlements: [COMMERCIAL_PRO_BUNDLE_ENTITLEMENT, "feature:portfolio"],
+      },
+      capabilityPolicy: policy,
+    });
+    expect(accepted.capabilityPolicy).toBe(policy);
+  });
+
+  it("fails closed in Stripe test composition when bundle:pro-providers lacks providerCapabilities", () => {
+    expect(() => createStripeTestProviderComposition({
+      apiKey: "sk_test_fixture",
+      webhookSecret: "whsec_fixture",
+      monthlyPriceId: "price_monthly",
+      annualPriceId: "price_annual",
+      tenYearPriceId: "price_tenyear",
+      campaign: null,
+      returnUrls: {
+        successUrl: "https://account.gooddealer.com/billing/success",
+        cancelUrl: "https://account.gooddealer.com/billing/cancel",
+      },
+      policy: {
+        subscriptionPlan: "pro",
+        fixedTermPlan: "ten-year",
+        featureEntitlements: [COMMERCIAL_PRO_BUNDLE_ENTITLEMENT, "feature:portfolio"],
+        offlineGraceSeconds: 259_200,
+        credentialRefreshSeconds: 86_400,
+      },
+    })).toThrow(/requires explicit providerCapabilities/u);
   });
 });

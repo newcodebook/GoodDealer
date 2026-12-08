@@ -9,6 +9,15 @@ import {
 } from "@gooddealer/protocol/account";
 
 export {
+  COMMERCIAL_PRO_BUNDLE_ENTITLEMENT,
+  createCommercialCapabilityPolicy,
+  resolveCommercialCapabilities,
+} from "./commercial-capability-policy";
+export type {
+  CommercialCapabilityPolicy,
+  CommercialCapabilityPolicyInput,
+} from "./commercial-capability-policy";
+export {
   CommercialCheckoutApplicationService,
   CommercialCheckoutCatalog,
   CommercialCheckoutCreationRejectedError,

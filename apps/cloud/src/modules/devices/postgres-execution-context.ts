@@ -13,6 +13,7 @@ import type { AccountTransaction, IdentityCapabilityTransactionRunner } from "..
 import type { DesktopExecutionContextApplicationPort } from "../../entrypoints/ports/execution-context";
 import type { PublicPrincipal } from "../../entrypoints/ports/public-session";
 import type { LockedDefaultWorkspaceAuthorityPort } from "../workspace/default-workspace/index";
+import type { CommercialCapabilityPolicy } from "../licensing/index";
 import type { ActiveDeviceLeaseVerifier } from "./active-device-lease-verifier";
 import { DesktopAuthorizationGrantIssuer } from "./authorization-grant-issuer";
 import { DesktopExecutionContextIssuer } from "./execution-context-issuer";
@@ -36,6 +37,7 @@ export class PostgresDesktopExecutionContextService implements DesktopExecutionC
     private readonly grantIssuer: DesktopAuthorizationGrantIssuer,
     private readonly leaseVerifier: ActiveDeviceLeaseVerifier,
     private readonly contextIssuer: DesktopExecutionContextIssuer,
+    private readonly capabilityPolicy?: CommercialCapabilityPolicy,
   ) {}
   async issue(value: unknown, principal: PublicPrincipal): Promise<DesktopExecutionContextResponse | null> {
     const request = desktopExecutionContextRequestSchema.parse(value);
@@ -66,9 +68,13 @@ export class PostgresDesktopExecutionContextService implements DesktopExecutionC
           );
           const leaseEvidence = lease === null ? null : this.leaseVerifier.verifyWithKeyEvidence(lease);
           const commercial = await readCurrentCommercialAuthority(transaction);
-          if (lease === null || leaseEvidence === null || commercial === null || !authorizesGrant(commercial))
+          if (lease === null || leaseEvidence === null || commercial === null || !authorizesGrant(commercial, this.capabilityPolicy))
             return null;
-          const grantRevision = await resolveGrantRevision(transaction, commercial.snapshot);
+          const grantRevision = await resolveGrantRevision(
+            transaction,
+            commercial.snapshot,
+            this.capabilityPolicy,
+          );
           if (grantRevision === null) return null;
           const issued = await this.grantIssuer.issue({
             accountId: principal.accountId,
@@ -121,7 +127,7 @@ export class PostgresDesktopExecutionContextService implements DesktopExecutionC
           );
           if (
             currentCommercial === null ||
-            !authorizesGrant(currentCommercial) ||
+            !authorizesGrant(currentCommercial, this.capabilityPolicy) ||
             currentKey === null ||
             currentKey.keyId !== key.keyId ||
             currentKey.keyVersion !== key.keyVersion ||
