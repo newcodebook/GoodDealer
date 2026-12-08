@@ -29,7 +29,7 @@ GoDaddy 按官方 Domains v3 读取 PAT 所属账户。追加迁移 `20261120000
 
 Atom 的设置库存同时核对无筛选与 `type=standard` 的两个完整响应。追加迁移 `202611200009` 将正向证据关联到同次库存、Listing 绑定与资产代次。设置可区分零命中及未获核对结果。会话或设备权威不再有效时整次拒绝提交；Standard 分支不可用或观察被隔离时，基础库存保留。此报告只说明保存扫描时的市场类别。
 
-SellerHub 一口价操作只接受当前账户中明确在售并已启用一口价的挂牌。确认冻结连接与挂牌代次、原价与新价，预检后在原 SQLCipher writer 保存一份签名认领。Native 只发送该项的金额，发送成功、断线和未知响应都由精确 GET 对账。退出重开只读取已认领的挂牌，读到目标价后保存结果并请求刷新销售投影。撤销或代次变化会阻止未发送项继续，已认领但无法核对的项目保持未知。本地追加迁移 `202611200011`；Cloud 证据接收追加 `202611200001` 和 `202611200002`，沿用原签名流并在同工作区核对前一设备、原 Lease 与事实摘要。具名开发资格及有 `sellerhub:read` 和 `sellerhub:write` 的认证卖家仍待现场验收。
+SellerHub 一口价操作只接受当前账户中明确在售并已启用一口价的挂牌。确认冻结连接与挂牌代次、原价与新价，预检后在原 SQLCipher writer 保存一份签名认领。Native 只发送该项的金额，发送成功、断线和未知响应都由精确 GET 对账；本地追加迁移 `202612070002` 与 `202612080001`，当远端返回业务拒绝（`provider_rejected`）或超出 180 秒对账窗口（`reconciliation_expired`）时，无论是价未变（`Different`）还是回读失败（`ReadFailed`，如 404 或瞬时读错误），均以完整签名对账证据收敛至 `failed_final` 并解锁该域名后续改价。退出重开只读取已认领的挂牌，读到目标价后保存结果并请求刷新销售投影。撤销或代次变化会阻止未发送项继续，已认领但无法核对的项目保持未知。本地此前已追加迁移 `202611200011`；Cloud 证据接收追加 `202611200001` 和 `202611200002`，沿用原签名流并在同工作区核对前一设备、原 Lease 与事实摘要。具名开发资格及有 `sellerhub:read` 和 `sellerhub:write` 的认证卖家仍待现场验收。
 
 SellerHub 固定价上架冻结连接 incarnation、资产代次和 USD 一口价，关闭议价。每项在发送前先用完整认证库存确认目标缺席，再持久认领一次。POST 回执、超时和重开均进入账户精确 GET。平台返回 `verifying` 时显示「等待所有权验证」，仅同域名在售且条款匹配时保存为已核实，并排队刷新销售投影。撤回创建资格后，当前观察授权仍可核对已认领项。追加 SQLCipher `202611200014` 与 Cloud `202611200005/006`，分别保存本机计划和独立签名证据。
 
@@ -41,7 +41,7 @@ SellerHub 下架在精确资源 GET 返回不可用的响应时，会以同一�
 
 本轮追加 SQLCipher 迁移 `202611240001` 的 DNS gate 和 `202611240002` 的父计划预览准入。真实 Cloudflare/SellerHub 联合接口、双系统实机和发行资格仍未取得。
 父计划的原始预览期限也约束 DNS gate，过期后客户状态为 `expired`，DNS 子计划不能释放父 POST。
-共享开发 Cloud 当前 release 已于 2026-12-07 升级至 `20261207T123907Z-p1-review-bb221954`（`bb221954`，基于冻结验证候选 `4936efcf`，已前向应用 `202612060001`–`202612070001` 至完整 92 条迁移，商业配置包含 `DESKTOP_COMMERCIAL_CAPABILITIES` 全部 16 项能力及 `feature:portfolio`/`feature:provider-read` 共 18 项权益，并已轮换 OpenBao AppRole SecretID，具体记录见[开发 Cloud](DEVELOPMENT_CLOUD.md)）。Afternic/Spaceship 真实测试凭据已在先前联调中接入，Atom/Sedo 真实账号接入与各平台真实读写全闭环及生产资格仍待完成。
+共享开发 Cloud 当前 release 已于 2026-12-07 升级至 `20261207T123907Z-p1-review-bb221954`（`bb221954`，基于冻结验证候选 `4936efcf`，已前向应用 `202612060001`–`202612070001` 至完整 92 条迁移，商业配置包含 `DESKTOP_COMMERCIAL_CAPABILITIES` 全部 16 项能力及 `feature:portfolio`/`feature:provider-read` 共 18 项权益，并已轮换 OpenBao AppRole SecretID，**不含**本机源码随后新增的 `CommercialCapabilityPolicy` / `bundle:pro-providers` 解析，线上仍以 `featureEntitlements` 精确交集解析能力；具体记录见[开发 Cloud](DEVELOPMENT_CLOUD.md)）。Afternic/Spaceship 真实测试凭据已在先前联调中接入，Atom/Sedo 真实账号接入与各平台真实读写全闭环及生产资格仍待完成。
 
 Sedo 使用与其他市场分立的 `sedo:marketplace:observe` 与 `sedo:marketplace:write` 签名权限。设置通过固定 Native 窗口录入四项凭据，完整官方 XML 预检后才建槽。刷新先落盘，同一连接 incarnation、设备和 Lease 重开后从首面读取。资产、Outbox、原 Listing 绑定、价格观察和扫描回执同事务提交。源清单缺席只撤去旧观察的新鲜度，账户内记录保留官方 `forsale` 和 `fixedprice`，当前挂牌状态仍为未知。断开先撤销后精确清理槽位。批量页的 Sedo 写入标签支持 `DomainInsert`、`DomainEdit`、`DomainDelete`（单计划至多 50 个域名，币种限定 EUR/USD/GBP），对 `DomainInsert` 强制呈现并确认 Sedo Parking 托管披露，批准冻结项并由本机发出唯一请求后按同批次共享的完整 `DomainListExtended` 扫描精确回读对账（仅 `DomainInsert` 可进入 `pending_review`，`waiting_remote` 按 `30s–600s` 渐进退避复查；官方响应返回同步业务拒绝时不再额外全量扫描，直接落盘 `failed_final` / `provider_rejected` 解锁后续重提）。
 
@@ -67,7 +67,7 @@ Native 在发领取前通过原 publication 锁持久化安装资格与 journal 
 
 ## Desktop 与 Native Host
 
-- [生产根组件](../apps/desktop/src/app.tsx)组合启动、登录、锁定、首次接入引导和工作区。
+- [生产根组件](../apps/desktop/src/app.tsx)组合启动、登录、锁定、首次接入引导和工作区：启动恢复阶段由 Native 等待系统电源监视器初始化（解决 Linux D-Bus `logind` 异步就绪竞态，使有效执行上下文可免联网秒进工作区），并在后台初次轮换刷新凭据期间向前端报告显式 `"restoring"` 状态以保持启动画面，不再在跳入工作区前闪现未登录页；后台 sync/projection/provider 推进本地 `read_generation` 时推送无业务载荷的 `"desktop-workspace-updated"` 通知，前端 `DomainDetailRoute` 与 `AssetLibraryRoute` 均统一在代际陈旧时触发 `onStale` 刷新而非静默丢弃加载状态。
   [工作区入口](../apps/desktop/src/app/workspace-view.tsx)组合资产分组（域名管理、详情、续费、销售管理、平台管理）与执行分组（DNS 验证、批量任务、冲突中心、人工任务、操作历史）及设置，并向壳层工具栏提供页面快速跳转命令；存在页面不意味着它展示的每项 Provider 操作已经可执行。
 - [ADR-0035](adr/0035-unified-provider-connections-hub-and-onboarding.md)：平台接入已从设置抽离为顶层**平台管理（Platforms）**导航页，组合为
   [ConnectionsHub](../apps/desktop/src/features/connections/connections-hub.tsx)（单层 12 首发平台通道卡片，每平台在同一位置聚合同平台下 0/1/N 个已连接账户与内联「添加账号」入口，不再上下分拆）；同时工作区侧栏移除底部宣传文本、底栏状态精简并全中文化、批量任务收敛为单焦点切换工作台（[BatchWorkbench](../apps/desktop/src/features/operations/batch-operations/batch-workbench.tsx)），设置页在生产组合中精简为「通用 / 设备与同步 / 关于」三栏（默认进入「通用」，聚合语言与本地备份）：
@@ -146,8 +146,8 @@ Native 在发领取前通过原 publication 锁持久化安装资格与 journal 
   撤销先持久阻止使用，再清除 Native slot，确认清除后隐藏连接，保留资产和审计历史。未获得平台权限仍允许本地清理。
   Linux/macOS/Windows 均有受限原生掩码录入与 custody 源码。Linux 已用真实账号导入 188 项，并在重开后复核相同数量。Windows/macOS 实机验收待完成。
 - Linux debug 的显式 `afternic-controlled-acceptance` 构建接入了设置、批准和重开恢复。追加迁移 `202611190007` 原子绑定真实账户、工作区、设备、Lease epoch 与唯一凭据槽，读同一连接完整市场库存，写入限 `wecin.com` 的三个 Listing 动作。截止取已验签执行上下文的连续时间投影。Host 向设置和批量页投影受控范围，使用当前 Grant、Lease 和商业权益。见[受控验收工作包](phase0/AFTERNIC_CONTROLLED_ACCEPTANCE_TASK_FRAME.md)。
-- Active Grant 的 commercialAuthority v2 是封闭 capability 集合，包含 Afternic、Atom、Sedo 和 Spaceship 市场 observe/write，以及 Cloudflare DNS 与 Cloudflare、GoDaddy、Spaceship、阿里云 Registrar observe。市场 write 必须含同市场的 observe。空集合仍允许有授权的本地业务。
-  Cloud 只取锁定 Licensing 快照的精确交集；Host floor/runtime/最终提交栅栏包括集合，权限变化不能复用旧 admission。逻辑 Grant 签名用途仍为 `.v3`，不随 wire 升版创建新用途。
+- Active Grant 的 commercialAuthority v2 是封闭 capability 集合，包含 Afternic、Atom、Sedo 和 Spaceship 市场 observe/write，以及 Cloudflare DNS 与 Cloudflare、GoDaddy、Spaceship、阿里云 Registrar observe。市场与 DNS write 必须含同平台的 observe。空集合仍允许有授权的本地业务。
+  按修订后的 [ADR-0020](adr/0020-commercial-entitlement-and-local-access.md)，本机 Cloud 源码已实现如下机制（共享开发 VPS 当前线上 `20261207T123907Z-p1-review-bb221954` 尚未切换此版本，仍运行精确 `featureEntitlements` 交集模式）：Licensing 快照仅冻结商业套餐与组合权益（支持 `bundle:pro-providers`）；Cloud 通过受控、启动期严格校验的 `CommercialCapabilityPolicy`（支持 `providerCapabilities` 与运维 `disabledCapabilities` kill-switch；启用 `bundle:pro-providers` 时缺省显式策略会在组合与配置入口启动失败关闭）按账户 `plan` 解析当前版本能力并在无策略且未声明 bundle 时退回严格快照交集，未知计划失败关闭返回空集合，结合 `202611260001` Grant 修订账本使存量订阅用户无需等待支付回调即可获得新增平台能力或即时响应运维关停。Host floor/runtime/最终提交栅栏包含该集合，权限变化不能复用旧 admission。逻辑 Grant 签名用途仍为 `.v3`，不随 wire 升版创建新用途。
 - 十二平台角色、能力目录和不可执行 manifest 已存在。Cloudflare、Afternic、Spaceship、GoDaddy、阿里云、Atom 和 Sedo 已有 Native Service，其余五个平台仍需实现。各平台的完整能力与发行资格继续逐项推进。
   Rust 与 TypeScript 读取合同按 [ADR-0027](adr/0027-multi-platform-domain-providers-and-marketplaces.md)一致扩展；
   名录和展示名称不授予 Provider 执行能力，销售聚合的临时位图也已扩容以保留全部平台。

@@ -54,7 +54,9 @@ M015 已是规范化商业 baseline，不存在 M018 compatibility migration；M
 这不代表真实设备旅程、真实 Afternic/Spaceship/Atom/Sedo 写入或外部 Gate 已经完成验收；不得
 通过修改 ledger 或 checksum alias 绕过漂移检查。
 
-最新部署记录显示 Cloud、worker 均 active，migrator 为 inactive、最近结果为 success；`/etc/gooddealer/commercial/development.json` 已于 2026-12-07 补齐 `"cloudflare:dns:write"` 与 `"sedo:marketplace:write"`，现包含全部 18 项 `featureEntitlements`（覆盖 `DESKTOP_COMMERCIAL_CAPABILITIES` 全部 16 项能力及 `feature:portfolio`/`feature:provider-read`；修改前备份位于同目录 `development.json.bak-before-20261207T123907Z-p1-review-bb221954`）。需要注意：**已有 Stripe test 订阅的商业快照不会仅因配置更新自动刷新**，仍需该订阅触发下一次 `customer.subscription.*` webhook 事件（例如在 Stripe Test Dashboard / CLI 更新一条无关 metadata）后再由 Desktop 刷新 Grant。
+最新部署记录显示 Cloud、worker 均 active，migrator 为 inactive、最近结果为 success；`/etc/gooddealer/commercial/development.json` 已于 2026-12-07 补齐 `"cloudflare:dns:write"` 与 `"sedo:marketplace:write"`，现包含全部 18 项 `featureEntitlements`（覆盖 `DESKTOP_COMMERCIAL_CAPABILITIES` 全部 16 项能力及 `feature:portfolio`/`feature:provider-read` 共 18 项；修改前备份位于同目录 `development.json.bak-before-20261207T123907Z-p1-review-bb221954`）。需要注意的是：
+- **发布边界**：在线 release `20261207T123907Z-p1-review-bb221954`（`bb221954`）早于本机仓库随后按修订后 [ADR-0020](adr/0020-commercial-entitlement-and-local-access.md) 新增的 `CommercialCapabilityPolicy` / `bundle:pro-providers` 运行时能力解析；因此当前共享开发 VPS 仍按 `DESKTOP_COMMERCIAL_CAPABILITIES ∩ snapshot.featureEntitlements` 精确交集解析权限（且不含本地未上线的策略配置），直至后续获得用户授权再执行新的 Cloud release 切换。
+- **已有 Stripe test 订阅的商业快照不会仅因配置更新自动刷新**，仍需该订阅触发下一次 `customer.subscription.*` webhook 事件（例如在 Stripe Test Dashboard / CLI 更新一条无关 metadata）后再由 Desktop 刷新 Grant。
 开发组合根已装配独立 Identity ingress、Argon2id 账号访问服务、loopback Mailpit outbox worker，以及
 Stripe 官方 SDK 的 test-mode catalog、Checkout、webhook 和退款 adapter；PayPal 保持失败关闭。
 同一 API 组合根只有在 `GOODDEALER_DEPLOYMENT_ENV=staging`、
