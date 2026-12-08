@@ -3,8 +3,9 @@ import {
   type AtomStandardDelistPort, type AtomStandardDelistPreview, type AtomStandardDelistStatus,
 } from "@gooddealer/client-core";
 import { formatDate, getPresentationCopy, type Locale } from "@gooddealer/i18n";
-import { Button, Panel, Select, Textarea } from "@gooddealer/ui";
+import { Badge, Button, Dialog, Panel, RefreshCwIcon, Select, Textarea } from "@gooddealer/ui";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { BatchExecutionProgress } from "./batch-execution-progress";
 import "./marketplace-batch.css";
 
 type Review = Pick<AtomStandardDelistPreview, "planId" | "planHash" | "connectionId" | "domains">;
@@ -22,7 +23,6 @@ export function AtomStandardDelistPanel({ locale, port, connectionsPort, readOnl
 }) {
   const copy = getPresentationCopy(locale, "batchOperation");
   const id = useId();
-  const dialog = useRef<HTMLDialogElement>(null);
   const changed = useRef(onChanged);
   changed.current = onChanged;
   const previousPlan = useRef<{ planId: string; state: string } | null>(null);
@@ -83,13 +83,6 @@ export function AtomStandardDelistPanel({ locale, port, connectionsPort, readOnl
   }, [port, connectionsPort, selected, refresh]);
 
   useEffect(() => {
-    const element = dialog.current;
-    if (!element) return;
-    if (review && !element.open) element.showModal();
-    if (!review && element.open) element.close();
-  }, [review]);
-
-  useEffect(() => {
     if (plan && previousPlan.current && previousPlan.current.planId === plan.planId
       && previousPlan.current.state === "executing"
       && plan.state !== "executing" && plan.state !== "awaiting_approval") {
@@ -144,6 +137,23 @@ export function AtomStandardDelistPanel({ locale, port, connectionsPort, readOnl
     queued: copy.sellerHubBinQueued, outcome_unknown: copy.atomDelistUnknown, failed_final: copy.atomDelistRefused,
   };
 
+  const itemBadge = (state: keyof typeof itemText) => {
+    const spinning = state === "queued" || state === "outcome_unknown";
+    const tone = spinning ? "sync"
+      : state === "failed_final" || state === "expired" ? "danger" : "neutral";
+    return (
+      <Badge tone={tone} mono={false}>
+        {spinning ? <RefreshCwIcon size={11} className="gd-spin-icon" /> : null}
+        {itemText[state]}
+      </Badge>
+    );
+  };
+  const retryTime = (iso: string) => formatDate(locale, Date.parse(iso), {
+    dateStyle: "short",
+    timeStyle: "short",
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  });
+
   return <Panel><div className="marketplace-batch">
     <h2 id={`${id}-title`}>{copy.atomDelistTitle}</h2>
     <p role="status">{error ?? (status && !available && !readOnly ? copy.atomDelistUnavailable : null)}</p>
@@ -188,37 +198,66 @@ export function AtomStandardDelistPanel({ locale, port, connectionsPort, readOnl
         ]}
       />
     </div>}
+    {plan?.state === "executing" ? (
+      <BatchExecutionProgress
+        key={plan.planId}
+        locale={locale}
+        label={copy.sellerHubDelistExecuting}
+        completed={plan.items.filter(item => item.state === "failed_final" || item.state === "expired").length}
+        total={plan.items.length}
+      />
+    ) : null}
     {plan && <div className="marketplace-batch-table"><table aria-labelledby={`${id}-title`}>
       <thead><tr><th scope="col">{copy.sellerHubBinDomain}</th><th scope="col">{copy.sellerHubBinResult}</th></tr></thead>
       <tbody>{plan.items.map(item => <tr key={item.domain}>
         <th scope="row">{item.domain}</th>
-        <td>{itemText[item.state]}{item.reason === "postcondition_pending" && <p>{copy.atomDelistPresent}</p>}
-          {item.reason === "read_failed" && <p>{item.state === "queued" ? copy.atomDelistQueuedRead : copy.atomDelistReadFailed}</p>}</td>
+        <td>
+          {itemBadge(item.state)}
+          {item.reason === "postcondition_pending" && <p>{copy.atomDelistPresent}</p>}
+          {item.reason === "read_failed" && <p>{item.state === "queued" ? copy.atomDelistQueuedRead : copy.atomDelistReadFailed}</p>}
+          {item.retryAt !== null && <p>{copy.afternicDelistNextRead} {retryTime(item.retryAt)}</p>}
+        </td>
       </tr>)}</tbody>
     </table></div>}
     {plan?.state === "awaiting_approval" && mayReview && <Button type="button" onClick={() => setReview({
       ...plan, domains: plan.items.map(item => item.domain),
     })}>{copy.atomDelistReview}</Button>}
-    <dialog ref={dialog} className="marketplace-batch-dialog" aria-labelledby={`${id}-confirm`} onClose={event => {
-      const choice = event.currentTarget.returnValue;
-      event.currentTarget.returnValue = "";
-      setReview(null);
-      if (choice === "approve" && review && mayConfirm) {
-        void run(async () => {
-          await port.approve({ schemaVersion: 1, planId: review.planId, planHash: review.planHash });
-          changed.current?.();
-        }, "approve");
-      }
-    }}>
-      <h3 id={`${id}-confirm`}>{copy.atomDelistReview}</h3>
-      <div className="marketplace-batch-dialog-body">
-        {review && <><p>{connections.find(c => c.connectionId === review.connectionId)?.displayLabel ?? copy.atomDelistConnection} · {review.connectionId.slice(0, 8)}</p>
-          <ul>{review.domains.map(domain => <li key={domain}>{domain}</li>)}</ul></>}
-      </div>
-      <form method="dialog" className="marketplace-batch-actions">
-        <Button type="submit" value="cancel" autoFocus>{copy.sellerHubBinCancel}</Button>
-        <Button type="submit" value="approve" variant="danger" disabled={!mayConfirm}>{copy.atomDelistApprove}</Button>
-      </form>
-    </dialog>
+    <Dialog
+      open={review !== null}
+      onClose={() => setReview(null)}
+      title={copy.atomDelistReview}
+      width={560}
+      danger
+      closeLabel={copy.sellerHubBinCancel}
+      footer={(
+        <>
+          <Button type="button" onClick={() => setReview(null)}>{copy.sellerHubBinCancel}</Button>
+          <Button
+            type="button"
+            variant="danger"
+            disabled={!mayConfirm}
+            onClick={() => {
+              const current = review;
+              setReview(null);
+              if (current && mayConfirm) {
+                void run(async () => {
+                  await port.approve({ schemaVersion: 1, planId: current.planId, planHash: current.planHash });
+                  changed.current?.();
+                }, "approve");
+              }
+            }}
+          >
+            {copy.atomDelistApprove}
+          </Button>
+        </>
+      )}
+    >
+      {review && (
+        <>
+          <p>{connections.find(c => c.connectionId === review.connectionId)?.displayLabel ?? copy.atomDelistConnection} · {review.connectionId.slice(0, 8)}</p>
+          <ul>{review.domains.map(domain => <li key={domain}>{domain}</li>)}</ul>
+        </>
+      )}
+    </Dialog>
   </div></Panel>;
 }

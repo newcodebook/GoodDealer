@@ -128,3 +128,44 @@ it("warns when no active SellerHub connection exists and approves an awaiting pl
   await act(async () => [...container.querySelectorAll("button")].find(button => button.textContent === "Confirm removals")?.click());
   expect(restored.delist.approve).toHaveBeenCalledExactlyOnceWith({ schemaVersion: 1, planId, planHash });
 });
+
+it("renders live progress when executing, keeps Cancel dismissed across polls, and formats retryAt without raw ISO strings", async () => {
+  vi.useFakeTimers();
+  try {
+    const retryIso = "2026-11-20T01:30:00Z";
+    const savedPlan: SellerHubDelistPlan = {
+      planId,
+      planHash,
+      connectionId,
+      expiresAt: "2026-11-20T01:15:00Z",
+      state: "executing",
+      items: [{ domain: "example.test", state: "outcome_unknown", reason: "postcondition_pending", retryAt: retryIso }],
+    };
+    const awaitingPlan: SellerHubDelistPlan = { ...plan("awaiting_approval") };
+    const value = ports({ saved: awaitingPlan });
+    value.delist.status = vi.fn(async (request) => ({
+      schemaVersion: 1 as const,
+      executionAvailable: true,
+      recent: [{ planId, connectionLabel: "SellerHub", createdAt: "2026-11-20T00:00:00Z" }],
+      plan: request.planId === null || request.planId === planId ? awaitingPlan : null,
+    }));
+    await mount(value);
+    const cancelBtn = [...container.querySelectorAll("button")].find(btn => btn.textContent === "Cancel")!;
+    await act(async () => { cancelBtn.click(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(2500); });
+    expect(container.textContent).not.toContain("Remove 1 SellerHub listings.");
+
+    const executingPorts = ports({ saved: savedPlan });
+    await mount(executingPorts);
+    const history = container.querySelector<HTMLSelectElement>('select[name="historyPlanId"]')!;
+    await act(async () => {
+      history.value = planId;
+      history.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(container.querySelector("progress")).not.toBeNull();
+    expect(container.querySelector(".gd-spin-icon")).not.toBeNull();
+    expect(container.textContent).not.toContain(retryIso);
+  } finally {
+    vi.useRealTimers();
+  }
+});

@@ -7,8 +7,9 @@ import {
   type AtomStandardListingStatus,
 } from "@gooddealer/client-core";
 import { formatMoney, getPresentationCopy, type Locale } from "@gooddealer/i18n";
-import { Button, Panel, Select, Textarea } from "@gooddealer/ui";
+import { Badge, Button, CheckIcon, Panel, RefreshCwIcon, Select, Textarea } from "@gooddealer/ui";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { BatchExecutionProgress } from "./batch-execution-progress";
 import "./marketplace-batch.css";
 
 function parseWholeUsdRows(text: string) {
@@ -245,6 +246,15 @@ export function AtomStandardListingPanel({ locale, port, connectionsPort, readOn
     </div>}
     {plan && <>
       <h3 ref={review} tabIndex={-1}>{copy.atomListingReview}</h3>
+      {plan.state === "executing" && (
+        <BatchExecutionProgress
+          key={plan.planId}
+          locale={locale}
+          label={phaseText[plan.state]}
+          completed={plan.items.filter(item => item.state === "listed" || item.state === "failed_final").length}
+          total={plan.items.length}
+        />
+      )}
       <p>{copy.atomListingTerms}</p>
       <div className="marketplace-batch-table"><table>
         <caption>{connections.find(c => c.connectionId === plan.connectionId)?.displayLabel ?? copy.atomDelistConnection} · {plan.connectionId.slice(-8)}</caption>
@@ -253,11 +263,24 @@ export function AtomStandardListingPanel({ locale, port, connectionsPort, readOn
           <th scope="col">{copy.sellerHubCreateRows}</th>
           <th scope="col">{copy.sellerHubBinResult}</th>
         </tr></thead>
-        <tbody>{plan.items.map(item => <tr key={item.domain}>
-          <th scope="row">{item.domain}</th>
-          <td>{formatWholeUsd(locale, item.priceWholeUsd)}</td>
-          <td>{itemText[item.state]}</td>
-        </tr>)}</tbody>
+        <tbody>{plan.items.map(item => {
+          const spinning = item.state === "queued" || item.state === "reconciling" || item.state === "verification_pending";
+          const tone = spinning ? "sync"
+            : item.state === "listed" ? "success"
+              : item.state === "failed_final" || item.state === "expired" ? "danger"
+                : item.state === "terms_unconfirmed" || item.state === "state_blocked" || item.state === "read_failed" ? "warning"
+                  : "neutral";
+          return <tr key={item.domain}>
+            <th scope="row">{item.domain}</th>
+            <td>{formatWholeUsd(locale, item.priceWholeUsd)}</td>
+            <td>
+              <Badge tone={tone} mono={false}>
+                {spinning ? <RefreshCwIcon size={11} className="gd-spin-icon" /> : item.state === "listed" ? <CheckIcon size={11} /> : null}
+                {itemText[item.state]}
+              </Badge>
+            </td>
+          </tr>;
+        })}</tbody>
       </table></div>
       {mayApprove && <Button type="button" variant="primary" disabled={busy} onClick={() => {
         void run(async ticket => {

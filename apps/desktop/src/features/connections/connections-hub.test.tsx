@@ -508,4 +508,101 @@ describe("ConnectionsHub", () => {
     expect(container.textContent).toContain("Loading…");
     expect(container.textContent).not.toContain("awaiting qualification");
   });
+
+  it("polls scanPending accounts every second until settled, keeps Afternic Scan mounted while busy, ignores Porkbun DNS outcomes, and preserves typed labels in ConnectPrepareDialog", async () => {
+    vi.useFakeTimers();
+    try {
+      let pbScanPending = true;
+      const onChanged = vi.fn();
+      const porkbun: PorkbunRegistrarPort = {
+        status: vi.fn(async () => ({
+          schemaVersion: 1 as const,
+          observeQualified: true,
+          observeEntitled: true,
+          dnsObserve: { qualified: true, entitled: true },
+          capturable: true,
+          laneState: "ready" as const,
+          connections: [{
+            connectionId: cid,
+            displayLabel: "Work Porkbun",
+            state: "active" as const,
+            scanPending: pbScanPending,
+            lastScan: pbScanPending ? null : { observed: 3, imported: 3, skipped: 0, completedAt: "2026-11-25T10:05:00Z" },
+          }],
+          // Porkbun DNS failures must not pollute the ConnectionsHub inventory banner.
+          lastOperation: { kind: "porkbun_dns_observe" as const, outcome: "failed" as const },
+        })),
+        submit: vi.fn(async () => undefined),
+      };
+      const afBusy: AfternicConnectionsStatus = {
+        ...afEmpty,
+        observeQualified: true,
+        observeEntitled: true,
+        capturable: true,
+        laneState: "busy",
+        connections: [{
+          connectionId: cid2,
+          displayLabel: "Busy Afternic",
+          state: "active",
+          purgePending: false,
+          lastScan: null,
+        }],
+      };
+      let cfZoneQualified = true;
+      let cfRegAvailable = false;
+      const cfRegPort: CloudflareRegistrarAccountPort = {
+        status: vi.fn(async () => ({
+          schemaVersion: 1 as const,
+          observeQualified: true,
+          observeEntitled: true,
+          capturable: cfRegAvailable,
+          laneState: "ready" as const,
+          connections: [],
+          lastOperation: null,
+        })),
+        submit: vi.fn(async () => undefined),
+      };
+      const ports = makePorts({
+        cloudflare: {
+          ...makePorts().cloudflare,
+          status: vi.fn(async () => ({ ...cfUnqualified, qualified: cfZoneQualified })),
+        },
+        porkbun,
+        cloudflareRegistrarAccount: cfRegPort,
+        afternic: { status: vi.fn(async () => afBusy), connect: vi.fn(async () => undefined), refresh: vi.fn(async () => undefined), revoke: vi.fn(async () => undefined) },
+      });
+
+      await act(async () => {
+        root.render(<ConnectionsHub locale="en-US" writable ports={ports} onChanged={onChanged} />);
+      });
+      for (let i = 0; i < 4; i += 1) await act(async () => { await Promise.resolve(); });
+
+      expect(container.textContent).toContain("Syncing…");
+      expect(container.textContent).not.toContain("did not complete");
+      const afScanBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Refresh inventory Busy Afternic"]');
+      expect(afScanBtn).not.toBeNull();
+      expect(afScanBtn?.disabled).toBe(true);
+
+      // Open Cloudflare prepare dialog, type a custom label, and confirm background availability polling preserves it.
+      await act(async () => {
+        document.body.querySelector<HTMLButtonElement>('button[aria-label="Add Cloudflare account"]')!.click();
+        await Promise.resolve();
+      });
+      const cfInput = document.body.querySelector<HTMLInputElement>('input[name="displayLabel"]')!;
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+      await act(async () => {
+        setter?.call(cfInput, "Preserved CF Label");
+        cfInput.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      cfZoneQualified = false;
+      cfRegAvailable = true;
+      pbScanPending = false;
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      for (let i = 0; i < 4; i += 1) await act(async () => { await Promise.resolve(); });
+      expect(onChanged).toHaveBeenCalled();
+      expect(document.body.querySelector<HTMLInputElement>('input[name="displayLabel"]')?.value).toBe("Preserved CF Label");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

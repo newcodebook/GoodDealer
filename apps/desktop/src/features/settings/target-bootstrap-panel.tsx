@@ -1,5 +1,5 @@
 import { formatDate, getPresentationCopy, type Locale } from "@gooddealer/i18n";
-import { Button, Checkbox } from "@gooddealer/ui";
+import { BrandMotion, Button, Checkbox } from "@gooddealer/ui";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { TargetBootstrapPort, TargetBootstrapView, TargetInstallationPort, TargetInstallationView } from "../../adapters/tauri";
 
@@ -87,7 +87,10 @@ export function TargetBootstrapPanel({ locale, port, installationPort }: { reado
               : view.status === "cancelled" ? copy.bootstrapCancelled : view.status === "failed" ? copy.bootstrapFailed : copy.bootstrapCompleted;
   return <div className="settings-target-bootstrap">
     <h3>{copy.bootstrapTitle}</h3>
-    <p role="status" aria-atomic="true">{message}</p>
+    <div className="settings-lifecycle-status">
+      {currentInstallation?.kind === "running" ? <BrandMotion variant="seam" size={36} /> : null}
+      <p role="status" aria-atomic="true">{message}</p>
+    </div>
     <Button size="sm" disabled={busy} onClick={() => { void read(); }}>{copy.bootstrapRefresh}</Button>
     {!unknown && view?.kind === "available" ? <>
       <p>{copy.bootstrapDeadline.replace("{time}", formatDate(locale, Date.parse(view.bootstrapExpiresAt), { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, dateStyle: "medium", timeStyle: "short" }))}</p>

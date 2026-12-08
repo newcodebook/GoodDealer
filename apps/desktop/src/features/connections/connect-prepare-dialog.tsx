@@ -85,6 +85,17 @@ export function ConnectPrepareDialog({
     if (platform === "cloudflare") {
       setCloudflareMode(cloudflareZoneAvailable || !cloudflareRegistrarAvailable ? "zone" : "registrar_account");
     }
+    // Re-initialize form only when switching platforms so background polling never clears typed labels.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [platform]);
+
+  useEffect(() => {
+    if (platform !== "cloudflare") return;
+    setCloudflareMode((current) => {
+      if (current === "zone" && !cloudflareZoneAvailable && cloudflareRegistrarAvailable) return "registrar_account";
+      if (current === "registrar_account" && !cloudflareRegistrarAvailable && cloudflareZoneAvailable) return "zone";
+      return current;
+    });
   }, [platform, cloudflareZoneAvailable, cloudflareRegistrarAvailable]);
 
   const entry = platform === null ? null : catalogEntryForPlatform(platform);
@@ -158,7 +169,7 @@ export function ConnectPrepareDialog({
       </Button>
     </>
   ) : stage === "working" ? (
-    <Button type="button" onClick={onClose}>{copy.cancel}</Button>
+    <Button type="button" onClick={onClose}>{copy.connectPrepHide}</Button>
   ) : (
     <>
       {outcome && !outcome.succeeded ? (
@@ -247,7 +258,7 @@ export function ConnectPrepareDialog({
 
           <div className="conn-prep-block">
             <label htmlFor={labelId} className="gd-t-label">
-              {platform === "afternic" ? copy.afternicLabel : copy.platformsAccountLabel}
+              {platform === "afternic" ? `${copy.afternicLabel} *` : copy.platformsAccountLabel}
             </label>
             <p id={`${labelId}-help`} className="gd-t-meta">
               {platform === "afternic" ? copy.afternicCaptureHelp : copy.platformsAccountLabelHelp}
@@ -258,7 +269,7 @@ export function ConnectPrepareDialog({
               value={label}
               required={platform === "afternic"}
               maxLength={80}
-              placeholder={platform === "afternic" ? undefined : copy.platformsAccountLabelPlaceholder}
+              placeholder={copy.platformsAccountLabelPlaceholder}
               aria-invalid={labelInvalid}
               aria-describedby={`${labelId}-help${labelInvalid ? ` ${labelId}-error` : ""}`}
               onChange={(event) => {

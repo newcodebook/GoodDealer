@@ -31,7 +31,9 @@ export type DesktopPresentation =
     };
   };
 
-function signInPresentation(status: DesktopAuthenticationStatus): BrowserSignInPresentation {
+function signInPresentation(
+  status: Exclude<DesktopAuthenticationStatus, "restoring">,
+): BrowserSignInPresentation {
   switch (status) {
     case "unavailable": return "host_unavailable";
     // Native finished OAuth but the Host has not admitted the workspace yet.
@@ -54,8 +56,11 @@ export function adjudicateDesktopPresentation(
   const { status } = workspace;
   switch (status.state) {
     case "activation_required":
-      // Until Native reports a status, the gate cannot say which sign-in step applies.
-      return authentication === null ? { view: "opening" } : { view: "sign_in", signIn: signInPresentation(authentication) };
+      // Until Native finishes its initial startup session check/restore, keep the branded
+      // opening screen instead of flashing the signed-out login page.
+      return authentication === null || authentication === "restoring"
+        ? { view: "opening" }
+        : { view: "sign_in", signIn: signInPresentation(authentication) };
     case "security_locked":
     case "retryable_locked":
       return { view: "locked", reason: status.state };

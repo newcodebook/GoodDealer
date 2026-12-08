@@ -4,10 +4,11 @@ import {
   type SellerHubPort,
 } from "@gooddealer/client-core";
 import { formatDate, getPresentationCopy, type Locale } from "@gooddealer/i18n";
-import { Button, IconButton, Input, Panel, SegmentedControl, Select, Stepper, Textarea, XIcon } from "@gooddealer/ui";
+import { Badge, Button, CheckIcon, Dialog, IconButton, Input, Panel, RefreshCwIcon, SegmentedControl, Select, Stepper, Textarea, XIcon } from "@gooddealer/ui";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { applyPriceRule, parsePercentInput, type BatchPriceRule } from "../batch-edit/batch-edit-contract";
 import { parseTargetPriceInput } from "../../portfolio";
+import { BatchExecutionProgress } from "./batch-execution-progress";
 import { formatCents, parseRows } from "./sellerhub-price-input";
 import "./marketplace-batch.css";
 
@@ -59,6 +60,25 @@ function PriceChanges({ locale, plan }: { readonly locale: Locale; readonly plan
     preview: copy.sellerHubBinAwaiting, queued: copy.sellerHubBinQueued,
     reconciling: copy.sellerHubBinReconciling, changed: copy.sellerHubBinChanged, refused: copy.sellerHubBinRefused,
   };
+  const statusLabel = (item: SellerHubBinPricePlan["items"][number]) => {
+    if (item.state !== "refused") return itemText[item.state];
+    if (item.reason === "provider_rejected") return copy.sellerHubBinProviderRejected;
+    if (item.reason === "reconciliation_expired") return copy.sellerHubBinReconciliationExpired;
+    return copy.sellerHubBinRefused;
+  };
+  const statusBadge = (item: SellerHubBinPricePlan["items"][number]) => {
+    const label = statusLabel(item);
+    if (item.state === "queued" || item.state === "reconciling") {
+      return <Badge tone="sync" mono={false}><RefreshCwIcon size={11} className="gd-spin-icon" />{label}</Badge>;
+    }
+    if (item.state === "changed") {
+      return <Badge tone="success" mono={false}><CheckIcon size={11} />{label}</Badge>;
+    }
+    if (item.state === "refused") {
+      return <Badge tone="danger" mono={false}>{label}</Badge>;
+    }
+    return <Badge tone="neutral" mono={false}>{label}</Badge>;
+  };
   return <div className="marketplace-batch-table">
     <table>
       <caption>{plan.connectionLabel}</caption>
@@ -72,13 +92,13 @@ function PriceChanges({ locale, plan }: { readonly locale: Locale; readonly plan
         <th scope="row">{item.domain}</th>
         <td>{formatCents(locale, item.previousPriceCents)}</td>
         <td>{formatCents(locale, item.priceCents)}</td>
-        <td>{itemText[item.state]}</td>
+        <td>{statusBadge(item)}</td>
       </tr>)}</tbody>
     </table>
   </div>;
 }
 
-export function SellerHubBinPricePanel({ locale, port, connectionsPort, readOnly, onChanged, initialText = "" }: {
+export function SellerHubBinPricePanel({ locale, port, connectionsPort, readOnly, onChanged, initialText = "", onWorkspaceUpdated }: {
   /** Domains a sales-desk row action opened this panel with; the person still previews and approves. */
   readonly initialText?: string | undefined;
   readonly locale: Locale;
@@ -86,12 +106,11 @@ export function SellerHubBinPricePanel({ locale, port, connectionsPort, readOnly
   readonly connectionsPort: SellerHubPort;
   readonly readOnly: boolean;
   readonly onChanged: () => void;
+  readonly onWorkspaceUpdated?: ((listener: () => void) => Promise<() => void>) | undefined;
 }) {
   const copy = getPresentationCopy(locale, "batchOperation");
   const assetCopy = getPresentationCopy(locale, "assetLibrary");
-  const shellCopy = getPresentationCopy(locale, "shell");
   const id = useId();
-  const dialog = useRef<HTMLDialogElement>(null);
   const changed = useRef(onChanged);
   changed.current = onChanged;
   const [status, setStatus] = useState<SellerHubBinPriceStatus | null>(null);
@@ -126,45 +145,90 @@ export function SellerHubBinPricePanel({ locale, port, connectionsPort, readOnly
   }, [port, connectionsPort, readOnly]);
 
   const lastProjection = useRef<string | null>(null);
+  const triggerReadRef = useRef<() => void>(() => undefined);
   useEffect(() => {
     let active = true;
-    let timer: ReturnType<typeof setTimeout>;
-    const read = async () => {
-      try {
-        const [next, connectionView] = await Promise.all([
-          port.status({ schemaVersion: 1, planId: selected }), connectionsPort.status(),
-        ]);
-        if (!active) return;
-        setStatus(next);
-        const activeConnections = connectionView.connections.filter(row => row.state === "active");
-        setConnections(activeConnections);
-        setConnection(value => (
-          activeConnections.some(row => row.connectionId === value)
-            ? value
-            : activeConnections.length === 1
-              ? activeConnections[0]!.connectionId
-              : ""
-        ));
-        setNotice(previous => previous === "read_failed" ? null : previous);
-        const projection = JSON.stringify(next.recent);
-        if (lastProjection.current !== null && lastProjection.current !== projection) changed.current();
-        lastProjection.current = projection;
-      } catch {
-        if (!active) return;
-        setStatus(null); setConnections([]); setNotice("read_failed");
-      }
-      if (active) timer = setTimeout(() => { void read(); }, 2500);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let inFlight = false;
+    let rerun = false;
+    const schedule = () => {
+      if (!active) return;
+      if (timer !== undefined) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = undefined;
+        void read();
+      }, 2500);
     };
+    const read = async () => {
+      if (!active) return;
+      if (inFlight) {
+        rerun = true;
+        return;
+      }
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+      inFlight = true;
+      try {
+        do {
+          rerun = false;
+          try {
+            const [next, connectionView] = await Promise.all([
+              port.status({ schemaVersion: 1, planId: selected }), connectionsPort.status(),
+            ]);
+            if (!active) return;
+            setStatus(next);
+            const activeConnections = connectionView.connections.filter(row => row.state === "active");
+            setConnections(activeConnections);
+            setConnection(value => (
+              activeConnections.some(row => row.connectionId === value)
+                ? value
+                : activeConnections.length === 1
+                  ? activeConnections[0]!.connectionId
+                  : ""
+            ));
+            setNotice(previous => previous === "read_failed" ? null : previous);
+            const projection = JSON.stringify({
+              recent: next.recent,
+              connections: connectionView.connections.map(row => [row.connectionId, row.scanPending, row.lastScan?.completedAt ?? null]),
+            });
+            if (lastProjection.current !== null && lastProjection.current !== projection) changed.current();
+            lastProjection.current = projection;
+          } catch {
+            if (!active) return;
+            setStatus(null); setConnections([]); setNotice("read_failed");
+          }
+        } while (rerun && active);
+      } finally {
+        inFlight = false;
+      }
+      schedule();
+    };
+    triggerReadRef.current = () => { void read(); };
     void read();
-    return () => { active = false; clearTimeout(timer); };
+    return () => {
+      active = false;
+      triggerReadRef.current = () => undefined;
+      if (timer !== undefined) clearTimeout(timer);
+    };
   }, [port, connectionsPort, selected, refresh]);
 
   useEffect(() => {
-    const element = dialog.current;
-    if (!element) return;
-    if (review && !element.open) element.showModal();
-    if (!review && element.open) element.close();
-  }, [review]);
+    if (onWorkspaceUpdated === undefined) return;
+    let active = true;
+    let dispose: (() => void) | undefined;
+    void onWorkspaceUpdated(() => {
+      if (active) triggerReadRef.current();
+    }).then((unlisten) => {
+      if (active) dispose = unlisten;
+      else unlisten();
+    }).catch(() => undefined);
+    return () => {
+      active = false;
+      dispose?.();
+    };
+  }, [onWorkspaceUpdated]);
 
   const edit = () => { setEdited(true); setInvalid(false); setNotice(null); };
   const run = async (job: (ticket: number) => Promise<void>, failure: typeof notice) => {
@@ -214,6 +278,13 @@ export function SellerHubBinPricePanel({ locale, port, connectionsPort, readOnly
     : review !== null || (plan?.state === "awaiting_approval" && !edited)
       ? 1
       : 0;
+  const planConnectionSyncing = plan !== null && connections.some(row => row.connectionId === plan.connectionId && row.scanPending);
+  const planSyncingListings = plan !== null
+    && (plan.state === "completed" || plan.state === "partially_failed")
+    && plan.items.some(item => item.state === "changed")
+    && planConnectionSyncing;
+  const showLiveProgress = plan !== null && (plan.state === "executing" || planSyncingListings);
+  const binDoneCount = plan === null ? 0 : plan.items.filter(item => item.state === "changed" || item.state === "refused").length;
   const parsedDrafts = parseDraftRows(text);
   const tableRows: readonly DraftBinRow[] = parsedDrafts.length === 0 ? [{ domain: "", price: "" }] : parsedDrafts;
   const validRule = buildPriceRule(ruleKind, ruleInput);
@@ -340,8 +411,8 @@ export function SellerHubBinPricePanel({ locale, port, connectionsPort, readOnly
             <thead>
               <tr>
                 <th scope="col">{copy.sellerHubBinDomain}</th>
-                <th scope="col">{assetCopy.bin}</th>
-                <th scope="col">{copy.sellerHubBinResult}</th>
+                <th scope="col">{copy.sellerHubBinNext}</th>
+                <th scope="col">{copy.sellerHubBinActions}</th>
               </tr>
             </thead>
             <tbody>
@@ -359,14 +430,14 @@ export function SellerHubBinPricePanel({ locale, port, connectionsPort, readOnly
                   <td>
                     <Input
                       size="sm"
-                      aria-label={`${assetCopy.bin} ${index + 1}`}
+                      aria-label={`${copy.sellerHubBinNext} ${index + 1}`}
                       value={row.price}
                       disabled={busy}
                       onChange={(event) => updateTableRow(index, { price: event.currentTarget.value })}
                     />
                   </td>
                   <td>
-                    <IconButton size="sm" label={shellCopy.dismiss} disabled={busy} onClick={() => removeTableRow(index)}>
+                    <IconButton size="sm" label={copy.sellerHubBinRemoveRow} disabled={busy} onClick={() => removeTableRow(index)}>
                       <XIcon size={12} />
                     </IconButton>
                   </td>
@@ -408,24 +479,44 @@ export function SellerHubBinPricePanel({ locale, port, connectionsPort, readOnly
         ]}
       />
     </div>}
+    {showLiveProgress && plan && (
+      <BatchExecutionProgress
+        key={plan.planId}
+        locale={locale}
+        label={planSyncingListings ? copy.batchSyncingListings : planText(copy, plan.state)}
+        completed={binDoneCount}
+        total={plan.items.length}
+        syncing={planSyncingListings}
+      />
+    )}
     {plan && <PriceChanges locale={locale} plan={plan} />}
     {plan?.state === "awaiting_approval" && mayApprove && !edited
       && <Button type="button" disabled={busy} onClick={() => setReview(plan)}>{copy.sellerHubBinReview}</Button>}
-    <dialog ref={dialog} className="marketplace-batch-dialog" aria-labelledby={`${id}-confirm`}
-      onClose={event => {
-        const choice = event.currentTarget.returnValue;
-        event.currentTarget.returnValue = "";
-        setReview(null);
-        if (choice === "approve" && review && reviewCanApprove) approve(review);
-      }}>
-      <h3 id={`${id}-confirm`}>{copy.sellerHubBinReview}</h3>
-      <div className="marketplace-batch-dialog-body">
-        {review && <PriceChanges locale={locale} plan={review} />}
-      </div>
-      <form method="dialog" className="marketplace-batch-actions">
-        <Button type="submit" value="cancel" autoFocus>{copy.sellerHubBinCancel}</Button>
-        <Button type="submit" value="approve" variant="primary" disabled={!mayApprove || busy || edited || !reviewCanApprove}>{copy.sellerHubBinApprove}</Button>
-      </form>
-    </dialog>
+    <Dialog
+      open={review !== null}
+      onClose={() => setReview(null)}
+      title={copy.sellerHubBinReview}
+      width={640}
+      closeLabel={copy.sellerHubBinCancel}
+      footer={(
+        <>
+          <Button type="button" onClick={() => setReview(null)}>{copy.sellerHubBinCancel}</Button>
+          <Button
+            type="button"
+            variant="primary"
+            disabled={!mayApprove || busy || edited || !reviewCanApprove}
+            onClick={() => {
+              const approved = review;
+              setReview(null);
+              if (approved && reviewCanApprove) approve(approved);
+            }}
+          >
+            {copy.sellerHubBinApprove}
+          </Button>
+        </>
+      )}
+    >
+      {review ? <PriceChanges locale={locale} plan={review} /> : null}
+    </Dialog>
   </div></Panel>;
 }

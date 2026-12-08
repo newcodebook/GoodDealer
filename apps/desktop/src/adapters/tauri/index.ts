@@ -98,6 +98,7 @@ export class LocalWriteError extends Error {
 
 export interface LocalBusinessPort {
   status(): Promise<LocalBusinessStatus>;
+  onWorkspaceUpdated?(listener: () => void): Promise<UnlistenFn>;
   /** Adds a domain the workspace does not hold; a held or still-tombstoned one rejects with `LocalWriteError`. */
   createDomainAsset(request: LocalDomainAssetCreateRequest): Promise<LocalDomainAssetMutationReceipt>;
   editDomainAsset(request: LocalDomainAssetEditRequest): Promise<LocalDomainAssetMutationReceipt>;
@@ -368,6 +369,7 @@ export function createCloudflarePort(): CloudflarePort {
 
 export type DesktopAuthenticationStatus =
   | "unavailable"
+  | "restoring"
   | "signed_out"
   | "pending"
   | "authorization_failed"
@@ -588,6 +590,11 @@ export function createLocalBusinessPort(): LocalBusinessPort & PortfolioProvider
   return {
     async status() {
       return parseStatus(await invoke(commands.status));
+    },
+    async onWorkspaceUpdated(listener) {
+      return listen<unknown>("desktop-workspace-updated", () => {
+        listener();
+      });
     },
     async createDomainAsset(request) {
       const parsed = localDomainAssetCreateRequestSchema.parse(request);
@@ -996,7 +1003,7 @@ function mapLocalReadError(error: unknown): LocalReadError {
 
 function parseAuthenticationStatus(value: unknown): DesktopAuthenticationStatus {
   if (
-    value !== "unavailable" && value !== "signed_out"
+    value !== "unavailable" && value !== "restoring" && value !== "signed_out"
     && value !== "pending" && value !== "authorization_failed"
     && value !== "authorization_retryable" && value !== "authenticated"
   ) throw new TypeError("invalid Desktop authentication status");

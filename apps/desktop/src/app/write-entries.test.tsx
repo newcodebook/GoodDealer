@@ -439,4 +439,124 @@ describe("write entries follow the presentation gate", () => {
     await clickButton("Dismiss");
     expect(container.textContent).not.toContain("The action did not complete");
   });
+
+  it("updates DomainDetail market listing prices when repricing settles and when clicking Done", async () => {
+    vi.useFakeTimers();
+    try {
+      const spaceshipId = "aa000000-0000-4000-8000-000000000011";
+      const planId = "aa000000-0000-4000-8000-000000000012";
+      const planHash = "d".repeat(64);
+      let settledPrice = false;
+      let currentGen = generation;
+      const basePorts = ports();
+      vi.mocked(basePorts.portfolio.loadDomainDetail).mockImplementation(async () => parseDomainDetailViewModel({
+        schemaVersion: 3,
+        kind: "domain_detail",
+        readGeneration: currentGen,
+        freshness,
+        state: "normal",
+        asset: {
+          id: "vault.io", domain: "vault.io", tags: [], registrar: null, lifecycleStatus: "active", syncStatus: "clean",
+          targetPrice: { currency: "USD", amount: "4500" }, expiresOn: "2027-09-01", expiring: false, assetVersion: 2, registeredOn: null,
+          listing: {
+            marketplaces: ["spaceship"],
+            listingStatus: "active",
+            askingPrice: { currency: "USD", amount: settledPrice ? "1250" : "1200" },
+          },
+          acquiredOn: null, acquisitionCost: null, autoRenew: null, registrarLock: null, note: null, portfolioId: null,
+        },
+        conflictFields: [],
+        marketListings: [{
+          marketplace: "spaceship",
+          connectionId: spaceshipId,
+          listingStatus: "active",
+          askingPrice: { currency: "USD", amount: settledPrice ? "1250" : "1200" },
+          actions: ["change_price"],
+        }],
+      }));
+      const plan = (state: "awaiting_approval" | "completed", itemState: "preview" | "changed") => ({
+        schemaVersion: 1 as const, planId, connectionId: spaceshipId, connectionLabel: "Spaceship",
+        state, planHash, expiresAt: "2026-12-30T00:00:00Z",
+        items: [{ domain: "vault.io", priceCents: 125_000, previousPriceCents: 120_000, state: itemState, reason: null, retryAt: null }],
+      });
+      const workspacePorts: AuthoritativeWorkspacePorts = {
+        ...basePorts,
+        sellerhub: {
+          status: vi.fn(async () => ({
+            schemaVersion: 1 as const, observeQualified: true, observeEntitled: true, capturable: true,
+            laneState: "ready" as const, lastOperation: null,
+            connections: [{ connectionId: spaceshipId, displayLabel: "Spaceship", state: "active" as const, scanPending: false, lastScan: null }],
+          })),
+          submit: vi.fn(),
+        },
+        sellerhubBinPrice: {
+          preview: vi.fn(async () => plan("awaiting_approval", "preview")),
+          approve: vi.fn(async () => ({ schemaVersion: 1 as const, operationId: planId })),
+          status: vi.fn(async () => {
+            settledPrice = true;
+            return { schemaVersion: 1 as const, writeQualified: true, writeEntitled: true, executionAvailable: true, recent: [], plan: plan("completed", "changed") };
+          }),
+        },
+      };
+
+      const renderAtGen = async (gen: number) => {
+        const publication: AuthoritativeWorkspacePublication = {
+          status: { schemaVersion: 2, state: "active", capabilities: ["local:read", "workspace:mutate"], readGeneration: gen } as BusinessStatus,
+          portfolio, conflicts, sync,
+        };
+        const presentation = adjudicateDesktopPresentation(false, publication, "authenticated");
+        if (presentation.view !== "workspace") throw new Error("expected workspace");
+        await act(async () => {
+          root.render(
+            <WorkspaceView
+              locale="en-US"
+              presentation={presentation}
+              ports={workspacePorts}
+              windowFrame={{ platform: "linux", framed: false }}
+              onPublication={vi.fn()}
+              onRefresh={() => {
+                currentGen = generation + 1;
+                void renderAtGen(currentGen);
+              }}
+              onLocaleChange={vi.fn()}
+            />,
+          );
+        });
+      };
+
+      await renderAtGen(generation);
+      await openDetail();
+      expect(container.textContent).toContain("1,200.00");
+
+      await clickButton("Reprice");
+      const priceInput = document.body.querySelector<HTMLInputElement>('[role="dialog"] input')!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(priceInput, "1250");
+        priceInput.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(async () => {
+        const previewBtn = [...document.body.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Preview")!;
+        previewBtn.click();
+      });
+      await act(async () => {
+        const approveBtn = [...document.body.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Confirm price change")!;
+        approveBtn.click();
+      });
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      for (let i = 0; i < 4; i += 1) await act(async () => { await Promise.resolve(); });
+
+      expect(container.textContent).toContain("Updated listing price for vault.io");
+      expect(container.textContent).toContain("1,250.00");
+
+      await act(async () => {
+        const doneBtn = [...document.body.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Done")!;
+        doneBtn.click();
+      });
+      for (let i = 0; i < 4; i += 1) await act(async () => { await Promise.resolve(); });
+      expect(container.textContent).toContain("1,250.00");
+      expect(container.textContent).not.toContain("1,200.00");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

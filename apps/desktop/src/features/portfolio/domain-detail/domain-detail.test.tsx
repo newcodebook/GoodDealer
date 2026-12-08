@@ -368,4 +368,68 @@ describe("Domain detail presentation", () => {
       container.remove();
     }
   });
+
+  it("keeps Target Price and Delete dialogs open with spinner while async commits settle and displays non-USD listing currency", async () => {
+    let resolvePrice!: () => void;
+    let resolveDelete!: () => void;
+    const commitPrice = vi.fn(() => new Promise<void>((res) => { resolvePrice = res; }));
+    const deleteAsset = vi.fn(() => new Promise<void>((res) => { resolveDelete = res; }));
+    const eurData = detail({
+      listing: { marketplaces: ["sedo"], listingStatus: "active", askingPrice: { currency: "EUR", amount: "45000" } },
+      marketListings: [{
+        marketplace: "sedo",
+        connectionId: "sedo-1",
+        listingStatus: "active",
+        askingPrice: { currency: "EUR", amount: "45000" },
+        actions: [],
+      }],
+    });
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => {
+        root.render(
+          <DomainDetail
+            locale="zh-CN"
+            presentation={{ state: "ready", data: eurData }}
+            onBack={() => undefined}
+            onTargetPriceCommit={commitPrice}
+            onDeleteAsset={deleteAsset}
+          />,
+        );
+      });
+      expect(container.textContent).toContain("EUR");
+
+      const editPriceBtn = [...container.querySelectorAll("button")].find((b) => b.textContent === "编辑价格")!;
+      await act(async () => { editPriceBtn.click(); });
+      const priceInput = container.querySelector<HTMLInputElement>('input[aria-label="新价格"]')!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(priceInput, "46000");
+        priceInput.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      const savePriceBtn = [...container.querySelectorAll("button")].find((b) => b.textContent === "保存并同步") as HTMLButtonElement;
+      await act(async () => { savePriceBtn.click(); });
+      expect(savePriceBtn.disabled).toBe(true);
+      expect(container.querySelector('[role="dialog"] .gd-spin-icon')).not.toBeNull();
+      await act(async () => { resolvePrice(); await Promise.resolve(); });
+      expect(container.querySelector('[role="dialog"]')).toBeNull();
+
+      const deleteBtn = [...container.querySelectorAll("button")].find((b) => b.textContent === "删除资产")!;
+      await act(async () => { deleteBtn.click(); });
+      const ackBox = [...container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((el) =>
+        el.labels?.[0]?.textContent?.includes("我确认从工作区删除 kanban.ai"),
+      )!;
+      await act(async () => { ackBox.click(); });
+      const confirmDeleteBtn = [...container.querySelectorAll("button")].find((b) => b.textContent === "确认删除资产") as HTMLButtonElement;
+      await act(async () => { confirmDeleteBtn.click(); });
+      expect(confirmDeleteBtn.disabled).toBe(true);
+      expect(container.querySelector('[role="dialog"] .gd-spin-icon')).not.toBeNull();
+      await act(async () => { resolveDelete(); await Promise.resolve(); });
+      expect(container.querySelector('[role="dialog"]')).toBeNull();
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
 });

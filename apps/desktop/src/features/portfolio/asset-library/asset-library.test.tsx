@@ -245,11 +245,19 @@ describe("Asset Library Quick Inspector", () => {
       const inspector = container.querySelector('aside[aria-label="资产快速检视"]');
       expect(inspector).not.toBeNull();
       expect(inspector?.textContent).toContain("goldrail.com");
+      expect(container.querySelector('tr[data-active="true"]')?.textContent).toContain("goldrail.com");
 
       await act(async () => {
         window.dispatchEvent(new KeyboardEvent("keydown", { key: "j", bubbles: true }));
       });
       expect(container.querySelector('aside[aria-label="资产快速检视"]')?.textContent).toContain("kanban.ai");
+      expect(container.querySelector('tr[data-active="true"]')?.textContent).toContain("kanban.ai");
+
+      await act(async () => {
+        const secondRow = container.querySelectorAll<HTMLTableRowElement>("tbody tr")[1]!;
+        secondRow.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+      });
+      expect(onOpenAsset).toHaveBeenLastCalledWith("kanban.ai");
 
       await act(async () => {
         window.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
@@ -269,5 +277,26 @@ describe("Asset Library Quick Inspector", () => {
       await act(async () => root.unmount());
       container.remove();
     }
+  });
+
+  it("displays non-USD currency indicator and renders noMatches instead of empty onboarding when query returns zero rows", () => {
+    const eurHtml = render({
+      presentation: {
+        state: "ready",
+        data: library(null, [row("euro.de", { targetPrice: { currency: "EUR", amount: "2000" } })]),
+      },
+    });
+    expect(eurHtml).toContain("EUR");
+    expect(eurHtml).toContain("2,000.00");
+
+    const zeroMatchHtml = render({
+      query: "nomatch",
+      presentation: {
+        state: "ready",
+        data: { ...library(null, []), totalRows: 0 },
+      },
+    });
+    expect(zeroMatchHtml).toContain("没有匹配的域名");
+    expect(zeroMatchHtml).not.toContain("还没有域名资产");
   });
 });

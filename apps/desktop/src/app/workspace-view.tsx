@@ -1,6 +1,6 @@
 import { historyEntryLimit, launchPlatformNames, localHistoryDay, parseAssetLibraryQuery, projectManualTaskInbox, type ManualTasksRead, projectBatchOperationList, projectOperationHistory, type HistoryRead, projectDnsHealthViewModel, projectRenewalDeskViewModel, projectSalesDeskViewModel, type RenewalsRead, type AssetLibraryRow, type AssetLibraryViewModel, type SettingsStorageIntegrity, type StorageRepairKind, type CanonicalDomainName, type ConflictResolutionChoice, type DomainDetailViewModel, type ListingRowActionView, type ListingView } from "@gooddealer/client-core";
 import { defaultLocale, formatDate, getCapabilityCopy, getPresentationCopy, supportedLocales, type Locale } from "@gooddealer/i18n";
-import { AlertTriangleIcon, Banner, Button, CoinsIcon, GlobeIcon, HistoryIcon, InboxIcon, KeyRoundIcon, ListChecksIcon, Panel, ReceiptIcon, RefreshCwIcon, SettingsIcon, ShieldIcon, type ToastItem } from "@gooddealer/ui";
+import { AlertTriangleIcon, Banner, Button, CoinsIcon, GlobeIcon, HistoryIcon, InboxIcon, KeyRoundIcon, ListChecksIcon, Panel, ReceiptIcon, RefreshCwIcon, SettingsIcon, ShieldIcon, Skeleton, type ToastItem } from "@gooddealer/ui";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { DesktopShell, type DesktopShellStatus, type ShellNavigationSection, type ShellWindowFrame } from "../app-shell";
@@ -46,6 +46,8 @@ export interface WorkspaceViewProps {
   /** Publishes a generation-stable workspace read; the app root owns the authoritative copy. */
   readonly onPublication: (publication: AuthoritativeWorkspacePublication) => void;
   readonly onRefresh: () => void;
+  readonly onBackgroundSync?: (() => void) | undefined;
+  readonly refreshing?: boolean;
   readonly onLocaleChange: (locale: Locale) => void;
   /**
    * Re-enters onboarding, where Cloudflare is connected or revoked under the Host's gates. Settings
@@ -72,7 +74,8 @@ const routeChordByRouteId: Readonly<Partial<Record<AppRouteId, string>>> = {
  * are passed only when the adjudicated presentation is writable, so a read-only surface cannot
  * reach a mutation even if a feature would otherwise render the control.
  */
-export function WorkspaceView({ locale, presentation, ports, windowFrame, onPublication, onRefresh, onLocaleChange, onRunOnboarding, onOpenBackup }: WorkspaceViewProps) {
+export function WorkspaceView({ locale, presentation, ports, windowFrame, onPublication, onRefresh, onBackgroundSync, refreshing = false, onLocaleChange, onRunOnboarding, onOpenBackup }: WorkspaceViewProps) {
+  const backgroundSync = onBackgroundSync ?? onRefresh;
   const shellCopy = getPresentationCopy(locale, "shell");
   const settingsCopy = getPresentationCopy(locale, "settings");
   const runtimeCopy = getCapabilityCopy(locale, "runtimeMode");
@@ -83,7 +86,7 @@ export function WorkspaceView({ locale, presentation, ports, windowFrame, onPubl
   const [actionFailed, setActionFailed] = useState(false);
   // Set only by a sales-desk row action; rail navigation opens the batch page without one.
   const [prefill, setPrefill] = useState<ListingActionPrefill | null>(null);
-  const [batchSeed, setBatchSeed] = useState<{ readonly domains: readonly string[]; readonly seq: number } | null>(null);
+  const [batchSeed, setBatchSeed] = useState<{ readonly domains: readonly string[]; readonly intent?: "create" | "update"; readonly seq: number } | null>(null);
   // A sales row's price change opens that domain's detail with the price editor on its market.
   const [detailReprice, setDetailReprice] = useState<{ readonly domainId: string; readonly marketplace: string } | null>(null);
   const [commandQuery, setCommandQuery] = useState("");
@@ -345,6 +348,7 @@ export function WorkspaceView({ locale, presentation, ports, windowFrame, onPubl
       onDismissToast={dismissToast}
       status={status}
       windowFrame={windowFrame}
+      refreshing={refreshing}
       onRefresh={() => { setActionFailed(false); onRefresh(); }}
       {...(banner === undefined ? {} : { banner })}
     >
@@ -359,6 +363,7 @@ export function WorkspaceView({ locale, presentation, ports, windowFrame, onPubl
               ports={ports}
               initial={publication.portfolio}
               readGeneration={publication.status.readGeneration}
+              onStale={backgroundSync}
               writable={readOnly === null}
               onOpenAsset={(domainId) => openAssetDetail(domainId, "portfolio.list")}
               onRenew={surface.availableRouteIds.includes("renewals.desk") ? () => navigateTo("renewals.desk") : undefined}
@@ -383,6 +388,7 @@ export function WorkspaceView({ locale, presentation, ports, windowFrame, onPubl
               ports={ports}
               entityId={current.domainId}
               readGeneration={publication.status.readGeneration}
+              onStale={backgroundSync}
               writable={readOnly === null}
               backLabel={getAppRouteLabel(locale, detailReturnRoute)}
               onBack={() => setRoute(createAppRoute(detailReturnRoute))}
@@ -396,7 +402,11 @@ export function WorkspaceView({ locale, presentation, ports, windowFrame, onPubl
                   setPrefill({ ...target.prefill, seq: (prefill?.seq ?? 0) + 1 });
                 } else {
                   setPrefill(null);
-                  setBatchSeed((prev) => ({ domains: [...target.batchSeed], seq: (prev?.seq ?? 0) + 1 }));
+                  setBatchSeed((prev) => ({
+                    domains: [...target.batchSeed],
+                    ...(target.intent === undefined ? {} : { intent: target.intent }),
+                    seq: (prev?.seq ?? 0) + 1,
+                  }));
                 }
                 setRoute(createAppRoute("operations.batch"));
               } : undefined}
@@ -410,7 +420,7 @@ export function WorkspaceView({ locale, presentation, ports, windowFrame, onPubl
               locale={locale}
               ports={ports}
               readGeneration={publication.status.readGeneration}
-              onStale={onRefresh}
+              onStale={backgroundSync}
               onBack={() => navigateTo("portfolio.list")}
               onOpenAsset={(domain) => openAssetDetail(domain, "renewals.desk")}
             />
@@ -420,7 +430,7 @@ export function WorkspaceView({ locale, presentation, ports, windowFrame, onPubl
               locale={locale}
               ports={ports}
               readGeneration={publication.status.readGeneration}
-              onStale={onRefresh}
+              onStale={backgroundSync}
               onOpenAsset={(domain) => openAssetDetail(domain, "sales.desk")}
               onOpenPlatforms={surface.availableRouteIds.includes("platforms") ? () => navigateTo("platforms") : undefined}
               onListingAction={readOnly !== null || !surface.availableRouteIds.includes("operations.batch") ? undefined : (listing, entry) => {
@@ -444,8 +454,9 @@ export function WorkspaceView({ locale, presentation, ports, windowFrame, onPubl
               ports={ports}
               readGeneration={publication.status.readGeneration}
               writable={readOnly === null}
-              onStale={onRefresh}
+              onStale={backgroundSync}
               onPublication={onPublication}
+              onNotify={pushToast}
               onFailure={reportFailure}
               onOpenAsset={(domainId) => openAssetDetail(domainId, "dns.health")}
               onOpenPlatforms={surface.availableRouteIds.includes("platforms") ? () => navigateTo("platforms") : undefined}
@@ -456,7 +467,7 @@ export function WorkspaceView({ locale, presentation, ports, windowFrame, onPubl
               locale={locale}
               ports={ports}
               writable={readOnly === null}
-              onChanged={onRefresh}
+              onChanged={backgroundSync}
               {...(readOnly === null && onRunOnboarding !== undefined ? { onRunOnboarding } : {})}
             />
           ),
@@ -465,7 +476,7 @@ export function WorkspaceView({ locale, presentation, ports, windowFrame, onPubl
               locale={locale}
               ports={ports}
               readGeneration={publication.status.readGeneration}
-              onStale={onRefresh}
+              onStale={backgroundSync}
               readOnly={readOnly !== null}
               prefill={prefill}
               batchSeed={prefill === null ? batchSeed : null}
@@ -476,7 +487,7 @@ export function WorkspaceView({ locale, presentation, ports, windowFrame, onPubl
               locale={locale}
               ports={ports}
               readGeneration={publication.status.readGeneration}
-              onStale={onRefresh}
+              onStale={backgroundSync}
               onOpenAsset={(domain) => openAssetDetail(domain, "operations.manualTasks")}
             />
           ),
@@ -485,7 +496,7 @@ export function WorkspaceView({ locale, presentation, ports, windowFrame, onPubl
               locale={locale}
               ports={ports}
               readGeneration={publication.status.readGeneration}
-              onStale={onRefresh}
+              onStale={backgroundSync}
               onOpenAsset={(domain) => openAssetDetail(domain, "operations.history")}
             />
           ),
@@ -508,6 +519,7 @@ export function WorkspaceView({ locale, presentation, ports, windowFrame, onPubl
               writable={readOnly === null}
               onPublication={onPublication}
               onRefresh={onRefresh}
+              onNotify={pushToast}
               onFailure={reportFailure}
               onOpenAsset={(domain) => openAssetDetail(domain, "sync.conflicts")}
             />
@@ -587,7 +599,14 @@ function SettingsRoute({ locale, ports, revisionBase, writable, onRepaired, onLo
     return () => { cancelled = true; };
   }, [ports, attempt]);
 
-  if (state.kind === "loading") return <p className="gd-t-meta">{copy.loading}</p>;
+  if (state.kind === "loading") {
+    return (
+      <div className="settings-loading" role="status" aria-busy="true">
+        <Skeleton lines={4} />
+        <span className="gd-t-meta">{copy.loading}</span>
+      </div>
+    );
+  }
   const repairStoredRows = ports.settings.repairStoredRows;
   if (state.kind === "failed") {
     return (
@@ -641,7 +660,7 @@ function BatchRoute({ locale, ports, readGeneration, onStale, readOnly, prefill,
   /** The sales-desk row action that opened this route; its panel comes first, prefilled. */
   readonly prefill: ListingActionPrefill | null;
   /** Domains selected in Domains before jumping to Batch operations. */
-  readonly batchSeed: { readonly domains: readonly string[]; readonly seq: number } | null;
+  readonly batchSeed: { readonly domains: readonly string[]; readonly intent?: "create" | "update"; readonly seq: number } | null;
 }) {
   // Each new row action or Domain selection seed remounts only its panel with fresh initial text.
   const seedDomains = batchSeed === null ? null : batchSeed.domains;
@@ -660,7 +679,7 @@ function BatchRoute({ locale, ports, readGeneration, onStale, readOnly, prefill,
   const afternicInitial = afternicUpdate !== null && "domains" in afternicUpdate
     ? { action: "update" as const, domains: afternicUpdate.domains }
     : seedDomains !== null
-      ? { action: "update" as const, domains: seedDomains.join("\n") }
+      ? { action: batchSeed?.intent ?? ("update" as const), domains: seedDomains.join("\n") }
       : undefined;
   const copy = getPresentationCopy(locale, "batchOperation");
   const { state, retry } = useHostRouteRead(
@@ -682,6 +701,7 @@ function BatchRoute({ locale, ports, readGeneration, onStale, readOnly, prefill,
             readOnly={readOnly}
             onChanged={onStale}
             initial={afternicInitial}
+            {...(ports.business.onWorkspaceUpdated === undefined ? {} : { onWorkspaceUpdated: ports.business.onWorkspaceUpdated })}
           />
         ),
         afternic_delist: (
@@ -758,6 +778,7 @@ function BatchRoute({ locale, ports, readGeneration, onStale, readOnly, prefill,
               readOnly={readOnly}
               onChanged={onStale}
               initialText={textOf("sellerhub_price")}
+              {...(ports.business.onWorkspaceUpdated === undefined ? {} : { onWorkspaceUpdated: ports.business.onWorkspaceUpdated })}
             />
           )
           : null,
@@ -976,18 +997,20 @@ const dnsPageSize = 50;
  * workspace-wide counts, so the page never reads every window. A window from a newer generation
  * means the workspace publication is stale, so the root republishes instead of stitching reads.
  */
-function DnsHealthRoute({ locale, ports, readGeneration, writable, onStale, onPublication, onFailure, onOpenAsset, onOpenPlatforms }: {
+function DnsHealthRoute({ locale, ports, readGeneration, writable, onStale, onPublication, onNotify, onFailure, onOpenAsset, onOpenPlatforms }: {
   readonly locale: Locale;
   readonly ports: AuthoritativeWorkspacePorts;
   readonly readGeneration: number;
   readonly writable: boolean;
   readonly onStale: () => void;
   readonly onPublication: (publication: AuthoritativeWorkspacePublication) => void;
+  readonly onNotify: (toast: Omit<ToastItem, "id">) => void;
   readonly onFailure: () => void;
   readonly onOpenAsset: (domainId: string) => void;
   readonly onOpenPlatforms?: (() => void) | undefined;
 }) {
   const copy = getPresentationCopy(locale, "dnsVerification");
+  const shellCopy = getPresentationCopy(locale, "shell");
   const [bindingId, setBindingId] = useState<string | null>(null);
   // Binding is a local write from Host-verified Zone evidence; the Host re-checks that evidence
   // and the read generation, and a committed bind republishes the workspace at its receipt. A
@@ -1009,7 +1032,10 @@ function DnsHealthRoute({ locale, ports, readGeneration, writable, onStale, onPu
       };
       void bindProvider.call(ports.business, request)
         .then((receipt) => readAuthoritativeWorkspacePublication(ports, receipt.readGeneration))
-        .then(onPublication, onFailure)
+        .then((pub) => {
+          onPublication(pub);
+          onNotify({ tone: "success", title: shellCopy.toastZoneBound.replace("{domain}", row.domainAssetId) });
+        }, onFailure)
         .finally(() => setBindingId(null));
     }
     : undefined;
@@ -1058,12 +1084,13 @@ function DnsHealthRoute({ locale, ports, readGeneration, writable, onStale, onPu
   return <HostRouteStatus state={state} copy={copy} onRetry={retry} />;
 }
 
-function AssetLibraryRoute({ locale, ports, initial, readGeneration, writable, onOpenAsset, onRenew, onOpenSales, onOpenConflicts, onOpenPlatforms, onCreatePlan, onPublication, onNotify, onFailure }: {
+function AssetLibraryRoute({ locale, ports, initial, readGeneration, writable, onStale, onOpenAsset, onRenew, onOpenSales, onOpenConflicts, onOpenPlatforms, onCreatePlan, onPublication, onNotify, onFailure }: {
   readonly locale: Locale;
   readonly ports: AuthoritativeWorkspacePorts;
   readonly initial: AssetLibraryViewModel;
   readonly readGeneration: number;
   readonly writable: boolean;
+  readonly onStale?: () => void;
   readonly onOpenAsset: (domainId: string) => void;
   readonly onRenew: (() => void) | undefined;
   readonly onOpenSales?: (() => void) | undefined;
@@ -1077,12 +1104,17 @@ function AssetLibraryRoute({ locale, ports, initial, readGeneration, writable, o
   const shellCopy = getPresentationCopy(locale, "shell");
   const controller = useRef(createPortfolioReadController(ports.portfolio)).current;
   const mutations = useRef(createPortfolioMutationController(ports.business)).current;
+  const onStaleRef = useRef(onStale);
+  onStaleRef.current = onStale;
   useEffect(() => { mutations.mount(); return () => mutations.unmount(); }, [mutations]);
   // An added domain republishes the workspace at the receipt's generation, as an edit does.
   const addDomain = async (domain: CanonicalDomainName) => {
     const result = await addDomainAsset(ports.business, mutations, domain, readGeneration);
     if (result.outcome === "added" || result.outcome === "re-adding") {
-      onNotify({ tone: "success", title: shellCopy.toastDomainAdded.replace("{domain}", domain) });
+      onNotify({
+        tone: result.outcome === "re-adding" ? "info" : "success",
+        title: (result.outcome === "re-adding" ? shellCopy.toastDomainReAdding : shellCopy.toastDomainAdded).replace("{domain}", domain),
+      });
       void readAuthoritativeWorkspacePublication(ports, result.accepted.receipt.readGeneration).then(onPublication, onFailure);
     }
     return result.outcome;
@@ -1111,8 +1143,9 @@ function AssetLibraryRoute({ locale, ports, initial, readGeneration, writable, o
     catch { setPresentation({ state: "invalid-query", data: current }); return; }
     void controller.loadAssetLibrary(
       { startIndex, size, query: normalized },
-      (value) => setPresentation(presentAssetLibraryRead(value)),
+      (value) => setPresentation(presentAssetLibraryRead(value, normalized !== "")),
       (error) => setPresentation(presentPortfolioReadError(error, current)),
+      () => onStaleRef.current?.(),
     );
   };
 
@@ -1136,16 +1169,17 @@ function AssetLibraryRoute({ locale, ports, initial, readGeneration, writable, o
   );
 }
 
-function DomainDetailRoute({ locale, ports, entityId, readGeneration, writable, backLabel, onBack, onOpenConflicts, repriceMarketplace, onRepriceOpened, onJumpBatch, onPublication, onNotify, onFailure }: {
+function DomainDetailRoute({ locale, ports, entityId, readGeneration, writable, onStale, backLabel, onBack, onOpenConflicts, repriceMarketplace, onRepriceOpened, onJumpBatch, onPublication, onNotify, onFailure }: {
   readonly locale: Locale;
   /** A market whose price editor opens once the detail has loaded; null opens none. */
   readonly repriceMarketplace: string | null;
   readonly onRepriceOpened: () => void;
-  readonly onJumpBatch?: ((target: { readonly prefill: ListingActionPrefill } | { readonly batchSeed: readonly string[] }) => void) | undefined;
+  readonly onJumpBatch?: ((target: { readonly prefill: ListingActionPrefill } | { readonly batchSeed: readonly string[]; readonly intent?: "create" | "update" }) => void) | undefined;
   readonly ports: AuthoritativeWorkspacePorts;
   readonly entityId: string;
   readonly readGeneration: number;
   readonly writable: boolean;
+  readonly onStale?: () => void;
   readonly backLabel: string;
   readonly onBack: () => void;
   readonly onOpenConflicts: (() => void) | undefined;
@@ -1157,9 +1191,16 @@ function DomainDetailRoute({ locale, ports, entityId, readGeneration, writable, 
   const historyCopy = getPresentationCopy(locale, "operationHistory");
   const reader = useRef(createPortfolioReadController(ports.portfolio)).current;
   const mutations = useRef(createPortfolioMutationController(ports.business)).current;
+  const onStaleRef = useRef(onStale);
+  onStaleRef.current = onStale;
   const [presentation, setPresentation] = useState<DomainDetailPresentation>({ state: "loading" });
   const [sections, setSections] = useState<DomainDetailSections>({});
   const [reprice, setReprice] = useState<RepriceScope | null>(null);
+  const repriceSettledRef = useRef(false);
+  const openReprice = (next: RepriceScope) => {
+    repriceSettledRef.current = false;
+    setReprice(next);
+  };
   // A settled price change rereads the detail even when the Host generation has not moved yet.
   const [reloads, setReloads] = useState(0);
 
@@ -1175,6 +1216,7 @@ function DomainDetailRoute({ locale, ports, entityId, readGeneration, writable, 
       entityId,
       (value) => setPresentation({ state: "ready", data: value }),
       (error) => setPresentation(presentDomainDetailReadError(error)),
+      () => onStaleRef.current?.(),
     );
   }, [reader, entityId, readGeneration, reloads]);
 
@@ -1182,11 +1224,13 @@ function DomainDetailRoute({ locale, ports, entityId, readGeneration, writable, 
   const detailAssetId = detail?.asset.id ?? null;
   const detailDomain = detail?.asset.domain ?? null;
   const detailGen = detail?.readGeneration ?? null;
+  const repriceOpen = reprice !== null;
   useEffect(() => {
     if (detailAssetId === null || detailDomain === null) {
       setSections({});
       return;
     }
+    if (repriceOpen) return;
     let cancelled = false;
     const day = localHistoryDay(new Date());
     const loadDns = typeof ports.dns?.loadDnsHealth === "function"
@@ -1255,18 +1299,58 @@ function DomainDetailRoute({ locale, ports, entityId, readGeneration, writable, 
       });
     });
     return () => { cancelled = true; };
-  }, [detailAssetId, detailDomain, detailGen, reloads, locale, ports.dns, ports.history, historyCopy]);
+  }, [detailAssetId, detailDomain, detailGen, reloads, repriceOpen, locale, ports.dns, ports.history, historyCopy]);
   useEffect(() => {
     if (repriceMarketplace === null || detail === null) return;
     const market = detail.marketListings.find((row) => row.marketplace === repriceMarketplace && row.actions.includes("change_price"));
-    if (writable && market !== undefined) setReprice(`${market.marketplace}:${market.connectionId}`);
+    if (writable && market !== undefined) openReprice(`${market.marketplace}:${market.connectionId}`);
     onRepriceOpened();
   }, [repriceMarketplace, detail, writable, onRepriceOpened]);
+  const runAssetMutation = (
+    identity: string,
+    expectedReadGeneration: number,
+    mutate: Parameters<typeof mutations.execute>[2],
+    onCommitted: () => void,
+  ) => new Promise<void>((resolve, reject) => {
+    let settled = false;
+    void mutations.execute(
+      identity,
+      expectedReadGeneration,
+      mutate,
+      ({ receipt }) => {
+        void readAuthoritativeWorkspacePublication(ports, receipt.readGeneration).then(
+          (pub) => {
+            settled = true;
+            onPublication(pub);
+            onCommitted();
+            resolve();
+          },
+          (error: unknown) => {
+            settled = true;
+            onFailure();
+            reject(error);
+          },
+        );
+      },
+      (error) => {
+        settled = true;
+        onFailure();
+        reject(error);
+      },
+    ).finally(() => {
+      if (!settled) {
+        settled = true;
+        onFailure();
+        reject(new Error("aborted"));
+      }
+    });
+  });
+
   const commitTargetPrice = writable && detail !== null
     ? (amount: string, currency?: string) => {
       const asset = detail.asset;
       const nextCurrency = currency ?? asset.targetPrice?.currency ?? "USD";
-      void mutations.execute(
+      return runAssetMutation(
         `edit:${asset.id}`,
         detail.readGeneration,
         async () => ports.business.editDomainAsset({
@@ -1275,66 +1359,40 @@ function DomainDetailRoute({ locale, ports, entityId, readGeneration, writable, 
           expectedAssetVersion: asset.assetVersion,
           asset: { entityId: asset.id, note: asset.note, portfolioId: asset.portfolioId, tags: [...asset.tags], targetPrice: { currency: nextCurrency, amount } },
         }),
-        ({ receipt }) => {
+        () => {
           onNotify({ tone: "success", title: shellCopy.toastBinUpdated.replace("{domain}", asset.domain) });
-          void readAuthoritativeWorkspacePublication(ports, receipt.readGeneration).then(onPublication, onFailure);
         },
-        onFailure,
       );
     }
     : undefined;
   const commitDetails = writable && detail !== null
-    ? ({ note, tags }: { readonly note: string | null; readonly tags: readonly string[] }) =>
-      new Promise<void>((resolve, reject) => {
-        const asset = detail.asset;
-        let settled = false;
-        void mutations.execute(
-          `edit:${asset.id}`,
-          detail.readGeneration,
-          async () => ports.business.editDomainAsset({
-            mutationId: crypto.randomUUID(),
-            expectedReadGeneration: detail.readGeneration,
-            expectedAssetVersion: asset.assetVersion,
-            asset: {
-              entityId: asset.id,
-              note,
-              portfolioId: asset.portfolioId,
-              tags: [...tags],
-              targetPrice: asset.targetPrice === null ? null : { ...asset.targetPrice },
-            },
-          }),
-          ({ receipt }) => {
-            void readAuthoritativeWorkspacePublication(ports, receipt.readGeneration).then(
-              (pub) => {
-                settled = true;
-                onPublication(pub);
-                resolve();
-              },
-              (error: unknown) => {
-                settled = true;
-                onFailure();
-                reject(error);
-              },
-            );
+    ? ({ note, tags }: { readonly note: string | null; readonly tags: readonly string[] }) => {
+      const asset = detail.asset;
+      return runAssetMutation(
+        `edit:${asset.id}`,
+        detail.readGeneration,
+        async () => ports.business.editDomainAsset({
+          mutationId: crypto.randomUUID(),
+          expectedReadGeneration: detail.readGeneration,
+          expectedAssetVersion: asset.assetVersion,
+          asset: {
+            entityId: asset.id,
+            note,
+            portfolioId: asset.portfolioId,
+            tags: [...tags],
+            targetPrice: asset.targetPrice === null ? null : { ...asset.targetPrice },
           },
-          (error) => {
-            settled = true;
-            onFailure();
-            reject(error);
-          },
-        ).finally(() => {
-          if (!settled) {
-            settled = true;
-            onFailure();
-            reject(new Error("aborted"));
-          }
-        });
-      })
+        }),
+        () => {
+          onNotify({ tone: "success", title: shellCopy.toastDomainDetailsSaved.replace("{domain}", asset.domain) });
+        },
+      );
+    }
     : undefined;
   const deleteAsset = writable && detail !== null
     ? () => {
       const asset = detail.asset;
-      void mutations.execute(
+      return runAssetMutation(
         `delete:${asset.id}`,
         detail.readGeneration,
         async () => ports.business.deleteDomainAsset({
@@ -1343,13 +1401,10 @@ function DomainDetailRoute({ locale, ports, entityId, readGeneration, writable, 
           expectedAssetVersion: asset.assetVersion,
           entityId: asset.id,
         }),
-        ({ receipt }) => {
-          void readAuthoritativeWorkspacePublication(ports, receipt.readGeneration).then((pub) => {
-            onPublication(pub);
-            onBack();
-          }, onFailure);
+        () => {
+          onNotify({ tone: "success", title: shellCopy.toastDomainDeleted.replace("{domain}", asset.domain) });
+          onBack();
         },
-        onFailure,
       );
     }
     : undefined;
@@ -1374,12 +1429,26 @@ function DomainDetailRoute({ locale, ports, entityId, readGeneration, writable, 
         domain={detail.asset.domain}
         markets={detail.marketListings}
         scope={reprice}
-        ports={{ sellerhubBinPrice: ports.sellerhubBinPrice, afternicListingWrite: ports.afternicListingWrite }}
-        onClose={() => setReprice(null)}
-        onSettled={() => {
-          onNotify({ tone: "success", title: shellCopy.toastBinUpdated.replace("{domain}", detail.asset.domain) });
-          setReloads((value) => value + 1);
-          void readAuthoritativeWorkspacePublication(ports).then(onPublication, onFailure);
+        ports={{
+          sellerhub: ports.sellerhub,
+          sellerhubBinPrice: ports.sellerhubBinPrice,
+          afternicListingWrite: ports.afternicListingWrite,
+          ...(ports.business.onWorkspaceUpdated === undefined ? {} : { onWorkspaceUpdated: ports.business.onWorkspaceUpdated }),
+        }}
+        onClose={() => {
+          setReprice(null);
+          if (!repriceSettledRef.current) {
+            if (onStaleRef.current !== undefined) onStaleRef.current();
+            else setReloads((value) => value + 1);
+          }
+        }}
+        onSettled={(settledPlans) => {
+          repriceSettledRef.current = true;
+          if (settledPlans.some((plan) => plan.state === "changed")) {
+            onNotify({ tone: "success", title: shellCopy.toastListingPriceUpdated.replace("{domain}", detail.asset.domain) });
+          }
+          if (onStaleRef.current !== undefined) onStaleRef.current();
+          else setReloads((value) => value + 1);
         }}
       />
     ) : null}
@@ -1393,9 +1462,9 @@ function DomainDetailRoute({ locale, ports, entityId, readGeneration, writable, 
       {...(commitDetails === undefined ? {} : { onDetailsCommit: commitDetails })}
       {...(deleteAsset === undefined ? {} : { onDeleteAsset: deleteAsset })}
       {...(onOpenConflicts === undefined ? {} : { onOpenConflicts })}
-      {...(writable ? { onRepriceListing: setReprice } : {})}
+      {...(writable ? { onRepriceListing: openReprice } : {})}
       {...(writable && onJumpBatch !== undefined && detail !== null ? {
-        onList: () => onJumpBatch({ batchSeed: [detail.asset.domain] }),
+        onList: () => onJumpBatch({ batchSeed: [detail.asset.domain], intent: "create" }),
         ...(delistPanel === null ? {} : {
           onDelist: () => onJumpBatch({ prefill: { panel: delistPanel, text: detail.asset.domain, seq: 0 } }),
         }),
@@ -1405,22 +1474,27 @@ function DomainDetailRoute({ locale, ports, entityId, readGeneration, writable, 
   );
 }
 
-function ConflictsRoute({ locale, ports, publication, writable, onPublication, onRefresh, onFailure, onOpenAsset }: {
+function ConflictsRoute({ locale, ports, publication, writable, onPublication, onRefresh, onNotify, onFailure, onOpenAsset }: {
   readonly locale: Locale;
   readonly ports: AuthoritativeWorkspacePorts;
   readonly publication: WorkspacePresentation["publication"];
   readonly writable: boolean;
   readonly onPublication: (publication: AuthoritativeWorkspacePublication) => void;
   readonly onRefresh: () => void;
+  readonly onNotify: (toast: Omit<ToastItem, "id">) => void;
   readonly onFailure: () => void;
   readonly onOpenAsset: (domain: string) => void;
 }) {
+  const shellCopy = getPresentationCopy(locale, "shell");
   const [resolvingId, setResolvingId] = useState<string | null>(null);
   const resolve = (candidateId: string, choice: ConflictResolutionChoice) => {
     if (resolvingId !== null) return;
     setResolvingId(candidateId);
     void resolveConflictAndReadWorkspace(publication.conflicts, candidateId, choice, ports)
-      .then(onPublication, onFailure)
+      .then((pub) => {
+        onPublication(pub);
+        onNotify({ tone: "success", title: shellCopy.toastConflictResolved });
+      }, onFailure)
       .finally(() => setResolvingId(null));
   };
   return (

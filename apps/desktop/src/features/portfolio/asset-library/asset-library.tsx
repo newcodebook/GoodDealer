@@ -73,6 +73,15 @@ export interface AssetLibraryProps {
 const statusFilters: readonly AssetStatusFilter[] = ["all", "synced", "pending", "conflict", "unlisted", "sold"];
 const sortKeys: readonly AssetSortKey[] = ["domain", "targetPrice", "expiresOn"];
 
+function currencyPrefix(code: string): string {
+  switch (code) {
+    case "USD": return "$";
+    case "CNY": return "¥";
+    case "EUR": return "€";
+    default: return `${code} `;
+  }
+}
+
 function isSortKey(value: string): value is AssetSortKey {
   return (sortKeys as readonly string[]).includes(value);
 }
@@ -160,9 +169,9 @@ export function AssetLibrary({
         const tag = event.target.tagName;
         if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
         if ((event.target instanceof HTMLElement && event.target.isContentEditable) || event.target.closest('[contenteditable="true"]') !== null) return;
-        if (event.target.closest('[role="dialog"]') !== null) return;
+        if (event.target.closest('[role="dialog"], dialog[open]') !== null) return;
       }
-      if (typeof document !== "undefined" && document.querySelector('[role="dialog"]') !== null) return;
+      if (typeof document !== "undefined" && document.querySelector('[role="dialog"], dialog[open]') !== null) return;
 
       const lower = event.key.toLowerCase();
       if (lower === "i") {
@@ -259,9 +268,12 @@ export function AssetLibrary({
       ...sortableProp,
       priority: "essential",
       render: (row) => {
+        const rowCurrency = row.targetPrice?.currency ?? "USD";
         const display = (
           <Money
             amount={row.targetPrice === null ? null : formatAssetAmount(locale, row.targetPrice.amount)}
+            currency={rowCurrency}
+            showCurrency={row.targetPrice !== null && rowCurrency !== "USD"}
             tone={row.lifecycleStatus === "sold" ? "muted" : "gold"}
           />
         );
@@ -269,7 +281,7 @@ export function AssetLibrary({
         return (
           <EditableCell
             value={row.targetPrice?.amount ?? null}
-            prefix="$"
+            prefix={currencyPrefix(rowCurrency)}
             display={display}
             editLabel={`${copy.bin} · ${row.domain}`}
             onCommit={(value) => {
@@ -462,6 +474,7 @@ export function AssetLibrary({
             density="regular"
             selectable={canEdit && onSelectionChange !== undefined && (onBatchAction !== undefined || onCreatePlan !== undefined)}
             selected={selectedIds}
+            activeRowKey={showInspector ? inspectedRow?.id ?? null : null}
             {...(onSelectionChange === undefined ? {} : { onSelectionChange: (keys: Key[]) => onSelectionChange(keys.map(String)) })}
             {...(sort === undefined ? {} : { sortKey: sort.key, sortDir: sort.direction })}
             {...(onSortChange === undefined ? {} : {
@@ -475,6 +488,7 @@ export function AssetLibrary({
                 }
                 onOpenAsset?.(row.id);
               },
+              ...(showInspector && onOpenAsset !== undefined ? { onRowDoubleClick: (row: AssetLibraryRow) => onOpenAsset(row.id) } : {}),
             })}
             maxHeight="100%"
             emptyText={copy.noMatches}

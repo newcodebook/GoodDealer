@@ -1,5 +1,5 @@
 import { formatDate, formatNumber, getPresentationCopy, type Locale } from "@gooddealer/i18n";
-import { Button, Checkbox } from "@gooddealer/ui";
+import { BrandMotion, Button, Checkbox, RefreshCwIcon } from "@gooddealer/ui";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { ForcedTakeoverPort, ForcedTakeoverPreview, ForcedTakeoverView } from "../../adapters/tauri";
 
@@ -103,12 +103,20 @@ export function ForcedTakeoverPanel({ locale, port, eligible }: {
       : view?.kind === "cancelling" ? copy.bootstrapPending : view?.kind === "installing" ? copy.installationClaiming
         : view?.kind === "stopped" ? stopped[view.reason] : view?.kind === "finished"
           ? (view.status === "completed" ? copy.installationCompleted : view.status === "cancelled" ? copy.bootstrapCancelled : copy.bootstrapFailed) : "";
+  const live = !unknown && (view?.kind === "requesting" || view?.kind === "waiting" || view?.kind === "installing" || view?.kind === "cancelling");
   return <div className="settings-handoff">
     <h3>{copy.forcedTakeover}</h3>
     <p>{copy.forcedDescription}</p>
-    <p role="status" aria-atomic="true">{status}</p>
+    {live ? (
+      <div className="settings-handoff-live">
+        <BrandMotion variant="failover" size={28} play="loop" />
+        <p role="status" aria-atomic="true">{status}</p>
+      </div>
+    ) : (
+      <p role="status" aria-atomic="true">{status}</p>
+    )}
     {view?.kind === "waiting" ? <p>{copy.forcedWaitDetail}</p> : null}
-    <Button size="sm" disabled={busy} onClick={() => { void read(); }}>{copy.forcedRefresh}</Button>
+    <Button size="sm" disabled={busy} icon={<RefreshCwIcon size={12} className={busy ? "gd-spin-icon" : undefined} />} onClick={() => { void read(); }}>{copy.forcedRefresh}</Button>
     {!unknown && decision === null ? <>
       {eligible && canStart(view) ? <>
         <Button size="sm" disabled={busy} onClick={() => { void act("reauthenticate"); }}>{copy.forcedReauthenticate}</Button>

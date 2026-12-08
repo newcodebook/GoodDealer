@@ -105,6 +105,21 @@ export interface AuthoritativeWorkspacePorts {
   readonly sync: LocalSyncStatusPort;
 }
 
+/** Preserves the newer readGeneration when same-state publications race. */
+export function selectAuthoritativeWorkspacePublication(
+  current: AuthoritativeWorkspacePublication | null,
+  next: AuthoritativeWorkspacePublication,
+): AuthoritativeWorkspacePublication {
+  if (
+    current !== null
+    && current.status.state === next.status.state
+    && next.status.readGeneration < current.status.readGeneration
+  ) {
+    return current;
+  }
+  return next;
+}
+
 /** Reads a generation-stable set and returns nothing partially publishable. */
 export async function readAuthoritativeWorkspacePublication(
   ports: AuthoritativeWorkspacePorts,
@@ -160,4 +175,171 @@ export function eligibleWorkspaceRouteIds(
   return syncRouteBlocked
     ? ["portfolio.list", "portfolio.detail", "renewals.desk", "sales.desk", "dns.health", "platforms", "operations.batch", "operations.manualTasks", "operations.history", "settings"]
     : ["portfolio.list", "portfolio.detail", "renewals.desk", "sales.desk", "dns.health", "platforms", "operations.batch", "operations.manualTasks", "operations.history", "sync.conflicts", "settings"];
+}
+
+export interface SingleFlightWorkspaceSyncOptions {
+  readonly readPublication: () => Promise<void>;
+  readonly onRefreshingChange: (refreshing: boolean) => void;
+  readonly onFailure: () => void;
+  readonly backgroundDebounceMs?: number;
+  readonly backgroundRetryDelayMs?: number;
+  readonly manualRetryDelayMs?: number;
+}
+
+export interface SingleFlightWorkspaceSync {
+  readonly requestSync: (manual?: boolean) => void;
+  readonly scheduleBackground: () => void;
+  readonly dispose: () => void;
+}
+
+const UNSTABLE_SNAPSHOT_ERROR = "authoritative workspace snapshot did not stabilize";
+
+/**
+ * Serializes workspace publication refreshes into one in-flight read with a coalesced trailing slot,
+ * ensuring overlapping manual refresh failures never drop queued refreshes or leave spinners stuck.
+ */
+export function createSingleFlightWorkspaceSync({
+  readPublication,
+  onRefreshingChange,
+  onFailure,
+  backgroundDebounceMs = 80,
+  backgroundRetryDelayMs = 400,
+  manualRetryDelayMs = 250,
+}: SingleFlightWorkspaceSyncOptions): SingleFlightWorkspaceSync {
+  let active = true;
+  let manualRefreshTicket = 0;
+  let syncInFlight = false;
+  let syncTrailing = false;
+  let syncTrailingManual = false;
+  let manualRetryTimer: ReturnType<typeof setTimeout> | undefined;
+  let workspaceDebounceTimer: ReturnType<typeof setTimeout> | undefined;
+  let workspaceRetryTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const clearSyncRetryTimers = () => {
+    if (manualRetryTimer !== undefined) {
+      clearTimeout(manualRetryTimer);
+      manualRetryTimer = undefined;
+    }
+    if (workspaceRetryTimer !== undefined) {
+      clearTimeout(workspaceRetryTimer);
+      workspaceRetryTimer = undefined;
+    }
+  };
+
+  const finishManualRefresh = (ticket: number | undefined) => {
+    if (active && ticket !== undefined && ticket === manualRefreshTicket) {
+      onRefreshingChange(false);
+    }
+  };
+
+  const runSingleFlightSync = (
+    manualTicket: number | undefined,
+    isBackground: boolean,
+    retryCount = 0,
+  ) => {
+    if (!active) return;
+    if (syncInFlight) {
+      syncTrailing = true;
+      if (manualTicket !== undefined) syncTrailingManual = true;
+      return;
+    }
+    clearSyncRetryTimers();
+    syncInFlight = true;
+    void readPublication()
+      .then(() => {
+        syncInFlight = false;
+        if (!active) return;
+        if (syncTrailing) {
+          const nextManual = syncTrailingManual ? manualRefreshTicket : undefined;
+          syncTrailing = false;
+          syncTrailingManual = false;
+          if (nextManual === undefined) finishManualRefresh(manualTicket);
+          runSingleFlightSync(nextManual, nextManual === undefined, 0);
+          return;
+        }
+        finishManualRefresh(manualTicket);
+      })
+      .catch((error: unknown) => {
+        syncInFlight = false;
+        if (!active) return;
+        const maxRetries = isBackground && manualTicket === undefined ? 2 : 3;
+        const delay = isBackground && manualTicket === undefined
+          ? backgroundRetryDelayMs
+          : manualRetryDelayMs;
+        if (
+          error instanceof Error
+          && error.message === UNSTABLE_SNAPSHOT_ERROR
+          && retryCount < maxRetries
+        ) {
+          const next = () => runSingleFlightSync(manualTicket, isBackground, retryCount + 1);
+          if (isBackground && manualTicket === undefined) {
+            workspaceRetryTimer = setTimeout(() => {
+              workspaceRetryTimer = undefined;
+              next();
+            }, delay);
+          } else {
+            manualRetryTimer = setTimeout(() => {
+              manualRetryTimer = undefined;
+              next();
+            }, delay);
+          }
+          return;
+        }
+        const trailingManual = syncTrailing && syncTrailingManual ? manualRefreshTicket : undefined;
+        const hadTrailing = syncTrailing;
+        syncTrailing = false;
+        syncTrailingManual = false;
+        if (trailingManual !== undefined) {
+          runSingleFlightSync(trailingManual, false, 0);
+          return;
+        }
+        if (
+          !isBackground
+          || (error instanceof Error && error.message !== UNSTABLE_SNAPSHOT_ERROR)
+        ) {
+          finishManualRefresh(manualTicket);
+          onFailure();
+          return;
+        }
+        if (hadTrailing) {
+          runSingleFlightSync(undefined, true, 0);
+        } else {
+          finishManualRefresh(manualTicket);
+        }
+      });
+  };
+
+  return {
+    requestSync: (manual = false) => {
+      if (!active) return;
+      if (workspaceDebounceTimer !== undefined) {
+        clearTimeout(workspaceDebounceTimer);
+        workspaceDebounceTimer = undefined;
+      }
+      const ticket = manual ? ++manualRefreshTicket : undefined;
+      if (manual) onRefreshingChange(true);
+      runSingleFlightSync(ticket, !manual, 0);
+    },
+    scheduleBackground: () => {
+      if (!active) return;
+      if (workspaceRetryTimer !== undefined) {
+        clearTimeout(workspaceRetryTimer);
+        workspaceRetryTimer = undefined;
+      }
+      if (workspaceDebounceTimer !== undefined) clearTimeout(workspaceDebounceTimer);
+      workspaceDebounceTimer = setTimeout(() => {
+        workspaceDebounceTimer = undefined;
+        runSingleFlightSync(undefined, true, 0);
+      }, backgroundDebounceMs);
+    },
+    dispose: () => {
+      active = false;
+      onRefreshingChange(false);
+      clearSyncRetryTimers();
+      if (workspaceDebounceTimer !== undefined) {
+        clearTimeout(workspaceDebounceTimer);
+        workspaceDebounceTimer = undefined;
+      }
+    },
+  };
 }

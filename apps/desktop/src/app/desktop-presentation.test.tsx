@@ -69,6 +69,7 @@ describe("desktop presentation adjudication", () => {
   it("maps Native authentication to the browser sign-in steps", () => {
     const required = publication("activation_required", []);
     expect(adjudicateDesktopPresentation(false, required, null)).toEqual({ view: "opening" });
+    expect(adjudicateDesktopPresentation(false, required, "restoring")).toEqual({ view: "opening" });
     expect(adjudicateDesktopPresentation(false, required, "signed_out")).toEqual({ view: "sign_in", signIn: "signed_out" });
     expect(adjudicateDesktopPresentation(false, required, "pending")).toEqual({ view: "sign_in", signIn: "pending" });
     expect(adjudicateDesktopPresentation(false, required, "authorization_retryable")).toEqual({ view: "sign_in", signIn: "authorization_retryable" });

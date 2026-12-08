@@ -5,6 +5,7 @@ import type {
   MarketListing,
   SellerHubBinPricePlan,
   SellerHubBinPricePort,
+  SellerHubPort,
 } from "@gooddealer/client-core";
 
 /**
@@ -14,8 +15,10 @@ import type {
  * outcome back, so detail never writes a price the batch flows would refuse.
  */
 export interface ListingRepricePorts {
+  readonly sellerhub?: SellerHubPort | undefined;
   readonly sellerhubBinPrice?: SellerHubBinPricePort | undefined;
   readonly afternicListingWrite?: AfternicListingWritePort | undefined;
+  readonly onWorkspaceUpdated?: ((listener: () => void) => Promise<() => void>) | undefined;
 }
 
 /** Markets whose price write the Desktop runs; the Host's `change_price` action names the rest out. */
@@ -32,7 +35,7 @@ export type RepriceScope = "all" | string;
 /** One market listing's identity: a domain can be listed on one market through two connections. */
 export const repriceKey = (target: { readonly marketplace: string; readonly connectionId: string }) => `${target.marketplace}:${target.connectionId}`;
 
-export type RepriceItemState = "preview" | "pending" | "changed" | "refused" | "expired";
+export type RepriceItemState = "preview" | "pending" | "changed" | "refused" | "unconfirmed" | "expired";
 
 export interface RepricePlan extends RepriceTarget {
   readonly ref: string;
@@ -77,8 +80,12 @@ export function marketPriceCents(market: MarketListing | undefined): number | nu
 const sellerHubState = (plan: SellerHubBinPricePlan): RepriceItemState => {
   if (plan.state === "expired") return "expired";
   const item = plan.items[0];
-  return item === undefined || item.state === "preview" ? "preview"
-    : item.state === "changed" ? "changed" : item.state === "refused" ? "refused" : "pending";
+  if (item === undefined || item.state === "preview") return "preview";
+  if (item.state === "changed") return "changed";
+  if (item.state === "refused") {
+    return item.reason === "reconciliation_expired" ? "unconfirmed" : "refused";
+  }
+  return "pending";
 };
 
 const afternicState = (plan: AfternicListingWritePlan): RepriceItemState => {
@@ -154,3 +161,22 @@ export async function readReprice(ports: ListingRepricePorts, plans: readonly Re
 }
 
 export const repriceSettled = (plans: readonly RepricePlan[]) => plans.every((plan) => plan.state !== "pending" && plan.state !== "preview");
+
+/** True when a settled SellerHub change still has its post-write inventory scan pending commit. */
+export async function repriceSyncing(
+  ports: ListingRepricePorts,
+  plans: readonly RepricePlan[],
+): Promise<boolean> {
+  const changedIds = new Set(
+    plans
+      .filter((plan) => plan.marketplace === "spaceship" && plan.state === "changed")
+      .map((plan) => plan.connectionId),
+  );
+  if (changedIds.size === 0 || ports.sellerhub === undefined) return false;
+  try {
+    const status = await ports.sellerhub.status();
+    return status.connections.some((connection) => changedIds.has(connection.connectionId) && connection.scanPending);
+  } catch {
+    return false;
+  }
+}

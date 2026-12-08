@@ -1,7 +1,8 @@
 import { sellerHubCreateRequestSchema, type SellerHubCreatePort, type SellerHubCreateStatus, type SellerHubDnsPort, type SellerHubPort } from "@gooddealer/client-core";
 import { getPresentationCopy, type Locale } from "@gooddealer/i18n";
-import { Button, Panel, Select, Textarea } from "@gooddealer/ui";
+import { Badge, Button, CheckIcon, Panel, RefreshCwIcon, Select, Textarea } from "@gooddealer/ui";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { BatchExecutionProgress } from "./batch-execution-progress";
 import { SellerHubDnsBatchPanel } from "./sellerhub-dns-batch-panel";
 import { formatCents, parseRows } from "./sellerhub-price-input";
 import "./marketplace-batch.css";
@@ -76,7 +77,10 @@ export function SellerHubCreatePanel({ locale, port, dnsPort, connectionsPort, r
           setAutoSelect(false);
           setSelected(view.recent[0].planId);
         }
-        const current = JSON.stringify(view.plan?.items ?? []);
+        const current = JSON.stringify({
+          items: view.plan?.items ?? [],
+          connections: inventory.connections.map(row => [row.connectionId, row.scanPending, row.lastScan?.completedAt ?? null]),
+        });
         if (projection.current !== null && projection.current !== current) changed.current();
         projection.current = current;
       } catch {
@@ -143,7 +147,7 @@ export function SellerHubCreatePanel({ locale, port, dnsPort, connectionsPort, r
 
   const phaseText = {
     awaiting_approval: copy.sellerHubBinAwaiting,
-    awaiting_dns_scope: copy.sellerHubCreateExecuting,
+    awaiting_dns_scope: copy.sellerHubCreateAwaitingDns,
     expired: copy.sellerHubBinExpired,
     executing: copy.sellerHubCreateExecuting,
     completed: copy.sellerHubCreateCompleted,
@@ -157,6 +161,25 @@ export function SellerHubCreatePanel({ locale, port, dnsPort, connectionsPort, r
     published: copy.sellerHubCreatePublished,
     not_sent: copy.sellerHubBinRefused,
   };
+  const itemBadge = (state: keyof typeof itemText) => {
+    const spinning = state === "queued" || state === "reconciling" || state === "ownership_pending";
+    const tone = spinning ? "sync"
+      : state === "published" ? "success"
+        : state === "not_sent" ? "danger"
+          : state === "unconfirmed" ? "warning" : "neutral";
+    return (
+      <Badge tone={tone} mono={false}>
+        {spinning ? <RefreshCwIcon size={11} className="gd-spin-icon" /> : state === "published" ? <CheckIcon size={11} /> : null}
+        {itemText[state]}
+      </Badge>
+    );
+  };
+  const planSyncingListings = plan !== null
+    && plan.phase === "completed"
+    && plan.items.some(item => item.state === "published")
+    && connections.some(row => row.connectionId === plan.preview.connectionId && row.scanPending);
+  const showLiveProgress = plan !== null && (plan.phase === "executing" || planSyncingListings);
+  const completedCount = plan === null ? 0 : plan.items.filter(item => item.state === "published" || item.state === "not_sent").length;
   const message = notice === "read" ? copy.sellerHubCreateLoadFailed
     : notice === "preview" ? copy.sellerHubCreatePreviewFailed
       : notice === "approve" ? copy.sellerHubBinApproveUnknown
@@ -209,13 +232,23 @@ export function SellerHubCreatePanel({ locale, port, dnsPort, connectionsPort, r
     </div>}
     {plan && <>
       <h3 ref={review} tabIndex={-1}>{copy.sellerHubCreateReview}</h3>
+      {showLiveProgress ? (
+        <BatchExecutionProgress
+          key={plan.preview.planId}
+          locale={locale}
+          label={planSyncingListings ? copy.batchSyncingListings : phaseText[plan.phase]}
+          completed={completedCount}
+          total={plan.items.length}
+          syncing={planSyncingListings}
+        />
+      ) : null}
       <p>{copy.sellerHubCreateTerms}</p>
       <div className="marketplace-batch-table"><table>
         <caption>{connections.find(c => c.connectionId === plan.preview.connectionId)?.displayLabel ?? copy.sellerHubBinConnection} · {plan.preview.connectionId.slice(-8)}</caption>
         <thead><tr><th scope="col">{copy.sellerHubBinDomain}</th><th scope="col">{copy.sellerHubCreateRows}</th>
           <th scope="col">{copy.sellerHubBinResult}</th></tr></thead>
         <tbody>{plan.preview.items.map((item, index) => <tr key={item.domain}>
-          <th scope="row">{item.domain}</th><td>{formatCents(locale,item.priceCents)}</td><td>{itemText[plan.items[index]!.state]}</td>
+          <th scope="row">{item.domain}</th><td>{formatCents(locale,item.priceCents)}</td><td>{itemBadge(plan.items[index]!.state)}</td>
         </tr>)}</tbody>
       </table></div>
       {dnsPort && (plan.phase === "awaiting_dns_scope" || plan.phase === "executing" || plan.phase === "completed") && <SellerHubDnsBatchPanel

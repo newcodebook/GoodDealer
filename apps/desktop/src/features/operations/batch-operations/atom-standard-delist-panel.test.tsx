@@ -53,10 +53,13 @@ it("confirms the closed preview once and shows an unknown result after a lost co
     });
     await act(async () => domains.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
     expect(port.preview).toHaveBeenCalledExactlyOnceWith({ schemaVersion: 1, connectionId, domains: ["first.test", "second.test"] });
-    const dialog = container.querySelector("dialog")!;
-    expect(dialog.open).toBe(true);
+    const dialog = container.querySelector('[role="dialog"]')!;
+    expect(dialog).not.toBeNull();
     expect(port.approve).not.toHaveBeenCalled();
-    await act(async () => dialog.close("approve"));
+    await act(async () => {
+      const approveBtn = [...dialog.querySelectorAll("button")].find((btn) => btn.textContent?.trim() === "Confirm all removals")!;
+      approveBtn.click();
+    });
     expect(port.approve).toHaveBeenCalledExactlyOnceWith({ schemaVersion: 1, planId, planHash });
     expect(container.textContent).toContain("Removal unverified");
     expect(container.textContent).toContain("The latest read could not verify removal.");
@@ -115,8 +118,11 @@ it("notifies onChanged after approval succeeds", async () => {
       domains.dispatchEvent(new Event("input", { bubbles: true }));
     });
     await act(async () => domains.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
-    const dialog = container.querySelector("dialog")!;
-    await act(async () => dialog.close("approve"));
+    const dialog = container.querySelector('[role="dialog"]')!;
+    await act(async () => {
+      const approveBtn = [...dialog.querySelectorAll("button")].find((btn) => btn.textContent?.trim() === "Confirm all removals")!;
+      approveBtn.click();
+    });
     expect(onChanged).toHaveBeenCalledOnce();
   } finally {
     await act(async () => root.unmount());

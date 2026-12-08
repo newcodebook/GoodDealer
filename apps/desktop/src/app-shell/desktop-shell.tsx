@@ -41,6 +41,7 @@ export interface DesktopShellProps {
   readonly toasts?: readonly ToastItem[];
   readonly onDismissToast?: (id: string) => void;
   readonly onRefresh?: () => void;
+  readonly refreshing?: boolean;
   readonly banner?: ReactNode;
   readonly children?: ReactNode;
 }
@@ -100,6 +101,7 @@ export function DesktopShell({
   toasts = [],
   onDismissToast,
   onRefresh,
+  refreshing = false,
   banner,
   children,
 }: DesktopShellProps) {
@@ -149,8 +151,8 @@ export function DesktopShell({
 
       if (event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
       if (isEditableElement(event.target)) return;
-      if (event.target instanceof Element && event.target.closest('[role="dialog"]') !== null) return;
-      if (typeof document !== "undefined" && document.querySelector('[role="dialog"]') !== null) return;
+      if (event.target instanceof Element && event.target.closest('[role="dialog"], dialog[open]') !== null) return;
+      if (typeof document !== "undefined" && document.querySelector('[role="dialog"], dialog[open]') !== null) return;
 
       const lower = event.key.toLowerCase();
       if (pendingChordRef.current !== null) {
@@ -288,8 +290,8 @@ export function DesktopShell({
                     <kbd>{shortcut}</kbd>
                   </button>
                   {onRefresh === undefined ? null : (
-                    <IconButton size="sm" label={copy.refreshProvider} onClick={onRefresh}>
-                      <RefreshCwIcon size={14} className={status.sync.activity === "syncing" ? "gd-spin" : undefined} />
+                    <IconButton size="sm" label={copy.refreshProvider} disabled={refreshing} aria-busy={refreshing || undefined} onClick={onRefresh}>
+                      <RefreshCwIcon size={14} className={refreshing || status.sync.activity === "syncing" ? "gd-spin-icon" : undefined} />
                     </IconButton>
                   )}
                 </>

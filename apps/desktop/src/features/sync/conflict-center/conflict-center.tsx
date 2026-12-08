@@ -1,6 +1,6 @@
 import type { ConflictCenterViewModel, ConflictResolutionChoice } from "@gooddealer/client-core";
 import { formatNumber, getPresentationCopy, type Locale } from "@gooddealer/i18n";
-import { AlertTriangleIcon, Badge, Button, Checkbox, Dialog, Panel, Tabs } from "@gooddealer/ui";
+import { AlertTriangleIcon, Badge, Button, Checkbox, Dialog, Panel, RefreshCwIcon, Tabs } from "@gooddealer/ui";
 import { useState } from "react";
 
 import "./conflict-center.css";
@@ -164,7 +164,7 @@ function ConflictCard({ locale, item, groupLabel, resolving, busy, onPick, onOpe
           {resolved ? (
             <Badge tone="success" mono={false}>{item.status === "resolved_local" ? copy.keptLocal : copy.acceptedRemote}</Badge>
           ) : resolving ? (
-            <span className="gd-t-body-2">{copy.resolving}</span>
+            <span className="conflict-resolving gd-t-body-2"><RefreshCwIcon size={12} className="gd-spin-icon" />{copy.resolving}</span>
           ) : item.status === "review_stale" ? (
             <>
               <span className="conflict-warning"><AlertTriangleIcon size={13} />{copy.reviewStale}</span>

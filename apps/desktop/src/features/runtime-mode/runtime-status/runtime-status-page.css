@@ -9,7 +9,10 @@
 .runtime-status-title svg { color: var(--gd-blue); }
 .runtime-status-icon { display: inline-flex; align-items: center; justify-content: center; width: 52px; height: 52px; border: 1px solid var(--gd-line-strong); border-radius: 50%; background: var(--gd-panel); }
 .runtime-status-icon--locked { border-color: var(--gd-warning); background: var(--gd-warning-tint); color: var(--gd-warning); }
-.runtime-status-keyhole { opacity: .85; }
+.runtime-status-visual { display: inline-flex; align-items: center; justify-content: center; }
+.runtime-status-visual--brand { position: relative; padding: var(--space-2); }
+.runtime-status-visual--brand::before { content: ""; position: absolute; inset: -18px; border-radius: 50%; background: radial-gradient(circle, color-mix(in srgb, var(--gd-gold) 10%, transparent), transparent 68%); pointer-events: none; }
+.runtime-status-visual--brand > * { position: relative; }
 .runtime-status-progress { display: flex; flex-direction: column; width: 100%; gap: 6px; }
 .runtime-status-actions { display: flex; justify-content: center; gap: var(--space-2); margin-top: var(--space-2); }
 .runtime-status-actions:empty { display: none; }

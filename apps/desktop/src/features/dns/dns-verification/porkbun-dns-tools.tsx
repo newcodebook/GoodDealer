@@ -1,6 +1,6 @@
 import { canonicalizeDomainName, type CanonicalDomainName, type PorkbunRegistrarPort, type PorkbunRegistrarStatus } from "@gooddealer/client-core";
 import { getPresentationCopy, type Locale } from "@gooddealer/i18n";
-import { Banner, Button, Input, Panel, Select } from "@gooddealer/ui";
+import { Banner, Button, Input, Panel, RefreshCwIcon, Select } from "@gooddealer/ui";
 import { useEffect, useRef, useState } from "react";
 
 import "./dns-verification.css";
@@ -173,11 +173,11 @@ export function PorkbunDnsTools({ locale, port, writable, onObserved, defaultCol
             {busy ? <p role="status" className="gd-t-meta">{copy.porkbunToolsBusy}</p> : null}
             {outcomeMessage ? (
               <Banner
-                tone={status.lastOperation?.outcome === "confirmed" ? "success" : "warning"}
+                tone={!submitFailed && status.lastOperation?.outcome === "confirmed" ? "success" : "warning"}
                 title={outcomeMessage}
               />
             ) : null}
-            <div className="dns-porkbun-row">
+            <form className="dns-porkbun-row" onSubmit={(event) => { event.preventDefault(); submit("observe-dns"); }}>
               {activeConnections.length > 1 ? (
                 <Select
                   size="sm"
@@ -203,10 +203,10 @@ export function PorkbunDnsTools({ locale, port, writable, onObserved, defaultCol
                 onChange={(event) => setDomain(event.currentTarget.value)}
               />
               <Button
-                type="button"
+                type="submit"
                 size="sm"
                 disabled={!canReadDns || canonicalDomain === null}
-                onClick={() => submit("observe-dns")}
+                icon={busy ? <RefreshCwIcon size={12} className="gd-spin-icon" /> : undefined}
               >
                 {copy.porkbunToolsReadDns}
               </Button>
@@ -214,11 +214,12 @@ export function PorkbunDnsTools({ locale, port, writable, onObserved, defaultCol
                 type="button"
                 size="sm"
                 disabled={!canReadDelegation || canonicalDomain === null}
+                icon={busy ? <RefreshCwIcon size={12} className="gd-spin-icon" /> : undefined}
                 onClick={() => submit("observe-delegation")}
               >
                 {copy.porkbunToolsReadDelegation}
               </Button>
-            </div>
+            </form>
           </>
         ) : null}
       </Panel>

@@ -59,7 +59,7 @@ export function ManualTaskInbox({ locale, view, onSelect, onAction, onAcceptRisk
       case "confirmed_completed": return <Badge tone="success" mono={false}>{copy.completed}</Badge>;
       case "cancelled": return <Badge mono={false}>{copy.cancelled}</Badge>;
       case "risk_accepted": return <Badge tone="warning" mono={false}>{copy.riskAccepted}</Badge>;
-      case "verification_pending": return <Badge tone="sync" mono={false}>{copy.verificationPending}</Badge>;
+      case "verification_pending": return <Badge tone="sync" mono={false}><RefreshCwIcon size={11} className="gd-spin-icon" />{copy.verificationPending}</Badge>;
       default: return task.priority === "high"
         ? <Badge tone="danger" mono={false}>{copy.highPriority}</Badge>
         : task.priority === "low" ? <Badge mono={false}>{copy.lowPriority}</Badge> : <Badge tone="warning" mono={false}>{copy.waitingManual}</Badge>;

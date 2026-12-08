@@ -11,8 +11,9 @@ import {
   type SedoWriteAction,
 } from "@gooddealer/client-core";
 import { formatMoney, getPresentationCopy, type Locale } from "@gooddealer/i18n";
-import { Button, Callout, Checkbox, Input, Panel, SegmentedControl, Select, Textarea } from "@gooddealer/ui";
+import { Badge, Button, Callout, Checkbox, CheckIcon, Input, Panel, RefreshCwIcon, SegmentedControl, Select, Textarea } from "@gooddealer/ui";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { BatchExecutionProgress } from "./batch-execution-progress";
 import "./marketplace-batch.css";
 
 function parseDecimalCents(raw: string): number {
@@ -53,11 +54,11 @@ function parseSedoRows(options: {
     const parts = line.split(",").map(part => part.trim());
     const domain = canonicalizeDomainName(parts[0] ?? "");
     if (action === "domain_delete") {
-      if (parts.length > 1) throw new TypeError("domain_delete takes domain only");
+      if (parts.slice(1).some(part => part.length > 0)) throw new TypeError("domain_delete takes domain only");
       return { domain };
     }
     if (!forSale) {
-      if (parts.length > 1) throw new TypeError("not-for-sale row takes domain only");
+      if (parts.slice(1).some(part => part.length > 0)) throw new TypeError("not-for-sale row takes domain only");
       return {
         domain,
         forSale: false,
@@ -319,6 +320,7 @@ export function SedoListingWritePanel({ locale, port, connectionsPort, readOnly,
         value={action}
         onChange={next => {
           setAction(next);
+          if (next === "domain_delete") setText(current => current.replace(/,\s*$/gmu, ""));
           setParkingAck(false);
           setInvalid(false);
           setEdited(true);
@@ -347,7 +349,10 @@ export function SedoListingWritePanel({ locale, port, connectionsPort, readOnly,
           onChange={event => {
             const checked = event.target.checked;
             setForSale(checked);
-            if (!checked) setFixedPrice(false);
+            if (!checked) {
+              setFixedPrice(false);
+              setText(current => current.replace(/,\s*$/gmu, ""));
+            }
             setEdited(true);
           }}
         />
@@ -426,6 +431,15 @@ export function SedoListingWritePanel({ locale, port, connectionsPort, readOnly,
     </div>}
     {plan && <>
       <h3 ref={reviewRef} tabIndex={-1}>{copy.sedoListingWriteReview}</h3>
+      {plan.state === "executing" && (
+        <BatchExecutionProgress
+          key={plan.planId}
+          locale={locale}
+          label={phaseText[plan.state]}
+          completed={plan.items.filter(item => item.state === "matched" || item.state === "failed_final").length}
+          total={plan.items.length}
+        />
+      )}
       <p>{copy.sedoListingWriteTerms}</p>
       <div className="marketplace-batch-table"><table>
         <caption>{connections.find(c => c.connectionId === plan.connectionId)?.displayLabel ?? copy.atomDelistConnection} · {plan.connectionId.slice(-8)}</caption>
@@ -434,11 +448,25 @@ export function SedoListingWritePanel({ locale, port, connectionsPort, readOnly,
           <th scope="col">{copy.sellerHubCreateRows}</th>
           <th scope="col">{copy.sellerHubBinResult}</th>
         </tr></thead>
-        <tbody>{plan.items.map(item => <tr key={item.terms.domain}>
-          <th scope="row">{item.terms.domain}</th>
-          <td>{formatTermsSummary(locale, copy, item.terms)}</td>
-          <td>{item.state === "failed_final" && item.reason === "provider_rejected" ? copy.sedoListingWriteProviderRejected : itemText[item.state]}</td>
-        </tr>)}</tbody>
+        <tbody>{plan.items.map(item => {
+          const label = item.state === "failed_final" && item.reason === "provider_rejected" ? copy.sedoListingWriteProviderRejected : itemText[item.state];
+          const spinning = item.state === "queued" || item.state === "reconciling" || item.state === "pending_review";
+          const tone = spinning ? "sync"
+            : item.state === "matched" ? "success"
+              : item.state === "failed_final" || item.state === "expired" ? "danger"
+                : item.state === "different" || item.state === "read_failed" ? "warning"
+                  : "neutral";
+          return <tr key={item.terms.domain}>
+            <th scope="row">{item.terms.domain}</th>
+            <td>{formatTermsSummary(locale, copy, item.terms)}</td>
+            <td>
+              <Badge tone={tone} mono={false}>
+                {spinning ? <RefreshCwIcon size={11} className="gd-spin-icon" /> : item.state === "matched" ? <CheckIcon size={11} /> : null}
+                {label}
+              </Badge>
+            </td>
+          </tr>;
+        })}</tbody>
       </table></div>
       {mayApprove && <Button type="button" variant="primary" disabled={busy} onClick={() => {
         void run(async ticket => {

@@ -1,6 +1,5 @@
 import { defaultLocale, getCapabilityCopy, getPresentationCopy, supportedLocales, type Locale } from "@gooddealer/i18n";
-import { AlertTriangleIcon, Button, ExternalLinkIcon, RefreshCwIcon, SegmentedControl, ShieldIcon, StatusDot } from "@gooddealer/ui";
-import markUrl from "@gooddealer/ui/assets/logo/mark.svg";
+import { AlertTriangleIcon, BrandMotion, Button, ExternalLinkIcon, RefreshCwIcon, SegmentedControl, ShieldIcon, StatusDot } from "@gooddealer/ui";
 
 import { NativeWindow, type ShellWindowFrame } from "../../../app-shell";
 import "./sign-in.css";
@@ -23,7 +22,7 @@ export interface SignInProps {
   readonly windowFrame: ShellWindowFrame;
   /** Asks Native to open the system browser at the fixed authorization endpoint. */
   readonly onBegin?: () => void;
-  /** Asks Native to retry the authorization refresh; offered only for the retryable state. */
+  /** Asks Native to retry the authorization refresh or Host connection. */
   readonly onRetry?: () => void;
   readonly onLocaleChange?: (locale: Locale) => void;
   readonly onOpenBackup?: () => void;
@@ -33,6 +32,13 @@ export interface SignInProps {
 export function SignIn({ locale, state, windowFrame, onBegin, onRetry, onLocaleChange, onOpenBackup }: SignInProps) {
   const copy = getPresentationCopy(locale, "signIn");
   const busy = state === "pending" || state === "establishing";
+  const brandVisual = state === "pending"
+    ? { variant: "ripple" as const, play: "loop" as const }
+    : state === "establishing"
+      ? { variant: "unlock" as const, play: "loop" as const }
+      : state === "signed_out"
+        ? { variant: "draw" as const, play: "once" as const }
+        : { variant: "draw" as const, play: "paused" as const };
 
   return (
     <div className="signin-window">
@@ -41,7 +47,7 @@ export function SignIn({ locale, state, windowFrame, onBegin, onRetry, onLocaleC
           <aside className="signin-brand">
             <div className="signin-brand-glow" aria-hidden="true" />
             <div className="signin-brand-mark">
-              <img src={markUrl} width="132" height="132" alt="GoodDealer" />
+              <BrandMotion variant={brandVisual.variant} play={brandVisual.play} size={132} label="GoodDealer" />
               <span className="signin-tagline">{copy.tagline}</span>
             </div>
             <div className="signin-brand-foot">
@@ -73,12 +79,12 @@ export function SignIn({ locale, state, windowFrame, onBegin, onRetry, onLocaleC
 
               {busy ? (
                 <div className="signin-progress">
-                  <RefreshCwIcon size={15} className="gd-spin" />
+                  <RefreshCwIcon size={15} className="gd-spin-icon" />
                   <span>{state === "pending" ? copy.waitingForBrowser : copy.establishing}</span>
                 </div>
               ) : null}
 
-              {state === "authorization_retryable" && onRetry !== undefined ? (
+              {(state === "authorization_retryable" || state === "host_unavailable") && onRetry !== undefined ? (
                 <Button variant="primary" size="lg" block icon={<RefreshCwIcon size={15} />} onClick={onRetry}>{copy.retry}</Button>
               ) : null}
               {state !== "host_unavailable" && state !== "establishing" && onBegin !== undefined ? (

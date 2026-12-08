@@ -1,8 +1,6 @@
 import type { ActivationAction, ActivationWizardViewModel } from "@gooddealer/client-core";
 import { formatNumber, getPresentationCopy, type Locale } from "@gooddealer/i18n";
-import { Badge, Button, CheckIcon, Input, ProgressBar, RefreshCwIcon, ShieldIcon, StatusDot } from "@gooddealer/ui";
-import keyholeUrl from "@gooddealer/ui/assets/icons/keyhole.svg";
-import markUrl from "@gooddealer/ui/assets/logo/mark.svg";
+import { Badge, BrandMotion, Button, CheckIcon, Input, ProgressBar, RefreshCwIcon, ShieldIcon, StatusDot } from "@gooddealer/ui";
 import mark16Url from "@gooddealer/ui/assets/logo/mark-16.svg";
 import { useState, type ReactNode } from "react";
 
@@ -69,7 +67,7 @@ export function ActivationWizard({ locale, view, onAction, onSubmitDevice, onTog
         {view.step === "welcome" ? (
           <>
             <div className="activation-welcome">
-              <img src={markUrl} width="76" height="76" alt="" />
+              <BrandMotion variant="draw" size={84} play="once" />
               <div>
                 <h1 className="activation-hero-title">GoodDealer</h1>
                 <p className="gd-t-body-2">{copy.terminalDescription}</p>
@@ -170,7 +168,7 @@ export function ActivationWizard({ locale, view, onAction, onSubmitDevice, onTog
         {view.step === "complete" ? (
           <>
             <div className="activation-done">
-              <span className={`activation-done-icon${view.syncReady ? "" : " activation-done-icon--pending"}`}>{view.syncReady ? <CheckIcon size={30} /> : <RefreshCwIcon size={26} />}</span>
+              {view.syncReady ? <span className="activation-done-icon"><CheckIcon size={30} /></span> : <BrandMotion variant="ripple" size={64} />}
               <div>
                 <h2>{view.syncReady ? copy.completionTitle : copy.cloudValidationPendingTitle}</h2>
                 <p className="gd-t-body-2">
@@ -208,7 +206,13 @@ function DeviceStep({ locale, view, onSubmitDevice, footer }: {
         <p className="gd-t-body-2">{copy.deviceDescription}</p>
       </header>
       <div className="activation-card activation-device">
-        <img src={keyholeUrl} width="40" height="40" alt="" className={view.activationState === "active" ? undefined : "activation-dim"} />
+        {busy ? (
+          <BrandMotion variant="unlock" size={44} />
+        ) : view.activationState === "active" ? (
+          <BrandMotion variant="active" size={44} />
+        ) : (
+          <BrandMotion variant="unlock" size={44} play="paused" className="activation-dim" />
+        )}
         <div className="activation-device-body">
           {view.deviceName === null && !canSubmit ? null : (
             <Input label={copy.deviceName} value={name} disabled={!canSubmit} onChange={(event) => setName(event.currentTarget.value)} />
@@ -224,7 +228,7 @@ function DeviceStep({ locale, view, onSubmitDevice, footer }: {
               {canSubmit ? (
                 <Button variant="primary" disabled={name.trim() === ""} icon={<ShieldIcon size={14} />} onClick={() => onSubmitDevice?.(name.trim())}>{copy.submitDevice}</Button>
               ) : null}
-              {busy ? <span className="activation-busy"><RefreshCwIcon size={13} className="gd-spin" />{view.activationState === "awaiting_cloud" ? copy.awaitingCloud : copy.activationInProgress}</span> : null}
+              {busy ? <span className="activation-busy"><RefreshCwIcon size={13} className="gd-spin-icon" />{view.activationState === "awaiting_cloud" ? copy.awaitingCloud : copy.activationInProgress}</span> : null}
               {view.activationState === "failed" ? <span className="activation-danger">{copy.activationFailed}</span> : null}
               {view.activationState === "ready" && !canSubmit ? <span className="gd-t-meta">{copy.activationReady}</span> : null}
             </div>

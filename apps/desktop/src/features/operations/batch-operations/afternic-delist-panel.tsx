@@ -4,9 +4,10 @@ import {
   type AfternicDelistPlan, type AfternicDelistPort, type AfternicDelistStatus,
 } from "@gooddealer/client-core";
 import { formatDate, formatMoney, formatNumber, getPresentationCopy, type Locale } from "@gooddealer/i18n";
-import { Badge, Banner, Button, Panel, Select, Table, Textarea, type TableColumn } from "@gooddealer/ui";
+import { Badge, Banner, Button, CheckIcon, Panel, RefreshCwIcon, Select, Table, Textarea, type TableColumn } from "@gooddealer/ui";
 import { useEffect, useId, useRef, useState } from "react";
 import { shellTableLabels } from "../../../app-shell";
+import { BatchExecutionProgress } from "./batch-execution-progress";
 import "./afternic-delist-panel.css";
 
 type Item = AfternicDelistPlan["items"][number];
@@ -167,14 +168,23 @@ export function AfternicDelistPanel({ locale, port, connectionsPort, readOnly, o
     { key: "floorPrice", label: copy.afternicDelistFloor, numeric: true, render: (item) => money(item.floorPrice) },
     { key: "minbidPrice", label: copy.afternicDelistMinbid, numeric: true, render: (item) => money(item.minbidPrice) },
     { key: "observedAt", label: copy.afternicDelistObservedAt, render: (item) => date(item.observedAt) },
-    { key: "state", label: copy.afternicDelistResult, render: (item) => <>
-      <Badge>{itemState[item.state]}</Badge>
-      {item.reason !== null ? <p>{reasons[item.reason]}</p> : null}
-      {item.retryAt !== null ? <p>{copy.afternicDelistNextRead} {date(item.retryAt)}</p> : null}
-    </> },
+    { key: "state", label: copy.afternicDelistResult, render: (item) => {
+      const spinning = item.state === "queued" || item.state === "reconciling";
+      const tone = spinning ? "sync"
+        : item.state === "succeeded" ? "success"
+          : item.state === "conflict" ? "danger" : "neutral";
+      return <>
+        <Badge tone={tone} mono={false}>
+          {spinning ? <RefreshCwIcon size={11} className="gd-spin-icon" /> : item.state === "succeeded" ? <CheckIcon size={11} /> : null}
+          {itemState[item.state]}
+        </Badge>
+        {item.reason !== null ? <p>{reasons[item.reason]}</p> : null}
+        {item.retryAt !== null ? <p>{copy.afternicDelistNextRead} {date(item.retryAt)}</p> : null}
+      </>;
+    } },
   ];
   return <section className="afternic-delist" aria-label={copy.afternicDelistTitle}>
-    <Panel title={copy.afternicDelistTitle} actions={<Button type="button" size="sm" disabled={pending || reading} onClick={() => setAttempt((value) => value + 1)}>{copy.afternicDelistRefresh}</Button>}>
+    <Panel title={copy.afternicDelistTitle} actions={<Button type="button" size="sm" disabled={pending || reading} icon={<RefreshCwIcon size={12} className={reading ? "gd-spin-icon" : undefined} />} onClick={() => setAttempt((value) => value + 1)}>{copy.afternicDelistRefresh}</Button>}>
       <p>{copy.afternicDelistScope}</p>
       {controlled !== null ? <Banner tone="warning" title={copy.afternicControlledAcceptanceTitle}>{copy.afternicControlledAcceptanceScope.replace("{domain}", controlled.domain).replace("{expiresAt}", date(controlled.expiresAt))}</Banner> : null}
       <p role="status">{notice === "unknown" ? copy.afternicDelistUnknown : notice === "approved" ? copy.afternicDelistApproved : ""}</p>
@@ -208,6 +218,15 @@ export function AfternicDelistPanel({ locale, port, connectionsPort, readOnly, o
       {selected !== null ? <Button type="button" disabled={pending} onClick={() => { setSelected(null); setNotice(null); }}>{readOnly ? copy.afternicDelistHistory : copy.afternicDelistNewPreview}</Button> : null}
     </Panel>
     {plan !== null ? <Panel title={<h3 ref={heading} tabIndex={-1}>{plan.connectionLabel} · {stateLabel[plan.state]}</h3>}>
+      {plan.state === "executing" ? (
+        <BatchExecutionProgress
+          key={plan.planRef}
+          locale={locale}
+          label={stateLabel[plan.state]}
+          completed={plan.items.filter(item => item.state === "succeeded" || item.state === "conflict").length}
+          total={plan.items.length}
+        />
+      ) : null}
       <p>{copy.afternicDelistObservedOnly}</p>
       <p>{copy.afternicDelistExpires} {date(plan.expiresAt)}</p>
       <Table<Item> {...shellTableLabels(locale)} label={copy.afternicDelistPreview} rows={plan.items} rowKey="domain" columns={columns} responsive={false} maxHeight="28rem" />

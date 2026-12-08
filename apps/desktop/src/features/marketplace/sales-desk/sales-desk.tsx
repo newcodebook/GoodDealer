@@ -156,7 +156,7 @@ export function SalesDesk({
     ...(showUnavailableMetrics ? [
       { key: "listed", label: copy.listedOn, numeric: true, muted: true, width: 80, priority: "supplementary" as const, render: (listing: ListingView) => listing.listedAtLabel === null ? dash : mono(listing.listedAtLabel) },
     ] : []),
-    { key: "actions", label: "", width: 196, render: listingActions },
+    { key: "actions", label: "", render: listingActions },
   ];
 
   const offerState = (offer: OfferView) => {

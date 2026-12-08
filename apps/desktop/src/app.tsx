@@ -54,7 +54,9 @@ import {
 import { adjudicateDesktopPresentation } from "./app/desktop-presentation";
 import { Onboarding, onboardingOffer, onboardingWritable } from "./app/onboarding";
 import {
+  createSingleFlightWorkspaceSync,
   readAuthoritativeWorkspacePublication,
+  selectAuthoritativeWorkspacePublication,
   type AuthoritativeWorkspacePorts,
   type AuthoritativeWorkspacePublication,
 } from "./app/workspace-publication";
@@ -178,7 +180,13 @@ export function App() {
   const [backupOpen, setBackupOpen] = useState(false);
   const openBackup = () => setBackupOpen(true);
   const [onboarding, setOnboarding] = useState<OnboardingDecision>({ state: "undecided" });
-  const synchronizeRef = useRef<() => void>(() => undefined);
+  const [refreshing, setRefreshing] = useState(false);
+  const synchronizeRef = useRef<(manual?: boolean) => void>(() => undefined);
+  const retryHostAuthRef = useRef<() => void>(() => undefined);
+  const publishWorkspace = useCallback((next: AuthoritativeWorkspacePublication) => {
+    setWorkspace((current) => selectAuthoritativeWorkspacePublication(current, next));
+    setFailure(false);
+  }, []);
 
   useEffect(() => { document.documentElement.lang = locale; }, [locale]);
 
@@ -189,13 +197,19 @@ export function App() {
       const generation = ++businessSyncGeneration;
       const publication = await readAuthoritativeWorkspacePublication(workspacePorts);
       if (!active || generation !== businessSyncGeneration) return;
-      setWorkspace(publication);
-      setFailure(false);
+      publishWorkspace(publication);
     };
     const reportFailure = () => {
       if (active) setFailure(true);
     };
-    synchronizeRef.current = () => { void synchronizeBusiness().catch(reportFailure); };
+    const syncCoordinator = createSingleFlightWorkspaceSync({
+      readPublication: synchronizeBusiness,
+      onRefreshingChange: (next) => {
+        if (active) setRefreshing(next);
+      },
+      onFailure: reportFailure,
+    });
+    synchronizeRef.current = syncCoordinator.requestSync;
     const acceptAuthenticationStatus = async (value: DesktopAuthenticationStatus) => {
       if (!active) return;
       setAuthentication(value);
@@ -205,8 +219,30 @@ export function App() {
       await synchronizeAfterAuthentication(value, synchronizeBusiness);
     };
     const authenticationStatuses = createAuthenticationStatusCoordinator(acceptAuthenticationStatus);
+    retryHostAuthRef.current = () => {
+      if (!active) return;
+      setFailure(false);
+      setAuthentication(null);
+      const acceptSnapshot = authenticationStatuses.beginSnapshot();
+      void desktopAuthentication.status()
+        .then(acceptSnapshot)
+        .catch(() => {
+          if (active) setAuthentication("unavailable");
+        });
+      synchronizeRef.current(true);
+    };
 
     void synchronizeBusiness().catch(reportFailure);
+    let unlistenWorkspace: (() => void) | undefined;
+    if (workspacePorts.business.onWorkspaceUpdated !== undefined) {
+      void workspacePorts.business.onWorkspaceUpdated(syncCoordinator.scheduleBackground).then((dispose) => {
+        if (!active) {
+          dispose();
+          return;
+        }
+        unlistenWorkspace = dispose;
+      }).catch(() => undefined);
+    }
     let unlisten: (() => void) | undefined;
     void desktopAuthentication.onStatus((value) => {
       void authenticationStatuses.acceptEvent(value).catch(reportFailure);
@@ -229,11 +265,14 @@ export function App() {
       if (active) setAuthentication("unavailable");
     });
     return () => {
+      syncCoordinator.dispose();
       active = false;
       synchronizeRef.current = () => undefined;
+      retryHostAuthRef.current = () => undefined;
+      unlistenWorkspace?.();
       unlisten?.();
     };
-  }, []);
+  }, [publishWorkspace]);
 
   const windowFrame = useMemo((): ShellWindowFrame => ({
     platform: detectDesktopWindowPlatform(typeof navigator === "undefined" ? "" : navigator.userAgent),
@@ -244,7 +283,8 @@ export function App() {
   }), []);
   const beginSignIn = () => { void desktopAuthentication.begin().catch(() => setAuthentication("unavailable")); };
   const refreshAuthorization = () => { void desktopAuthentication.refresh().catch(() => setAuthentication("unavailable")); };
-  const retryHost = () => { setFailure(false); synchronizeRef.current(); };
+  const retryHost = () => { setFailure(false); synchronizeRef.current(true); };
+  const retrySignInHost = () => { retryHostAuthRef.current(); };
 
   const presentation = adjudicateDesktopPresentation(failure, workspace, authentication);
   const workspaceReady = presentation.view === "workspace" && workspace !== null;
@@ -305,7 +345,7 @@ export function App() {
             state={presentation.signIn}
             windowFrame={windowFrame}
             onBegin={beginSignIn}
-            onRetry={refreshAuthorization}
+            onRetry={presentation.signIn === "host_unavailable" ? retrySignInHost : refreshAuthorization}
             onLocaleChange={changeLocale}
             onOpenBackup={openBackup}
           />
@@ -334,7 +374,7 @@ export function App() {
               lease={onboarding.lease}
               publication={workspace}
               ports={workspacePorts}
-              onPublication={setWorkspace}
+              onPublication={publishWorkspace}
               onFinish={finishOnboarding}
             />
           );
@@ -348,8 +388,10 @@ export function App() {
             presentation={presentation}
             ports={workspacePorts}
             windowFrame={windowFrame}
-            onPublication={setWorkspace}
-            onRefresh={() => synchronizeRef.current()}
+            refreshing={refreshing}
+            onPublication={publishWorkspace}
+            onRefresh={() => synchronizeRef.current(true)}
+            onBackgroundSync={() => synchronizeRef.current(false)}
             onLocaleChange={changeLocale}
             onRunOnboarding={runOnboarding}
             onOpenBackup={openBackup}

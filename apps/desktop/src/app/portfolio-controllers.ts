@@ -21,8 +21,19 @@ export function createPortfolioReadCoordinator() {
   return {
     acceptHostGeneration(value: number) { if (value !== hostGeneration) { hostGeneration = value; generation += 1; } },
     begin(identity: string): PortfolioRequestToken { return { generation: ++generation, identity }; },
-    commit<T>(token: PortfolioRequestToken, identity: string, responseGeneration: number, value: T, accept: (value: T) => void): boolean {
-      if (!mounted || token.generation !== generation || token.identity !== identity || responseGeneration !== hostGeneration) return false;
+    commit<T>(
+      token: PortfolioRequestToken,
+      identity: string,
+      responseGeneration: number,
+      value: T,
+      accept: (value: T) => void,
+      onStale?: () => void,
+    ): boolean {
+      if (!mounted || token.generation !== generation || token.identity !== identity) return false;
+      if (responseGeneration !== hostGeneration) {
+        onStale?.();
+        return false;
+      }
       accept(value);
       return true;
     },
@@ -46,11 +57,13 @@ export interface PortfolioReadController {
     request: AssetLibraryWindowRequest,
     accept: (value: AssetLibraryViewModel) => void,
     reject: (error: unknown) => void,
+    onStale?: () => void,
   ): Promise<void>;
   loadDomainDetail(
     entityId: string,
     accept: (value: DomainDetailViewModel) => void,
     reject: (error: unknown) => void,
+    onStale?: () => void,
   ): Promise<void>;
   invalidate(): void;
   mount(): void;
@@ -79,7 +92,7 @@ export interface PortfolioMutationController {
   unmount(): void;
 }
 
-/** A committed receipt is published only with a fresh Active status at the receipt generation. */
+/** A committed receipt is published only with a fresh Active status at or after the receipt generation. */
 export function createPortfolioMutationController(port: LocalBusinessPort): PortfolioMutationController {
   let generation = 0;
   let mounted = true;
@@ -97,7 +110,7 @@ export function createPortfolioMutationController(port: LocalBusinessPort): Port
         if (
           nextStatus.state !== "active"
           || !nextStatus.capabilities.includes("workspace:mutate")
-          || nextStatus.readGeneration !== receipt.readGeneration
+          || nextStatus.readGeneration < receipt.readGeneration
           || receipt.readGeneration < token.expectedReadGeneration
         ) return;
         accept({ receipt, status: nextStatus });
@@ -118,28 +131,31 @@ export function createPortfolioReadController(port: ValidatedPortfolioPresentati
     read: () => Promise<T>,
     accept: (value: T) => void,
     reject: (error: unknown) => void,
+    onStale?: () => void,
   ) => {
     const token = coordinator.begin(identity);
     try {
       const value = await read();
-      coordinator.commit(token, identity, value.readGeneration, value, accept);
+      coordinator.commit(token, identity, value.readGeneration, value, accept, onStale);
     } catch (error) {
       coordinator.commitCurrent(token, identity, () => reject(error));
     }
   };
   return {
     acceptHostGeneration: (value) => coordinator.acceptHostGeneration(value),
-    loadAssetLibrary: async (request, accept, reject) => execute(
+    loadAssetLibrary: async (request, accept, reject, onStale) => execute(
       `list:${request.startIndex}:${request.size}:${request.query}`,
       async () => port.loadAssetLibrary(request),
       accept,
       reject,
+      onStale,
     ),
-    loadDomainDetail: async (entityId, accept, reject) => execute(
+    loadDomainDetail: async (entityId, accept, reject, onStale) => execute(
       `detail:${entityId}`,
       async () => port.loadDomainDetail(entityId),
       accept,
       reject,
+      onStale,
     ),
     invalidate: () => coordinator.invalidate(),
     mount: () => coordinator.mount(),
@@ -147,9 +163,9 @@ export function createPortfolioReadController(port: ValidatedPortfolioPresentati
   };
 }
 
-/** A successful zero-row projection is an explicit empty state, not a ready table with no data. */
-export function presentAssetLibraryRead(value: AssetLibraryViewModel): PortfolioReadState<AssetLibraryViewModel> {
-  return value.totalRows === 0 ? { state: "empty" } : { state: "ready", data: value };
+/** An empty unfiltered workspace is an explicit empty state; zero filtered matches keep the library chrome ready. */
+export function presentAssetLibraryRead(value: AssetLibraryViewModel, hasQuery = false): PortfolioReadState<AssetLibraryViewModel> {
+  return value.totalRows === 0 && !hasQuery ? { state: "empty" } : { state: "ready", data: value };
 }
 
 export function presentPortfolioReadError(

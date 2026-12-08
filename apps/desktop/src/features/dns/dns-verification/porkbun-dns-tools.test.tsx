@@ -134,4 +134,28 @@ describe("PorkbunDnsTools", () => {
     await act(async () => { button("收起").click(); });
     expect(container.querySelector("input")).toBeNull();
   });
+
+  it("renders a warning banner instead of success when a submit fails after an earlier confirmed operation", async () => {
+    const statusFn = vi.fn(async () => status({ lastOperation: { kind: "porkbun_dns_observe", outcome: "confirmed" } }));
+    const submitFn = vi.fn(async () => { throw new Error("submit failed"); });
+    const port: PorkbunRegistrarPort = { status: statusFn, submit: submitFn };
+
+    await act(async () => {
+      root.render(<PorkbunDnsTools locale="zh-CN" port={port} writable onObserved={vi.fn()} />);
+    });
+    await flush();
+
+    const input = container.querySelector<HTMLInputElement>("input")!;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+    await act(async () => {
+      setter?.call(input, "example.com");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => { input.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    await flush();
+
+    expect(submitFn).toHaveBeenCalledOnce();
+    expect(container.querySelector(".gd-banner--warning")).not.toBeNull();
+    expect(container.querySelector(".gd-banner--success")).toBeNull();
+  });
 });

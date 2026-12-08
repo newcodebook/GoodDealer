@@ -76,16 +76,17 @@ it("previews exact cents, confirms the frozen batch once and recovers a lost rep
     schemaVersion: 1, connectionId, items: [{ domain: "first.test", priceCents: 125_050 }, { domain: "second.test", priceCents: 130_100 }],
   });
   expect(ports.port.approve).not.toHaveBeenCalled();
-  const dialog = container.querySelector("dialog")!;
-  expect(dialog.open).toBe(true);
+  const dialog = container.querySelector('[role="dialog"]')!;
+  expect(dialog).not.toBeNull();
   expect(dialog.textContent).toContain("$1,250.50");
   await act(async () => {
-    dialog.close("approve");
+    const approveBtn = [...dialog.querySelectorAll("button")].find((btn) => btn.textContent?.trim() === "Confirm all price changes")!;
+    approveBtn.click();
   });
   expect(ports.port.approve).toHaveBeenCalledExactlyOnceWith({ schemaVersion: 1, planId, planHash });
   expect(container.textContent).toContain("Checking the account price");
   expect(container.textContent).toContain("The confirmation outcome is unknown");
-  expect(container.querySelector("dialog")?.open).toBe(false);
+  expect(container.querySelector('[role="dialog"]')).toBeNull();
 });
 
 it("rejects duplicate targets and keeps the action out of the standby view", async () => {
@@ -104,16 +105,17 @@ it("renders 3-step Stepper, edits rows in Table mode, and applies fixed/percent 
   await mount(ports);
 
   const stepper = container.querySelector('[aria-label="Batch workflow progress"]');
-  expect(stepper?.textContent).toContain("1. Draft & Preview");
-  expect(stepper?.textContent).toContain("2. Validate & Confirm");
-  expect(stepper?.textContent).toContain("3. Submit & Track");
+  expect(stepper?.textContent).toContain("Draft & Preview");
+  expect(stepper?.textContent).toContain("Validate & Confirm");
+  expect(stepper?.textContent).toContain("Submit & Track");
+  expect(stepper?.textContent).not.toContain("1. Draft & Preview");
 
   const tableModeBtn = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="radio"]'))
     .find((btn) => btn.textContent?.includes("Table editor"))!;
   await act(async () => { tableModeBtn.click(); });
 
   const domainInput = container.querySelector<HTMLInputElement>('input[aria-label="Domain 1"]')!;
-  const priceInput = container.querySelector<HTMLInputElement>('input[aria-label="Target Price 1"]')!;
+  const priceInput = container.querySelector<HTMLInputElement>('input[aria-label="New BIN price 1"]')!;
   const setValue = (el: HTMLInputElement, val: string) => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, val);
     el.dispatchEvent(new Event("input", { bubbles: true }));
@@ -127,7 +129,7 @@ it("renders 3-step Stepper, edits rows in Table mode, and applies fixed/percent 
   const addBtn = Array.from(container.querySelectorAll("button")).find((btn) => btn.textContent?.includes("Add domain"))!;
   await act(async () => { addBtn.click(); });
   const domain2 = container.querySelector<HTMLInputElement>('input[aria-label="Domain 2"]')!;
-  const price2 = container.querySelector<HTMLInputElement>('input[aria-label="Target Price 2"]')!;
+  const price2 = container.querySelector<HTMLInputElement>('input[aria-label="New BIN price 2"]')!;
   await act(async () => {
     setValue(domain2, "beta.test");
     setValue(price2, "2000");
@@ -148,8 +150,8 @@ it("renders 3-step Stepper, edits rows in Table mode, and applies fixed/percent 
   await act(async () => { setValue(ruleInput, "+10"); });
   expect(applyBtn.disabled).toBe(false);
   await act(async () => { applyBtn.click(); });
-  expect(container.querySelector<HTMLInputElement>('input[aria-label="Target Price 1"]')?.value).toBe("1100");
-  expect(container.querySelector<HTMLInputElement>('input[aria-label="Target Price 2"]')?.value).toBe("2200");
+  expect(container.querySelector<HTMLInputElement>('input[aria-label="New BIN price 1"]')?.value).toBe("1100");
+  expect(container.querySelector<HTMLInputElement>('input[aria-label="New BIN price 2"]')?.value).toBe("2200");
 
   const select = container.querySelector<HTMLSelectElement>('select[name="connection"]')!;
   await act(async () => {
@@ -168,4 +170,206 @@ it("renders 3-step Stepper, edits rows in Table mode, and applies fixed/percent 
       { domain: "beta.test", priceCents: 220_000 },
     ],
   });
+});
+
+it("distinguishes provider_rejected and reconciliation_expired outcomes in en-US and zh-CN", async () => {
+  for (const [locale, reason, expected] of [
+    ["en-US", "provider_rejected", "Rejected by SellerHub"],
+    ["en-US", "reconciliation_expired", "Price change not confirmed by SellerHub"],
+    ["zh-CN", "provider_rejected", "被 SellerHub 拒绝"],
+    ["zh-CN", "reconciliation_expired", "SellerHub 未确认改价（已停止等待）"],
+  ] as const) {
+    const ports = fixture();
+    ports.port.status = vi.fn<SellerHubBinPricePort["status"]>(async () => ({
+      schemaVersion: 1,
+      writeQualified: true,
+      writeEntitled: true,
+      executionAvailable: true,
+      recent: [{ planId, state: "partially_failed", connectionLabel: "SellerHub", createdAt }],
+      plan: {
+        schemaVersion: 1,
+        connectionId,
+        connectionLabel: "SellerHub",
+        planId,
+        planHash,
+        expiresAt,
+        state: "partially_failed",
+        items: [{
+          domain: "first.test",
+          previousPriceCents: 120_000,
+          priceCents: 125_050,
+          state: "refused",
+          reason,
+          retryAt: null,
+        }],
+      },
+    }));
+    await act(async () => root.render(
+      <SellerHubBinPricePanel locale={locale} {...ports} readOnly={false} onChanged={vi.fn()} />,
+    ));
+    expect(container.textContent).toContain(expected);
+  }
+});
+
+it("renders live execution progress and triggers onChanged when follow-up scan clears", async () => {
+  vi.useFakeTimers();
+  try {
+    let scanPending = false;
+    let plan: SellerHubBinPricePlan = {
+      schemaVersion: 1,
+      connectionId,
+      connectionLabel: "SellerHub",
+      planId,
+      planHash,
+      expiresAt,
+      state: "executing",
+      items: [{
+        domain: "first.test",
+        previousPriceCents: 120_000,
+        priceCents: 125_000,
+        state: "reconciling",
+        reason: null,
+        retryAt: null,
+      }],
+    };
+    const port: SellerHubBinPricePort = {
+      preview: vi.fn(),
+      approve: vi.fn(),
+      status: vi.fn<SellerHubBinPricePort["status"]>(async () => ({
+        schemaVersion: 1,
+        writeQualified: true,
+        writeEntitled: true,
+        executionAvailable: true,
+        recent: [{ planId, state: plan.state, connectionLabel: "SellerHub", createdAt }],
+        plan,
+      })),
+    };
+    const connectionsPort: SellerHubPort = {
+      status: vi.fn<SellerHubPort["status"]>(async () => ({
+        schemaVersion: 1,
+        observeQualified: true,
+        observeEntitled: true,
+        capturable: true,
+        laneState: "ready",
+        lastOperation: null,
+        connections: [{ connectionId, displayLabel: "SellerHub", state: "active", scanPending, lastScan: null }],
+      })),
+      submit: vi.fn(),
+    };
+    const onChanged = vi.fn();
+    await act(async () => root.render(
+      <SellerHubBinPricePanel locale="en-US" port={port} connectionsPort={connectionsPort} readOnly={false} onChanged={onChanged} />,
+    ));
+    const select = container.querySelector<HTMLSelectElement>('select[id$="-recent"]')!;
+    await act(async () => {
+      select.value = planId;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+
+    expect(container.querySelector("progress")?.hasAttribute("value")).toBe(false);
+    expect(container.querySelector(".gd-spin-icon")).not.toBeNull();
+    expect(container.querySelector('[data-brand-motion="ripple"]')).not.toBeNull();
+
+    plan = {
+      ...plan,
+      state: "completed",
+      items: [{ ...plan.items[0]!, state: "changed" }],
+    };
+    scanPending = true;
+    await act(async () => { await vi.advanceTimersByTimeAsync(2500); });
+    expect(container.textContent).toContain("Price changes confirmed; refreshing latest account listings");
+
+    scanPending = false;
+    onChanged.mockClear();
+    await act(async () => { await vi.advanceTimersByTimeAsync(2500); });
+    expect(onChanged).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("wakes immediately on onWorkspaceUpdated when follow-up scan clears without waiting 2500ms", async () => {
+  vi.useFakeTimers();
+  try {
+    let scanPending = true;
+    let listener: (() => void) | null = null;
+    let plan: SellerHubBinPricePlan = {
+      schemaVersion: 1,
+      connectionId,
+      connectionLabel: "SellerHub",
+      planId,
+      planHash,
+      expiresAt,
+      state: "executing",
+      items: [{
+        domain: "first.test",
+        previousPriceCents: 120_000,
+        priceCents: 125_000,
+        state: "reconciling",
+        reason: null,
+        retryAt: null,
+      }],
+    };
+    const port: SellerHubBinPricePort = {
+      preview: vi.fn(),
+      approve: vi.fn(),
+      status: vi.fn<SellerHubBinPricePort["status"]>(async () => ({
+        schemaVersion: 1,
+        writeQualified: true,
+        writeEntitled: true,
+        executionAvailable: true,
+        recent: [{ planId, state: plan.state, connectionLabel: "SellerHub", createdAt }],
+        plan,
+      })),
+    };
+    const connectionsPort: SellerHubPort = {
+      status: vi.fn<SellerHubPort["status"]>(async () => ({
+        schemaVersion: 1,
+        observeQualified: true,
+        observeEntitled: true,
+        capturable: true,
+        laneState: "ready",
+        lastOperation: null,
+        connections: [{ connectionId, displayLabel: "SellerHub", state: "active", scanPending, lastScan: null }],
+      })),
+      submit: vi.fn(),
+    };
+    const onWorkspaceUpdated = vi.fn(async (cb: () => void) => {
+      listener = cb;
+      return () => { if (listener === cb) listener = null; };
+    });
+    const onChanged = vi.fn();
+    await act(async () => root.render(
+      <SellerHubBinPricePanel
+        locale="en-US"
+        port={port}
+        connectionsPort={connectionsPort}
+        readOnly={false}
+        onChanged={onChanged}
+        onWorkspaceUpdated={onWorkspaceUpdated}
+      />,
+    ));
+    const select = container.querySelector<HTMLSelectElement>('select[id$="-recent"]')!;
+    await act(async () => {
+      select.value = planId;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    onChanged.mockClear();
+
+    plan = {
+      ...plan,
+      state: "completed",
+      items: [{ ...plan.items[0]!, state: "changed" }],
+    };
+    scanPending = false;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10);
+      listener?.();
+      await Promise.resolve();
+    });
+    expect(onChanged).toHaveBeenCalledOnce();
+    expect(container.textContent).toContain("Confirmed by SellerHub");
+  } finally {
+    vi.useRealTimers();
+  }
 });

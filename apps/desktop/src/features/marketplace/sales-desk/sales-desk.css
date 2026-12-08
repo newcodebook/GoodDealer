@@ -17,7 +17,8 @@
 .sales-amount { font-size: 15px; }
 .sales-micro { font-size: var(--text-2xs); }
 .sales-note { font-size: var(--text-xs); white-space: nowrap; }
-.sales-actions { display: flex; justify-content: flex-end; gap: 6px; }
+.sales-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.sales-desk .gd-table td:has(.sales-actions) { white-space: normal; overflow: visible; height: auto; padding-block: 6px; }
 .sales-stack { display: inline-flex; flex-direction: column; gap: 4px; min-width: 0; }
 .sales-stack--end { align-items: flex-end; }
 .sales-row { display: flex; align-items: center; gap: var(--space-2); }

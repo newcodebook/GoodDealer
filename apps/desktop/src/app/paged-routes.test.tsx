@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   localHistoryDay,
   parseDnsHealthRead,
+  parseDomainDetailViewModel,
   parseHistoryRead,
   parseRenewalsRead,
   parseSalesRead,
@@ -390,5 +391,93 @@ describe("paged Host routes", () => {
     await act(async () => { release(); });
     expect(container.querySelector(".dns-verification")?.hasAttribute("aria-busy")).toBe(false);
     expect(document.activeElement).toBe(search);
+  });
+
+  it("refreshes and loads domain detail instead of hanging when background commits advance Host readGeneration", async () => {
+    const advancedGeneration = generation + 3;
+    const host = hostPorts();
+    const loadDomainDetail = vi.fn(async (entityId: string) => parseDomainDetailViewModel({
+      schemaVersion: 3,
+      kind: "domain_detail",
+      readGeneration: advancedGeneration,
+      freshness,
+      state: "normal",
+      asset: {
+        id: entityId,
+        domain: entityId,
+        tags: [],
+        registrar: null,
+        lifecycleStatus: "active",
+        syncStatus: "clean",
+        targetPrice: null,
+        expiresOn: "2026-09-01",
+        expiring: false,
+        assetVersion: 1,
+        registeredOn: null,
+        listing: null,
+        acquiredOn: null,
+        acquisitionCost: null,
+        autoRenew: null,
+        registrarLock: null,
+        note: null,
+        portfolioId: null,
+      },
+      conflictFields: [],
+      marketListings: [],
+    }));
+    const ports = {
+      ...host.ports,
+      portfolio: { loadAssetLibrary: vi.fn(), loadDomainDetail },
+    } as unknown as AuthoritativeWorkspacePorts;
+    const stalePresentation = adjudicateDesktopPresentation(false, publication, "authenticated");
+    const freshPublication: AuthoritativeWorkspacePublication = {
+      ...publication,
+      status: { ...publication.status, readGeneration: advancedGeneration },
+      portfolio: { ...portfolio, readGeneration: advancedGeneration },
+      conflicts: { ...publication.conflicts!, readGeneration: advancedGeneration },
+      sync: { ...sync, readGeneration: advancedGeneration },
+    };
+    const freshPresentation = adjudicateDesktopPresentation(false, freshPublication, "authenticated");
+    if (stalePresentation.view !== "workspace" || freshPresentation.view !== "workspace") {
+      throw new Error("expected workspace presentations");
+    }
+    const onRefresh = vi.fn();
+    await act(async () => {
+      root.render(
+        <WorkspaceView
+          locale="en-US"
+          presentation={stalePresentation}
+          ports={ports}
+          windowFrame={{ platform: "linux", framed: false }}
+          onPublication={vi.fn()}
+          onRefresh={onRefresh}
+          onLocaleChange={vi.fn()}
+        />,
+      );
+    });
+    const row = container.querySelector<HTMLTableRowElement>("tbody tr");
+    if (row === null) throw new Error("expected domain row");
+    await act(async () => { row.click(); });
+    for (let i = 0; i < 4; i += 1) await act(async () => { await Promise.resolve(); });
+    expect(onRefresh).toHaveBeenCalledOnce();
+    expect(container.querySelector('.domain-detail')?.getAttribute("data-state")).toBe("loading");
+
+    await act(async () => {
+      root.render(
+        <WorkspaceView
+          locale="en-US"
+          presentation={freshPresentation}
+          ports={ports}
+          windowFrame={{ platform: "linux", framed: false }}
+          onPublication={vi.fn()}
+          onRefresh={onRefresh}
+          onLocaleChange={vi.fn()}
+        />,
+      );
+    });
+    for (let i = 0; i < 4; i += 1) await act(async () => { await Promise.resolve(); });
+    const detailNode = container.querySelector('.domain-detail');
+    expect(detailNode?.getAttribute("data-state")).toBe("ready");
+    expect(detailNode?.textContent).toContain("vault.io");
   });
 });

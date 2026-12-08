@@ -1,7 +1,8 @@
 import { type SellerHubDnsPort, type SellerHubDnsStatus } from "@gooddealer/client-core";
 import { getPresentationCopy, type Locale } from "@gooddealer/i18n";
-import { Button, Select } from "@gooddealer/ui";
+import { Badge, Button, CheckIcon, RefreshCwIcon, Select } from "@gooddealer/ui";
 import { useEffect, useId, useRef, useState } from "react";
+import { BatchExecutionProgress } from "./batch-execution-progress";
 
 export function SellerHubDnsPanel({ locale, port, parentPlanId, domains, readOnly }: {
   readonly locale: Locale;
@@ -135,21 +136,50 @@ export function SellerHubDnsPanel({ locale, port, parentPlanId, domains, readOnl
     <p role="status">{message}</p>
     {progress && <>
       <h4 ref={review} tabIndex={-1}>{copy.sellerHubDnsReview}</h4>
+      {progress.phase === "executing" ? (
+        <BatchExecutionProgress
+          key={progress.plan.planId}
+          locale={locale}
+          label={copy.sellerHubDnsChecking}
+          completed={progress.records.filter(record =>
+            record.state === "succeeded" || record.state === "failed_final" || record.state === "cancelled").length}
+          total={progress.records.length}
+        />
+      ) : null}
       <p>{copy.sellerHubDnsZone} · <bdi>{progress.plan.domain}</bdi> · <bdi>{progress.plan.dnsConnectionLabel}</bdi></p>
       <p>{copy.sellerHubDnsScope}</p>
-      <ul>{progress.records.map((record, index) => <li key={`${record.owner}-${index}`}>
-        {record.owner} · TXT
-        {record.reason === "delegation_mismatch" ? ` · ${copy.sellerHubDnsDelegationMismatch}`
-          : record.reason === "verification_option_changed" ? ` · ${copy.sellerHubDnsOptionChanged}`
-          : record.reason === "listing_verified" ? ` · ${copy.sellerHubDnsListingVerified}`
-          : record.reason === "scope_changed" ? ` · ${copy.sellerHubDnsScopeChanged}`
-          : record.state === "cancelled" ? ` · ${copy.sellerHubDnsApprovalSuperseded}`
-          : record.state === "succeeded" ? ` · ${copy.sellerHubDnsPresent}`
-          : record.state === "waiting_remote" || record.state === "running"
-            ? ` · ${progress.phase === "paused" ? copy.sellerHubDnsResultUnknown : copy.sellerHubDnsChecking}`
-          : record.state === "queued" ? ` · ${copy.sellerHubBinQueued}`
-          : null}
-      </li>)}</ul>
+      <ul>{progress.records.map((record, index) => {
+        const label = record.reason === "delegation_mismatch" ? copy.sellerHubDnsDelegationMismatch
+          : record.reason === "verification_option_changed" ? copy.sellerHubDnsOptionChanged
+            : record.reason === "listing_verified" ? copy.sellerHubDnsListingVerified
+              : record.reason === "scope_changed" ? copy.sellerHubDnsScopeChanged
+                : record.state === "cancelled" ? copy.sellerHubDnsApprovalSuperseded
+                  : record.state === "succeeded" ? copy.sellerHubDnsPresent
+                    : record.state === "failed_final" ? copy.sellerHubDnsFailed
+                      : record.state === "waiting_remote" || record.state === "running"
+                        ? (progress.phase === "paused" ? copy.sellerHubDnsResultUnknown : copy.sellerHubDnsChecking)
+                        : record.state === "queued" ? copy.sellerHubBinQueued
+                          : null;
+        const spinning = progress.phase !== "paused"
+          && (record.state === "waiting_remote" || record.state === "running" || record.state === "queued");
+        const tone = spinning ? "sync"
+          : record.state === "succeeded" ? "success"
+            : record.state === "failed_final" ? "danger" : "warning";
+        return (
+          <li key={`${record.owner}-${index}`}>
+            {record.owner} · TXT
+            {label ? (
+              <>
+                {" "}
+                <Badge tone={tone} mono={false}>
+                  {spinning ? <RefreshCwIcon size={11} className="gd-spin-icon" /> : record.state === "succeeded" ? <CheckIcon size={11} /> : null}
+                  {label}
+                </Badge>
+              </>
+            ) : null}
+          </li>
+        );
+      })}</ul>
       {canAct && progress.phase === "awaiting_approval" &&
         <Button type="button" variant="primary" disabled={busy} onClick={() => { void run("approve"); }}>{copy.sellerHubDnsApprove}</Button>}
     </>}

@@ -21,7 +21,7 @@ import type {
   SpaceshipRegistrarStatus,
 } from "@gooddealer/client-core";
 import { formatDate, formatNumber, getPresentationCopy, type Locale } from "@gooddealer/i18n";
-import { Badge, Banner, Button, Dialog, MetricStrip, StatusDot, Tag } from "@gooddealer/ui";
+import { Badge, Banner, Button, Dialog, MetricStrip, RefreshCwIcon, StatusDot, Tag } from "@gooddealer/ui";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
 import type { CloudflareConnectionStatus, CloudflareRetirementCandidate } from "../../adapters/tauri";
@@ -157,6 +157,10 @@ function isLaneBusy(value: { readonly laneState: string } | null | "error"): boo
   return isObjectStatus(value) && (value.laneState === "busy" || value.laneState === "recovering");
 }
 
+function hasScanPending(value: { readonly connections: readonly { readonly scanPending?: boolean }[] } | null | "error"): boolean {
+  return isObjectStatus(value) && value.connections.some((conn) => conn.scanPending === true);
+}
+
 function resolveAccountNames<T extends { readonly connectionId: string; readonly displayLabel: string }>(
   items: readonly T[],
 ): ReadonlyMap<string, string> {
@@ -232,7 +236,15 @@ function inventoryOutcomeMessage(
   prefix: CopyPrefix,
   lastOperation: { readonly kind: string; readonly outcome: string } | null,
 ): string | null {
-  if (lastOperation === null || lastOperation.kind.endsWith("_revoke")) return null;
+  if (
+    lastOperation === null ||
+    lastOperation.kind.endsWith("_revoke") ||
+    lastOperation.kind === "porkbun_dns_observe" ||
+    lastOperation.kind === "porkbun_delegation_observe"
+  ) {
+    return null;
+  }
+  const genericFailure = prefix === "spaceshipRegistrar" ? copy.spaceshipRegistrarFailed : copy.platformsActionFailed;
   const map: Record<string, string> = {
     confirmed: copy[`${prefix}Imported`],
     unqualified: copy[`${prefix}Qualification`],
@@ -240,12 +252,12 @@ function inventoryOutcomeMessage(
     retry_later: copy[`${prefix}TryLater`],
     credential_rejected: copy[`${prefix}Permission`],
     credential_store_unavailable: copy.spaceshipRegistrarCustody,
-    local_operation_blocked: copy.spaceshipRegistrarFailed,
+    local_operation_blocked: genericFailure,
     provider_response_rejected: copy[`${prefix}InvalidResponse`],
     capture_incomplete: copy.spaceshipRegistrarCapture,
-    failed: copy.spaceshipRegistrarFailed,
+    failed: genericFailure,
   };
-  return map[lastOperation.outcome] ?? copy.spaceshipRegistrarFailed;
+  return map[lastOperation.outcome] ?? genericFailure;
 }
 
 function afternicOutcomeMessage(
@@ -343,7 +355,7 @@ function buildConnectOutcome(
   const msg = target && lastOp ? inventoryOutcomeMessage(copy, target.prefix, lastOp) : null;
   return {
     succeeded: ok,
-    summary: msg ?? copy.spaceshipRegistrarFailed,
+    summary: msg ?? copy.platformsActionFailed,
   };
 }
 
@@ -384,6 +396,7 @@ export function ConnectionsHub({ locale, writable, ports, revision = 0, onChange
   const [snap, setSnap] = useState<HubSnapshot | null>(null);
   const [roleFilter, setRoleFilter] = useState<PlatformCategoryFilter>("all");
   const [busyAction, setBusyAction] = useState(false);
+  const [refreshingKey, setRefreshingKey] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [connectSession, setConnectSession] = useState<ConnectSession | null>(null);
   const [disconnectTarget, setDisconnectTarget] = useState<DisconnectTarget | null>(null);
@@ -463,15 +476,15 @@ export function ConnectionsHub({ locale, writable, ports, revision = 0, onChange
       const anyBusy =
         next.cloudflare.notice === "busy" ||
         next.cloudflare.notice === "recovering" ||
-        isLaneBusy(next.cloudflareRegistrarAccount) ||
+        isLaneBusy(next.cloudflareRegistrarAccount) || hasScanPending(next.cloudflareRegistrarAccount) ||
         isLaneBusy(next.afternic) ||
-        isLaneBusy(next.spaceship) ||
-        isLaneBusy(next.sellerhub) ||
-        isLaneBusy(next.aliyun) ||
-        isLaneBusy(next.godaddy) ||
-        isLaneBusy(next.porkbun) ||
-        isLaneBusy(next.atom) ||
-        isLaneBusy(next.sedo) ||
+        isLaneBusy(next.spaceship) || hasScanPending(next.spaceship) ||
+        isLaneBusy(next.sellerhub) || hasScanPending(next.sellerhub) ||
+        isLaneBusy(next.aliyun) || hasScanPending(next.aliyun) ||
+        isLaneBusy(next.godaddy) || hasScanPending(next.godaddy) ||
+        isLaneBusy(next.porkbun) || hasScanPending(next.porkbun) ||
+        isLaneBusy(next.atom) || hasScanPending(next.atom) ||
+        isLaneBusy(next.sedo) || hasScanPending(next.sedo) ||
         (isObjectStatus(next.afternic) && next.afternic.controlledAcceptance !== null);
 
       if (anyBusy) {
@@ -486,9 +499,10 @@ export function ConnectionsHub({ locale, writable, ports, revision = 0, onChange
     };
   }, [ports, writable, revision, pollTick, locale, copy]);
 
-  const runAction = useCallback((fn: () => Promise<void>) => {
+  const runAction = useCallback((fn: () => Promise<void>, key?: string) => {
     if (!writable || busyAction) return;
     setBusyAction(true);
+    setRefreshingKey(key ?? null);
     setActionNotice(null);
     const ticket = generation.current;
     void fn()
@@ -497,12 +511,13 @@ export function ConnectionsHub({ locale, writable, ports, revision = 0, onChange
           if (ticket === generation.current) setActionNotice(null);
         },
         () => {
-          if (ticket === generation.current) setActionNotice(copy.spaceshipRegistrarFailed);
+          if (ticket === generation.current) setActionNotice(copy.platformsActionFailed);
         },
       )
       .finally(() => {
         if (ticket === generation.current) {
           setBusyAction(false);
+          setRefreshingKey(null);
           setPollTick((v) => v + 1);
         }
       });
@@ -737,13 +752,16 @@ export function ConnectionsHub({ locale, writable, ports, revision = 0, onChange
     tagLabel?: string,
   ): { readonly rows: ReactNode[]; readonly banner: ReactNode } => {
     if (!port || !isObjectStatus(st)) return { rows: [], banner: null };
-    const canScan = writable && !busyAction && st.laneState === "ready" && st.observeQualified && st.observeEntitled;
-    const opMsg = st.laneState !== "busy" ? inventoryOutcomeMessage(copy, prefix, st.lastOperation) : null;
+    const laneBusy = st.laneState === "busy" || st.laneState === "recovering";
+    const opMsg = !laneBusy ? inventoryOutcomeMessage(copy, prefix, st.lastOperation) : null;
     const banner = opMsg && st.lastOperation?.outcome !== "confirmed" ? <Banner tone="warning" title={opMsg} /> : null;
     const names = resolveAccountNames(st.connections);
     const rows = st.connections.map((conn) => {
       const name = names.get(conn.connectionId) ?? conn.displayLabel;
       const scan = conn.lastScan;
+      const rowKey = `${prefix}:${conn.connectionId}`;
+      const rowScanning = conn.scanPending || laneBusy || refreshingKey === rowKey;
+      const canScan = writable && !busyAction && !rowScanning && st.laneState === "ready" && st.observeQualified && st.observeEntitled;
       const stateText = conn.state === "active" ? copy.spaceshipRegistrarActive
         : conn.state === "prepared" ? copy.spaceshipRegistrarPrepared : copy.spaceshipRegistrarRevoked;
       const summary = scan === null ? copy.spaceshipRegistrarNeverScanned : copy.spaceshipRegistrarCounts
@@ -759,12 +777,18 @@ export function ConnectionsHub({ locale, writable, ports, revision = 0, onChange
         <div key={`${prefix}-${conn.connectionId}`} className="platform-account-row">
           <div className="platform-account-top">
             <div className="platform-account-id">
-              <StatusDot kind={stateDotKind(conn.state)} />
+              <StatusDot kind={rowScanning ? "sync" : stateDotKind(conn.state)} pulse={rowScanning} />
               <strong className="platform-account-name">{name}</strong>
               {tagLabel ? <Tag>{tagLabel}</Tag> : null}
               <Badge tone={conn.state === "active" ? "success" : conn.state === "prepared" ? "warning" : "neutral"} mono={false}>
                 {stateText}
               </Badge>
+              {rowScanning ? (
+                <Badge tone="sync" mono={false}>
+                  <RefreshCwIcon size={11} className="gd-spin-icon" />
+                  {copy.platformsScanning}
+                </Badge>
+              ) : null}
             </div>
             {writable ? (
               <div className="platform-account-actions">
@@ -773,8 +797,9 @@ export function ConnectionsHub({ locale, writable, ports, revision = 0, onChange
                     type="button"
                     size="sm"
                     disabled={!canScan}
+                    icon={<RefreshCwIcon size={12} className={rowScanning ? "gd-spin-icon" : undefined} />}
                     aria-label={`${refreshLabel} ${name}`}
-                    onClick={() => runAction(() => port.submit({ schemaVersion: 1, action: "refresh", connectionId: conn.connectionId }))}
+                    onClick={() => runAction(() => port.submit({ schemaVersion: 1, action: "refresh", connectionId: conn.connectionId }), rowKey)}
                   >
                     {refreshLabel}
                   </Button>
@@ -839,10 +864,10 @@ export function ConnectionsHub({ locale, writable, ports, revision = 0, onChange
       return { connectionId, displayLabel: reg?.displayLabel ?? hub?.displayLabel ?? "Spaceship" };
     });
     const names = resolveAccountNames(nameItems);
-    const spErr = regSt && regSt.laneState !== "busy" && regSt.lastOperation?.outcome !== "confirmed"
+    const spErr = regSt && regSt.laneState !== "busy" && regSt.laneState !== "recovering" && regSt.lastOperation?.outcome !== "confirmed"
       ? inventoryOutcomeMessage(copy, "spaceshipRegistrar", regSt.lastOperation)
       : null;
-    const shErr = hubSt && hubSt.laneState !== "busy" && hubSt.lastOperation?.outcome !== "confirmed"
+    const shErr = hubSt && hubSt.laneState !== "busy" && hubSt.laneState !== "recovering" && hubSt.lastOperation?.outcome !== "confirmed"
       ? inventoryOutcomeMessage(copy, "sellerHub", hubSt.lastOperation)
       : null;
     const notices = [
@@ -864,19 +889,30 @@ export function ConnectionsHub({ locale, writable, ports, revision = 0, onChange
         : overallState === "prepared"
           ? copy.spaceshipRegistrarPrepared
           : copy.spaceshipRegistrarRevoked;
-      const canRefreshReg = writable && !busyAction && regSt !== null && regSt.laneState === "ready" && regSt.observeQualified && regSt.observeEntitled && reg !== null && reg.state !== "revoked";
-      const canRefreshHub = writable && !busyAction && hubSt !== null && hubSt.laneState === "ready" && hubSt.observeQualified && hubSt.observeEntitled && hub !== null && hub.state !== "revoked";
+      const regKey = `spaceship:${connectionId}`;
+      const hubKey = `sellerhub:${connectionId}`;
+      const regScanning = (reg?.scanPending ?? false) || regSt?.laneState === "busy" || regSt?.laneState === "recovering" || refreshingKey === regKey;
+      const hubScanning = (hub?.scanPending ?? false) || hubSt?.laneState === "busy" || hubSt?.laneState === "recovering" || refreshingKey === hubKey;
+      const anyRowScanning = regScanning || hubScanning;
+      const canRefreshReg = writable && !busyAction && !regScanning && regSt !== null && regSt.laneState === "ready" && regSt.observeQualified && regSt.observeEntitled && reg !== null && reg.state !== "revoked";
+      const canRefreshHub = writable && !busyAction && !hubScanning && hubSt !== null && hubSt.laneState === "ready" && hubSt.observeQualified && hubSt.observeEntitled && hub !== null && hub.state !== "revoked";
       const laneBlocked = (regSt?.laneState === "blocked") || (hubSt?.laneState === "blocked");
 
       return (
         <div key={`spaceship-${connectionId}`} className="platform-account-row">
           <div className="platform-account-top">
             <div className="platform-account-id">
-              <StatusDot kind={stateDotKind(overallState)} />
+              <StatusDot kind={anyRowScanning ? "sync" : stateDotKind(overallState)} pulse={anyRowScanning} />
               <strong className="platform-account-name">{name}</strong>
               <Badge tone={overallState === "active" ? "success" : overallState === "prepared" ? "warning" : "neutral"} mono={false}>
                 {stateBadge}
               </Badge>
+              {anyRowScanning ? (
+                <Badge tone="sync" mono={false}>
+                  <RefreshCwIcon size={11} className="gd-spin-icon" />
+                  {copy.platformsScanning}
+                </Badge>
+              ) : null}
             </div>
             {writable ? (
               <div className="platform-account-actions">
@@ -938,8 +974,9 @@ export function ConnectionsHub({ locale, writable, ports, revision = 0, onChange
                   type="button"
                   size="sm"
                   disabled={!canRefreshReg}
+                  icon={<RefreshCwIcon size={12} className={regScanning ? "gd-spin-icon" : undefined} />}
                   aria-label={`${copy.spaceshipRegistrarRefresh} ${name}`}
-                  onClick={() => ports.spaceship && runAction(() => ports.spaceship!.submit({ schemaVersion: 1, action: "refresh", connectionId }))}
+                  onClick={() => ports.spaceship && runAction(() => ports.spaceship!.submit({ schemaVersion: 1, action: "refresh", connectionId }), regKey)}
                 >
                   {copy.spaceshipRegistrarRefresh}
                 </Button>
@@ -969,8 +1006,9 @@ export function ConnectionsHub({ locale, writable, ports, revision = 0, onChange
                   type="button"
                   size="sm"
                   disabled={!canRefreshHub}
+                  icon={<RefreshCwIcon size={12} className={hubScanning ? "gd-spin-icon" : undefined} />}
                   aria-label={`${copy.sellerHubRefresh} ${name}`}
-                  onClick={() => ports.sellerhub && runAction(() => ports.sellerhub!.submit({ schemaVersion: 1, action: "refresh", connectionId }))}
+                  onClick={() => ports.sellerhub && runAction(() => ports.sellerhub!.submit({ schemaVersion: 1, action: "refresh", connectionId }), hubKey)}
                 >
                   {copy.sellerHubRefresh}
                 </Button>
@@ -1058,7 +1096,8 @@ export function ConnectionsHub({ locale, writable, ports, revision = 0, onChange
                     size="sm"
                     aria-label={`${copy.cloudflareRegistrarRefresh} ${zoneName}`}
                     disabled={busyAction || cfStatus.state !== "ready"}
-                    onClick={() => runAction(() => ports.cloudflare.refreshRegistrar(cfStatus.connectionRef!))}
+                    icon={<RefreshCwIcon size={12} className={cfStatus.state === "busy" || refreshingKey === "cf-zone" ? "gd-spin-icon" : undefined} />}
+                    onClick={() => runAction(() => ports.cloudflare.refreshRegistrar(cfStatus.connectionRef!), "cf-zone")}
                   >
                     {copy.cloudflareRegistrarRefresh}
                   </Button>
@@ -1159,6 +1198,7 @@ export function ConnectionsHub({ locale, writable, ports, revision = 0, onChange
       );
     }
     if (opMsg) notices.push(<Banner key="af-op" tone="warning" title={opMsg} />);
+    const laneScanning = afSt.laneState === "busy" || afSt.laneState === "recovering";
     const names = resolveAccountNames(afSt.connections);
     const rows = afSt.connections.map((conn) => {
       const name = names.get(conn.connectionId) ?? conn.displayLabel;
@@ -1168,31 +1208,40 @@ export function ConnectionsHub({ locale, writable, ports, revision = 0, onChange
         remediation_required: copy.afternicRemediation,
         revoked: copy.afternicRevoked,
       }[conn.state];
-      const canScanAf = writable
-        && !busyAction
-        && afSt.laneState === "ready"
+      const rowKey = `afternic:${conn.connectionId}`;
+      const rowScanning = laneScanning || refreshingKey === rowKey;
+      const showScanAf = writable
         && afSt.observeEntitled
         && (afSt.observeQualified || afSt.controlledAcceptance !== null)
         && (afSt.controlledAcceptance === null || afSt.controlledAcceptance.connectionId === conn.connectionId)
         && (conn.state === "active" || conn.state === "prepared");
+      const canScanAf = showScanAf && !busyAction && afSt.laneState === "ready";
       return (
         <div key={`afternic-${conn.connectionId}`} className="platform-account-row">
           <div className="platform-account-top">
             <div className="platform-account-id">
-              <StatusDot kind={stateDotKind(conn.state)} />
+              <StatusDot kind={rowScanning ? "sync" : stateDotKind(conn.state)} pulse={rowScanning} />
               <strong className="platform-account-name">{name}</strong>
               <Badge tone={conn.state === "active" ? "success" : conn.state === "revoked" ? "neutral" : "warning"} mono={false}>
                 {stateText}
               </Badge>
+              {rowScanning ? (
+                <Badge tone="sync" mono={false}>
+                  <RefreshCwIcon size={11} className="gd-spin-icon" />
+                  {copy.platformsScanning}
+                </Badge>
+              ) : null}
             </div>
             {writable ? (
               <div className="platform-account-actions">
-                {canScanAf ? (
+                {showScanAf ? (
                   <Button
                     type="button"
                     size="sm"
+                    disabled={!canScanAf}
+                    icon={<RefreshCwIcon size={12} className={rowScanning ? "gd-spin-icon" : undefined} />}
                     aria-label={`${copy.afternicScan} ${name}`}
-                    onClick={() => runAction(() => ports.afternic.refresh(conn.connectionId))}
+                    onClick={() => runAction(() => ports.afternic.refresh(conn.connectionId), rowKey)}
                   >
                     {copy.afternicScan}
                   </Button>
@@ -1284,6 +1333,30 @@ export function ConnectionsHub({ locale, writable, ports, revision = 0, onChange
       }
       default:
         return { rows: [], notices: [] };
+    }
+  };
+
+  const isChannelBusy = (platform: LaunchPlatformKind): boolean => {
+    if (snap === null) return false;
+    switch (platform) {
+      case "cloudflare":
+        return cfNotice === "busy" || cfNotice === "recovering" || isLaneBusy(snap.cloudflareRegistrarAccount) || hasScanPending(snap.cloudflareRegistrarAccount);
+      case "spaceship":
+        return isLaneBusy(snap.spaceship) || hasScanPending(snap.spaceship) || isLaneBusy(snap.sellerhub) || hasScanPending(snap.sellerhub);
+      case "afternic":
+        return isLaneBusy(snap.afternic);
+      case "aliyun":
+        return isLaneBusy(snap.aliyun) || hasScanPending(snap.aliyun);
+      case "godaddy":
+        return isLaneBusy(snap.godaddy) || hasScanPending(snap.godaddy);
+      case "porkbun":
+        return isLaneBusy(snap.porkbun) || hasScanPending(snap.porkbun);
+      case "atom":
+        return isLaneBusy(snap.atom) || hasScanPending(snap.atom);
+      case "sedo":
+        return isLaneBusy(snap.sedo) || hasScanPending(snap.sedo);
+      default:
+        return false;
     }
   };
 
@@ -1409,7 +1482,14 @@ export function ConnectionsHub({ locale, writable, ports, revision = 0, onChange
                       {copy.platformsAddAccount}
                     </Button>
                   ) : writable && avail.configuredCount === 0 ? (
-                    <Badge tone="warning" mono={false}>{copy.statusRestricted}</Badge>
+                    isChannelBusy(entry.platform) ? (
+                      <Badge tone="sync" mono={false}>
+                        <RefreshCwIcon size={11} className="gd-spin-icon" />
+                        {copy.platformsScanning}
+                      </Badge>
+                    ) : (
+                      <Badge tone="warning" mono={false}>{copy.statusRestricted}</Badge>
+                    )
                   ) : null}
                 </div>
               </div>

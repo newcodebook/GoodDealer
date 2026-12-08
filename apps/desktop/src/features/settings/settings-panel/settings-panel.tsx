@@ -9,6 +9,7 @@ import { defaultLocale, formatDate, formatNumber, getPresentationCopy, isLocale,
 import {
   Badge,
   Banner,
+  BrandMotion,
   Button,
   Checkbox,
   Dialog,
@@ -24,7 +25,6 @@ import {
   Tabs,
   Tag,
 } from "@gooddealer/ui";
-import activeLeaseUrl from "@gooddealer/ui/assets/icons/active-lease.svg";
 import keyholeUrl from "@gooddealer/ui/assets/icons/keyhole.svg";
 import { useState, type ReactNode } from "react";
 
@@ -254,7 +254,7 @@ export function SettingsPanel({
                 ))}
               </Panel>
               <div className="settings-legend">
-                <img src={activeLeaseUrl} width="26" height="26" alt="" />
+                <BrandMotion variant="active" size={28} play={holder === null ? "paused" : "loop"} />
                 <span>{copy.leaseLegend}</span>
               </div>
             </>
@@ -482,7 +482,7 @@ function DeviceRow({ locale, device, epoch, onHandoff }: {
       <span className="settings-conn-time">{device.lastSeenLabel}</span>
       <span className="settings-conn-action">
         {onHandoff === undefined ? null : <Button size="sm" onClick={onHandoff}>{copy.handoff}</Button>}
-        {busy ? <RefreshCwIcon size={14} className="settings-muted gd-spin" /> : null}
+        {busy ? <RefreshCwIcon size={14} className="settings-muted gd-spin-icon" /> : null}
       </span>
     </div>
   );

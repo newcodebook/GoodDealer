@@ -25,7 +25,7 @@ import {
   type TableColumn,
 } from "@gooddealer/ui";
 import { shellPaginationLabels, shellTableLabels } from "../../../app-shell";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import "./dns-verification.css";
 
@@ -161,8 +161,14 @@ export function DnsVerification({ locale, view, query: hostQuery, queryError, on
   // One repair per row, in order of what blocks ownership: verification, delegation, then records.
   const actionCell = (row: DnsVerificationRowViewModel) => {
     if (verifyingIds.has(row.domainAssetId)) {
-      return <span className="dns-verifying"><RefreshCwIcon size={12} className="gd-spin" />{copy.verifying}</span>;
+      return <span className="dns-verifying"><RefreshCwIcon size={12} className="gd-spin-icon" />{copy.verifying}</span>;
     }
+    const withBindSpinner = (button: ReactNode) => bindingId !== row.domainAssetId ? button : (
+      <span className="dns-verifying">
+        <RefreshCwIcon size={12} className="gd-spin-icon" aria-label={copy.bindingZone} />
+        {button}
+      </span>
+    );
     const can = (action: DnsVerificationRowViewModel["availableActions"][number]) => !readOnly && row.availableActions.includes(action);
     if (row.ownershipStatus !== "verified" && can("reverify_ownership") && onReverify !== undefined) {
       return <Button size="sm" onClick={() => onReverify([row])}>{copy.reverify}</Button>;
@@ -179,17 +185,17 @@ export function DnsVerification({ locale, view, query: hostQuery, queryError, on
     const candidates = row.zoneCandidates ?? [];
     if (!readOnly && onBindZone !== undefined && candidates.length > 0) {
       if (candidates.length === 1 && candidates[0]!.action === "bind" && !candidates[0]!.requiresConfirmation) {
-        return <Button size="sm" disabled={bindingId !== null} onClick={() => onBindZone(row)}>{copy.bindZone}</Button>;
+        return withBindSpinner(<Button size="sm" disabled={bindingId !== null} onClick={() => onBindZone(row)}>{copy.bindZone}</Button>);
       }
       const hasSuccession = candidates.some((candidate) => candidate.action === "succeed");
-      return (
+      return withBindSpinner(
         <Button size="sm" disabled={bindingId !== null} onClick={() => openZoneConfirm(row)}>
           {hasSuccession ? copy.succeedZone : copy.confirmZone}
-        </Button>
+        </Button>,
       );
     }
     if (can("bind_zone") && onBindZone !== undefined) {
-      return <Button size="sm" disabled={bindingId !== null} onClick={() => onBindZone(row)}>{copy.bindZone}</Button>;
+      return withBindSpinner(<Button size="sm" disabled={bindingId !== null} onClick={() => onBindZone(row)}>{copy.bindZone}</Button>);
     }
     return null;
   };

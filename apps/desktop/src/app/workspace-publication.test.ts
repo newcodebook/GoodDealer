@@ -7,9 +7,11 @@ import type {
 } from "@gooddealer/client-core";
 
 import {
+  createSingleFlightWorkspaceSync,
   eligibleWorkspaceRouteIds,
   readAuthoritativeWorkspacePublication,
   resolveConflictAndReadWorkspace,
+  selectAuthoritativeWorkspacePublication,
 } from "./workspace-publication";
 
 const HASH = "a".repeat(64);
@@ -172,6 +174,21 @@ describe("authoritative workspace publication", () => {
     expect(value.sync.status).toHaveBeenCalledOnce();
     expect(publication.status.readGeneration).toBe(4);
   });
+
+  it("ignores older same-state publications while allowing newer generations and state transitions", () => {
+    const gen5 = { status: status(5), portfolio: portfolio(5), conflicts: conflicts(5), sync: sync(5) };
+    const gen4 = { status: status(4), portfolio: portfolio(4), conflicts: conflicts(4), sync: sync(4) };
+    const gen6 = { status: status(6), portfolio: portfolio(6), conflicts: conflicts(6), sync: sync(6) };
+    const locked = {
+      status: { schemaVersion: 2 as const, state: "security_locked" as const, capabilities: [] as const, readGeneration: 4 },
+      portfolio: null, conflicts: null, sync: null,
+    };
+
+    expect(selectAuthoritativeWorkspacePublication(null, gen5)).toBe(gen5);
+    expect(selectAuthoritativeWorkspacePublication(gen5, gen4)).toBe(gen5);
+    expect(selectAuthoritativeWorkspacePublication(gen5, gen6)).toBe(gen6);
+    expect(selectAuthoritativeWorkspacePublication(gen5, locked)).toBe(locked);
+  });
 });
 
 describe("workspace route eligibility", () => {
@@ -199,5 +216,128 @@ describe("workspace route eligibility", () => {
       transport: "blocked",
       blockedReason: "security",
     })).not.toContain("sync.conflicts");
+  });
+});
+
+function deferredVoid() {
+  let resolve!: () => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<void>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+describe("single-flight workspace sync", () => {
+  it("runs queued manual refresh when the first manual refresh fails and clears refreshing on settlement", async () => {
+    const first = deferredVoid();
+    const second = deferredVoid();
+    const readPublication = vi.fn<() => Promise<void>>()
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(second.promise);
+    const refreshingCalls: boolean[] = [];
+    const onFailure = vi.fn();
+    const syncCoordinator = createSingleFlightWorkspaceSync({
+      readPublication,
+      onRefreshingChange: (next) => refreshingCalls.push(next),
+      onFailure,
+    });
+
+    syncCoordinator.requestSync(true);
+    syncCoordinator.requestSync(true);
+    expect(readPublication).toHaveBeenCalledTimes(1);
+
+    first.reject(new Error("first failed"));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(readPublication).toHaveBeenCalledTimes(2);
+    expect(onFailure).not.toHaveBeenCalled();
+    expect(refreshingCalls.at(-1)).toBe(true);
+
+    second.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(refreshingCalls.at(-1)).toBe(false);
+    expect(onFailure).not.toHaveBeenCalled();
+
+    // If a trailing manual refresh itself fails, refreshing clears and failure is reported.
+    const third = deferredVoid();
+    const fourth = deferredVoid();
+    readPublication.mockReturnValueOnce(third.promise).mockReturnValueOnce(fourth.promise);
+    syncCoordinator.requestSync(true);
+    syncCoordinator.requestSync(true);
+    third.reject(new Error("third failed"));
+    await Promise.resolve();
+    await Promise.resolve();
+    fourth.reject(new Error("fourth failed"));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(refreshingCalls.at(-1)).toBe(false);
+    expect(onFailure).toHaveBeenCalledTimes(1);
+    syncCoordinator.dispose();
+  });
+
+  it("runs queued manual refresh when a background sync fails with a non-stabilize error", async () => {
+    vi.useFakeTimers();
+    try {
+      const bg = deferredVoid();
+      const manual = deferredVoid();
+      const readPublication = vi.fn<() => Promise<void>>()
+        .mockReturnValueOnce(bg.promise)
+        .mockReturnValueOnce(manual.promise);
+      const refreshingCalls: boolean[] = [];
+      const onFailure = vi.fn();
+      const syncCoordinator = createSingleFlightWorkspaceSync({
+        readPublication,
+        onRefreshingChange: (next) => refreshingCalls.push(next),
+        onFailure,
+      });
+
+      syncCoordinator.scheduleBackground();
+      await vi.advanceTimersByTimeAsync(80);
+      expect(readPublication).toHaveBeenCalledTimes(1);
+
+      syncCoordinator.requestSync(true);
+      expect(refreshingCalls.at(-1)).toBe(true);
+
+      bg.reject(new Error("network failure"));
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(readPublication).toHaveBeenCalledTimes(2);
+      expect(onFailure).not.toHaveBeenCalled();
+
+      manual.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(refreshingCalls.at(-1)).toBe(false);
+      syncCoordinator.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("clears refreshing and reports failure when a single manual refresh rejects", async () => {
+    const only = deferredVoid();
+    const readPublication = vi.fn<() => Promise<void>>().mockReturnValueOnce(only.promise);
+    const refreshingCalls: boolean[] = [];
+    const onFailure = vi.fn();
+    const syncCoordinator = createSingleFlightWorkspaceSync({
+      readPublication,
+      onRefreshingChange: (next) => refreshingCalls.push(next),
+      onFailure,
+    });
+
+    syncCoordinator.requestSync(true);
+    only.reject(new Error("host offline"));
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(refreshingCalls).toEqual([true, false]);
+    expect(onFailure).toHaveBeenCalledTimes(1);
+    syncCoordinator.dispose();
   });
 });

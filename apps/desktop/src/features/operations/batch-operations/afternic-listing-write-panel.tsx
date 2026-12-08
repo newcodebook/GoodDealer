@@ -7,9 +7,10 @@ import {
   type AfternicListingWritePreviewRequest, type AfternicListingWriteStatus,
 } from "@gooddealer/client-core";
 import { formatDate, formatMoney, formatNumber, getPresentationCopy, type Locale } from "@gooddealer/i18n";
-import { Badge, Banner, Button, Checkbox, Input, Panel, Select, Table, Textarea, type TableColumn } from "@gooddealer/ui";
+import { Badge, Banner, Button, Checkbox, CheckIcon, Input, Panel, RefreshCwIcon, Select, Table, Textarea, type TableColumn } from "@gooddealer/ui";
 import { useEffect, useId, useRef, useState } from "react";
 import { shellTableLabels } from "../../../app-shell";
+import { BatchExecutionProgress } from "./batch-execution-progress";
 import "./afternic-listing-write-panel.css";
 
 type PriceField = "buynowPriceMicroUsd" | "floorPriceMicroUsd" | "minbidPriceMicroUsd";
@@ -164,12 +165,13 @@ function ListingWriteEditor({ locale, connections, controlledDomain, reviewEnabl
 }
 
 /** Durable local plans are read after uncertain replies; reads never approve or dispatch work. */
-export function AfternicListingWritePanel({ locale, port, planPort, connectionsPort, readOnly, onChanged, initial }: {
+export function AfternicListingWritePanel({ locale, port, planPort, connectionsPort, readOnly, onChanged, initial, onWorkspaceUpdated }: {
   /** Domains a sales-desk row action opened this panel with; the person still previews and approves. */
   readonly initial?: { readonly action: "create" | "update"; readonly domains: string } | undefined;
   readonly locale: Locale; readonly port: AfternicListingWritePort; readonly connectionsPort: AfternicConnectionPort;
   readonly planPort?: AfternicListingPlanPort | undefined;
   readonly readOnly: boolean; readonly onChanged: () => void;
+  readonly onWorkspaceUpdated?: ((listener: () => void) => Promise<() => void>) | undefined;
 }) {
   const copy = getPresentationCopy(locale, "batchOperation");
   const [status, setStatus] = useState<AfternicListingWriteStatus | AfternicListingPlanStatus | null>(null);
@@ -201,32 +203,82 @@ export function AfternicListingWritePanel({ locale, port, planPort, connectionsP
     setSelected(null); setStatus(null); setNotice(null); previous.current = null;
     return () => { operationTicket.current += 1; };
   }, [port, planPort, connectionsPort]);
+  const triggerReadRef = useRef<() => void>(() => undefined);
   useEffect(() => {
     const current = ++readTicket.current;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let inFlight = false;
+    let rerun = false;
     const read = async () => {
+      if (readTicket.current !== current) return;
+      if (inFlight) {
+        rerun = true;
+        return;
+      }
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+      inFlight = true;
       setReading(true);
+      let shouldPoll = false;
       try {
-        const [next, connectionView] = await Promise.all([
-          planPort ? planPort.status({ schemaVersion: 2, planRef: selected }) : port.status({ schemaVersion: 1, planRef: selected }),
-          connectionsPort.status(),
-        ]);
-        if (readTicket.current !== current) return;
-        setStatus(next); setConnections(connectionView.connections.filter(connection => connection.state === "active" && (next.controlledAcceptance === null || connection.connectionId === next.controlledAcceptance.connectionId))); setNow(Date.now());
-        const snapshot = JSON.stringify(next.plans);
-        if (previous.current !== null && previous.current !== snapshot) changed.current();
-        previous.current = snapshot;
-        if (focusPreview.current && next.detail !== null) {
-          focusPreview.current = false;
-          requestAnimationFrame(() => { if (readTicket.current === current) heading.current?.focus(); });
-        }
-        if (next.controlledAcceptance !== null || next.detail?.state === "awaiting_approval" || next.plans.some(plan => plan.state === "executing")) timer = setTimeout(() => { void read(); }, 2000);
-      } catch { if (readTicket.current === current) { setStatus(null); setNotice("read_failed"); } }
-      finally { if (readTicket.current === current) setReading(false); }
+        do {
+          rerun = false;
+          try {
+            const [next, connectionView] = await Promise.all([
+              planPort ? planPort.status({ schemaVersion: 2, planRef: selected }) : port.status({ schemaVersion: 1, planRef: selected }),
+              connectionsPort.status(),
+            ]);
+            if (readTicket.current !== current) return;
+            setStatus(next); setConnections(connectionView.connections.filter(connection => connection.state === "active" && (next.controlledAcceptance === null || connection.connectionId === next.controlledAcceptance.connectionId))); setNow(Date.now());
+            const snapshot = JSON.stringify(next.plans);
+            if (previous.current !== null && previous.current !== snapshot) changed.current();
+            previous.current = snapshot;
+            if (focusPreview.current && next.detail !== null) {
+              focusPreview.current = false;
+              requestAnimationFrame(() => { if (readTicket.current === current) heading.current?.focus(); });
+            }
+            shouldPoll = next.controlledAcceptance !== null || next.detail?.state === "awaiting_approval" || next.plans.some(plan => plan.state === "executing");
+          } catch {
+            if (readTicket.current === current) { setStatus(null); setNotice("read_failed"); }
+            shouldPoll = false;
+          }
+        } while (rerun && readTicket.current === current);
+      } finally {
+        inFlight = false;
+        if (readTicket.current === current) setReading(false);
+      }
+      if (shouldPoll && readTicket.current === current) {
+        timer = setTimeout(() => {
+          timer = undefined;
+          void read();
+        }, 2000);
+      }
     };
+    triggerReadRef.current = () => { void read(); };
     void read();
-    return () => { readTicket.current += 1; clearTimeout(timer); };
+    return () => {
+      readTicket.current += 1;
+      triggerReadRef.current = () => undefined;
+      if (timer !== undefined) clearTimeout(timer);
+    };
   }, [port, planPort, connectionsPort, selected, attempt, readOnly]);
+  useEffect(() => {
+    if (onWorkspaceUpdated === undefined) return;
+    let active = true;
+    let dispose: (() => void) | undefined;
+    void onWorkspaceUpdated(() => {
+      if (active) triggerReadRef.current();
+    }).then((unlisten) => {
+      if (active) dispose = unlisten;
+      else unlisten();
+    }).catch(() => undefined);
+    return () => {
+      active = false;
+      dispose?.();
+    };
+  }, [onWorkspaceUpdated]);
   const controlled = status?.controlledAcceptance ?? null;
   const canWrite = !readOnly && status !== null && (status.writeQualified || controlled !== null) && status.writeEntitled;
   const canReview = canWrite && controlled === null && reviewQualified && planPort !== undefined;
@@ -280,8 +332,28 @@ export function AfternicListingWritePanel({ locale, port, planPort, connectionsP
   const reviewReasons = { ...reasons, cooldown: copy.afternicReviewCooldown, prior_outcome_unknown: copy.afternicReviewPreviousUnknown,
     postcondition_pending: copy.afternicReviewPending };
   const actions = { create: copy.afternicWriteCreate, update: copy.afternicWriteUpdate, [reviewAction]: copy.afternicReviewOnly };
+  const reviewTone = (state: NonNullable<AfternicListingPlanItem["ownershipReview"]>["state"]) => (
+    state === "confirmed" || state === "not_required" ? "success"
+      : state === "conflict" ? "danger"
+        : state === "queued" || state === "reconciling" || state === "pending_provider" ? "sync"
+          : "neutral"
+  );
+  const writeTone = (state: NonNullable<AfternicListingPlanItem["listingWrite"]>["state"]) => (
+    state === "applied" ? "success"
+      : state === "conflict" ? "danger"
+        : state === "pending_verification" ? "warning"
+          : state === "queued" || state === "reconciling" || state === "pending_provider" ? "sync"
+            : "neutral"
+  );
   const review = (item: AfternicListingPlanItem["ownershipReview"]) => item === null ? null : <>
-    <Badge>{reviewStates[item.state]}</Badge>
+    <Badge tone={reviewTone(item.state)} mono={false}>
+      {item.state === "queued" || item.state === "reconciling" || item.state === "pending_provider"
+        ? <RefreshCwIcon size={11} className="gd-spin-icon" />
+        : item.state === "confirmed"
+          ? <CheckIcon size={11} />
+          : null}
+      {reviewStates[item.state]}
+    </Badge>
     {item.latest !== null ? <p>{providerLabels[item.latest.providerStatus]} ({item.latest.providerStatus}) · {date(item.latest.observedAt)}</p> : null}
     {item.reason !== null && item.reason !== "postcondition_pending" ? <p>{reviewReasons[item.reason]}</p> : null}
     {item.retryAt !== null ? <p>{copy.afternicDelistNextRead} {date(item.retryAt)}</p> : null}
@@ -294,7 +366,14 @@ export function AfternicListingWritePanel({ locale, port, planPort, connectionsP
       { key: "changes", label: copy.afternicWriteChanges, render: ({ listingWrite }) => listingWrite && fields(listingWrite.changes) },
       { key: "latest", label: copy.afternicWriteLatest, render: ({ listingWrite }) => observed(listingWrite?.latest ?? null, false) },
       { key: "writeResult", label: copy.afternicWriteResult, render: ({ listingWrite: item }) => item && <>
-        <Badge>{item.state === "applied" && plan?.action === "create" ? (item.changes.hidden ? copy.afternicWriteCreatedHidden : copy.afternicWriteListed) : itemStates[item.state]}</Badge>
+        <Badge tone={writeTone(item.state)} mono={false}>
+          {item.state === "queued" || item.state === "reconciling" || item.state === "pending_provider" || item.state === "pending_verification"
+            ? <RefreshCwIcon size={11} className="gd-spin-icon" />
+            : item.state === "applied"
+              ? <CheckIcon size={11} />
+              : null}
+          {item.state === "applied" && plan?.action === "create" ? (item.changes.hidden ? copy.afternicWriteCreatedHidden : copy.afternicWriteListed) : itemStates[item.state]}
+        </Badge>
         {item.fieldsMatched ? <p>{copy.afternicWriteFieldsMatched}</p> : null}
         {item.reason !== null ? <p>{reasons[item.reason]}</p> : null}
         {item.retryAt !== null ? <p>{copy.afternicDelistNextRead} {date(item.retryAt)}</p> : null}
@@ -306,6 +385,11 @@ export function AfternicListingWritePanel({ locale, port, planPort, connectionsP
   const rows: AfternicListingPlanItem[] = plan?.schemaVersion === 2 ? plan.items
     : plan?.items.map(({ domain, ...listingWrite }) => ({ domain, listingWrite, ownershipReview: null })) ?? [];
   const reviewCount = rows.filter(item => item.ownershipReview !== null).length;
+  const afternicDoneCount = rows.filter((row) => {
+    const writeDone = row.listingWrite === null || row.listingWrite.state === "applied" || row.listingWrite.state === "conflict";
+    const reviewDone = row.ownershipReview === null || row.ownershipReview.state === "confirmed" || row.ownershipReview.state === "not_required" || row.ownershipReview.state === "conflict";
+    return writeDone && reviewDone;
+  }).length;
   const preview = (request: PreviewRequest) => {
     if (request.schemaVersion === 1) run(() => port.preview(request), false);
     else if (canReview) run(() => planPort.preview(request), false);
@@ -330,6 +414,15 @@ export function AfternicListingWritePanel({ locale, port, planPort, connectionsP
       {selected !== null ? <Button type="button" disabled={pending} onClick={() => { setSelected(null); setNotice(null); }}>{readOnly ? copy.afternicWriteHistory : copy.afternicWriteNewPreview}</Button> : null}
     </Panel>
     {plan !== null ? <Panel title={<h3 ref={heading} tabIndex={-1}>{plan.connectionLabel} · {actions[plan.action]} · {states[plan.state]}</h3>}>
+      {plan.state === "executing" ? (
+        <BatchExecutionProgress
+          key={plan.planRef}
+          locale={locale}
+          label={states[plan.state]}
+          completed={afternicDoneCount}
+          total={rows.length}
+        />
+      ) : null}
       {plan.action !== reviewAction ? <p>{copy.afternicWriteObservedOnly}</p> : null}
       {plan.schemaVersion === 2 ? <p>{copy.afternicReviewScope}</p> : null}
       <p>{copy.afternicDelistExpires} {date(plan.expiresAt)}</p>

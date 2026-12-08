@@ -29,7 +29,8 @@
 .settings-device-name { display: flex; align-items: center; gap: 7px; color: var(--text-1); font-size: var(--text-sm); white-space: nowrap; }
 .settings-self { flex: none; padding: 0 5px; border: 1px solid var(--gd-line-strong); border-radius: var(--radius-xs); color: var(--text-3); font-size: var(--text-2xs); line-height: 15px; }
 .settings-legend { display: flex; gap: 12px; padding: 11px 14px; border: 1px solid var(--gd-line); border-radius: var(--radius-md); background: var(--gd-panel); color: var(--text-2); font-size: var(--text-xs); line-height: 1.6; }
-.settings-legend img { flex: none; margin-top: 1px; }
+.settings-legend img, .settings-legend .gd-brand-motion { flex: none; margin-top: 1px; }
+.settings-lifecycle-status { display: flex; align-items: center; gap: var(--space-3); }
 .settings-license { display: flex; align-items: flex-start; gap: 14px; }
 .settings-license img { flex: none; margin-top: 4px; opacity: .9; }
 .settings-license-body { flex: 1; min-width: 0; }
@@ -47,3 +48,5 @@
 .settings-handoff form, .settings-target-bootstrap form { display: flex; flex-direction: column; gap: var(--space-2); }
 .settings-handoff > button, .settings-target-bootstrap > button { align-self: flex-start; }
 .settings-handoff-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.settings-loading { display: flex; flex-direction: column; gap: var(--space-3); width: 100%; max-width: 720px; margin: var(--space-4) auto; padding: 0 var(--space-4); }
+.settings-handoff-live { display: flex; align-items: center; gap: var(--space-2); }

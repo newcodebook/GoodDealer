@@ -1,8 +1,8 @@
-import type { AfternicListingWritePort, MarketListing, SellerHubBinPricePort } from "@gooddealer/client-core";
+import type { AfternicListingWritePort, MarketListing, SellerHubBinPricePort, SellerHubPort } from "@gooddealer/client-core";
 import { describe, expect, it, vi } from "vitest";
 
 import {
-  approveReprice, marketPriceCents, parseRepriceCents, previewReprice, readReprice, repriceSettled, repriceTargets,
+  approveReprice, marketPriceCents, parseRepriceCents, previewReprice, readReprice, repriceSettled, repriceSyncing, repriceTargets,
 } from "./listing-reprice";
 
 const planId = "11111111-1111-4111-8111-111111111111";
@@ -105,5 +105,35 @@ describe("Domain detail listing reprice", () => {
     await expect(approveReprice({ sellerhubBinPrice, afternicListingWrite }, plans)).rejects.toThrow();
     expect(sellerhubBinPrice.approve).toHaveBeenCalledOnce();
     expect(afternicListingWrite.approve).toHaveBeenCalledOnce();
+  });
+
+  it("checks whether a settled SellerHub BIN write still awaits follow-up inventory scan", async () => {
+    const changedPlan = [{
+      marketplace: "spaceship" as const, connectionId: spaceship, ref: planId, hash, previousCents: 100, nextCents: 200, state: "changed" as const,
+    }];
+    const refusedPlan = [{ ...changedPlan[0]!, state: "refused" as const }];
+    const sellerhubPending: SellerHubPort = {
+      status: vi.fn(async () => ({
+        schemaVersion: 1 as const, observeQualified: true, observeEntitled: true, capturable: true,
+        laneState: "ready" as const, lastOperation: null,
+        connections: [{ connectionId: spaceship, displayLabel: "Spaceship", state: "active" as const, scanPending: true, lastScan: null }],
+      })),
+      submit: vi.fn(),
+    };
+    const sellerhubDone: SellerHubPort = {
+      status: vi.fn(async () => ({
+        schemaVersion: 1 as const, observeQualified: true, observeEntitled: true, capturable: true,
+        laneState: "ready" as const, lastOperation: null,
+        connections: [{ connectionId: spaceship, displayLabel: "Spaceship", state: "active" as const, scanPending: false, lastScan: null }],
+      })),
+      submit: vi.fn(),
+    };
+    const sellerhubFailing: SellerHubPort = { status: vi.fn(async () => { throw new Error("offline"); }), submit: vi.fn() };
+
+    expect(await repriceSyncing({ sellerhub: sellerhubPending }, changedPlan)).toBe(true);
+    expect(await repriceSyncing({ sellerhub: sellerhubDone }, changedPlan)).toBe(false);
+    expect(await repriceSyncing({ sellerhub: sellerhubPending }, refusedPlan)).toBe(false);
+    expect(await repriceSyncing({}, changedPlan)).toBe(false);
+    expect(await repriceSyncing({ sellerhub: sellerhubFailing }, changedPlan)).toBe(false);
   });
 });

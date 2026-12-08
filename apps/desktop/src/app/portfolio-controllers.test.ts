@@ -135,6 +135,7 @@ describe("Desktop portfolio read and mutation fences", () => {
     );
 
     expect(presentations).toEqual([{ state: "empty" }]);
+    expect(presentAssetLibraryRead(snapshot, true)).toEqual({ state: "ready", data: snapshot });
     expect(presentAssetLibraryRead({ ...emptyLibrary(7), totalRows: 1, window: { startIndex: 0, size: 25, rows: [] } })).toEqual({
       state: "ready",
       data: { ...emptyLibrary(7), totalRows: 1, window: { startIndex: 0, size: 25, rows: [] } },
@@ -191,6 +192,64 @@ describe("Desktop portfolio read and mutation fences", () => {
     await unmountedRun;
 
     expect(accepted).not.toHaveBeenCalled();
+  });
+
+  it("signals onStale instead of silently hanging when Host readGeneration has advanced", async () => {
+    const port = {
+      loadAssetLibrary: vi.fn(async () => emptyLibrary(9)),
+      loadDomainDetail: vi.fn(async () => detail("alpha.test", 9)),
+    };
+    const controller = createPortfolioReadController(port);
+    controller.mount();
+    controller.acceptHostGeneration(4);
+    const accepted = vi.fn();
+    const rejected = vi.fn();
+    const onStale = vi.fn();
+
+    await controller.loadDomainDetail("alpha.test", accepted, rejected, onStale);
+    expect(accepted).not.toHaveBeenCalled();
+    expect(rejected).not.toHaveBeenCalled();
+    expect(onStale).toHaveBeenCalledTimes(1);
+
+    await controller.loadAssetLibrary({ startIndex: 0, size: 25, query: "alpha" }, accepted, rejected, onStale);
+    expect(accepted).not.toHaveBeenCalled();
+    expect(rejected).not.toHaveBeenCalled();
+    expect(onStale).toHaveBeenCalledTimes(2);
+
+    // After the root republishes at Host generation 9, the detail read succeeds cleanly.
+    controller.acceptHostGeneration(9);
+    await controller.loadDomainDetail("alpha.test", accepted, rejected, onStale);
+    expect(accepted).toHaveBeenCalledOnce();
+    expect(accepted.mock.calls[0]?.[0].asset.domain).toBe("alpha.test");
+  });
+
+  it("does not fire onStale for a superseded or unmounted read whose Host generation differed", async () => {
+    const staleDetail = deferred<DomainDetailViewModel>();
+    const unmountedDetail = deferred<DomainDetailViewModel>();
+    const port = {
+      loadAssetLibrary: vi.fn(),
+      loadDomainDetail: vi.fn()
+        .mockImplementationOnce(async () => staleDetail.promise)
+        .mockImplementationOnce(async () => detail("beta.test", 4))
+        .mockImplementationOnce(async () => unmountedDetail.promise),
+    };
+    const controller = createPortfolioReadController(port);
+    controller.mount();
+    controller.acceptHostGeneration(4);
+    const onStale = vi.fn();
+    const accepted = vi.fn();
+    const first = controller.loadDomainDetail("alpha.test", accepted, vi.fn(), onStale);
+    await controller.loadDomainDetail("beta.test", accepted, vi.fn(), onStale);
+    expect(accepted).toHaveBeenCalledOnce();
+    staleDetail.resolve(detail("alpha.test", 9));
+    await first;
+    expect(onStale).not.toHaveBeenCalled();
+
+    const third = controller.loadDomainDetail("alpha.test", accepted, vi.fn(), onStale);
+    controller.unmount();
+    unmountedDetail.resolve(detail("alpha.test", 9));
+    await third;
+    expect(onStale).not.toHaveBeenCalled();
   });
 
   it("rejects a deferred mutation receipt after an authorization lock", async () => {
@@ -314,5 +373,9 @@ describe("Adding a domain", () => {
     // The status no longer matches the receipt's generation, so the add is not published as done.
     const stale = port(async () => receipt("create", "late.test", 9));
     expect((await addDomainAsset(stale, createPortfolioMutationController(stale), "late.test", 7)).outcome).toBe("failed");
+
+    // A background sync advancing readGeneration past receipt.readGeneration still completes the mutation.
+    const advanced = port(async () => receipt("create", "advanced.test", 7));
+    expect((await addDomainAsset(advanced, createPortfolioMutationController(advanced), "advanced.test", 7)).outcome).toBe("added");
   });
 });
