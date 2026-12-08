@@ -429,6 +429,10 @@ impl SellerHubBinWorkSeed {
     pub(crate) fn price_cents(&self) -> u64 {
         self.target.price_cents
     }
+    pub(crate) fn mark_reconciliation_only(&mut self) {
+        self.needs_reconciliation = true;
+        self.retry_after = None;
+    }
 }
 
 fn provider_block_reason(
@@ -1426,6 +1430,7 @@ mod tests {
                 work,
                 Some(after),
                 None,
+                false,
                 at,
                 context,
                 signer,
@@ -1494,6 +1499,7 @@ mod tests {
             &unknown,
             Some(&before),
             Some(60),
+            false,
             AT,
             &context,
             &mut signer,
@@ -1505,6 +1511,7 @@ mod tests {
                 &unknown,
                 Some(&after),
                 None,
+                false,
                 AT,
                 &context,
                 &mut signer,
@@ -1543,6 +1550,7 @@ mod tests {
                 &replay,
                 Some(&after),
                 None,
+                false,
                 later,
                 &current,
                 &mut signer,
@@ -1555,6 +1563,7 @@ mod tests {
             &replay,
             Some(&after),
             None,
+            false,
             later,
             &current,
             &mut signer,
@@ -1632,6 +1641,7 @@ mod tests {
             &blocked,
             None,
             None,
+            false,
             AT,
             &context,
             &mut signer,
@@ -1661,5 +1671,311 @@ mod tests {
             Some("connection_changed")
         );
         assert_eq!(db.execution_evidence_pending_count().unwrap(), Some(2));
+    }
+
+    #[test]
+    fn provider_rejected_reconciliations_settle_failed_final_and_unblock_domain() {
+        let dir = crate::test_tempdir::tempdir().unwrap();
+        let mut db = BusinessDatabase::open(
+            &dir.path().join("workspace.db"),
+            &LocalDatabaseKey::from_bytes([0x53; 32]),
+            "workspace-local",
+        )
+        .unwrap();
+        let seller = db
+            .prepare_sellerhub_connection("SellerHub", AT, EXECUTION, || Ok(()))
+            .unwrap();
+        let before = listing("a.test", "120");
+        import(&mut db, &seller.connection_id, std::slice::from_ref(&before));
+        let preview_for = |db: &mut BusinessDatabase, price_cents: u64| {
+            approval_request(
+                db.preview_sellerhub_bin_price(
+                    &DesktopSellerHubBinPreviewRequest {
+                        schema_version: 1,
+                        connection_id: seller.connection_id.clone(),
+                        items: vec![item("a.test", price_cents)],
+                    },
+                    AT,
+                    TRUSTED_AT,
+                    || Ok(()),
+                )
+                .unwrap(),
+            )
+        };
+
+        let plan = preview_for(&mut db, 12_100);
+        let (context, mut signer) = execution_evidence::test_context("workspace-local", AT);
+        db.approve_sellerhub_bin_price(&plan, AT, &context, &mut signer, |_| Ok(()))
+            .unwrap();
+        let queued = db.next_sellerhub_bin_work(true, &context).unwrap().unwrap();
+        db.claim_sellerhub_bin_write(&queued, &before, AT, &context, &mut signer, || Ok(()))
+            .unwrap();
+        assert!(db.store.fixture_connection().execute(
+            "UPDATE operation_attempts SET status='failed_final',completed_at=?1,retry_after=NULL,error_code='arbitrary_reason'
+             WHERE operation_id=?2 AND item_id=?3",
+            params![AT, queued.operation_id, queued.target.item_id],
+        ).is_err());
+
+        let mut reconcile = queued;
+        reconcile.mark_reconciliation_only();
+        let competing = preview_for(&mut db, 12_200);
+        assert!(matches!(
+            db.approve_sellerhub_bin_price(&competing, AT, &context, &mut signer, |_| Ok(())),
+            Err(BusinessDatabaseError::MutationStale)
+        ));
+        db.settle_sellerhub_bin_observation(&reconcile, Some(&before), None, true, AT, &context, &mut signer, || Ok(()))
+            .unwrap();
+        let status_req = |id: &str| DesktopSellerHubBinStatusRequest { schema_version: 1, plan_id: Some(id.to_owned()) };
+        let (recent, detail) = db.read_sellerhub_bin_status(&status_req(&plan.plan_id), AT).unwrap();
+        assert_eq!(
+            recent
+                .iter()
+                .find(|entry| entry.plan_id == plan.plan_id)
+                .unwrap()
+                .state,
+            "partially_failed"
+        );
+        let detail = detail.unwrap();
+        assert_eq!(detail.state, "partially_failed");
+        assert_eq!(detail.items[0].state, "refused");
+        assert_eq!(detail.items[0].reason.as_deref(), Some("provider_rejected"));
+
+        // Unblocked immediately; matching live price still wins even if provider_rejected=true.
+        db.approve_sellerhub_bin_price(&competing, AT, &context, &mut signer, |_| Ok(()))
+            .unwrap();
+        let mut work_two = db.next_sellerhub_bin_work(true, &context).unwrap().unwrap();
+        db.claim_sellerhub_bin_write(&work_two, &before, AT, &context, &mut signer, || Ok(()))
+            .unwrap();
+        work_two.mark_reconciliation_only();
+        let target_two = listing("a.test", "122");
+        db.settle_sellerhub_bin_observation(&work_two, Some(&target_two), None, true, AT, &context, &mut signer, || Ok(()))
+            .unwrap();
+        let (_, detail_two) = db.read_sellerhub_bin_status(&status_req(&competing.plan_id), AT).unwrap();
+        assert_eq!(detail_two.unwrap().items[0].state, "changed");
+        assert!(db.sellerhub_connection(&seller.connection_id).unwrap().has_scan_for(&context.source_device_id, context.active_lease_epoch));
+    }
+
+    #[test]
+    fn provider_rejected_read_failed_settles_failed_final_and_unblocks_domain() {
+        let dir = crate::test_tempdir::tempdir().unwrap();
+        let key = LocalDatabaseKey::from_bytes([0x56; 32]);
+        let mut db =
+            BusinessDatabase::open(&dir.path().join("workspace.db"), &key, "workspace-local")
+                .unwrap();
+        let seller = db
+            .prepare_sellerhub_connection("SellerHub", AT, EXECUTION, || Ok(()))
+            .unwrap();
+        let before = listing("a.test", "120");
+        import(
+            &mut db,
+            &seller.connection_id,
+            std::slice::from_ref(&before),
+        );
+        let preview_for = |db: &mut BusinessDatabase, price_cents: u64| {
+            approval_request(
+                db.preview_sellerhub_bin_price(
+                    &DesktopSellerHubBinPreviewRequest {
+                        schema_version: 1,
+                        connection_id: seller.connection_id.clone(),
+                        items: vec![item("a.test", price_cents)],
+                    },
+                    AT,
+                    TRUSTED_AT,
+                    || Ok(()),
+                )
+                .unwrap(),
+            )
+        };
+
+        let plan = preview_for(&mut db, 12_100);
+        let (context, mut signer) = execution_evidence::test_context("workspace-local", AT);
+        db.approve_sellerhub_bin_price(&plan, AT, &context, &mut signer, |_| Ok(()))
+            .unwrap();
+        let mut queued = db.next_sellerhub_bin_work(true, &context).unwrap().unwrap();
+        db.claim_sellerhub_bin_write(&queued, &before, AT, &context, &mut signer, || Ok(()))
+            .unwrap();
+
+        for forged_code in ["provider_rejected", "reconciliation_expired"] {
+            assert!(
+                db.store
+                    .fixture_connection()
+                    .execute(
+                        "UPDATE operation_attempts SET status='failed_final',completed_at=?1,retry_after=NULL,error_code=?2
+                         WHERE operation_id=?3 AND item_id=?4",
+                        params![AT, forged_code, queued.operation_id, queued.target.item_id],
+                    )
+                    .is_err()
+            );
+        }
+
+        queued.mark_reconciliation_only();
+        db.settle_sellerhub_bin_observation(
+            &queued,
+            None,
+            None,
+            true,
+            AT,
+            &context,
+            &mut signer,
+            || Ok(()),
+        )
+        .unwrap();
+        let (_, detail) = db
+            .read_sellerhub_bin_status(
+                &DesktopSellerHubBinStatusRequest {
+                    schema_version: 1,
+                    plan_id: Some(plan.plan_id.clone()),
+                },
+                AT,
+            )
+            .unwrap();
+        let detail = detail.unwrap();
+        assert_eq!(detail.state, "partially_failed");
+        assert_eq!(detail.items[0].state, "refused");
+        assert_eq!(detail.items[0].reason.as_deref(), Some("provider_rejected"));
+
+        let next_plan = preview_for(&mut db, 12_200);
+        db.approve_sellerhub_bin_price(&next_plan, AT, &context, &mut signer, |_| Ok(()))
+            .unwrap();
+    }
+
+    #[test]
+    fn expired_reconciliations_close_read_failed_and_different_reads_after_window() {
+        let dir = crate::test_tempdir::tempdir().unwrap();
+        let key = LocalDatabaseKey::from_bytes([0x54; 32]);
+        let mut db =
+            BusinessDatabase::open(&dir.path().join("workspace.db"), &key, "workspace-local")
+                .unwrap();
+        let seller = db
+            .prepare_sellerhub_connection("SellerHub", AT, EXECUTION, || Ok(()))
+            .unwrap();
+        let before = listing("a.test", "120");
+        import(
+            &mut db,
+            &seller.connection_id,
+            std::slice::from_ref(&before),
+        );
+        let new_preview = |db: &mut BusinessDatabase, price_cents: u64| {
+            approval_request(
+                db.preview_sellerhub_bin_price(
+                    &DesktopSellerHubBinPreviewRequest {
+                        schema_version: 1,
+                        connection_id: seller.connection_id.clone(),
+                        items: vec![item("a.test", price_cents)],
+                    },
+                    AT,
+                    TRUSTED_AT,
+                    || Ok(()),
+                )
+                .unwrap(),
+            )
+        };
+        let status_req = |plan_id: &str| DesktopSellerHubBinStatusRequest {
+            schema_version: 1,
+            plan_id: Some(plan_id.to_owned()),
+        };
+
+        let (context, mut signer) = execution_evidence::test_context("workspace-local", AT);
+        let plan_one = new_preview(&mut db, 12_500);
+        db.approve_sellerhub_bin_price(&plan_one, AT, &context, &mut signer, |_| Ok(()))
+            .unwrap();
+        let queued = db.next_sellerhub_bin_work(true, &context).unwrap().unwrap();
+        db.claim_sellerhub_bin_write(&queued, &before, AT, &context, &mut signer, || Ok(()))
+            .unwrap();
+        let mid = "2026-11-20T10:01:00Z";
+        let (mid_ctx, mut mid_signer) = execution_evidence::test_context("workspace-local", mid);
+        let running = db.next_sellerhub_bin_work(false, &mid_ctx).unwrap().unwrap();
+        db.settle_sellerhub_bin_observation(&running, None, None, false, mid, &mid_ctx, &mut mid_signer, || Ok(()))
+            .unwrap();
+        let after_mid_retry = "2026-11-20T10:01:30Z";
+        let (mid_retry_ctx, _) = execution_evidence::test_context("workspace-local", after_mid_retry);
+        let still_running = db.next_sellerhub_bin_work(false, &mid_retry_ctx).unwrap().unwrap();
+        assert!(still_running.needs_reconciliation);
+
+        let expired_one = "2026-11-20T10:03:00Z";
+        let (first_exp_ctx, mut first_exp_signer) = execution_evidence::test_context("workspace-local", expired_one);
+        db.settle_sellerhub_bin_observation(&still_running, None, None, false, expired_one, &first_exp_ctx, &mut first_exp_signer, || Ok(()))
+            .unwrap();
+        let (_, detail_one) = db.read_sellerhub_bin_status(&status_req(&plan_one.plan_id), expired_one).unwrap();
+        let detail_one = detail_one.unwrap();
+        assert_eq!(detail_one.state, "partially_failed");
+        assert_eq!(detail_one.items[0].state, "refused");
+        assert_eq!(detail_one.items[0].reason.as_deref(), Some("reconciliation_expired"));
+
+        let plan_two = new_preview(&mut db, 12_600);
+        db.approve_sellerhub_bin_price(&plan_two, expired_one, &first_exp_ctx, &mut first_exp_signer, |_| Ok(()))
+            .unwrap();
+        let mut work_two = db.next_sellerhub_bin_work(true, &first_exp_ctx).unwrap().unwrap();
+        db.claim_sellerhub_bin_write(&work_two, &before, expired_one, &first_exp_ctx, &mut first_exp_signer, || Ok(()))
+            .unwrap();
+        work_two.mark_reconciliation_only();
+        let expired_two = "2026-11-20T10:06:00Z";
+        let (second_exp_ctx, mut second_exp_signer) = execution_evidence::test_context("workspace-local", expired_two);
+        db.settle_sellerhub_bin_observation(&work_two, Some(&before), None, false, expired_two, &second_exp_ctx, &mut second_exp_signer, || Ok(()))
+            .unwrap();
+        let (_, detail_two) = db.read_sellerhub_bin_status(&status_req(&plan_two.plan_id), expired_two).unwrap();
+        let detail_two = detail_two.unwrap();
+        assert_eq!(detail_two.state, "partially_failed");
+        assert_eq!(detail_two.items[0].state, "refused");
+        assert_eq!(detail_two.items[0].reason.as_deref(), Some("reconciliation_expired"));
+
+        let next_plan = new_preview(&mut db, 12_700);
+        db.approve_sellerhub_bin_price(&next_plan, expired_two, &second_exp_ctx, &mut second_exp_signer, |_| Ok(()))
+            .unwrap();
+    }
+
+    #[test]
+    fn settled_bin_write_with_followup_scan_updates_domain_detail_listing_price() {
+        let dir = crate::test_tempdir::tempdir().unwrap();
+        let mut db = BusinessDatabase::open(
+            &dir.path().join("workspace.db"),
+            &LocalDatabaseKey::from_bytes([0x55; 32]),
+            "workspace-local",
+        )
+        .unwrap();
+        let seller = db
+            .prepare_sellerhub_connection("SellerHub", AT, EXECUTION, || Ok(()))
+            .unwrap();
+        let before = listing("a.test", "120");
+        import(&mut db, &seller.connection_id, std::slice::from_ref(&before));
+        let preview = db
+            .preview_sellerhub_bin_price(
+                &DesktopSellerHubBinPreviewRequest {
+                    schema_version: 1,
+                    connection_id: seller.connection_id.clone(),
+                    items: vec![item("a.test", 12_500)],
+                },
+                AT,
+                TRUSTED_AT,
+                || Ok(()),
+            )
+            .unwrap();
+        let (context, mut signer) = execution_evidence::test_context("workspace-local", AT);
+        db.approve_sellerhub_bin_price(&approval_request(preview), AT, &context, &mut signer, |_| Ok(()))
+            .unwrap();
+        let queued = db.next_sellerhub_bin_work(true, &context).unwrap().unwrap();
+        db.claim_sellerhub_bin_write(&queued, &before, AT, &context, &mut signer, || Ok(()))
+            .unwrap();
+        let mut reconcile = queued;
+        reconcile.mark_reconciliation_only();
+        let after = listing("a.test", "125");
+        db.settle_sellerhub_bin_observation(&reconcile, Some(&after), None, false, AT, &context, &mut signer, || Ok(()))
+            .unwrap();
+        let before_scan = db.read_domain_detail("a.test").unwrap();
+        assert_eq!(before_scan.market_listings[0].asking_price.as_ref().unwrap().amount, "120");
+        let seed = db.sellerhub_connection(&seller.connection_id).unwrap();
+        db.import_sellerhub_inventory(
+            &SellerHubInventoryCommit {
+                seed: &seed,
+                listings: std::slice::from_ref(&after),
+                device_id: &context.source_device_id,
+                lease_epoch: context.active_lease_epoch,
+                at: "2026-11-20T10:01:00Z",
+            },
+            || Ok(()),
+        )
+        .unwrap();
+        let after_scan = db.read_domain_detail("a.test").unwrap();
+        assert_eq!(after_scan.market_listings[0].asking_price.as_ref().unwrap().amount, "125");
     }
 }

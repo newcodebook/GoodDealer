@@ -1,8 +1,9 @@
 //! Closed `SellerHub` inventory intents. Account identity and secrets stay in the Native service.
 use crate::{
+    command_handlers::{provider_lane_view, run_host_blocking},
     native_cloud_runtime::NativeCloudCoordinator,
     provider_ipc::{decode_provider_request, is_provider_connection_uuid},
-    provider_lane::{ProviderOperation, ProviderStatus, ProviderSubmission},
+    provider_lane::{ProviderOperation, ProviderSubmission},
 };
 use gooddealer_local_storage::{DesktopLocalHost, DesktopSellerHubStatus};
 use serde::{Deserialize, Serialize};
@@ -56,8 +57,14 @@ pub(crate) async fn sellerhub_submit(
     let intent: Intent =
         decode_provider_request(&request, 512).map_err(|_| "SELLERHUB_INPUT_REJECTED")?;
     let operation = intent.operation()?;
-    let submission = if let ProviderOperation::SellerHubRefresh { connection_id } = &operation {
-        cloud.submit_sellerhub_inventory_refresh(&host, connection_id)
+    let submission = if let ProviderOperation::SellerHubRefresh { connection_id } = operation {
+        let host = Arc::clone(host.inner());
+        let cloud = Arc::clone(cloud.inner());
+        tauri::async_runtime::spawn_blocking(move || {
+            cloud.submit_sellerhub_inventory_refresh(&host, &connection_id)
+        })
+        .await
+        .map_err(|_| "SELLERHUB_UNAVAILABLE")?
     } else {
         cloud.submit_provider(&operation)
     };
@@ -87,35 +94,30 @@ struct LastOperation {
 
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
-pub(crate) fn sellerhub_status(
+pub(crate) async fn sellerhub_status(
     host: State<'_, Arc<DesktopLocalHost>>,
     cloud: State<'_, Arc<NativeCloudCoordinator>>,
 ) -> Result<SellerHubStatus, &'static str> {
-    let local = host
-        .read_sellerhub_status()
-        .map_err(|_| "SELLERHUB_UNAVAILABLE")?;
-    let lane_state = match cloud.sellerhub_provider_status() {
-        ProviderStatus::Recovering => "recovering",
-        ProviderStatus::Ready => "ready",
-        ProviderStatus::Busy => "busy",
-        ProviderStatus::Blocked => "blocked",
-    };
-    let last_operation = cloud
-        .last_provider_operation(
-            host.authority_identity().as_ref(),
-            host.provider_connection_generation(),
-        )
-        .filter(|record| record.kind.starts_with("sellerhub_"))
-        .map(|record| LastOperation {
-            kind: record.kind,
-            outcome: record.outcome,
-        });
-    Ok(SellerHubStatus {
-        local,
-        lane_state,
-        capturable: gooddealer_secure_host_core::SpaceshipCapture::supported(),
-        last_operation,
+    let host = Arc::clone(host.inner());
+    let cloud = Arc::clone(cloud.inner());
+    run_host_blocking("SELLERHUB_UNAVAILABLE", move || {
+        let local = host
+            .read_sellerhub_status()
+            .map_err(|_| "SELLERHUB_UNAVAILABLE")?;
+        let (lane_state, last_operation) = provider_lane_view(
+            &host,
+            &cloud,
+            cloud.sellerhub_provider_status(),
+            "sellerhub_",
+        );
+        Ok(SellerHubStatus {
+            local,
+            lane_state,
+            capturable: gooddealer_secure_host_core::SpaceshipCapture::supported(),
+            last_operation: last_operation.map(|(kind, outcome)| LastOperation { kind, outcome }),
+        })
     })
+    .await
 }
 
 #[cfg(test)]

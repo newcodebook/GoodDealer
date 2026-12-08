@@ -1732,3 +1732,15 @@ pub(crate) const SEDO_LISTING_WRITE_REJECTION_MIGRATION_OWNER: &str =
     "active-workspace/sedo-listing-write-rejection";
 pub(crate) const SEDO_LISTING_WRITE_REJECTION_MIGRATION_SQL: &str =
     include_str!("sedo_listing_write_rejection.sql");
+
+pub(crate) const SELLERHUB_BIN_PRICE_REJECTION_MIGRATION_ID: i64 = 202_612_070_002;
+pub(crate) const SELLERHUB_BIN_PRICE_REJECTION_MIGRATION_OWNER: &str =
+    "active-workspace/spaceship-sellerhub-bin-rejection";
+pub(crate) const SELLERHUB_BIN_PRICE_REJECTION_MIGRATION_SQL: &str =
+    include_str!("spaceship_sellerhub_bin_rejection.sql");
+
+pub(crate) const SELLERHUB_BIN_PRICE_READ_FAILED_TERMINAL_MIGRATION_ID: i64 = 202_612_080_001;
+pub(crate) const SELLERHUB_BIN_PRICE_READ_FAILED_TERMINAL_MIGRATION_OWNER: &str =
+    "active-workspace/spaceship-sellerhub-bin-read-failed-terminal";
+pub(crate) const SELLERHUB_BIN_PRICE_READ_FAILED_TERMINAL_MIGRATION_SQL: &str =
+    include_str!("spaceship_sellerhub_bin_read_failed_terminal.sql");

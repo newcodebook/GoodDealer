@@ -106,19 +106,39 @@ impl Run {
         .map_err(|_| ProviderCredentialError::Unavailable)??;
         let (connection, credential) = work.ok_or(ProviderCredentialError::Keychain)?;
         let binding = Slot(&connection).stored_binding().map_err(native_error)?;
+        let client = SpaceshipClient::production().map_err(native_error)?;
+        let result = self
+            .sellerhub_scan_and_commit(connection, &client, &credential, &binding)
+            .await;
+        drop(credential);
+        result
+    }
+
+    async fn sellerhub_scan_and_commit(
+        self: &Arc<Self>,
+        connection: DesktopSellerHubConnection,
+        client: &SpaceshipClient,
+        credential: &SpaceshipCredential,
+        binding: &ProviderStoredCredentialBinding,
+    ) -> Result<()> {
         let provider_admission = self
             .sellerhub_admission(&connection)
             .map_err(native_error)?
             .ok_or(ProviderCredentialError::Host)?;
         let listings = self
-            .sellerhub_scan(&credential, &provider_admission, Some(&binding), &mut || {
-                self.sellerhub_admission(&connection)?
-                    .ok_or(SpaceshipError::AuthorityStale)
-                    .map(|_| ())
-            })
+            .sellerhub_scan_with_client(
+                client,
+                credential,
+                &provider_admission,
+                Some(binding),
+                &mut || {
+                    self.sellerhub_admission(&connection)?
+                        .ok_or(SpaceshipError::AuthorityStale)
+                        .map(|_| ())
+                },
+            )
             .await
             .map_err(native_error)?;
-        drop(credential);
         self.sellerhub_commit_inventory(connection, listings).await
     }
 
@@ -130,6 +150,18 @@ impl Run {
         guard: &mut SpaceshipGuard<'_>,
     ) -> std::result::Result<Vec<DesktopSellerHubListingFact>, SpaceshipError> {
         let client = SpaceshipClient::production()?;
+        self.sellerhub_scan_with_client(&client, credential, admission, expected_binding, guard)
+            .await
+    }
+
+    async fn sellerhub_scan_with_client(
+        &self,
+        client: &SpaceshipClient,
+        credential: &SpaceshipCredential,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
+        guard: &mut SpaceshipGuard<'_>,
+    ) -> std::result::Result<Vec<DesktopSellerHubListingFact>, SpaceshipError> {
         let listings = tokio::select! {
             biased;
             _ = self.power.wait_for_epoch_change(self.epoch) => Err(SpaceshipError::AuthorityStale),
@@ -162,7 +194,10 @@ impl Run {
             .map_err(host_error)
     }
 
-    pub(crate) async fn sellerhub_bin_step(self: &Arc<Self>) -> Result<bool> {
+    pub(crate) async fn sellerhub_bin_step(
+        self: &Arc<Self>,
+        on_progress: &(dyn Fn() + Send + Sync),
+    ) -> Result<bool> {
         let run = Arc::clone(self);
         let loaded = tauri::async_runtime::spawn_blocking(move || {
             let work =
@@ -181,34 +216,17 @@ impl Run {
         .await
         .map_err(|_| ProviderCredentialError::Unavailable)??;
         let Some((work, credential)) = loaded else {
-            self.sellerhub_resume_pending_scan().await?;
+            self.sellerhub_resume_pending_scan_with(None).await?;
             return Ok(false);
         };
+        let work_connection_id = work.connection().connection_id().to_owned();
+        let work_binding = Slot(work.connection()).stored_binding().ok();
         if !work.needs_reconciliation() && self.power.hold_write_epoch(self.epoch).is_err() {
             return Ok(false);
         }
         let client = SpaceshipClient::production().map_err(native_error)?;
         let read = match &credential {
-            Ok(Some(credential)) => {
-                let mut guard = || self.sellerhub_bin_read_guard(&work);
-                tokio::select! {
-                    biased;
-                    _ = self.power.wait_for_epoch_change(self.epoch) => Err(SpaceshipError::AuthorityStale),
-                    result = async {
-                        let binding = Slot(work.connection()).stored_binding()?;
-                        let admission = self.sellerhub_bin_read_admission(&work)?;
-                        client
-                            .observe_sellerhub_listing(
-                                credential,
-                                work.domain(),
-                                &admission,
-                                Some(&binding),
-                                &mut guard,
-                            )
-                            .await
-                    } => result,
-                }
-            }
+            Ok(Some(credential)) => self.observe_sellerhub_bin(&client, &work, credential).await,
             Ok(None) => Err(SpaceshipError::CustodyMismatch),
             Err(error) => Err(*error),
         };
@@ -218,13 +236,48 @@ impl Run {
         let retry = matches!(read, Err(SpaceshipError::RateLimited)).then_some(60);
         let observation = read.ok().map(listing_fact);
         let claim = self
-            .sellerhub_commit_bin_read(work, observation, retry)
+            .sellerhub_commit_bin_read(work, observation, retry, false)
             .await?;
-        if let (Some(claim), Ok(Some(credential))) = (claim, credential) {
+        if claim.is_none() {
+            on_progress();
+        }
+        if let (Some(claim), Ok(Some(cred))) = (claim, &credential)
+            && self
+                .sellerhub_bin_dispatch_and_reconcile(&client, claim, cred, on_progress)
+                .await?
+        {
+            return Ok(true);
+        }
+        if self.has_more_sellerhub_bin_work().await? {
+            return Ok(true);
+        }
+        let scan_result = self
+            .sellerhub_resume_pending_scan_with(match (&credential, &work_binding) {
+                (Ok(Some(cred)), Some(binding)) => {
+                    Some((work_connection_id.as_str(), binding, cred, &client))
+                }
+                _ => None,
+            })
+            .await;
+        drop(credential);
+        match scan_result {
+            Err(ProviderCredentialError::Host) => Err(ProviderCredentialError::Host),
+            Ok(()) | Err(_) => Ok(false),
+        }
+    }
+
+    async fn sellerhub_bin_dispatch_and_reconcile(
+        self: &Arc<Self>,
+        client: &SpaceshipClient,
+        claim: DesktopSellerHubBinClaim,
+        credential: &SpaceshipCredential,
+        on_progress: &(dyn Fn() + Send + Sync),
+    ) -> Result<bool> {
+        let dispatch = {
             let (connection, domain, cents) = claim.details();
-            // Every outcome leaves the durable attempt in the same read-only reconciliation stage.
+            // Every outcome leaves the durable attempt in the read-only reconciliation stage.
             let mut guard = || self.sellerhub_bin_dispatch_guard(&claim);
-            let _ = tokio::select! {
+            tokio::select! {
                 biased;
                 _ = self.power.wait_for_epoch_change(self.epoch) => Err(SpaceshipError::AuthorityStale),
                 result = async {
@@ -232,7 +285,7 @@ impl Run {
                     let admission = self.sellerhub_bin_dispatch_admission(&claim)?;
                     client
                         .send_sellerhub_bin_price(
-                            &credential,
+                            credential,
                             domain,
                             cents,
                             &admission,
@@ -241,9 +294,71 @@ impl Run {
                         )
                         .await
                 } => result,
-            };
+            }
+        };
+        if matches!(dispatch, Err(SpaceshipError::AuthorityStale)) {
+            return Err(ProviderCredentialError::Host);
         }
-        Ok(true)
+        let reconcile_work = claim.into_reconciliation_work();
+        if matches!(dispatch, Err(SpaceshipError::RateLimited)) {
+            self.sellerhub_commit_bin_read(reconcile_work, None, Some(60), false)
+                .await?;
+            return Ok(true);
+        }
+        let provider_rejected = matches!(
+            dispatch,
+            Err(SpaceshipError::ProviderRejected | SpaceshipError::Forbidden)
+        );
+        let readback = self
+            .observe_sellerhub_bin(client, &reconcile_work, credential)
+            .await;
+        if matches!(readback, Err(SpaceshipError::AuthorityStale)) {
+            return Err(ProviderCredentialError::Host);
+        }
+        let retry = matches!(readback, Err(SpaceshipError::RateLimited)).then_some(60);
+        let observed = readback.ok().map(listing_fact);
+        self.sellerhub_commit_bin_read(reconcile_work, observed, retry, provider_rejected)
+            .await?;
+        on_progress();
+        Ok(false)
+    }
+
+    async fn has_more_sellerhub_bin_work(self: &Arc<Self>) -> Result<bool> {
+        let run = Arc::clone(self);
+        tauri::async_runtime::spawn_blocking(move || {
+            run.commit(|host| {
+                host.next_sellerhub_bin_work(host.begin_native_cloud_run()?)
+                    .map(|work| work.is_some())
+            })
+        })
+        .await
+        .map_err(|_| ProviderCredentialError::Unavailable)?
+    }
+
+    async fn observe_sellerhub_bin(
+        &self,
+        client: &SpaceshipClient,
+        work: &DesktopSellerHubBinWork,
+        credential: &SpaceshipCredential,
+    ) -> std::result::Result<SpaceshipSellerHubListing, SpaceshipError> {
+        let mut guard = || self.sellerhub_bin_read_guard(work);
+        tokio::select! {
+            biased;
+            _ = self.power.wait_for_epoch_change(self.epoch) => Err(SpaceshipError::AuthorityStale),
+            result = async {
+                let binding = Slot(work.connection()).stored_binding()?;
+                let admission = self.sellerhub_bin_read_admission(work)?;
+                client
+                    .observe_sellerhub_listing(
+                        credential,
+                        work.domain(),
+                        &admission,
+                        Some(&binding),
+                        &mut guard,
+                    )
+                    .await
+            } => result,
+        }
     }
 
     async fn sellerhub_commit_bin_read(
@@ -251,12 +366,18 @@ impl Run {
         work: DesktopSellerHubBinWork,
         observed: Option<DesktopSellerHubListingFact>,
         retry: Option<u32>,
+        provider_rejected: bool,
     ) -> Result<Option<DesktopSellerHubBinClaim>> {
         let run = Arc::clone(self);
         tauri::async_runtime::spawn_blocking(move || {
             if work.needs_reconciliation() {
                 run.commit(|host| {
-                    host.settle_sellerhub_bin_observation(&work, observed.as_ref(), retry)
+                    host.settle_sellerhub_bin_observation(
+                        &work,
+                        observed.as_ref(),
+                        retry,
+                        provider_rejected,
+                    )
                 })?;
                 return Ok(None);
             }
@@ -328,7 +449,15 @@ impl Run {
         self.sellerhub_bin_dispatch_admission(claim).map(|_| ())
     }
 
-    async fn sellerhub_resume_pending_scan(self: &Arc<Self>) -> Result<()> {
+    async fn sellerhub_resume_pending_scan_with(
+        self: &Arc<Self>,
+        reused: Option<(
+            &str,
+            &ProviderStoredCredentialBinding,
+            &SpaceshipCredential,
+            &SpaceshipClient,
+        )>,
+    ) -> Result<()> {
         let status = self.sellerhub_status().await?;
         if status.observe_entitled
             && status.observe_qualified
@@ -336,6 +465,16 @@ impl Run {
                 row.scan_pending && row.state == DesktopSpaceshipConnectionState::Active
             })
         {
+            if let Some((reused_id, reused_binding, credential, client)) = reused
+                && reused_id == row.connection_id
+            {
+                let connection = self.sellerhub_resume(&row.connection_id).await?;
+                if Slot(&connection).stored_binding().ok().as_ref() == Some(reused_binding) {
+                    return self
+                        .sellerhub_scan_and_commit(connection, client, credential, reused_binding)
+                        .await;
+                }
+            }
             self.sellerhub_refresh(row.connection_id).await?;
         }
         Ok(())

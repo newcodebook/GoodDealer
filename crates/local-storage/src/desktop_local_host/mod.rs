@@ -226,6 +226,13 @@ pub struct DesktopLocalBusinessStatus {
     read_generation: u64,
 }
 
+impl DesktopLocalBusinessStatus {
+    #[must_use]
+    pub const fn read_generation(&self) -> u64 {
+        self.read_generation
+    }
+}
+
 /// Advances the connection generation when created and again when dropped, so a create or
 /// restore that returns early or fails part-way still leaves it advanced past both edges.
 struct ConnectionGenerationAdvance<'a>(&'a AtomicU64);

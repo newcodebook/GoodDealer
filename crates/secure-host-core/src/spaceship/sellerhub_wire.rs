@@ -1,5 +1,5 @@
 use super::{PAGE_SIZE, SpaceshipError, valid_hostname};
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
@@ -127,17 +127,17 @@ struct Listing {
     name: String,
     unicode_name: String,
     status: SpaceshipSellerHubStatus,
-    #[serde(default, deserialize_with = "optional_field")]
+    #[serde(default)]
     display_name: Option<String>,
-    #[serde(default, deserialize_with = "optional_field")]
+    #[serde(default)]
     description: Option<String>,
-    #[serde(default, deserialize_with = "optional_field")]
+    #[serde(default)]
     bin_price: Option<Price>,
-    #[serde(default, deserialize_with = "optional_field")]
+    #[serde(default)]
     min_price: Option<Price>,
-    #[serde(default, deserialize_with = "optional_field")]
+    #[serde(default)]
     bin_price_enabled: Option<bool>,
-    #[serde(default, deserialize_with = "optional_field")]
+    #[serde(default)]
     min_price_enabled: Option<bool>,
 }
 
@@ -245,15 +245,25 @@ fn approved_price_amount(cents: u64) -> Result<String, SpaceshipError> {
     Ok(format!("{}.{:02}", cents / 100, cents % 100))
 }
 
+#[derive(Serialize)]
+struct FixedPrice {
+    amount: String,
+    currency: &'static str,
+}
+
+impl FixedPrice {
+    fn usd(cents: u64) -> Result<Self, SpaceshipError> {
+        Ok(Self {
+            amount: approved_price_amount(cents)?,
+            currency: "USD",
+        })
+    }
+}
+
 pub(super) fn encode_listing_create(
     canonical_domain: &str,
     cents: u64,
 ) -> Result<Vec<u8>, SpaceshipError> {
-    #[derive(Serialize)]
-    struct FixedPrice {
-        amount: String,
-        currency: &'static str,
-    }
     #[derive(Serialize)]
     #[serde(rename_all = "camelCase")]
     struct CreateListing {
@@ -274,10 +284,7 @@ pub(super) fn encode_listing_create(
     serde_json::to_vec(&CreateListing {
         name,
         bin_price_enabled: true,
-        bin_price: FixedPrice {
-            amount: approved_price_amount(cents)?,
-            currency: "USD",
-        },
+        bin_price: FixedPrice::usd(cents)?,
         min_price_enabled: false,
     })
     .map_err(|_| SpaceshipError::InputRejected)
@@ -285,20 +292,16 @@ pub(super) fn encode_listing_create(
 
 pub(super) fn encode_bin_price_update(cents: u64) -> Result<Vec<u8>, SpaceshipError> {
     #[derive(Serialize)]
-    struct PriceUpdate {
-        amount: String,
-    }
-    #[derive(Serialize)]
     #[serde(rename_all = "camelCase")]
     struct BinUpdate {
-        bin_price: PriceUpdate,
+        bin_price_enabled: bool,
+        bin_price: FixedPrice,
     }
-    // The account currency is already USD. Omitting other settings keeps this write
-    // confined to the approved BIN amount.
+    // UpdateSellerHubDomainRequest accepts optional binPriceEnabled + PriceUpdate (`amount` + `currency`).
+    // Sending only BIN fields keeps metadata and minPrice untouched while satisfying USD currency validation.
     serde_json::to_vec(&BinUpdate {
-        bin_price: PriceUpdate {
-            amount: approved_price_amount(cents)?,
-        },
+        bin_price_enabled: true,
+        bin_price: FixedPrice::usd(cents)?,
     })
     .map_err(|_| SpaceshipError::InputRejected)
 }
@@ -326,14 +329,6 @@ fn digits(value: &str) -> bool {
 enum Currency {
     #[serde(rename = "USD")]
     Usd,
-}
-
-fn optional_field<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
-where
-    D: Deserializer<'de>,
-    T: Deserialize<'de>,
-{
-    T::deserialize(deserializer).map(Some)
 }
 
 #[cfg(test)]
@@ -410,7 +405,7 @@ mod tests {
             r#"{"total":1,"items":[{"name":"a.test","unicodeName":"b.test","status":"onSale"}]}"#,
             r#"{"total":1,"items":[{"name":"a.test","unicodeName":"a.test","status":"onSale","name":"b.test"}]}"#,
             r#"{"total":1,"items":[{"name":"a.test","unicodeName":"a.test","status":"onSale","id":1}]}"#,
-            r#"{"total":1,"items":[{"name":"a.test","unicodeName":"a.test","status":"onSale","binPriceEnabled":null}]}"#,
+            r#"{"total":1,"items":[{"name":"a.test","unicodeName":"a.test","status":"onSale","binPriceEnabled":"true"}]}"#,
             r#"{"total":1,"items":[{"name":"a.test","unicodeName":"a.test","status":"onSale","binPrice":{"amount":"19.999","currency":"USD"}}]}"#,
             r#"{"total":1,"items":[{"name":"a.test","unicodeName":"a.test","status":"onSale","minPrice":{"amount":"15","currency":"EUR"}}]}"#,
         ] {
@@ -473,5 +468,20 @@ mod tests {
         remote["minPriceEnabled"] = json!(false);
         remote["binPrice"]["amount"] = json!("203.06");
         assert_eq!(observe(&remote), TermsUnconfirmed);
+    }
+
+    #[test]
+    fn accepts_explicit_null_optional_fields_and_fails_closed_when_bin_terms_are_null() {
+        let with_nulls = r#"{"name":"example.com","unicodeName":"example.com","displayName":null,"description":null,"status":"onSale","binPrice":{"amount":"203.05","currency":"USD"},"minPrice":null,"binPriceEnabled":true,"minPriceEnabled":null}"#;
+        let parsed = parse_exact_listing(with_nulls.as_bytes(), "example.com").unwrap();
+        assert_eq!(parsed.active_bin_cents(), Some(20_305));
+
+        for disabled_wire in [
+            r#"{"name":"example.com","unicodeName":"example.com","status":"onSale","binPrice":null,"binPriceEnabled":true}"#,
+            r#"{"name":"example.com","unicodeName":"example.com","status":"onSale","binPrice":{"amount":"203.05","currency":"USD"},"binPriceEnabled":null}"#,
+        ] {
+            let listing = parse_exact_listing(disabled_wire.as_bytes(), "example.com").unwrap();
+            assert_eq!(listing.active_bin_cents(), None);
+        }
     }
 }

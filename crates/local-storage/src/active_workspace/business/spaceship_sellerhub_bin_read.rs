@@ -172,7 +172,13 @@ fn attempt_read(c: &Connection, workspace: &str, plan: &str, item: &str) -> Resu
         ("succeeded", None, None) => "changed",
         (
             "failed_final",
-            Some("precondition_changed" | "connection_changed" | "provider_state_blocked"),
+            Some(
+                "precondition_changed"
+                    | "connection_changed"
+                    | "provider_state_blocked"
+                    | "provider_rejected"
+                    | "reconciliation_expired",
+            ),
             None,
         ) => "refused",
         _ => return Err(BusinessDatabaseError::StorageRejected),

@@ -18,7 +18,13 @@ export const sellerHubBinPriceStatusRequestSchema = z.object({ schemaVersion: z.
 const planItem = target.extend({
   previousPriceCents: cents,
   state: z.enum(["preview", "queued", "reconciling", "changed", "refused"]),
-  reason: z.enum(["precondition_changed", "connection_changed", "provider_state_blocked"]).nullable(),
+  reason: z.enum([
+    "precondition_changed",
+    "connection_changed",
+    "provider_state_blocked",
+    "provider_rejected",
+    "reconciliation_expired",
+  ]).nullable(),
   retryAt: canonicalUtcTimestamp.nullable(),
 }).refine(item => item.previousPriceCents !== item.priceCents
   && ((item.state === "refused") === (item.reason !== null))

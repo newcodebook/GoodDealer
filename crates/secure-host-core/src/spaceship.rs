@@ -49,6 +49,7 @@ pub enum SpaceshipError {
     CustodyOutcomeUnknown,
     AuthenticationRequired,
     Forbidden,
+    ProviderRejected,
     RateLimited,
     Unavailable,
     ProtocolRejected,
@@ -65,6 +66,7 @@ impl fmt::Display for SpaceshipError {
             Self::CustodyOutcomeUnknown => "spaceship_custody_outcome_unknown",
             Self::AuthenticationRequired => "spaceship_authentication_required",
             Self::Forbidden => "spaceship_forbidden",
+            Self::ProviderRejected => "spaceship_provider_rejected",
             Self::RateLimited => "spaceship_rate_limited",
             Self::Unavailable => "spaceship_unavailable",
             Self::ProtocolRejected => "spaceship_protocol_rejected",
@@ -273,7 +275,7 @@ impl SpaceshipClient {
         guard()?;
         verify_admission(admission, ProviderExecution::MarketplacePriceWrite, expected_binding)?;
         let body = self
-            .fetch_page(request, MAX_SELLERHUB_LISTING_BODY, guard)
+            .fetch_bin_patch_json(request, MAX_SELLERHUB_LISTING_BODY, guard)
             .await?;
         sellerhub_wire::parse_exact_listing(&body, domain)?;
         guard()?;
@@ -523,10 +525,63 @@ impl SpaceshipClient {
         max_body: usize,
         guard: &mut SpaceshipGuard<'_>,
     ) -> Result<Zeroizing<Vec<u8>>, SpaceshipError> {
+        self.fetch_json_with_policy(
+            request,
+            expected_status,
+            max_body,
+            ErrorStatusPolicy::Protocol,
+            guard,
+        )
+        .await
+    }
+
+    async fn fetch_bin_patch_json(
+        &self,
+        request: Request,
+        max_body: usize,
+        guard: &mut SpaceshipGuard<'_>,
+    ) -> Result<Zeroizing<Vec<u8>>, SpaceshipError> {
+        self.fetch_json_with_policy(
+            request,
+            StatusCode::OK,
+            max_body,
+            ErrorStatusPolicy::Provider,
+            guard,
+        )
+        .await
+    }
+
+    async fn fetch_json_with_policy(
+        &self,
+        request: Request,
+        expected_status: StatusCode,
+        max_body: usize,
+        policy: ErrorStatusPolicy,
+        guard: &mut SpaceshipGuard<'_>,
+    ) -> Result<Zeroizing<Vec<u8>>, SpaceshipError> {
         let response = self.client.execute(request).await;
         guard()?;
         let response = response.map_err(|_| SpaceshipError::Unavailable)?;
-        read_page(response, expected_status, max_body, guard).await
+        read_page(response, expected_status, max_body, policy, guard).await
+    }
+}
+
+#[derive(Clone, Copy)]
+enum ErrorStatusPolicy {
+    Protocol,
+    Provider,
+}
+
+fn classify_unexpected_status(status: StatusCode, policy: ErrorStatusPolicy) -> SpaceshipError {
+    match status {
+        StatusCode::UNAUTHORIZED => SpaceshipError::AuthenticationRequired,
+        StatusCode::FORBIDDEN => SpaceshipError::Forbidden,
+        StatusCode::TOO_MANY_REQUESTS => SpaceshipError::RateLimited,
+        _ if status.is_server_error() => SpaceshipError::Unavailable,
+        _ if matches!(policy, ErrorStatusPolicy::Provider) && status.is_client_error() => {
+            SpaceshipError::ProviderRejected
+        }
+        _ => SpaceshipError::ProtocolRejected,
     }
 }
 
@@ -558,16 +613,12 @@ async fn read_page(
     response: reqwest::Response,
     expected_status: StatusCode,
     max_body: usize,
+    policy: ErrorStatusPolicy,
     guard: &mut SpaceshipGuard<'_>,
 ) -> Result<Zeroizing<Vec<u8>>, SpaceshipError> {
     let invalid = SpaceshipError::ProtocolRejected;
-    match response.status() {
-        status if status == expected_status => {}
-        StatusCode::UNAUTHORIZED => return Err(SpaceshipError::AuthenticationRequired),
-        StatusCode::FORBIDDEN => return Err(SpaceshipError::Forbidden),
-        StatusCode::TOO_MANY_REQUESTS => return Err(SpaceshipError::RateLimited),
-        status if status.is_server_error() => return Err(SpaceshipError::Unavailable),
-        _ => return Err(invalid),
+    if response.status() != expected_status {
+        return Err(classify_unexpected_status(response.status(), policy));
     }
     let mut content_types = response.headers().get_all(header::CONTENT_TYPE).iter();
     let content_type = content_types
@@ -718,8 +769,14 @@ mod tests {
         );
         assert!(request.headers()["x-api-secret"].is_sensitive());
         assert_eq!(
-            request.body().and_then(reqwest::Body::as_bytes),
-            Some(br#"{"binPrice":{"amount":"203.05"}}"#.as_slice())
+            serde_json::from_slice::<serde_json::Value>(
+                request.body().and_then(reqwest::Body::as_bytes).unwrap()
+            )
+            .unwrap(),
+            serde_json::json!({
+                "binPriceEnabled": true,
+                "binPrice": { "amount": "203.05", "currency": "USD" },
+            })
         );
         for cents in [0, 9_007_199_254_740_992, u64::MAX] {
             assert_eq!(
@@ -729,6 +786,48 @@ mod tests {
                 SpaceshipError::InputRejected,
             );
         }
+    }
+
+    #[test]
+    fn bin_patch_error_status_classification_separates_provider_rejection_from_protocol_and_auth() {
+        assert_eq!(
+            classify_unexpected_status(StatusCode::BAD_REQUEST, ErrorStatusPolicy::Provider),
+            SpaceshipError::ProviderRejected
+        );
+        assert_eq!(
+            classify_unexpected_status(StatusCode::NOT_FOUND, ErrorStatusPolicy::Provider),
+            SpaceshipError::ProviderRejected
+        );
+        assert_eq!(
+            classify_unexpected_status(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                ErrorStatusPolicy::Provider
+            ),
+            SpaceshipError::ProviderRejected
+        );
+        assert_eq!(
+            classify_unexpected_status(StatusCode::FORBIDDEN, ErrorStatusPolicy::Provider),
+            SpaceshipError::Forbidden
+        );
+        assert_eq!(
+            classify_unexpected_status(StatusCode::UNAUTHORIZED, ErrorStatusPolicy::Provider),
+            SpaceshipError::AuthenticationRequired
+        );
+        assert_eq!(
+            classify_unexpected_status(StatusCode::TOO_MANY_REQUESTS, ErrorStatusPolicy::Provider),
+            SpaceshipError::RateLimited
+        );
+        assert_eq!(
+            classify_unexpected_status(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                ErrorStatusPolicy::Provider
+            ),
+            SpaceshipError::Unavailable
+        );
+        assert_eq!(
+            classify_unexpected_status(StatusCode::NOT_FOUND, ErrorStatusPolicy::Protocol),
+            SpaceshipError::ProtocolRejected
+        );
     }
 
     #[test]

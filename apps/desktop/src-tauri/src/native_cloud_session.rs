@@ -383,6 +383,7 @@ fn execution_context_error(error: DesktopExecutionContextError) -> NativeOAuthEr
 #[serde(rename_all = "snake_case")]
 pub(crate) enum NativeOAuthStatus {
     Unavailable,
+    Restoring,
     SignedOut,
     Pending,
     AuthorizationFailed,

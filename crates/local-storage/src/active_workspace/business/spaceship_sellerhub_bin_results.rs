@@ -11,6 +11,8 @@ use execution_evidence::marketplace_approval::{
     self as evidence, ApprovalPurpose, ReconciliationOutcome,
 };
 
+const RECONCILIATION_EXPIRY_SECONDS: i64 = 180;
+
 impl BusinessDatabase {
     #[expect(
         clippy::too_many_arguments,
@@ -21,6 +23,7 @@ impl BusinessDatabase {
         work: &SellerHubBinWorkSeed,
         observation: Option<&DesktopSellerHubListingFact>,
         retry_after_seconds: Option<u32>,
+        provider_rejected: bool,
         at: &str,
         context: &ExecutionEvidenceContext,
         signer: &mut EvidenceSigner<'_>,
@@ -50,7 +53,30 @@ impl BusinessDatabase {
         if work.needs_reconciliation && blocked.is_some() {
             return Err(stale);
         }
-        let terminal = observation_evidence(&tx, work, outcome, at, context, signer, blocked)?;
+        let expired = work.needs_reconciliation
+            && !provider_rejected
+            && started
+                .as_deref()
+                .map(|started_at| reconciliation_expired(&tx, started_at, &context.occurred_at))
+                .transpose()?
+                .unwrap_or(false);
+        let reconciliation_failure_reason = if provider_rejected {
+            Some("provider_rejected")
+        } else if expired {
+            Some("reconciliation_expired")
+        } else {
+            None
+        };
+        let terminal = observation_evidence(
+            &tx,
+            work,
+            outcome,
+            at,
+            context,
+            signer,
+            blocked,
+            reconciliation_failure_reason,
+        )?;
         let at = at.max(started.as_deref().unwrap_or(at));
         let sequence = next_sequence(&tx, at)?;
         if let Some((status, reason, audit_id, audit_hash)) = terminal {
@@ -98,6 +124,10 @@ impl BusinessDatabase {
 
 type TerminalObservation = (&'static str, Option<&'static str>, String, String);
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "evidence recording checks work, readback outcome, preflight blocks, and signed authority separately"
+)]
 fn observation_evidence(
     tx: &Connection,
     work: &SellerHubBinWorkSeed,
@@ -106,6 +136,7 @@ fn observation_evidence(
     context: &ExecutionEvidenceContext,
     signer: &mut EvidenceSigner<'_>,
     blocked: Option<&'static str>,
+    reconciliation_failure_reason: Option<&'static str>,
 ) -> Result<Option<TerminalObservation>> {
     let target = &work.target;
     let workspace = &context.workspace_id;
@@ -117,7 +148,6 @@ fn observation_evidence(
             ObservedBinPrice::ReadFailed => ReconciliationOutcome::ReadFailed,
             _ => ReconciliationOutcome::Different,
         };
-        let matched = matches!(kind, ReconciliationOutcome::Matched);
         let (audit_id, audit_hash) = evidence::record_reconciliation(
             ApprovalPurpose::SellerHubBinPrice,
             tx,
@@ -128,7 +158,14 @@ fn observation_evidence(
             kind,
             signer,
         )?;
-        matched.then_some(("succeeded", None, audit_id, audit_hash))
+        match kind {
+            ReconciliationOutcome::Matched => Some(("succeeded", None, audit_id, audit_hash)),
+            ReconciliationOutcome::Different | ReconciliationOutcome::ReadFailed => {
+                reconciliation_failure_reason
+                    .map(|reason| ("failed_final", Some(reason), audit_id, audit_hash))
+            }
+            _ => None,
+        }
     } else {
         let reason = if let Some(reason) = blocked {
             Some(reason)
@@ -212,6 +249,18 @@ pub(super) fn current_attempt_start(
         .optional()
         .map_err(storage)?;
     current.ok_or(BusinessDatabaseError::MutationStale)
+}
+
+fn reconciliation_expired(tx: &Connection, started_at: &str, current_at: &str) -> Result<bool> {
+    let elapsed: Option<i64> = tx
+        .query_row(
+            "SELECT CAST(strftime('%s', ?1) AS INTEGER) - CAST(strftime('%s', ?2) AS INTEGER)",
+            params![current_at, started_at],
+            |r| r.get(0),
+        )
+        .map_err(storage)?;
+    let elapsed = elapsed.ok_or(BusinessDatabaseError::StorageRejected)?;
+    Ok(elapsed >= RECONCILIATION_EXPIRY_SECONDS)
 }
 
 #[derive(Clone, Copy)]

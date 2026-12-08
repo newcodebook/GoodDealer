@@ -543,17 +543,26 @@ impl ProviderLaneHandle {
     pub(crate) fn status(&self) -> ProviderStatus {
         self.status_for(|state| state.recovery.cloudflare)
     }
+    pub(crate) fn cloudflare_recovered(&self) -> bool {
+        self.recovered_for(|state| state.recovery.cloudflare)
+    }
     pub(crate) fn cloudflare_registrar_account_status(&self) -> ProviderStatus {
         self.status_for(|state| state.recovery.cloudflare_registrar_account)
     }
     pub(crate) fn afternic_status(&self) -> ProviderStatus {
         self.status_for(|state| state.recovery.afternic)
     }
+    pub(crate) fn afternic_recovered(&self) -> bool {
+        self.recovered_for(|state| state.recovery.afternic)
+    }
     pub(crate) fn spaceship_status(&self) -> ProviderStatus {
         self.status_for(|state| state.recovery.spaceship)
     }
     pub(crate) fn sellerhub_status(&self) -> ProviderStatus {
         self.status_for(|state| state.recovery.sellerhub)
+    }
+    pub(crate) fn sellerhub_recovered(&self) -> bool {
+        self.recovered_for(|state| state.recovery.sellerhub)
     }
     pub(crate) fn aliyun_status(&self) -> ProviderStatus {
         self.status_for(|state| state.recovery.aliyun)
@@ -567,8 +576,14 @@ impl ProviderLaneHandle {
     pub(crate) fn atom_status(&self) -> ProviderStatus {
         self.status_for(|state| state.recovery.atom)
     }
+    pub(crate) fn atom_recovered(&self) -> bool {
+        self.recovered_for(|state| state.recovery.atom)
+    }
     pub(crate) fn sedo_status(&self) -> ProviderStatus {
         self.status_for(|state| state.recovery.sedo)
+    }
+    pub(crate) fn sedo_recovered(&self) -> bool {
+        self.recovered_for(|state| state.recovery.sedo)
     }
     fn status_for(
         &self,
@@ -586,6 +601,16 @@ impl ProviderLaneHandle {
         } else {
             ProviderStatus::Ready
         }
+    }
+    fn recovered_for(
+        &self,
+        is_recovering: impl FnOnce(&ProviderAdmissionState) -> ProviderRecovery,
+    ) -> bool {
+        let Ok(admission) = self.admission.lock() else {
+            return false;
+        };
+        admission.recovery_generation.is_some()
+            && is_recovering(&admission) == ProviderRecovery::Complete
     }
     pub(crate) fn submit(&self, operation: &ProviderOperation) -> ProviderSubmission {
         self.submit_at(operation, Instant::now())
@@ -1083,6 +1108,50 @@ mod tests {
                 connection_id: "seller-connection".into()
             }
         );
+    }
+
+    #[test]
+    fn write_recovery_gates_stay_open_while_another_slot_step_is_in_flight() {
+        let (handle, lane) = ProviderLane::new();
+        assert!(!handle.cloudflare_recovered());
+        assert!(!handle.sellerhub_recovered());
+        assert!(!handle.afternic_recovered());
+        assert!(!handle.atom_recovered());
+        assert!(!handle.sedo_recovered());
+
+        let mut partial: ProviderRecoveryOutcome = true.into();
+        partial.cloudflare = ProviderRecovery::Pending;
+        partial.sellerhub = ProviderRecovery::Pending;
+        partial.atom = ProviderRecovery::Pending;
+        partial.sedo = ProviderRecovery::Pending;
+        lane.finish_recovery(Some(0), partial);
+        assert!(!handle.cloudflare_recovered());
+        assert!(!handle.sellerhub_recovered());
+        assert!(handle.afternic_recovered());
+        assert!(!handle.atom_recovered());
+        assert!(!handle.sedo_recovered());
+
+        lane.finish_recovery(Some(0), true);
+        assert!(handle.cloudflare_recovered());
+        assert!(handle.sellerhub_recovered());
+        assert!(handle.afternic_recovered());
+        assert!(handle.atom_recovered());
+        assert!(handle.sedo_recovered());
+
+        assert_eq!(
+            handle.submit_sellerhub_refresh_after("seller-connection".into(), || true),
+            ProviderSubmission::Accepted
+        );
+        assert_eq!(handle.status(), ProviderStatus::Busy);
+        assert_eq!(handle.sellerhub_status(), ProviderStatus::Busy);
+        assert_eq!(handle.afternic_status(), ProviderStatus::Busy);
+        assert_eq!(handle.atom_status(), ProviderStatus::Busy);
+        assert_eq!(handle.sedo_status(), ProviderStatus::Busy);
+        assert!(handle.cloudflare_recovered());
+        assert!(handle.sellerhub_recovered());
+        assert!(handle.afternic_recovered());
+        assert!(handle.atom_recovered());
+        assert!(handle.sedo_recovered());
     }
 
     #[test]

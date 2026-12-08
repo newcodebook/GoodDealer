@@ -1,7 +1,7 @@
 //! PKCE/browser and authentication-status facade. Bearer and refresh custody belongs exclusively
 //! to `NativeCloudSession`.
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -71,6 +71,7 @@ pub(crate) struct DesktopOAuthRuntime {
     active: Mutex<Option<ActiveLogin>>,
     reauthenticated: Mutex<Option<CompletedReauthentication>>,
     generations: AtomicU64,
+    restoring: AtomicBool,
     session: Arc<NativeCloudSession>,
 }
 
@@ -115,6 +116,7 @@ impl DesktopOAuthRuntime {
             active: Mutex::new(None),
             reauthenticated: Mutex::new(None),
             generations: AtomicU64::new(0),
+            restoring: AtomicBool::new(false),
             session,
         }
     }
@@ -123,18 +125,28 @@ impl DesktopOAuthRuntime {
         &self.session
     }
 
-    pub(crate) fn status(&self) -> NativeOAuthStatus {
-        if !self.session.is_available()
-            || self.identity.is_none()
-            || self.authorization_origin.is_none()
+    /// Marks the initial cold-start credential restore in flight before the background refresh
+    /// task spawns so the `WebView` never flashes `signed_out` before stored tokens are checked.
+    pub(crate) fn begin_startup_restore(&self) {
+        if self.session.is_available()
+            && self.identity.is_some()
+            && self.authorization_origin.is_some()
         {
-            return NativeOAuthStatus::Unavailable;
+            self.restoring.store(true, Ordering::Release);
         }
-        if self.active.lock().is_ok_and(|active| active.is_some()) {
-            NativeOAuthStatus::Pending
-        } else {
-            self.session.status()
-        }
+    }
+
+    pub(crate) fn status(&self) -> NativeOAuthStatus {
+        let available = self.session.is_available()
+            && self.identity.is_some()
+            && self.authorization_origin.is_some();
+        let has_active_login = self.active.lock().is_ok_and(|active| active.is_some());
+        resolve_runtime_status(
+            available,
+            has_active_login,
+            self.restoring.load(Ordering::Acquire),
+            self.session.status(),
+        )
     }
 
     /// Binds a fresh loopback listener and creates the attempt that names it. A login that is
@@ -227,6 +239,7 @@ impl DesktopOAuthRuntime {
         }) {
             previous.cancel.notify_one();
         }
+        self.restoring.store(false, Ordering::Release);
         Ok((
             authorization_url,
             LoopbackLogin {
@@ -416,11 +429,13 @@ impl DesktopOAuthRuntime {
 
     pub(crate) async fn maintain_authentication(self: Arc<Self>, app: AppHandle) {
         if self.status() == NativeOAuthStatus::Unavailable {
+            self.restoring.store(false, Ordering::Release);
             return;
         }
         let mut retry = MINIMUM_REFRESH_RETRY;
         loop {
             let result = self.refresh().await;
+            self.restoring.store(false, Ordering::Release);
             let _ = app.emit("desktop-authentication-status", self.status());
             let delay = match result {
                 Ok(()) => {
@@ -481,6 +496,26 @@ pub(crate) async fn desktop_authentication_refresh(
     let result = runtime.refresh().await.map_err(|error| error.to_string());
     let _ = app.emit("desktop-authentication-status", runtime.status());
     result
+}
+
+/// Resolves the closed authentication state from availability, in-flight browser login, startup
+/// restore, and inner session state so initial credential checks never misreport `signed_out`.
+const fn resolve_runtime_status(
+    available: bool,
+    has_active_login: bool,
+    restoring: bool,
+    session_status: NativeOAuthStatus,
+) -> NativeOAuthStatus {
+    if !available {
+        return NativeOAuthStatus::Unavailable;
+    }
+    if has_active_login {
+        return NativeOAuthStatus::Pending;
+    }
+    if restoring && matches!(session_status, NativeOAuthStatus::SignedOut) {
+        return NativeOAuthStatus::Restoring;
+    }
+    session_status
 }
 
 /// The authorize page may open only on the pinned Account Web origin, never a caller-chosen host.
@@ -607,5 +642,43 @@ mod tests {
         assert!(!source.contains(&["expose", "access"].join("_")));
         assert!(!source.contains(&["Desktop", "Access", "Token"].join("")));
         assert!(!source.contains(&["Desktop", "Refresh", "Token"].join("")));
+    }
+
+    #[test]
+    fn startup_restore_reports_restoring_only_while_available_and_signed_out() {
+        let unavailable = DesktopOAuthRuntime::new(
+            None,
+            None,
+            None,
+            Arc::new(DesktopLocalHost::default()),
+            None,
+        );
+        unavailable.begin_startup_restore();
+        assert_eq!(unavailable.status(), NativeOAuthStatus::Unavailable);
+
+        assert_eq!(
+            resolve_runtime_status(false, false, true, NativeOAuthStatus::SignedOut),
+            NativeOAuthStatus::Unavailable
+        );
+        assert_eq!(
+            resolve_runtime_status(true, true, true, NativeOAuthStatus::SignedOut),
+            NativeOAuthStatus::Pending
+        );
+        assert_eq!(
+            resolve_runtime_status(true, false, true, NativeOAuthStatus::SignedOut),
+            NativeOAuthStatus::Restoring
+        );
+        assert_eq!(
+            resolve_runtime_status(true, false, true, NativeOAuthStatus::Authenticated),
+            NativeOAuthStatus::Authenticated
+        );
+        assert_eq!(
+            resolve_runtime_status(true, false, true, NativeOAuthStatus::AuthorizationFailed),
+            NativeOAuthStatus::AuthorizationFailed
+        );
+        assert_eq!(
+            resolve_runtime_status(true, false, false, NativeOAuthStatus::SignedOut),
+            NativeOAuthStatus::SignedOut
+        );
     }
 }

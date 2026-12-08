@@ -2,6 +2,7 @@
 
 mod execution_evidence;
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use gooddealer_local_storage::{
@@ -194,7 +195,10 @@ impl NativeCloudCoordinator {
         session: &Arc<NativeCloudSession>,
         power: &gooddealer_secure_host_core::NativePowerGate,
         signer: &Arc<crate::oauth_runtime::DesktopOAuthRuntime>,
+        on_workspace_changed: &Arc<dyn Fn() + Send + Sync>,
     ) -> Arc<Self> {
+        let last_notified_generation =
+            Arc::new(AtomicU64::new(host.business_status().read_generation()));
         let (sync_handle, sync_lane) = SyncLane::production();
         let (projection_handle, projection_lane) = ProjectionLane::new();
         let (provider_handle, provider_lane) = ProviderLane::new();
@@ -257,6 +261,9 @@ impl NativeCloudCoordinator {
         let sync_cancel_fence = Arc::clone(&cancel_fence);
         let transport = Arc::new(Mutex::new(TransportObservation::default()));
         let sync_transport = Arc::clone(&transport);
+        let sync_notify_host = Arc::clone(host);
+        let sync_notified_gen = Arc::clone(&last_notified_generation);
+        let sync_notifier = Arc::clone(on_workspace_changed);
         let sync_task = tauri::async_runtime::spawn(async move {
             sync_lane
                 .run(move |plan| {
@@ -268,6 +275,9 @@ impl NativeCloudCoordinator {
                     let bootstrap = Arc::clone(&sync_bootstrap);
                     let installation = Arc::clone(&sync_installation);
                     let forced = Arc::clone(&sync_forced);
+                    let notify_host = Arc::clone(&sync_notify_host);
+                    let notified_gen = Arc::clone(&sync_notified_gen);
+                    let notifier = Arc::clone(&sync_notifier);
                     async move {
                         if let Ok(mut current) = observation.lock() {
                             current.syncing = true;
@@ -303,6 +313,13 @@ impl NativeCloudCoordinator {
                                 .ok()
                                 .map(|duration| duration.as_secs()),
                         );
+                        if !fence.is_cancelled() {
+                            notify_if_read_generation_changed(
+                                &notify_host,
+                                &notified_gen,
+                                &*notifier,
+                            );
+                        }
                         result
                     }
                 })
@@ -311,15 +328,29 @@ impl NativeCloudCoordinator {
         let projection_host = Arc::clone(host);
         let projection_session = Arc::clone(session);
         let projection_cancel_fence = Arc::clone(&cancel_fence);
+        let projection_notified_gen = Arc::clone(&last_notified_generation);
+        let projection_notifier = Arc::clone(on_workspace_changed);
         let provider_projection = projection_handle.clone();
         let projection_task = tauri::async_runtime::spawn(async move {
             projection_lane
                 .run(move || {
-                    run_projection_cycle(
-                        Arc::clone(&projection_host),
-                        Arc::clone(&projection_session),
-                        Arc::clone(&projection_cancel_fence),
-                    )
+                    let host = Arc::clone(&projection_host);
+                    let session = Arc::clone(&projection_session);
+                    let fence = Arc::clone(&projection_cancel_fence);
+                    let notified_gen = Arc::clone(&projection_notified_gen);
+                    let notifier = Arc::clone(&projection_notifier);
+                    async move {
+                        let result = run_projection_cycle(
+                            Arc::clone(&host),
+                            session,
+                            Arc::clone(&fence),
+                        )
+                        .await;
+                        if !fence.is_cancelled() {
+                            notify_if_read_generation_changed(&host, &notified_gen, &*notifier);
+                        }
+                        result
+                    }
                 })
                 .await;
         });
@@ -327,6 +358,10 @@ impl NativeCloudCoordinator {
         let provider_recovery_host = Arc::clone(host);
         let provider_cancel_fence = Arc::clone(&cancel_fence);
         let provider_recovery_cancel_fence = Arc::clone(&cancel_fence);
+        let provider_recovery_notified_gen = Arc::clone(&last_notified_generation);
+        let provider_recovery_notifier = Arc::clone(on_workspace_changed);
+        let provider_op_notified_gen = Arc::clone(&last_notified_generation);
+        let provider_op_notifier = Arc::clone(on_workspace_changed);
         let provider_operations: Arc<ProviderOperationLog> = Arc::new(Mutex::new(None));
         let provider_record = Arc::clone(&provider_operations);
         let provider_power = power.clone();
@@ -341,6 +376,8 @@ impl NativeCloudCoordinator {
                         let host = Arc::clone(&provider_recovery_host);
                         let cancel_fence = Arc::clone(&provider_recovery_cancel_fence);
                         let power = provider_recovery_power.clone();
+                        let notified_gen = Arc::clone(&provider_recovery_notified_gen);
+                        let notifier = Arc::clone(&provider_recovery_notifier);
                         async move {
                             let cloudflare = crate::provider_credential_orchestrator::recover(
                                 Arc::clone(&host),
@@ -391,9 +428,16 @@ impl NativeCloudCoordinator {
                             ).recover().await.is_ok();
                             let atom = Arc::new(
                                 crate::provider_credential_orchestrator::atom::Run::new(
-                                    host, cancel_fence, power, true,
+                                    Arc::clone(&host), Arc::clone(&cancel_fence), power, true,
                                 ),
                             ).recover().await.is_ok();
+                            if !cancel_fence.is_cancelled() {
+                                notify_if_read_generation_changed(
+                                    &host,
+                                    &notified_gen,
+                                    &*notifier,
+                                );
+                            }
                             ProviderRecoveryOutcome {
                                 cloudflare: cloudflare.into(),
                                 cloudflare_registrar_account: cloudflare_registrar_account.into(),
@@ -415,9 +459,13 @@ impl NativeCloudCoordinator {
                         let record = Arc::clone(&provider_record);
                         let power = provider_power.clone();
                         let wake = durable_waker.clone();
+                        let notified_gen = Arc::clone(&provider_op_notified_gen);
+                        let notifier = Arc::clone(&provider_op_notifier);
                         let turn = matches!(operation, ProviderOperation::AfternicListingWriteStep)
                             .then(|| listing_turn.take());
                         async move {
+                            let notify_host = Arc::clone(&host);
+                            let notify_cancel = Arc::clone(&cancel);
                             if matches!(operation, ProviderOperation::AfternicDelistStep) {
                                 if crate::provider_credential_orchestrator::afternic_delist::step(
                                     host, cancel, power,
@@ -491,13 +539,33 @@ impl NativeCloudCoordinator {
                                 let run = Arc::new(crate::provider_credential_orchestrator::spaceship::Run::new(
                                     host, cancel, power, true,
                                 ));
-                                if run.sellerhub_bin_step().await.unwrap_or(false) {
+                                let progress_host = Arc::clone(&notify_host);
+                                let progress_gen = Arc::clone(&notified_gen);
+                                let progress_notifier = Arc::clone(&notifier);
+                                let progress_cancel = Arc::clone(&notify_cancel);
+                                let on_progress = move || {
+                                    if !progress_cancel.is_cancelled() {
+                                        notify_if_read_generation_changed(
+                                            &progress_host,
+                                            &progress_gen,
+                                            &*progress_notifier,
+                                        );
+                                    }
+                                };
+                                if run.sellerhub_bin_step(&on_progress).await.unwrap_or(false) {
                                     wake.wake_durable_operations();
                                 }
                                 projection.wake();
                             } else {
                                 run_provider_operation(host, cancel, projection, record, operation, power)
                                     .await;
+                            }
+                            if !notify_cancel.is_cancelled() {
+                                notify_if_read_generation_changed(
+                                    &notify_host,
+                                    &notified_gen,
+                                    &*notifier,
+                                );
                             }
                         }
                     },
@@ -577,21 +645,23 @@ impl NativeCloudCoordinator {
     pub(crate) fn wake_afternic_listing_write(&self) {
         self.provider.wake_durable_operations();
     }
-    pub(crate) fn sellerhub_write_lane_available(&self) -> bool {
+    fn lane_execution_ready(&self, recovered: bool) -> bool {
         let power = self.power.snapshot();
-        !self.cancel_fence.is_cancelled()
-            && power.ready
-            && !power.paused
-            && self.provider.sellerhub_status() == ProviderStatus::Ready
+        !self.cancel_fence.is_cancelled() && power.ready && !power.paused && recovered
+    }
+
+    pub(crate) fn sellerhub_write_lane_available(&self) -> bool {
+        self.lane_execution_ready(self.provider.sellerhub_recovered())
     }
 
     pub(crate) fn sellerhub_dns_lane_available(&self) -> bool {
-        self.sellerhub_write_lane_available() && self.provider.status() == ProviderStatus::Ready
+        self.sellerhub_write_lane_available() && self.provider.cloudflare_recovered()
     }
 
     pub(crate) fn wake_sellerhub_operations(&self) {
         self.provider.wake_durable_operations();
-        self.wake();
+        self.sync.wake();
+        self.projection.wake();
     }
 
     pub(crate) fn sellerhub_delist_execution_available(&self) -> bool {
@@ -603,11 +673,7 @@ impl NativeCloudCoordinator {
     }
 
     pub(crate) fn atom_standard_delist_execution_available(&self) -> bool {
-        let power = self.power.snapshot();
-        !self.cancel_fence.is_cancelled()
-            && power.ready
-            && !power.paused
-            && self.provider.atom_status() == ProviderStatus::Ready
+        self.lane_execution_ready(self.provider.atom_recovered())
     }
 
     pub(crate) fn wake_atom_standard_delist(&self) {
@@ -624,11 +690,7 @@ impl NativeCloudCoordinator {
     }
 
     pub(crate) fn sedo_listing_write_execution_available(&self) -> bool {
-        let power = self.power.snapshot();
-        !self.cancel_fence.is_cancelled()
-            && power.ready
-            && !power.paused
-            && self.provider.sedo_status() == ProviderStatus::Ready
+        self.lane_execution_ready(self.provider.sedo_recovered())
     }
 
     pub(crate) fn wake_sedo_listing_write(&self) {
@@ -637,11 +699,7 @@ impl NativeCloudCoordinator {
     }
 
     pub(crate) fn afternic_execution_available(&self) -> bool {
-        let power = self.power.snapshot();
-        !self.cancel_fence.is_cancelled()
-            && power.ready
-            && !power.paused
-            && self.provider.afternic_status() == ProviderStatus::Ready
+        self.lane_execution_ready(self.provider.afternic_recovered())
     }
 
     pub(crate) fn submit_provider(&self, operation: &ProviderOperation) -> ProviderSubmission {
@@ -950,6 +1008,21 @@ impl Drop for NativeCloudCoordinator {
         self.sync.cancel();
         self.projection.cancel();
         self.provider.cancel();
+    }
+}
+
+fn advance_notified_generation(last_notified: &AtomicU64, current: u64) -> bool {
+    last_notified.fetch_max(current, Ordering::AcqRel) < current
+}
+
+fn notify_if_read_generation_changed(
+    host: &DesktopLocalHost,
+    last_notified: &AtomicU64,
+    notify: &(dyn Fn() + Send + Sync),
+) {
+    let current = host.business_status().read_generation();
+    if advance_notified_generation(last_notified, current) {
+        notify();
     }
 }
 
@@ -2752,5 +2825,18 @@ mod tests {
         sync_task.await.unwrap();
         projection_task.await.unwrap();
         provider_task.await.unwrap();
+    }
+
+    #[test]
+    fn read_generation_notifications_are_strictly_monotonic() {
+        let last_notified = std::sync::atomic::AtomicU64::new(0);
+        assert!(super::advance_notified_generation(&last_notified, 5));
+        assert!(!super::advance_notified_generation(&last_notified, 3));
+        assert!(!super::advance_notified_generation(&last_notified, 5));
+        assert_eq!(
+            last_notified.load(std::sync::atomic::Ordering::Acquire),
+            5
+        );
+        assert!(super::advance_notified_generation(&last_notified, 6));
     }
 }

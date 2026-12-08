@@ -21,7 +21,7 @@ use gooddealer_local_storage::DesktopApplicationRoot;
 use gooddealer_secure_host_core::load_or_create_desktop_device_identity;
 use std::future::Future;
 use std::sync::{Arc, Mutex};
-use tauri::Manager;
+use tauri::{Emitter as _, Manager};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ExitShutdownDecision {
@@ -161,17 +161,23 @@ fn setup_native_app(
     let session = Arc::clone(oauth.session());
     app.manage(Arc::clone(&session));
     app.manage(Arc::clone(&oauth));
+    let notify_app = app.handle().clone();
+    let on_workspace_changed: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+        let _ = notify_app.emit("desktop-workspace-updated", ());
+    });
     let cloud = native_cloud_runtime::NativeCloudCoordinator::start(
         &local_host,
         &session,
         power_gate,
         &oauth,
+        &on_workspace_changed,
     );
     app.manage(cloud.device_switch());
     app.manage(cloud.target_bootstrap());
     app.manage(cloud.target_installation());
     app.manage(cloud.forced_takeover());
     app.manage(cloud);
+    oauth.begin_startup_restore();
     let maintenance = Arc::clone(&oauth);
     let maintenance_app = app.handle().clone();
     tauri::async_runtime::spawn(async move {

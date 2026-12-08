@@ -82,202 +82,308 @@ pub(crate) struct CloudflareObservationReadRequest {
     entity_id: String,
 }
 
+pub(crate) async fn run_host_blocking<T: Send + 'static, E: Send + 'static>(
+    unavailable: E,
+    work: impl FnOnce() -> Result<T, E> + Send + 'static,
+) -> Result<T, E> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|_| unavailable)?
+}
+
+pub(crate) fn provider_lane_view(
+    host: &DesktopLocalHost,
+    cloud: &NativeCloudCoordinator,
+    status: ProviderStatus,
+    kind_prefix: &str,
+) -> (&'static str, Option<(&'static str, &'static str)>) {
+    let lane_state = match status {
+        ProviderStatus::Recovering => "recovering",
+        ProviderStatus::Ready => "ready",
+        ProviderStatus::Busy => "busy",
+        ProviderStatus::Blocked => "blocked",
+    };
+    let last_operation = cloud
+        .last_provider_operation(
+            host.authority_identity().as_ref(),
+            host.provider_connection_generation(),
+        )
+        .filter(|record| record.kind.starts_with(kind_prefix))
+        .map(|record| (record.kind, record.outcome));
+    (lane_state, last_operation)
+}
+
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
-pub(crate) fn local_business_status(
+pub(crate) async fn local_business_status(
     host: State<'_, Arc<DesktopLocalHost>>,
-) -> DesktopLocalBusinessStatus {
-    host.business_status()
+) -> Result<DesktopLocalBusinessStatus, String> {
+    let host = Arc::clone(host.inner());
+    run_host_blocking("LOCAL_STATUS_UNAVAILABLE".to_owned(), move || {
+        Ok(host.business_status())
+    })
+    .await
 }
 
 /// The Active device and lease epoch for display; refused unless the workspace is Active.
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
-pub(crate) fn local_device_lease_read(
+pub(crate) async fn local_device_lease_read(
     host: State<'_, Arc<DesktopLocalHost>>,
 ) -> Result<DesktopDeviceLease, String> {
-    host.device_lease()
-        .map_err(|_| "LOCAL_LEASE_UNAVAILABLE".to_owned())
+    let host = Arc::clone(host.inner());
+    run_host_blocking("LOCAL_LEASE_UNAVAILABLE".to_owned(), move || {
+        host.device_lease()
+            .map_err(|_| "LOCAL_LEASE_UNAVAILABLE".to_owned())
+    })
+    .await
 }
 
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
-pub(crate) fn local_asset_library_read(
+pub(crate) async fn local_asset_library_read(
     request: DesktopAssetLibraryReadRequest,
     host: State<'_, Arc<DesktopLocalHost>>,
 ) -> Result<AssetLibraryReadSnapshot, String> {
-    host.read_asset_library(request)
-        .map_err(|error| error.to_string())
+    let host = Arc::clone(host.inner());
+    run_host_blocking("LOCAL_STORAGE_REJECTED".to_owned(), move || {
+        host.read_asset_library(request)
+            .map_err(|error| error.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
-pub(crate) fn local_domain_detail_read(
+pub(crate) async fn local_domain_detail_read(
     request: DesktopDomainDetailReadRequest,
     host: State<'_, Arc<DesktopLocalHost>>,
 ) -> Result<DomainDetailReadSnapshot, String> {
-    host.read_domain_detail(request)
-        .map_err(|error| error.to_string())
+    let host = Arc::clone(host.inner());
+    run_host_blocking("LOCAL_STORAGE_REJECTED".to_owned(), move || {
+        host.read_domain_detail(request)
+            .map_err(|error| error.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
-pub(crate) fn local_batch_operations_read(
+pub(crate) async fn local_batch_operations_read(
     request: DesktopBatchOperationsReadRequest,
     host: State<'_, Arc<DesktopLocalHost>>,
 ) -> Result<BatchOperationsReadSnapshot, String> {
-    host.read_batch_operations(request)
-        .map_err(|error| error.to_string())
+    let host = Arc::clone(host.inner());
+    run_host_blocking("LOCAL_STORAGE_REJECTED".to_owned(), move || {
+        host.read_batch_operations(request)
+            .map_err(|error| error.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
-pub(crate) fn local_history_read(
+pub(crate) async fn local_history_read(
     request: DesktopHistoryReadRequest,
     host: State<'_, Arc<DesktopLocalHost>>,
 ) -> Result<HistoryReadSnapshot, String> {
-    host.read_history(request)
-        .map_err(|error| error.to_string())
+    let host = Arc::clone(host.inner());
+    run_host_blocking("LOCAL_STORAGE_REJECTED".to_owned(), move || {
+        host.read_history(request).map_err(|error| error.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
-pub(crate) fn local_manual_tasks_read(
+pub(crate) async fn local_manual_tasks_read(
     request: DesktopManualTasksReadRequest,
     host: State<'_, Arc<DesktopLocalHost>>,
 ) -> Result<ManualTasksReadSnapshot, String> {
-    host.read_manual_tasks(request)
-        .map_err(|error| error.to_string())
+    let host = Arc::clone(host.inner());
+    run_host_blocking("LOCAL_STORAGE_REJECTED".to_owned(), move || {
+        host.read_manual_tasks(request)
+            .map_err(|error| error.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
-pub(crate) fn local_renewals_read(
+pub(crate) async fn local_renewals_read(
     request: DesktopRenewalsReadRequest,
     host: State<'_, Arc<DesktopLocalHost>>,
 ) -> Result<RenewalsReadSnapshot, String> {
-    host.read_renewals(request)
-        .map_err(|error| error.to_string())
+    let host = Arc::clone(host.inner());
+    run_host_blocking("LOCAL_STORAGE_REJECTED".to_owned(), move || {
+        host.read_renewals(request)
+            .map_err(|error| error.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
-pub(crate) fn local_sales_read(
+pub(crate) async fn local_sales_read(
     request: DesktopSalesReadRequest,
     host: State<'_, Arc<DesktopLocalHost>>,
 ) -> Result<SalesReadSnapshot, String> {
-    host.read_sales(request).map_err(|error| error.to_string())
+    let host = Arc::clone(host.inner());
+    run_host_blocking("LOCAL_STORAGE_REJECTED".to_owned(), move || {
+        host.read_sales(request).map_err(|error| error.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
-pub(crate) fn local_settings_read(
+pub(crate) async fn local_settings_read(
     host: State<'_, Arc<DesktopLocalHost>>,
 ) -> Result<SettingsReadSnapshot, String> {
-    host.read_settings().map_err(|error| error.to_string())
+    let host = Arc::clone(host.inner());
+    run_host_blocking("LOCAL_STORAGE_REJECTED".to_owned(), move || {
+        host.read_settings().map_err(|error| error.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
-pub(crate) fn local_dns_health_read(
+pub(crate) async fn local_dns_health_read(
     request: DesktopDnsHealthReadRequest,
     host: State<'_, Arc<DesktopLocalHost>>,
 ) -> Result<DnsHealthReadSnapshot, String> {
-    host.read_dns_health(request)
-        .map_err(|error| error.to_string())
+    let host = Arc::clone(host.inner());
+    run_host_blocking("LOCAL_STORAGE_REJECTED".to_owned(), move || {
+        host.read_dns_health(request)
+            .map_err(|error| error.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
-pub(crate) fn local_domain_asset_edit(
+pub(crate) async fn local_domain_asset_edit(
     request: DesktopDomainAssetEditRequest,
     host: State<'_, Arc<DesktopLocalHost>>,
 ) -> Result<DomainAssetMutationReceipt, String> {
-    host.edit_domain_asset(request)
-        .map_err(|error| error.to_string())
+    let host = Arc::clone(host.inner());
+    run_host_blocking("LOCAL_STORAGE_REJECTED".to_owned(), move || {
+        host.edit_domain_asset(request)
+            .map_err(|error| error.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
-pub(crate) fn local_domain_asset_create(
+pub(crate) async fn local_domain_asset_create(
     request: DesktopDomainAssetCreateRequest,
     host: State<'_, Arc<DesktopLocalHost>>,
 ) -> Result<DomainAssetMutationReceipt, String> {
-    host.create_domain_asset(request)
-        .map_err(|error| error.to_string())
+    let host = Arc::clone(host.inner());
+    run_host_blocking("LOCAL_STORAGE_REJECTED".to_owned(), move || {
+        host.create_domain_asset(request)
+            .map_err(|error| error.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
-pub(crate) fn local_domain_asset_delete(
+pub(crate) async fn local_domain_asset_delete(
     request: DesktopDomainAssetDeleteRequest,
     host: State<'_, Arc<DesktopLocalHost>>,
 ) -> Result<DomainAssetMutationReceipt, String> {
-    host.delete_domain_asset(request)
-        .map_err(|error| error.to_string())
+    let host = Arc::clone(host.inner());
+    run_host_blocking("LOCAL_STORAGE_REJECTED".to_owned(), move || {
+        host.delete_domain_asset(request)
+            .map_err(|error| error.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
-pub(crate) fn local_domain_asset_provider_bind(
+pub(crate) async fn local_domain_asset_provider_bind(
     request: DesktopDomainAssetProviderBindingRequest,
     host: State<'_, Arc<DesktopLocalHost>>,
 ) -> Result<DesktopDomainAssetProviderBindingReceipt, String> {
-    host.bind_domain_asset_provider(request)
-        .map_err(|error| error.to_string())
+    let host = Arc::clone(host.inner());
+    run_host_blocking("LOCAL_STORAGE_REJECTED".to_owned(), move || {
+        host.bind_domain_asset_provider(request)
+            .map_err(|error| error.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
-pub(crate) fn local_storage_repair(
+pub(crate) async fn local_storage_repair(
     request: DesktopStorageRepairRequest,
     host: State<'_, Arc<DesktopLocalHost>>,
 ) -> Result<DesktopStorageRepairReceipt, String> {
-    host.repair_stored_rows(request)
-        .map_err(|error| error.to_string())
+    let host = Arc::clone(host.inner());
+    run_host_blocking("LOCAL_STORAGE_REJECTED".to_owned(), move || {
+        host.repair_stored_rows(request)
+            .map_err(|error| error.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
-pub(crate) fn local_conflict_center_read(
+pub(crate) async fn local_conflict_center_read(
     host: State<'_, Arc<DesktopLocalHost>>,
 ) -> Result<DesktopConflictCenterView, String> {
-    host.read_conflict_center()
-        .map_err(|error| error.to_string())
+    let host = Arc::clone(host.inner());
+    run_host_blocking("LOCAL_STORAGE_REJECTED".to_owned(), move || {
+        host.read_conflict_center()
+            .map_err(|error| error.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
-pub(crate) fn local_conflict_resolve(
+pub(crate) async fn local_conflict_resolve(
     request: DesktopConflictResolveRequest,
     host: State<'_, Arc<DesktopLocalHost>>,
     coordinator: State<'_, Arc<NativeCloudCoordinator>>,
 ) -> Result<DesktopConflictResolutionReceipt, String> {
-    let receipt = host
-        .resolve_conflict(request)
-        .map_err(|error| error.to_string())?;
+    let host = Arc::clone(host.inner());
+    let receipt = run_host_blocking("LOCAL_STORAGE_REJECTED".to_owned(), move || {
+        host.resolve_conflict(request)
+            .map_err(|error| error.to_string())
+    })
+    .await?;
     coordinator.wake_sync();
     Ok(receipt)
 }
 
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
-pub(crate) fn local_sync_status(
+pub(crate) async fn local_sync_status(
     host: State<'_, Arc<DesktopLocalHost>>,
     coordinator: State<'_, Arc<NativeCloudCoordinator>>,
 ) -> Result<DesktopSyncSnapshotView, String> {
-    let observation = coordinator
-        .transport_observation()
-        .ok_or_else(|| "LOCAL_SYNC_UNAVAILABLE".to_owned())?;
-    let mut snapshot = host
-        .read_sync_snapshot()
-        .map_err(|error| error.to_string())?;
-    snapshot.apply_transport(
-        observation.state,
-        observation.syncing,
-        observation.observed_at_unix_seconds,
-    );
-    Ok(snapshot)
+    let host = Arc::clone(host.inner());
+    let coordinator = Arc::clone(coordinator.inner());
+    run_host_blocking("LOCAL_SYNC_UNAVAILABLE".to_owned(), move || {
+        let observation = coordinator
+            .transport_observation()
+            .ok_or_else(|| "LOCAL_SYNC_UNAVAILABLE".to_owned())?;
+        let mut snapshot = host
+            .read_sync_snapshot()
+            .map_err(|error| error.to_string())?;
+        snapshot.apply_transport(
+            observation.state,
+            observation.syncing,
+            observation.observed_at_unix_seconds,
+        );
+        Ok(snapshot)
+    })
+    .await
 }
 
 #[derive(Debug, Deserialize)]
@@ -526,12 +632,16 @@ fn map_desktop_backup_error(error: DesktopBackupError) -> String {
 /// `DESKTOP_CAPABILITY_UNQUALIFIED` until the capability is qualified (ADR-0027).
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
-pub(crate) fn cloudflare_connection_create(
+pub(crate) async fn cloudflare_connection_create(
     request: DesktopCloudflareConnectionCreateRequest,
     host: State<'_, Arc<DesktopLocalHost>>,
 ) -> Result<DesktopCloudflareConnectionCreated, String> {
-    host.create_cloudflare_connection(&request)
-        .map_err(|error| error.to_string())
+    let host = Arc::clone(host.inner());
+    run_host_blocking("CLOUDFLARE_UNAVAILABLE".to_owned(), move || {
+        host.create_cloudflare_connection(&request)
+            .map_err(|error| error.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -564,13 +674,17 @@ pub(crate) async fn cloudflare_connection_revoke(
 
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
-pub(crate) fn cloudflare_retirement_candidates(
+pub(crate) async fn cloudflare_retirement_candidates(
     host: State<'_, Arc<DesktopLocalHost>>,
 ) -> Result<serde_json::Value, String> {
-    let candidates = host
-        .read_cloudflare_retirement_candidates()
-        .map_err(|_| "CLOUDFLARE_STATUS_UNAVAILABLE".to_owned())?;
-    Ok(serde_json::json!({"schemaVersion": 1, "candidates": candidates}))
+    let host = Arc::clone(host.inner());
+    run_host_blocking("CLOUDFLARE_STATUS_UNAVAILABLE".to_owned(), move || {
+        let candidates = host
+            .read_cloudflare_retirement_candidates()
+            .map_err(|_| "CLOUDFLARE_STATUS_UNAVAILABLE".to_owned())?;
+        Ok(serde_json::json!({"schemaVersion": 1, "candidates": candidates}))
+    })
+    .await
 }
 
 #[tauri::command]
@@ -623,42 +737,47 @@ pub(crate) async fn cloudflare_registrar_inventory_refresh(
 
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
-pub(crate) fn cloudflare_connection_status(
+pub(crate) async fn cloudflare_connection_status(
     host: State<'_, Arc<DesktopLocalHost>>,
     cloud: State<'_, Arc<NativeCloudCoordinator>>,
 ) -> Result<serde_json::Value, String> {
-    let local = host
-        .read_cloudflare_connection()
-        .map_err(|_| "CLOUDFLARE_STATUS_UNAVAILABLE".to_owned())?;
-    let state = match cloud.provider_status() {
-        ProviderStatus::Recovering => "recovering",
-        ProviderStatus::Busy => "busy",
-        ProviderStatus::Blocked => "blocked",
-        ProviderStatus::Ready if local.connection_ref.is_none() => "not-configured",
-        ProviderStatus::Ready => "ready",
-    };
-    let last_operation = cloud.last_provider_operation(
-        host.authority_identity().as_ref(),
-        host.provider_connection_generation(),
-    );
-    let registrar = local.connection_ref.as_deref().and_then(|connection_id| {
-        let admission = host.begin_native_cloud_run().ok()?;
-        let prepared = host
-            .prepare_cloudflare_registrar_inventory(admission, connection_id)
-            .ok()?;
-        let recent = last_operation
-            .as_ref()
-            .filter(|record| record.kind == "registrar_refresh")
-            .map(|record| record.outcome);
-        let outcome = cloudflare_registrar_outcome(state, prepared.has_pending_scan(), recent);
-        Some(serde_json::json!({"lastScan": prepared.last_scan(), "lastOutcome": outcome}))
-    });
-    let last_operation = last_operation
-        .filter(|record| is_cloudflare_connection_operation(record.kind))
-        .map(|record| serde_json::json!({ "kind": record.kind, "outcome": record.outcome }));
-    Ok(
-        serde_json::json!({ "schemaVersion": 1, "state": state, "connectionRef": local.connection_ref, "displayLabel": local.display_label, "qualified": local.qualified, "capturable": gooddealer_secure_host_core::CloudflareCapture::supported(), "lastOperation": last_operation, "readGeneration": local.read_generation, "registrar": registrar }),
-    )
+    let host = Arc::clone(host.inner());
+    let cloud = Arc::clone(cloud.inner());
+    run_host_blocking("CLOUDFLARE_STATUS_UNAVAILABLE".to_owned(), move || {
+        let local = host
+            .read_cloudflare_connection()
+            .map_err(|_| "CLOUDFLARE_STATUS_UNAVAILABLE".to_owned())?;
+        let state = match cloud.provider_status() {
+            ProviderStatus::Recovering => "recovering",
+            ProviderStatus::Busy => "busy",
+            ProviderStatus::Blocked => "blocked",
+            ProviderStatus::Ready if local.connection_ref.is_none() => "not-configured",
+            ProviderStatus::Ready => "ready",
+        };
+        let last_operation = cloud.last_provider_operation(
+            host.authority_identity().as_ref(),
+            host.provider_connection_generation(),
+        );
+        let registrar = local.connection_ref.as_deref().and_then(|connection_id| {
+            let admission = host.begin_native_cloud_run().ok()?;
+            let prepared = host
+                .prepare_cloudflare_registrar_inventory(admission, connection_id)
+                .ok()?;
+            let recent = last_operation
+                .as_ref()
+                .filter(|record| record.kind == "registrar_refresh")
+                .map(|record| record.outcome);
+            let outcome = cloudflare_registrar_outcome(state, prepared.has_pending_scan(), recent);
+            Some(serde_json::json!({"lastScan": prepared.last_scan(), "lastOutcome": outcome}))
+        });
+        let last_operation = last_operation
+            .filter(|record| is_cloudflare_connection_operation(record.kind))
+            .map(|record| serde_json::json!({ "kind": record.kind, "outcome": record.outcome }));
+        Ok(
+            serde_json::json!({ "schemaVersion": 1, "state": state, "connectionRef": local.connection_ref, "displayLabel": local.display_label, "qualified": local.qualified, "capturable": gooddealer_secure_host_core::CloudflareCapture::supported(), "lastOperation": last_operation, "readGeneration": local.read_generation, "registrar": registrar }),
+        )
+    })
+    .await
 }
 
 fn cloudflare_registrar_outcome(
@@ -729,7 +848,7 @@ fn cloudflare_connection_status_never_includes_other_platform_operations() {
 
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
-pub(crate) fn cloudflare_observation_read(
+pub(crate) async fn cloudflare_observation_read(
     request: tauri::ipc::Request<'_>,
     host: State<'_, Arc<DesktopLocalHost>>,
 ) -> Result<serde_json::Value, String> {
@@ -737,13 +856,20 @@ pub(crate) fn cloudflare_observation_read(
     if request.schema_version != 1 {
         return Err("CLOUDFLARE_INPUT_REJECTED".to_owned());
     }
-    let value = host
-        .read_cloudflare_observation(DesktopCloudflareObservationReadRequest {
-            schema_version: request.schema_version,
-            entity_id: request.entity_id,
-        })
-        .map_err(|_| "CLOUDFLARE_OBSERVATION_UNAVAILABLE".to_owned())?;
-    serde_json::to_value(value).map_err(|_| "CLOUDFLARE_OBSERVATION_UNAVAILABLE".to_owned())
+    let host = Arc::clone(host.inner());
+    run_host_blocking(
+        "CLOUDFLARE_OBSERVATION_UNAVAILABLE".to_owned(),
+        move || {
+            let value = host
+                .read_cloudflare_observation(DesktopCloudflareObservationReadRequest {
+                    schema_version: request.schema_version,
+                    entity_id: request.entity_id,
+                })
+                .map_err(|_| "CLOUDFLARE_OBSERVATION_UNAVAILABLE".to_owned())?;
+            serde_json::to_value(value).map_err(|_| "CLOUDFLARE_OBSERVATION_UNAVAILABLE".to_owned())
+        },
+    )
+    .await
 }
 
 fn map_provider_submission(submission: ProviderSubmission) -> Result<(), String> {

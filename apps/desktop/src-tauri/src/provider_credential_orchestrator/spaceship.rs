@@ -422,6 +422,8 @@ const fn native_error(error: SpaceshipError) -> ProviderCredentialError {
         }
         SpaceshipError::RateLimited => ProviderCredentialError::ProviderRetryLater,
         SpaceshipError::Unavailable => ProviderCredentialError::ProviderUnreachable,
-        SpaceshipError::ProtocolRejected => ProviderCredentialError::ProviderResponseRejected,
+        SpaceshipError::ProtocolRejected | SpaceshipError::ProviderRejected => {
+            ProviderCredentialError::ProviderResponseRejected
+        }
     }
 }

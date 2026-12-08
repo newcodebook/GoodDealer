@@ -1,11 +1,12 @@
 //! Closed Registrar intents. Account identity and secrets are confined to the Native service.
 use crate::{
+    command_handlers::{provider_lane_view, run_host_blocking},
     native_cloud_runtime::NativeCloudCoordinator,
     provider_ipc::{
         decode_provider_request, deserialize_optional_display_label, is_provider_connection_uuid,
         resolve_display_label,
     },
-    provider_lane::{ProviderOperation, ProviderStatus, ProviderSubmission},
+    provider_lane::{ProviderOperation, ProviderSubmission},
 };
 use gooddealer_local_storage::{DesktopLocalHost, DesktopPorkbunRegistrarStatus};
 use serde::{Deserialize, Serialize};
@@ -151,35 +152,26 @@ struct LastOperation {
 
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
-pub(crate) fn porkbun_registrar_status(
+pub(crate) async fn porkbun_registrar_status(
     host: State<'_, Arc<DesktopLocalHost>>,
     cloud: State<'_, Arc<NativeCloudCoordinator>>,
 ) -> Result<RegistrarStatus, &'static str> {
-    let local = host
-        .read_porkbun_registrar_status()
-        .map_err(|_| "PORKBUN_UNAVAILABLE")?;
-    let lane_state = match cloud.porkbun_provider_status() {
-        ProviderStatus::Recovering => "recovering",
-        ProviderStatus::Ready => "ready",
-        ProviderStatus::Busy => "busy",
-        ProviderStatus::Blocked => "blocked",
-    };
-    let last_operation = cloud
-        .last_provider_operation(
-            host.authority_identity().as_ref(),
-            host.provider_connection_generation(),
-        )
-        .filter(|record| record.kind.starts_with("porkbun_"))
-        .map(|record| LastOperation {
-            kind: record.kind,
-            outcome: record.outcome,
-        });
-    Ok(RegistrarStatus {
-        local,
-        lane_state,
-        capturable: gooddealer_secure_host_core::PorkbunCapture::supported(),
-        last_operation,
+    let host = Arc::clone(host.inner());
+    let cloud = Arc::clone(cloud.inner());
+    run_host_blocking("PORKBUN_UNAVAILABLE", move || {
+        let local = host
+            .read_porkbun_registrar_status()
+            .map_err(|_| "PORKBUN_UNAVAILABLE")?;
+        let (lane_state, last_operation) =
+            provider_lane_view(&host, &cloud, cloud.porkbun_provider_status(), "porkbun_");
+        Ok(RegistrarStatus {
+            local,
+            lane_state,
+            capturable: gooddealer_secure_host_core::PorkbunCapture::supported(),
+            last_operation: last_operation.map(|(kind, outcome)| LastOperation { kind, outcome }),
+        })
     })
+    .await
 }
 
 #[cfg(test)]

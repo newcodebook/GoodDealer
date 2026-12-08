@@ -117,6 +117,12 @@ impl DesktopSellerHubBinClaim {
             self.0.seed.price_cents(),
         )
     }
+
+    #[must_use]
+    pub fn into_reconciliation_work(mut self) -> DesktopSellerHubBinWork {
+        self.0.seed.mark_reconciliation_only();
+        self.0
+    }
 }
 
 #[derive(Serialize)]
@@ -363,7 +369,7 @@ impl DesktopLocalHost {
                 Err(other) => return Err(other),
             }
         }
-        self.settle_sellerhub_bin_observation(&work, observation, retry_after_seconds)?;
+        self.settle_sellerhub_bin_observation(&work, observation, retry_after_seconds, false)?;
         Ok(None)
     }
 
@@ -444,6 +450,7 @@ impl DesktopLocalHost {
         work: &DesktopSellerHubBinWork,
         observation: Option<&DesktopSellerHubListingFact>,
         retry_after_seconds: Option<u32>,
+        provider_rejected: bool,
     ) -> Result<(), DesktopLocalHostError> {
         let at = now()?;
         self.with_sync_business_write(
@@ -467,6 +474,7 @@ impl DesktopLocalHost {
                         &work.seed,
                         observation,
                         retry_after_seconds,
+                        provider_rejected,
                         &at,
                         &context,
                         &mut |purpose, bytes| self.sign_execution_evidence(purpose, bytes),

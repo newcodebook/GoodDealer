@@ -10,9 +10,10 @@ use std::{
     marker::PhantomData,
     rc::Rc,
     sync::{
-        Arc, Mutex, MutexGuard,
+        Arc, Condvar, Mutex, MutexGuard,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
+    time::{Duration, Instant},
 };
 use tokio::sync::Notify;
 
@@ -40,6 +41,8 @@ struct State {
     closed: AtomicBool,
     commit: Mutex<()>,
     changed: Notify,
+    /// Signals once initial OS power monitor registration (async on Linux logind) has settled.
+    startup_settled: (Mutex<bool>, Condvar),
 }
 impl State {
     fn new() -> Arc<Self> {
@@ -49,7 +52,17 @@ impl State {
             closed: AtomicBool::new(false),
             commit: Mutex::new(()),
             changed: Notify::new(),
+            startup_settled: (Mutex::new(false), Condvar::new()),
         })
+    }
+    fn mark_startup_settled(&self) {
+        let (lock, condvar) = &self.startup_settled;
+        let mut settled = match lock.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        *settled = true;
+        condvar.notify_all();
     }
     fn snapshot(&self) -> NativePowerSnapshot {
         let requested = self.requested.load(Ordering::SeqCst);
@@ -82,29 +95,32 @@ impl State {
     }
     #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos", test))]
     fn registered(&self) {
-        let Ok(_commit) = self.commit.lock() else {
-            self.close();
-            return;
-        };
-        if self.closed.load(Ordering::SeqCst) {
-            return;
-        }
-        self.ready.store(true, Ordering::SeqCst);
-        // Preserve a suspend event that raced OS registration. Only the untouched initial
-        // request can become unpaused; CAS retries never overwrite a newer event.
-        if self
-            .requested
-            .compare_exchange(INITIAL_REQUEST, 4, Ordering::SeqCst, Ordering::SeqCst)
-            .is_err()
         {
-            self.request(None);
-        } else {
-            self.changed.notify_waiters();
+            let Ok(_commit) = self.commit.lock() else {
+                self.close();
+                return;
+            };
+            if !self.closed.load(Ordering::SeqCst) {
+                self.ready.store(true, Ordering::SeqCst);
+                // Preserve a suspend event that raced OS registration. Only the untouched initial
+                // request can become unpaused; CAS retries never overwrite a newer event.
+                if self
+                    .requested
+                    .compare_exchange(INITIAL_REQUEST, 4, Ordering::SeqCst, Ordering::SeqCst)
+                    .is_err()
+                {
+                    self.request(None);
+                } else {
+                    self.changed.notify_waiters();
+                }
+            }
         }
+        self.mark_startup_settled();
     }
     fn registration_failed(&self) {
         self.ready.store(false, Ordering::SeqCst);
         self.request(Some(true));
+        self.mark_startup_settled();
     }
     #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos", test))]
     fn event(&self, paused: bool) {
@@ -122,6 +138,34 @@ impl State {
         self.closed.store(true, Ordering::SeqCst);
         self.ready.store(false, Ordering::SeqCst);
         self.request(Some(true));
+        self.mark_startup_settled();
+    }
+    /// Waits briefly for asynchronous OS power registration (Linux logind) to settle so
+    /// cold-start execution-context restore does not race D-Bus setup.
+    #[cfg(any(target_os = "linux", test))]
+    fn wait_until_initialized(&self, timeout: Duration) -> NativePowerSnapshot {
+        let (lock, condvar) = &self.startup_settled;
+        let deadline = Instant::now() + timeout;
+        let mut settled = match lock.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        while !*settled {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                break;
+            }
+            let (guard, wait_result) = match condvar.wait_timeout(settled, remaining) {
+                Ok(pair) => pair,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            settled = guard;
+            if wait_result.timed_out() {
+                break;
+            }
+        }
+        drop(settled);
+        self.snapshot()
     }
 }
 
@@ -145,7 +189,9 @@ impl NativePowerMonitor {
         #[cfg(target_os = "linux")]
         let registration = linux::Registration::start(Arc::clone(&state));
         #[cfg(target_os = "linux")]
-        if registration.is_none() {
+        if registration.is_some() {
+            let _ = state.wait_until_initialized(Duration::from_millis(500));
+        } else {
             state.registration_failed();
         }
         #[cfg(target_os = "macos")]
@@ -348,5 +394,27 @@ mod tests {
         assert_eq!(gate.snapshot(), resumed);
         assert!(gate.hold_write_epoch(epoch).is_err());
         assert!(gate.hold_write_epoch(resumed.epoch).is_ok());
+    }
+
+    #[test]
+    fn wait_until_initialized_settles_on_registration_failure_or_timeout() {
+        let ready_state = State::new();
+        let signaller = Arc::clone(&ready_state);
+        let thread = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(15));
+            signaller.registered();
+        });
+        let snapshot = ready_state.wait_until_initialized(Duration::from_secs(2));
+        thread.join().unwrap();
+        assert!(snapshot.ready && !snapshot.paused);
+
+        let failed_state = State::new();
+        failed_state.registration_failed();
+        let failed = failed_state.wait_until_initialized(Duration::from_millis(50));
+        assert!(!failed.ready && failed.paused);
+
+        let pending_state = State::new();
+        let timed_out = pending_state.wait_until_initialized(Duration::from_millis(10));
+        assert!(!timed_out.ready && timed_out.paused);
     }
 }

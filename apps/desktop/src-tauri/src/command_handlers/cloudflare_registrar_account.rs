@@ -1,11 +1,12 @@
 //! Closed Registrar intents. Account identity and secrets are confined to the Native service.
 use crate::{
+    command_handlers::{provider_lane_view, run_host_blocking},
     native_cloud_runtime::NativeCloudCoordinator,
     provider_ipc::{
         decode_provider_request, deserialize_optional_display_label, is_provider_connection_uuid,
         resolve_display_label,
     },
-    provider_lane::{ProviderOperation, ProviderStatus, ProviderSubmission},
+    provider_lane::{ProviderOperation, ProviderSubmission},
 };
 use gooddealer_local_storage::{DesktopCloudflareRegistrarAccountStatus, DesktopLocalHost};
 use serde::{Deserialize, Serialize};
@@ -104,35 +105,30 @@ struct LastOperation {
 
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
-pub(crate) fn cloudflare_registrar_account_status(
+pub(crate) async fn cloudflare_registrar_account_status(
     host: State<'_, Arc<DesktopLocalHost>>,
     cloud: State<'_, Arc<NativeCloudCoordinator>>,
 ) -> Result<RegistrarStatus, &'static str> {
-    let local = host
-        .read_cloudflare_registrar_account_status()
-        .map_err(|_| "CLOUDFLARE_REGISTRAR_ACCOUNT_UNAVAILABLE")?;
-    let lane_state = match cloud.cloudflare_registrar_account_status() {
-        ProviderStatus::Recovering => "recovering",
-        ProviderStatus::Ready => "ready",
-        ProviderStatus::Busy => "busy",
-        ProviderStatus::Blocked => "blocked",
-    };
-    let last_operation = cloud
-        .last_provider_operation(
-            host.authority_identity().as_ref(),
-            host.provider_connection_generation(),
-        )
-        .filter(|record| record.kind.starts_with("cloudflare_registrar_account_"))
-        .map(|record| LastOperation {
-            kind: record.kind,
-            outcome: record.outcome,
-        });
-    Ok(RegistrarStatus {
-        local,
-        lane_state,
-        capturable: gooddealer_secure_host_core::CloudflareRegistrarCredential::capture_supported(),
-        last_operation,
+    let host = Arc::clone(host.inner());
+    let cloud = Arc::clone(cloud.inner());
+    run_host_blocking("CLOUDFLARE_REGISTRAR_ACCOUNT_UNAVAILABLE", move || {
+        let local = host
+            .read_cloudflare_registrar_account_status()
+            .map_err(|_| "CLOUDFLARE_REGISTRAR_ACCOUNT_UNAVAILABLE")?;
+        let (lane_state, last_operation) = provider_lane_view(
+            &host,
+            &cloud,
+            cloud.cloudflare_registrar_account_status(),
+            "cloudflare_registrar_account_",
+        );
+        Ok(RegistrarStatus {
+            local,
+            lane_state,
+            capturable: gooddealer_secure_host_core::CloudflareRegistrarCredential::capture_supported(),
+            last_operation: last_operation.map(|(kind, outcome)| LastOperation { kind, outcome }),
+        })
     })
+    .await
 }
 
 #[cfg(test)]

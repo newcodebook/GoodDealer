@@ -1,7 +1,8 @@
 //! Bounded Afternic business intents. Credentials are captured only by Native.
+use crate::command_handlers::{provider_lane_view, run_host_blocking};
 use crate::native_cloud_runtime::NativeCloudCoordinator;
 use crate::provider_ipc::{decode_provider_request, is_provider_connection_uuid};
-use crate::provider_lane::{ProviderOperation, ProviderStatus, ProviderSubmission};
+use crate::provider_lane::{ProviderOperation, ProviderSubmission};
 use gooddealer_local_storage::DesktopLocalHost;
 use serde::Deserialize;
 use std::sync::Arc;
@@ -86,33 +87,29 @@ pub(crate) async fn afternic_connection_revoke(
 }
 #[tauri::command]
 #[allow(clippy::needless_pass_by_value)]
-pub(crate) fn afternic_connection_status(
+pub(crate) async fn afternic_connection_status(
     host: State<'_, Arc<DesktopLocalHost>>,
     cloud: State<'_, Arc<NativeCloudCoordinator>>,
 ) -> Result<serde_json::Value, String> {
-    let local = host
-        .read_afternic_connections()
-        .map_err(|_| "AFTERNIC_STATUS_UNAVAILABLE".to_owned())?;
-    let lane_state = match cloud.afternic_provider_status() {
-        ProviderStatus::Recovering => "recovering",
-        ProviderStatus::Ready => "ready",
-        ProviderStatus::Busy => "busy",
-        ProviderStatus::Blocked => "blocked",
-    };
-    let last = cloud
-        .last_provider_operation(
-            host.authority_identity().as_ref(),
-            host.provider_connection_generation(),
-        )
-        .filter(|record| record.kind.starts_with("afternic_"))
-        .map(|record| serde_json::json!({"kind":record.kind,"outcome":record.outcome}));
-    let mut value =
-        serde_json::to_value(local).map_err(|_| "AFTERNIC_STATUS_UNAVAILABLE".to_owned())?;
-    value["laneState"] = serde_json::json!(lane_state);
-    value["capturable"] =
-        serde_json::json!(gooddealer_secure_host_core::AfternicCapture::supported());
-    value["lastOperation"] = serde_json::json!(last);
-    Ok(value)
+    let host = Arc::clone(host.inner());
+    let cloud = Arc::clone(cloud.inner());
+    run_host_blocking("AFTERNIC_STATUS_UNAVAILABLE".to_owned(), move || {
+        let local = host
+            .read_afternic_connections()
+            .map_err(|_| "AFTERNIC_STATUS_UNAVAILABLE".to_owned())?;
+        let (lane_state, last_operation) =
+            provider_lane_view(&host, &cloud, cloud.afternic_provider_status(), "afternic_");
+        let last =
+            last_operation.map(|(kind, outcome)| serde_json::json!({"kind":kind,"outcome":outcome}));
+        let mut value =
+            serde_json::to_value(local).map_err(|_| "AFTERNIC_STATUS_UNAVAILABLE".to_owned())?;
+        value["laneState"] = serde_json::json!(lane_state);
+        value["capturable"] =
+            serde_json::json!(gooddealer_secure_host_core::AfternicCapture::supported());
+        value["lastOperation"] = serde_json::json!(last);
+        Ok(value)
+    })
+    .await
 }
 
 #[cfg(test)]
