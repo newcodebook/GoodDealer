@@ -265,6 +265,9 @@ describe("ConnectionsHub", () => {
       schemaVersion: 1,
       observeQualified: true,
       observeEntitled: true,
+      dnsObserveQualified: true,
+      dnsObserveEntitled: true,
+      connectAvailable: true,
       capturable: true,
       laneState: "ready",
       connections: [],
@@ -339,34 +342,26 @@ describe("ConnectionsHub", () => {
 
     await act(async () => { findButton("完成").click(); await Promise.resolve(); });
 
-    // Open Cloudflare preparation dialog: Zone is unqualified while Registrar account is ready,
-    // so it defaults to Registrar account mode (`Registrar Domains:Read`), and toggles scopes when switched to DNS Zone.
+    // Open Cloudflare preparation dialog: shows unified Registrar + DNS scopes without any Zone/Registrar mode selector,
+    // and submits unified connect directly.
     const cfConnectBtn = document.body.querySelector<HTMLButtonElement>('button[aria-label="添加 Cloudflare 账号"]');
     await act(async () => { cfConnectBtn!.click(); await Promise.resolve(); });
     expect(document.body.textContent).toContain("Registrar Domains:Read");
-    expect(document.body.textContent).not.toContain("Zone:Read");
-    await act(async () => {
-      findButton("DNS Zone", false).click();
-      await Promise.resolve();
-    });
     expect(document.body.textContent).toContain("Zone:Read");
-    await act(async () => {
-      findButton("Registrar 账户", false).click();
-      await Promise.resolve();
-    });
-    expect(document.body.textContent).not.toContain("Zone:Read");
-    expect(document.body.textContent).toContain("Registrar Domains:Read");
+    expect(document.body.textContent).toContain("DNS:Read");
+    expect(document.body.textContent).toContain("DNS:Edit");
+    expect(document.body.querySelector('[role="radiogroup"]')).toBeNull();
     const cfInput = document.body.querySelector<HTMLInputElement>('input[name="displayLabel"]')!;
     await act(async () => {
-      setter?.call(cfInput, "CF Reg Account");
+      setter?.call(cfInput, "CF Unified Account");
       cfInput.dispatchEvent(new Event("input", { bubbles: true }));
     });
     await act(async () => { findButton("打开安全录入窗口").click(); await Promise.resolve(); });
     await flush();
-    expect(cfRegSubmit).toHaveBeenCalledWith({ schemaVersion: 1, action: "connect", displayLabel: "CF Reg Account" });
+    expect(cfRegSubmit).toHaveBeenCalledWith({ schemaVersion: 1, action: "connect", displayLabel: "CF Unified Account" });
   });
 
-  it("keeps Cloudflare Zone, Registrar account, and retirement items unified inside the Cloudflare channel", async () => {
+  it("renders unified Cloudflare accounts with Registrar and DNS roles, independent refreshes, and legacy retirement items", async () => {
     const cfZoneActive: CloudflareConnectionStatus = {
       schemaVersion: 1,
       state: "ready",
@@ -385,17 +380,38 @@ describe("ConnectionsHub", () => {
       schemaVersion: 1,
       observeQualified: true,
       observeEntitled: true,
+      dnsObserveQualified: true,
+      dnsObserveEntitled: true,
+      connectAvailable: true,
       capturable: true,
       laneState: "ready",
-      connections: [{
-        connectionId: cid,
-        displayLabel: "Registrar Acct",
-        state: "active",
-        scanPending: false,
-        lastScan: { observed: 3, imported: 3, skipped: 0, completedAt: "2026-11-26T00:00:00Z" },
-      }],
+      connections: [
+        {
+          connectionId: cid,
+          displayLabel: "Dual Cloudflare",
+          state: "active",
+          hasRegistrar: true,
+          hasDns: true,
+          scanPending: false,
+          lastScan: { observed: 3, imported: 3, skipped: 0, completedAt: "2026-11-26T00:00:00Z" },
+          dnsScanPending: false,
+          lastDnsScan: { observed: 4, imported: 3, skipped: 1, completedAt: "2026-11-26T00:01:00Z" },
+        },
+        {
+          connectionId: cid2,
+          displayLabel: "DNS Only Cloudflare",
+          state: "active",
+          hasRegistrar: false,
+          hasDns: true,
+          scanPending: false,
+          lastScan: null,
+          dnsScanPending: false,
+          lastDnsScan: { observed: 2, imported: 2, skipped: 0, completedAt: "2026-11-26T00:02:00Z" },
+        },
+      ],
       lastOperation: null,
     };
+    const cfRegSubmit = vi.fn(async () => undefined);
     const ports = makePorts({
       cloudflare: {
         status: vi.fn(async () => cfZoneActive),
@@ -408,7 +424,7 @@ describe("ConnectionsHub", () => {
       },
       cloudflareRegistrarAccount: {
         status: vi.fn(async () => cfRegStatus),
-        submit: vi.fn(async () => undefined),
+        submit: cfRegSubmit,
       },
     });
 
@@ -418,9 +434,21 @@ describe("ConnectionsHub", () => {
     await flush();
 
     expect(container.textContent).toContain("Primary Zone");
-    expect(container.textContent).toContain("Registrar Acct");
+    expect(container.textContent).toContain("Dual Cloudflare");
+    expect(container.textContent).toContain("DNS Only Cloudflare");
+    expect(container.textContent).toContain("Registrar · Missing scope");
     expect(container.textContent).toContain("Refused Cloudflare");
     expect(container.querySelector('button[aria-label="Disconnect Primary Zone"]')).not.toBeNull();
+    const regRefreshBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Refresh registered domains Dual Cloudflare"]');
+    const dnsRefreshBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Refresh DNS zones Dual Cloudflare"]');
+    const dnsOnlyRegBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Refresh registered domains DNS Only Cloudflare"]');
+    const dnsOnlyDnsBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Refresh DNS zones DNS Only Cloudflare"]');
+    expect(regRefreshBtn).not.toBeNull();
+    expect(dnsRefreshBtn).not.toBeNull();
+    expect(dnsOnlyRegBtn).toBeNull();
+    expect(dnsOnlyDnsBtn).not.toBeNull();
+    await act(async () => { dnsOnlyDnsBtn!.click(); await Promise.resolve(); });
+    expect(cfRegSubmit).toHaveBeenCalledWith({ schemaVersion: 1, action: "refresh-dns", connectionId: cid2 });
   });
 
   it("does not render Porkbun per-domain DNS inputs inside Platforms", async () => {
@@ -548,13 +576,15 @@ describe("ConnectionsHub", () => {
           lastScan: null,
         }],
       };
-      let cfZoneQualified = true;
       let cfRegAvailable = false;
       const cfRegPort: CloudflareRegistrarAccountPort = {
         status: vi.fn(async () => ({
           schemaVersion: 1 as const,
           observeQualified: true,
           observeEntitled: true,
+          dnsObserveQualified: true,
+          dnsObserveEntitled: true,
+          connectAvailable: true,
           capturable: cfRegAvailable,
           laneState: "ready" as const,
           connections: [],
@@ -563,10 +593,6 @@ describe("ConnectionsHub", () => {
         submit: vi.fn(async () => undefined),
       };
       const ports = makePorts({
-        cloudflare: {
-          ...makePorts().cloudflare,
-          status: vi.fn(async () => ({ ...cfUnqualified, qualified: cfZoneQualified })),
-        },
         porkbun,
         cloudflareRegistrarAccount: cfRegPort,
         afternic: { status: vi.fn(async () => afBusy), connect: vi.fn(async () => undefined), refresh: vi.fn(async () => undefined), revoke: vi.fn(async () => undefined) },
@@ -583,6 +609,10 @@ describe("ConnectionsHub", () => {
       expect(afScanBtn).not.toBeNull();
       expect(afScanBtn?.disabled).toBe(true);
 
+      cfRegAvailable = true;
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      for (let i = 0; i < 4; i += 1) await act(async () => { await Promise.resolve(); });
+
       // Open Cloudflare prepare dialog, type a custom label, and confirm background availability polling preserves it.
       await act(async () => {
         document.body.querySelector<HTMLButtonElement>('button[aria-label="Add Cloudflare account"]')!.click();
@@ -594,8 +624,6 @@ describe("ConnectionsHub", () => {
         setter?.call(cfInput, "Preserved CF Label");
         cfInput.dispatchEvent(new Event("input", { bubbles: true }));
       });
-      cfZoneQualified = false;
-      cfRegAvailable = true;
       pbScanPending = false;
       await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
       for (let i = 0; i < 4; i += 1) await act(async () => { await Promise.resolve(); });

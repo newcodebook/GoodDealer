@@ -232,12 +232,14 @@ impl PorkbunCapture {
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows", test))]
 fn parse_capture(bytes: &[u8]) -> Result<PorkbunCredential, PorkbunError> {
     let invalid = PorkbunError::InputRejected;
-    if bytes.len() > 2 * MAX_FIELD + 2 {
+    if bytes.len() > 2 * MAX_FIELD + 32 {
         return Err(invalid);
     }
     let text = std::str::from_utf8(bytes).map_err(|_| invalid)?;
     let text = text.strip_suffix('\n').unwrap_or(text);
     let (key, secret) = text.split_once('\n').ok_or(invalid)?;
+    let key = key.trim_matches([' ', '\t']);
+    let secret = secret.trim_matches([' ', '\t']);
     if !valid_field(key) || !valid_field(secret) {
         return Err(invalid);
     }
@@ -316,6 +318,9 @@ mod tests {
     #[test]
     fn masked_pair_refuses_empty_or_header_unsafe_input() {
         assert!(parse_capture(b"one-secret\nanother-secret\n").is_ok());
+        let padded = parse_capture(b"  one-secret\t\n  another-secret  \n").unwrap();
+        assert_eq!(padded.key.as_str(), "one-secret");
+        assert_eq!(padded.secret.as_str(), "another-secret");
         for bytes in [
             b"one\n".as_slice(),
             b"one\nwith spaces",

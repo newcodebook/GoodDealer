@@ -1030,4 +1030,120 @@ mod tests {
         let receipts: i64 = connection.query_row("SELECT count(*) FROM business_history_events WHERE event_kind='backup_restore_completed'", [], |row| row.get(0)).unwrap();
         assert_eq!(receipts, 1);
     }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn seed_investor_portable_backup(artifact: &SelectedPath, key_file: &SelectedPath) {
+        let src = crate::test_tempdir::tempdir().unwrap();
+        let mut db = BusinessDatabase::open(
+            &src.path().join("workspace.db"),
+            &LocalDatabaseKey::from_bytes([0x31; 32]),
+            "source-workspace",
+        )
+        .unwrap();
+        for (domain, note, tag, usd) in [
+            ("aie.cc", "Cloudflare test domain", "cloudflare", "8888"),
+            ("biteyou.com", "Dual-market baseline", "dual-market", "2000"),
+        ] {
+            db.upsert_domain_asset(
+                domain,
+                "2026-12-10T00:00:00Z",
+                &DomainAssetWrite {
+                    entity_id: domain.to_owned(),
+                    note: Some(note.to_owned()),
+                    portfolio_id: None,
+                    tags: vec![tag.to_owned()],
+                    target_price: Some(crate::portfolio_projection::Money {
+                        currency: "USD".into(),
+                        amount: usd.into(),
+                    }),
+                },
+            )
+            .unwrap();
+        }
+        let src_host = DesktopLocalHost::development(
+            db,
+            src.path().join("native"),
+            "acct-live",
+            "source-workspace",
+            "device-src",
+        )
+        .unwrap();
+        let epoch = src_host.transition_requested_epoch.load(Ordering::Acquire);
+        assert!(matches!(
+            src_host.write_portable_backup(epoch, artifact, key_file),
+            Ok(Response::BackupSaved)
+        ));
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn portable_backup_roundtrip_exports_and_imports_aie_and_biteyou_metadata_into_fresh_workspace() {
+        let files = crate::test_tempdir::tempdir().unwrap();
+        let artifact = SelectedPath::admit(&files.path().join("investor.gdbk")).unwrap();
+        let key_file = SelectedPath::admit(&files.path().join("investor.gdkey")).unwrap();
+        seed_investor_portable_backup(&artifact, &key_file);
+        let target_dir = crate::test_tempdir::tempdir().unwrap();
+        let target_db = BusinessDatabase::open(
+            &target_dir.path().join("workspace.db"),
+            &LocalDatabaseKey::from_bytes([0x32; 32]),
+            "fresh-workspace",
+        )
+        .unwrap();
+        let target_host = DesktopLocalHost::development(
+            target_db,
+            target_dir.path().join("native"),
+            "acct-live",
+            "fresh-workspace",
+            "device-fresh",
+        )
+        .unwrap();
+        let view_id = {
+            let mut selection = target_host.portable_backup_selection.lock().unwrap();
+            let Response::Opened { view_id, rows, .. } =
+                selection.open_files(&artifact, &key_file).unwrap()
+            else {
+                panic!("missing offline view");
+            };
+            assert_eq!(rows.len(), 2);
+            view_id
+        };
+        let call = |intent: Value| {
+            let wire =
+                serde_json::to_vec(&serde_json::json!({"schemaVersion":1,"intent":intent}))
+                    .unwrap();
+            target_host.portable_backup(&wire).unwrap()
+        };
+        let preview = call(serde_json::json!({"action":"preview_import","viewId":view_id}));
+        assert_eq!(preview["additions"], 2);
+        let applied = call(serde_json::json!({"action":"apply_import","planId":preview["planId"]}));
+        assert_eq!(applied, serde_json::json!({"state":"import_applied","additions":2}));
+
+        let lib = target_host
+            .read_asset_library(crate::DesktopAssetLibraryReadRequest {
+                start_index: 0,
+                size: 10,
+                query: String::new(),
+            })
+            .unwrap();
+        assert_eq!(lib.total_rows, 2);
+        for (domain, note, tag, usd) in [
+            ("aie.cc", "Cloudflare test domain", "cloudflare", "8888"),
+            ("biteyou.com", "Dual-market baseline", "dual-market", "2000"),
+        ] {
+            let detail = target_host
+                .read_domain_detail(crate::DesktopDomainDetailReadRequest {
+                    entity_id: domain.to_owned(),
+                })
+                .unwrap();
+            assert_eq!(detail.asset.note.as_deref(), Some(note));
+            assert_eq!(detail.asset.tags, vec![tag.to_owned()]);
+            assert_eq!(
+                detail.asset.target_price,
+                Some(crate::portfolio_projection::Money {
+                    currency: "USD".into(),
+                    amount: usd.into(),
+                })
+            );
+        }
+    }
 }

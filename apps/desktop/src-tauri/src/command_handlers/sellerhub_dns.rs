@@ -40,6 +40,18 @@ impl PartialEq for DnsPreviewOperation {
 impl Eq for DnsPreviewOperation {}
 
 impl DnsPreviewOperation {
+    #[cfg(any(test, all(debug_assertions, feature = "development-qualification")))]
+    pub(crate) fn new(request: SellerHubDnsRequest) -> (Self, oneshot::Receiver<PreviewResult>) {
+        let (sender, receiver) = oneshot::channel();
+        (
+            Self {
+                request,
+                result: Arc::new(Mutex::new(Some(sender))),
+            },
+            receiver,
+        )
+    }
+
     pub(crate) fn request(&self) -> &SellerHubDnsRequest {
         &self.request
     }

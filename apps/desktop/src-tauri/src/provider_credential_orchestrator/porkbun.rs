@@ -11,8 +11,8 @@ use gooddealer_secure_host_core::{
     NativePowerCommitGuard, NativePowerGate, PorkbunCapture, PorkbunCredential,
     PorkbunCredentialPlan, PorkbunDelegation, PorkbunDnsClient, PorkbunDnsRecord, PorkbunDnsZone,
     PorkbunError, PorkbunGuard, PorkbunRegistrarClient, PorkbunRegistration,
-    load_porkbun_credential_guarded, publish_porkbun_credential_guarded,
-    purge_porkbun_credential_guarded,
+    PorkbunRegistrationStanding, load_porkbun_credential_guarded,
+    publish_porkbun_credential_guarded, purge_porkbun_credential_guarded,
 };
 use std::sync::Arc;
 
@@ -193,7 +193,11 @@ impl Run {
                     .check_preparation(&admission)
                     .map_err(|_| PorkbunError::AuthorityStale)
             })
-            .map_err(native_error)?;
+            .map_err(|error| {
+                #[cfg(debug_assertions)]
+                eprintln!("[gooddealer::porkbun] connect capture error={error:?}");
+                native_error(error)
+            })?;
             Ok::<_, ProviderCredentialError>((admission, credential))
         })
         .await
@@ -214,7 +218,11 @@ impl Run {
             publish_porkbun_credential_guarded(&Slot(&connection), &credential, &mut || {
                 publish.check(&connection)
             })
-            .map_err(native_error)?;
+            .map_err(|error| {
+                #[cfg(debug_assertions)]
+                eprintln!("[gooddealer::porkbun] connect publish error={error:?}");
+                native_error(error)
+            })?;
             Ok::<_, ProviderCredentialError>(connection)
         })
         .await
@@ -420,7 +428,11 @@ impl Run {
             _ = self.power.wait_for_epoch_change(self.epoch) => Err(PorkbunError::AuthorityStale),
             result = client.scan(credential, admission, expected_binding, guard) => result,
         }
-        .map_err(native_error)?;
+        .map_err(|error| {
+            #[cfg(debug_assertions)]
+            eprintln!("[gooddealer::porkbun] scan error={error:?}");
+            native_error(error)
+        })?;
         Ok(registrations.into_iter().map(registration_fact).collect())
     }
 
@@ -482,12 +494,15 @@ fn registration_fact(row: PorkbunRegistration) -> DesktopRegistrationFact {
     DesktopRegistrationFact {
         domain: row.domain,
         registered_on: row.registered_on,
-        expires_on: Some(row.expires_on),
+        expires_on: row.expires_on,
         auto_renew: Some(row.auto_renew),
         locked: Some(row.transfer_locked),
-        // Native admits only the documented `ACTIVE` status; any other status rejects the scan.
         // Per-domain API opt-in does not change inventory ownership, so it is not projected.
-        standing: DesktopRegistrationStanding::Active,
+        standing: match row.standing {
+            PorkbunRegistrationStanding::Active => DesktopRegistrationStanding::Active,
+            PorkbunRegistrationStanding::Pending => DesktopRegistrationStanding::Pending,
+            PorkbunRegistrationStanding::Inactive => DesktopRegistrationStanding::Inactive,
+        },
     }
 }
 

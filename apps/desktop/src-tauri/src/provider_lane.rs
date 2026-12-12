@@ -138,6 +138,9 @@ pub(crate) enum ProviderOperation {
     CloudflareRegistrarAccountRefresh {
         connection_id: String,
     },
+    CloudflareRegistrarAccountRefreshDns {
+        connection_id: String,
+    },
     CloudflareRegistrarAccountRevoke {
         connection_id: String,
     },
@@ -161,7 +164,91 @@ pub(crate) enum RetirementAction {
     RetryPending,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum ProviderFamily {
+    Cloudflare,
+    Afternic,
+    Spaceship,
+    SellerHub,
+    Aliyun,
+    GoDaddy,
+    Porkbun,
+    Atom,
+    Sedo,
+}
+
+const DURABLE_FAMILY_ORDER: [ProviderFamily; 4] = [
+    ProviderFamily::Afternic,
+    ProviderFamily::Atom,
+    ProviderFamily::Sedo,
+    ProviderFamily::SellerHub,
+];
+
 impl ProviderOperation {
+    pub(crate) fn family(&self) -> ProviderFamily {
+        match self {
+            Self::AfternicDelistStep
+            | Self::AfternicListingWriteStep
+            | Self::AfternicConnect { .. }
+            | Self::AfternicRefresh { .. }
+            | Self::AfternicRevoke { .. } => ProviderFamily::Afternic,
+            Self::SpaceshipConnect { .. }
+            | Self::SpaceshipRefresh { .. }
+            | Self::SpaceshipRevoke { .. } => ProviderFamily::Spaceship,
+            Self::SellerHubRefresh { .. }
+            | Self::SellerHubRevoke { .. }
+            | Self::SellerHubDelistStep
+            | Self::SellerHubBinStep
+            | Self::SellerHubCreateStep
+            | Self::SellerHubDnsStep
+            | Self::SellerHubDnsPreview(_) => ProviderFamily::SellerHub,
+            Self::AliyunConnect { .. }
+            | Self::AliyunRefresh { .. }
+            | Self::AliyunRevoke { .. } => ProviderFamily::Aliyun,
+            Self::GoDaddyConnect { .. }
+            | Self::GoDaddyRefresh { .. }
+            | Self::GoDaddyRevoke { .. } => ProviderFamily::GoDaddy,
+            Self::PorkbunConnect { .. }
+            | Self::PorkbunRefresh { .. }
+            | Self::PorkbunRevoke { .. }
+            | Self::PorkbunDnsObserve { .. }
+            | Self::PorkbunDelegationObserve { .. } => ProviderFamily::Porkbun,
+            Self::AtomStandardDelistStep
+            | Self::AtomStandardListingStep
+            | Self::AtomConnect { .. }
+            | Self::AtomRefresh { .. }
+            | Self::AtomRevoke { .. } => ProviderFamily::Atom,
+            Self::SedoListingWriteStep
+            | Self::SedoConnect { .. }
+            | Self::SedoRefresh { .. }
+            | Self::SedoRevoke { .. } => ProviderFamily::Sedo,
+            Self::Activate { .. }
+            | Self::Observe { .. }
+            | Self::CloudflareRegistrarRefresh { .. }
+            | Self::CloudflareRegistrarAccountConnect { .. }
+            | Self::CloudflareRegistrarAccountRefresh { .. }
+            | Self::CloudflareRegistrarAccountRefreshDns { .. }
+            | Self::CloudflareRegistrarAccountRevoke { .. }
+            | Self::Revoke { .. }
+            | Self::Purge { .. } => ProviderFamily::Cloudflare,
+        }
+    }
+
+    fn is_revoke(&self) -> bool {
+        matches!(
+            self,
+            Self::AfternicRevoke { .. }
+                | Self::SpaceshipRevoke { .. }
+                | Self::SellerHubRevoke { .. }
+                | Self::AliyunRevoke { .. }
+                | Self::GoDaddyRevoke { .. }
+                | Self::PorkbunRevoke { .. }
+                | Self::CloudflareRegistrarAccountRevoke { .. }
+                | Self::SedoRevoke { .. }
+                | Self::AtomRevoke { .. }
+        )
+    }
+
     fn is_afternic(&self) -> bool {
         matches!(
             self,
@@ -228,6 +315,7 @@ impl ProviderOperation {
             | Self::SedoRevoke { connection_id }
             | Self::CloudflareRegistrarRefresh { connection_id }
             | Self::CloudflareRegistrarAccountRefresh { connection_id }
+            | Self::CloudflareRegistrarAccountRefreshDns { connection_id }
             | Self::CloudflareRegistrarAccountRevoke { connection_id }
             | Self::Revoke { connection_id }
             | Self::Purge { connection_id, .. }
@@ -295,6 +383,7 @@ impl ProviderRecoveryOutcome {
         match operation {
             ProviderOperation::CloudflareRegistrarAccountConnect { .. }
             | ProviderOperation::CloudflareRegistrarAccountRefresh { .. }
+            | ProviderOperation::CloudflareRegistrarAccountRefreshDns { .. }
             | ProviderOperation::CloudflareRegistrarAccountRevoke { .. } => {
                 self.cloudflare_registrar_account
             }
@@ -303,7 +392,8 @@ impl ProviderRecoveryOutcome {
             | ProviderOperation::SpaceshipRevoke { .. } => self.spaceship,
             ProviderOperation::SellerHubDnsStep | ProviderOperation::SellerHubDnsPreview(_) => {
                 (self.sellerhub == ProviderRecovery::Complete
-                    && self.cloudflare == ProviderRecovery::Complete)
+                    && self.cloudflare == ProviderRecovery::Complete
+                    && self.cloudflare_registrar_account == ProviderRecovery::Complete)
                     .into()
             }
             ProviderOperation::SellerHubBinStep
@@ -358,7 +448,7 @@ impl From<bool> for ProviderRecoveryOutcome {
 struct ProviderAdmissionState {
     recovery: ProviderRecoveryOutcome,
     recovery_generation: Option<u64>,
-    in_flight: Option<ProviderOperation>,
+    in_flight: HashMap<ProviderFamily, ProviderOperation>,
     rates: HashMap<String, ConnectionRateState>,
 }
 
@@ -367,7 +457,7 @@ impl Default for ProviderAdmissionState {
         Self {
             recovery: false.into(),
             recovery_generation: Some(0),
-            in_flight: None,
+            in_flight: HashMap::new(),
             rates: HashMap::new(),
         }
     }
@@ -408,7 +498,8 @@ impl ProviderAdmissionState {
         {
             return ProviderAdmission::Busy;
         }
-        if let Some(in_flight) = self.in_flight.as_ref() {
+        let family = operation.family();
+        if let Some(in_flight) = self.in_flight.get(&family) {
             return if matches!(
                 operation,
                 ProviderOperation::Observe { .. }
@@ -416,6 +507,7 @@ impl ProviderAdmissionState {
                     | ProviderOperation::PorkbunDelegationObserve { .. }
                     | ProviderOperation::CloudflareRegistrarRefresh { .. }
                     | ProviderOperation::CloudflareRegistrarAccountRefresh { .. }
+                    | ProviderOperation::CloudflareRegistrarAccountRefreshDns { .. }
                     | ProviderOperation::AfternicRefresh { .. }
             ) && in_flight == operation
             {
@@ -425,7 +517,7 @@ impl ProviderAdmissionState {
             };
         }
         if operation.is_durable_market_step() {
-            self.in_flight = Some(operation.clone());
+            self.in_flight.insert(family, operation.clone());
             return ProviderAdmission::Enqueue;
         }
         let rate = self
@@ -455,6 +547,7 @@ impl ProviderAdmissionState {
             | ProviderOperation::PorkbunDelegationObserve { .. }
             | ProviderOperation::CloudflareRegistrarRefresh { .. }
             | ProviderOperation::CloudflareRegistrarAccountRefresh { .. }
+            | ProviderOperation::CloudflareRegistrarAccountRefreshDns { .. }
             | ProviderOperation::SpaceshipRefresh { .. }
             | ProviderOperation::SellerHubRefresh { .. }
             | ProviderOperation::AliyunRefresh { .. }
@@ -502,13 +595,14 @@ impl ProviderAdmissionState {
             | ProviderOperation::AtomRevoke { .. }
             | ProviderOperation::AfternicRevoke { .. } => {}
         }
-        self.in_flight = Some(operation.clone());
+        self.in_flight.insert(family, operation.clone());
         ProviderAdmission::Enqueue
     }
 
     fn complete(&mut self, operation: &ProviderOperation) {
-        if self.in_flight.as_ref() == Some(operation) {
-            self.in_flight = None;
+        let family = operation.family();
+        if self.in_flight.get(&family) == Some(operation) {
+            self.in_flight.remove(&family);
         }
     }
 
@@ -541,52 +635,58 @@ pub(crate) struct ProviderLaneHandle {
 
 impl ProviderLaneHandle {
     pub(crate) fn status(&self) -> ProviderStatus {
-        self.status_for(|state| state.recovery.cloudflare)
+        self.status_for(ProviderFamily::Cloudflare, |state| state.recovery.cloudflare)
     }
     pub(crate) fn cloudflare_recovered(&self) -> bool {
         self.recovered_for(|state| state.recovery.cloudflare)
     }
     pub(crate) fn cloudflare_registrar_account_status(&self) -> ProviderStatus {
-        self.status_for(|state| state.recovery.cloudflare_registrar_account)
+        self.status_for(ProviderFamily::Cloudflare, |state| {
+            state.recovery.cloudflare_registrar_account
+        })
+    }
+    pub(crate) fn cloudflare_registrar_account_recovered(&self) -> bool {
+        self.recovered_for(|state| state.recovery.cloudflare_registrar_account)
     }
     pub(crate) fn afternic_status(&self) -> ProviderStatus {
-        self.status_for(|state| state.recovery.afternic)
+        self.status_for(ProviderFamily::Afternic, |state| state.recovery.afternic)
     }
     pub(crate) fn afternic_recovered(&self) -> bool {
         self.recovered_for(|state| state.recovery.afternic)
     }
     pub(crate) fn spaceship_status(&self) -> ProviderStatus {
-        self.status_for(|state| state.recovery.spaceship)
+        self.status_for(ProviderFamily::Spaceship, |state| state.recovery.spaceship)
     }
     pub(crate) fn sellerhub_status(&self) -> ProviderStatus {
-        self.status_for(|state| state.recovery.sellerhub)
+        self.status_for(ProviderFamily::SellerHub, |state| state.recovery.sellerhub)
     }
     pub(crate) fn sellerhub_recovered(&self) -> bool {
         self.recovered_for(|state| state.recovery.sellerhub)
     }
     pub(crate) fn aliyun_status(&self) -> ProviderStatus {
-        self.status_for(|state| state.recovery.aliyun)
+        self.status_for(ProviderFamily::Aliyun, |state| state.recovery.aliyun)
     }
     pub(crate) fn godaddy_status(&self) -> ProviderStatus {
-        self.status_for(|state| state.recovery.godaddy)
+        self.status_for(ProviderFamily::GoDaddy, |state| state.recovery.godaddy)
     }
     pub(crate) fn porkbun_status(&self) -> ProviderStatus {
-        self.status_for(|state| state.recovery.porkbun)
+        self.status_for(ProviderFamily::Porkbun, |state| state.recovery.porkbun)
     }
     pub(crate) fn atom_status(&self) -> ProviderStatus {
-        self.status_for(|state| state.recovery.atom)
+        self.status_for(ProviderFamily::Atom, |state| state.recovery.atom)
     }
     pub(crate) fn atom_recovered(&self) -> bool {
         self.recovered_for(|state| state.recovery.atom)
     }
     pub(crate) fn sedo_status(&self) -> ProviderStatus {
-        self.status_for(|state| state.recovery.sedo)
+        self.status_for(ProviderFamily::Sedo, |state| state.recovery.sedo)
     }
     pub(crate) fn sedo_recovered(&self) -> bool {
         self.recovered_for(|state| state.recovery.sedo)
     }
     fn status_for(
         &self,
+        family: ProviderFamily,
         is_recovering: impl FnOnce(&ProviderAdmissionState) -> ProviderRecovery,
     ) -> ProviderStatus {
         let Ok(admission) = self.admission.lock() else {
@@ -594,7 +694,7 @@ impl ProviderLaneHandle {
         };
         if admission.recovery_generation.is_none() {
             ProviderStatus::Blocked
-        } else if admission.in_flight.is_some() {
+        } else if admission.in_flight.contains_key(&family) {
             ProviderStatus::Busy
         } else if is_recovering(&admission) == ProviderRecovery::Pending {
             ProviderStatus::Recovering
@@ -639,6 +739,18 @@ impl ProviderLaneHandle {
     ) -> ProviderSubmission {
         self.submit_at_after(
             &ProviderOperation::CloudflareRegistrarAccountRefresh { connection_id },
+            Instant::now(),
+            persist,
+        )
+    }
+
+    pub(crate) fn submit_cloudflare_account_dns_refresh_after(
+        &self,
+        connection_id: String,
+        persist: impl FnOnce() -> bool,
+    ) -> ProviderSubmission {
+        self.submit_at_after(
+            &ProviderOperation::CloudflareRegistrarAccountRefreshDns { connection_id },
             Instant::now(),
             persist,
         )
@@ -779,7 +891,7 @@ pub(crate) struct ProviderLane {
 
 impl ProviderLane {
     pub(crate) fn new() -> (ProviderLaneHandle, Self) {
-        let (command_tx, command_rx) = mpsc::channel(1);
+        let (command_tx, command_rx) = mpsc::channel(32);
         let (recovery_tx, recovery_rx) = mpsc::channel(1);
         let (cancel_tx, cancel_rx) = watch::channel(false);
         let admission = Arc::new(Mutex::new(ProviderAdmissionState::default()));
@@ -808,11 +920,15 @@ impl ProviderLane {
         R: FnMut() -> Recover,
         Recover: Future<Output = ProviderRecoveryOutcome>,
         E: FnMut(ProviderOperation) -> Execute,
-        Execute: Future<Output = ()>,
+        Execute: Future<Output = ()> + Send + 'static,
     {
         self.run_with_power(recover, execute, None).await;
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the select loop keeps cancel, power, recovery, and family-queue scheduling in one state machine"
+    )]
     pub(crate) async fn run_with_power<R, Recover, E, Execute>(
         mut self,
         mut recover: R,
@@ -822,102 +938,142 @@ impl ProviderLane {
         R: FnMut() -> Recover,
         Recover: Future<Output = ProviderRecoveryOutcome>,
         E: FnMut(ProviderOperation) -> Execute,
-        Execute: Future<Output = ()>,
+        Execute: Future<Output = ()> + Send + 'static,
     {
+        enum Work {
+            Cancel,
+            Joined(Result<(ProviderOperation, bool), tokio::task::JoinError>),
+            Recover,
+            Operation(ProviderOperation),
+            DurableOperations,
+            Power(gooddealer_secure_host_core::NativePowerSnapshot),
+        }
         let mut idle_due = Instant::now() + Duration::from_secs(30);
         let mut power_epoch = power.as_ref().map_or(0, |gate| gate.snapshot().epoch);
+        let mut active_tasks: tokio::task::JoinSet<(ProviderOperation, bool)> =
+            tokio::task::JoinSet::new();
+        let mut durable_pending: HashMap<ProviderFamily, VecDeque<ProviderOperation>> =
+            HashMap::new();
+        let mut pending_recovery = false;
+
         loop {
-            enum Work {
-                Recover,
-                Operation(ProviderOperation),
-                DurableOperations,
-                Power(gooddealer_secure_host_core::NativePowerSnapshot),
+            if *self.cancel.borrow() {
+                drain_active_tasks(&mut active_tasks, &self.admission).await;
+                return;
             }
             let work = tokio::select! {
                 biased;
                 changed = self.cancel.changed() => {
                     if changed.is_err() || *self.cancel.borrow() {
-                        return;
+                        Work::Cancel
+                    } else {
+                        continue;
                     }
-                    continue;
+                }
+                Some(joined) = active_tasks.join_next(), if !active_tasks.is_empty() => {
+                    Work::Joined(joined)
                 }
                 snapshot = power_change(power.as_ref(), power_epoch) => Work::Power(snapshot),
                 recovery = self.recovery.recv() => {
                     if recovery.is_none() {
-                        return;
+                        Work::Cancel
+                    } else {
+                        Work::Recover
                     }
-                    Work::Recover
                 }
-                operation = self.commands.recv() => {
-                    let Some(operation) = operation else {
-                        return;
-                    };
-                    Work::Operation(operation)
+                operation = self.commands.recv(), if !pending_recovery => {
+                    match operation {
+                        Some(operation) => Work::Operation(operation),
+                        None => Work::Cancel,
+                    }
                 }
-                () = self.durable_wake.notified(), if power.is_some() => Work::DurableOperations,
-                () = tokio::time::sleep_until(idle_due), if power.is_some() => Work::DurableOperations,
+                () = self.durable_wake.notified(), if power.is_some() && !pending_recovery => {
+                    Work::DurableOperations
+                }
+                () = tokio::time::sleep_until(idle_due), if power.is_some() && !pending_recovery => {
+                    Work::DurableOperations
+                }
             };
             match work {
+                Work::Cancel => {
+                    drain_active_tasks(&mut active_tasks, &self.admission).await;
+                    return;
+                }
+                Work::Joined(joined) => {
+                    if let Ok((op, is_durable_step)) = joined {
+                        self.complete(&op);
+                        if op.is_revoke() {
+                            pending_recovery = true;
+                        } else if !is_durable_step {
+                            self.durable_wake.notify_one();
+                        }
+                    }
+                    if pending_recovery && active_tasks.is_empty() && !*self.cancel.borrow() {
+                        let generation = self.recovery_generation();
+                        let complete = recover().await;
+                        self.finish_recovery(generation, complete);
+                        pending_recovery = false;
+                        self.durable_wake.notify_one();
+                    }
+                    if !pending_recovery && !*self.cancel.borrow() {
+                        spawn_ready_durable(
+                            &mut durable_pending,
+                            &self.admission,
+                            &mut execute,
+                            &mut active_tasks,
+                        );
+                    }
+                }
                 Work::Power(snapshot) => {
                     power_epoch = snapshot.epoch;
                     if snapshot.ready && !snapshot.paused {
                         if let Ok(mut admission) = self.admission.lock() {
                             admission.begin_recovery();
                         }
+                        drain_active_tasks(&mut active_tasks, &self.admission).await;
+                        durable_pending.clear();
+                        pending_recovery = false;
+                        if *self.cancel.borrow() {
+                            return;
+                        }
                         let generation = self.recovery_generation();
                         let complete = recover().await;
                         self.finish_recovery(generation, complete);
                     }
                 }
-                Work::DurableOperations => {
-                    idle_due = Instant::now() + Duration::from_secs(30);
-                    for operation in DURABLE_MARKET_STEPS {
-                        if *self.cancel.borrow() {
-                            return;
-                        }
-                        let admitted = self.admission.lock().is_ok_and(|mut admission| {
-                            admission.admit(&operation, Instant::now())
-                                == ProviderAdmission::Enqueue
-                        });
-                        if admitted {
-                            execute(operation.clone()).await;
-                            self.complete(&operation);
-                        }
-                    }
-                }
                 Work::Recover => {
+                    drain_active_tasks(&mut active_tasks, &self.admission).await;
+                    durable_pending.clear();
+                    pending_recovery = false;
+                    if *self.cancel.borrow() {
+                        return;
+                    }
                     let generation = self.recovery_generation();
                     let complete = recover().await;
                     self.finish_recovery(generation, complete);
                 }
                 Work::Operation(operation) => {
-                    // Provider custody work may own a child process or Keychain CAS. Drain the
-                    // admitted operation before join so no effect can escape the lane lifetime.
-                    execute(operation.clone()).await;
-                    self.complete(&operation);
-                    self.durable_wake.notify_one();
-                    if !*self.cancel.borrow()
-                        && matches!(
-                            operation,
-                            ProviderOperation::AfternicRevoke { .. }
-                                | ProviderOperation::SpaceshipRevoke { .. }
-                                | ProviderOperation::SellerHubRevoke { .. }
-                                | ProviderOperation::AliyunRevoke { .. }
-                                | ProviderOperation::GoDaddyRevoke { .. }
-                                | ProviderOperation::PorkbunRevoke { .. }
-                                | ProviderOperation::CloudflareRegistrarAccountRevoke { .. }
-                                | ProviderOperation::SedoRevoke { .. }
-                                | ProviderOperation::AtomRevoke { .. }
-                        )
-                    {
-                        let generation = self.recovery_generation();
-                        let complete = recover().await;
-                        self.finish_recovery(generation, complete);
+                    if operation.is_revoke() {
+                        pending_recovery = true;
                     }
+                    // Provider custody work may own a child process or Keychain CAS. Track every
+                    // spawned operation in JoinSet so cancel/recovery drains all effects first.
+                    let fut = execute(operation.clone());
+                    active_tasks.spawn(async move {
+                        fut.await;
+                        (operation, false)
+                    });
                 }
-            }
-            if *self.cancel.borrow() {
-                return;
+                Work::DurableOperations => {
+                    idle_due = Instant::now() + Duration::from_secs(30);
+                    enqueue_durable_market_steps(&mut durable_pending);
+                    spawn_ready_durable(
+                        &mut durable_pending,
+                        &self.admission,
+                        &mut execute,
+                        &mut active_tasks,
+                    );
+                }
             }
         }
     }
@@ -943,6 +1099,71 @@ impl ProviderLane {
     fn complete(&self, operation: &ProviderOperation) {
         if let Ok(mut admission) = self.admission.lock() {
             admission.complete(operation);
+        }
+    }
+}
+
+async fn drain_active_tasks(
+    active_tasks: &mut tokio::task::JoinSet<(ProviderOperation, bool)>,
+    admission: &Arc<Mutex<ProviderAdmissionState>>,
+) {
+    while let Some(joined) = active_tasks.join_next().await {
+        if let Ok((op, _)) = joined
+            && let Ok(mut state) = admission.lock()
+        {
+            state.complete(&op);
+        }
+    }
+}
+
+fn enqueue_durable_market_steps(
+    durable_pending: &mut HashMap<ProviderFamily, VecDeque<ProviderOperation>>,
+) {
+    for operation in DURABLE_MARKET_STEPS {
+        let queue = durable_pending.entry(operation.family()).or_default();
+        if !queue.contains(&operation) {
+            queue.push_back(operation);
+        }
+    }
+}
+
+fn spawn_ready_durable<E, Execute>(
+    durable_pending: &mut HashMap<ProviderFamily, VecDeque<ProviderOperation>>,
+    admission: &Arc<Mutex<ProviderAdmissionState>>,
+    execute: &mut E,
+    active_tasks: &mut tokio::task::JoinSet<(ProviderOperation, bool)>,
+) where
+    E: FnMut(ProviderOperation) -> Execute,
+    Execute: Future<Output = ()> + Send + 'static,
+{
+    for family in DURABLE_FAMILY_ORDER {
+        let Some(queue) = durable_pending.get_mut(&family) else {
+            continue;
+        };
+        while let Some(front) = queue.front() {
+            let (drop_front, spawn_front) = if let Ok(mut state) = admission.lock() {
+                if state.recovery_generation.is_none()
+                    || state.recovery.for_operation(front) == ProviderRecovery::Pending
+                {
+                    (true, false)
+                } else {
+                    (false, state.admit(front, Instant::now()) == ProviderAdmission::Enqueue)
+                }
+            } else {
+                break;
+            };
+            if drop_front {
+                let _ = queue.pop_front();
+                continue;
+            }
+            if spawn_front && let Some(op) = queue.pop_front() {
+                let fut = execute(op.clone());
+                active_tasks.spawn(async move {
+                    fut.await;
+                    (op, true)
+                });
+            }
+            break;
         }
     }
 }
@@ -1097,15 +1318,27 @@ mod tests {
             ProviderSubmission::Accepted
         );
         assert_eq!(
+            handle.submit_sellerhub_refresh_after("other-seller-connection".into(), || panic!(
+                "same-family command must stay serialized"
+            )),
+            ProviderSubmission::Busy
+        );
+        assert_eq!(
             handle.submit(&ProviderOperation::SpaceshipConnect {
                 display_label: "Spaceship".into()
             }),
-            ProviderSubmission::Busy
+            ProviderSubmission::Accepted
         );
         assert_eq!(
             lane.commands.try_recv().unwrap(),
             ProviderOperation::SellerHubRefresh {
                 connection_id: "seller-connection".into()
+            }
+        );
+        assert_eq!(
+            lane.commands.try_recv().unwrap(),
+            ProviderOperation::SpaceshipConnect {
+                display_label: "Spaceship".into()
             }
         );
     }
@@ -1142,11 +1375,11 @@ mod tests {
             handle.submit_sellerhub_refresh_after("seller-connection".into(), || true),
             ProviderSubmission::Accepted
         );
-        assert_eq!(handle.status(), ProviderStatus::Busy);
         assert_eq!(handle.sellerhub_status(), ProviderStatus::Busy);
-        assert_eq!(handle.afternic_status(), ProviderStatus::Busy);
-        assert_eq!(handle.atom_status(), ProviderStatus::Busy);
-        assert_eq!(handle.sedo_status(), ProviderStatus::Busy);
+        assert_eq!(handle.status(), ProviderStatus::Ready);
+        assert_eq!(handle.afternic_status(), ProviderStatus::Ready);
+        assert_eq!(handle.atom_status(), ProviderStatus::Ready);
+        assert_eq!(handle.sedo_status(), ProviderStatus::Ready);
         assert!(handle.cloudflare_recovered());
         assert!(handle.sellerhub_recovered());
         assert!(handle.afternic_recovered());
@@ -1244,6 +1477,10 @@ mod tests {
         );
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "end-to-end provider lane interleaving test keeps the full timeline together"
+    )]
     #[tokio::test]
     async fn background_steps_share_the_slot_yield_to_commands_and_continue_without_idle_delay() {
         let monitor = gooddealer_secure_host_core::NativePowerMonitor::start();
@@ -1268,11 +1505,31 @@ mod tests {
                     tokio::task::yield_now().await;
                     let mut items = record.lock().unwrap();
                     items.push(operation);
-                    if items.len() < 19 {
-                        wake.wake_durable_operations();
-                    } else {
+                    let afternic_rounds = items
+                        .iter()
+                        .filter(|op| **op == ProviderOperation::AfternicListingWriteStep)
+                        .count();
+                    let atom_rounds = items
+                        .iter()
+                        .filter(|op| **op == ProviderOperation::AtomStandardListingStep)
+                        .count();
+                    let sedo_rounds = items
+                        .iter()
+                        .filter(|op| **op == ProviderOperation::SedoListingWriteStep)
+                        .count();
+                    let sellerhub_rounds = items
+                        .iter()
+                        .filter(|op| **op == ProviderOperation::SellerHubDnsStep)
+                        .count();
+                    if afternic_rounds >= 2
+                        && atom_rounds >= 2
+                        && sedo_rounds >= 2
+                        && sellerhub_rounds >= 2
+                    {
                         wake.cancel();
                         done.notify_one();
+                    } else {
+                        wake.wake_durable_operations();
                     }
                 }
             },
@@ -1283,29 +1540,81 @@ mod tests {
             .unwrap();
         handle.cancel();
         worker.await.unwrap();
-        assert_eq!(
-            *observed.lock().unwrap(),
-            vec![
-                revoke,
-                ProviderOperation::AfternicDelistStep,
-                ProviderOperation::AfternicListingWriteStep,
-                ProviderOperation::AtomStandardDelistStep,
-                ProviderOperation::AtomStandardListingStep,
-                ProviderOperation::SedoListingWriteStep,
-                ProviderOperation::SellerHubDelistStep,
-                ProviderOperation::SellerHubBinStep,
-                ProviderOperation::SellerHubCreateStep,
-                ProviderOperation::SellerHubDnsStep,
-                ProviderOperation::AfternicDelistStep,
-                ProviderOperation::AfternicListingWriteStep,
-                ProviderOperation::AtomStandardDelistStep,
-                ProviderOperation::AtomStandardListingStep,
-                ProviderOperation::SedoListingWriteStep,
-                ProviderOperation::SellerHubDelistStep,
-                ProviderOperation::SellerHubBinStep,
-                ProviderOperation::SellerHubCreateStep,
-                ProviderOperation::SellerHubDnsStep,
-            ]
+        let items = observed.lock().unwrap().clone();
+        assert_eq!(items[0], revoke);
+        let afternic_steps: Vec<_> = items
+            .iter()
+            .filter(|op| {
+                matches!(
+                    op,
+                    ProviderOperation::AfternicDelistStep
+                        | ProviderOperation::AfternicListingWriteStep
+                )
+            })
+            .cloned()
+            .collect();
+        assert!(afternic_steps.len() >= 4);
+        for pair in afternic_steps.as_chunks::<2>().0 {
+            assert_eq!(
+                *pair,
+                [
+                    ProviderOperation::AfternicDelistStep,
+                    ProviderOperation::AfternicListingWriteStep
+                ]
+            );
+        }
+        let atom_steps: Vec<_> = items
+            .iter()
+            .filter(|op| {
+                matches!(
+                    op,
+                    ProviderOperation::AtomStandardDelistStep
+                        | ProviderOperation::AtomStandardListingStep
+                )
+            })
+            .cloned()
+            .collect();
+        assert!(atom_steps.len() >= 4);
+        for pair in atom_steps.as_chunks::<2>().0 {
+            assert_eq!(
+                *pair,
+                [
+                    ProviderOperation::AtomStandardDelistStep,
+                    ProviderOperation::AtomStandardListingStep
+                ]
+            );
+        }
+        let sellerhub_steps: Vec<_> = items
+            .iter()
+            .filter(|op| {
+                matches!(
+                    op,
+                    ProviderOperation::SellerHubDelistStep
+                        | ProviderOperation::SellerHubBinStep
+                        | ProviderOperation::SellerHubCreateStep
+                        | ProviderOperation::SellerHubDnsStep
+                )
+            })
+            .cloned()
+            .collect();
+        assert!(sellerhub_steps.len() >= 8);
+        for chunk in sellerhub_steps.as_chunks::<4>().0 {
+            assert_eq!(
+                *chunk,
+                [
+                    ProviderOperation::SellerHubDelistStep,
+                    ProviderOperation::SellerHubBinStep,
+                    ProviderOperation::SellerHubCreateStep,
+                    ProviderOperation::SellerHubDnsStep
+                ]
+            );
+        }
+        assert!(
+            items
+                .iter()
+                .filter(|op| **op == ProviderOperation::SedoListingWriteStep)
+                .count()
+                >= 2
         );
     }
 
@@ -1342,11 +1651,17 @@ mod tests {
         assert_eq!(handle.submit(&connect), ProviderSubmission::Busy);
         assert_eq!(handle.submit(&revoke), ProviderSubmission::Accepted);
         assert_eq!(
-            handle.submit(&observe("cf-a", "example.com")),
+            handle.submit(&ProviderOperation::AfternicRevoke {
+                connection_id: "afternic-b".to_owned(),
+            }),
             ProviderSubmission::Busy
         );
+        let cf_observe = observe("cf-a", "example.com");
+        assert_eq!(handle.submit(&cf_observe), ProviderSubmission::Accepted);
         assert_eq!(lane.commands.try_recv().unwrap(), revoke);
+        assert_eq!(lane.commands.try_recv().unwrap(), cf_observe);
         lane.complete(&revoke);
+        lane.complete(&cf_observe);
         lane.finish_recovery(
             Some(0),
             ProviderRecoveryOutcome {
@@ -1414,16 +1729,30 @@ mod tests {
         assert_eq!(handle.submit(&refresh), ProviderSubmission::Busy);
         assert_eq!(handle.submit(&revoke), ProviderSubmission::Accepted);
         assert_eq!(
-            handle.submit(&ProviderOperation::SpaceshipConnect {
-                display_label: "Spaceship".into()
+            handle.submit(&ProviderOperation::AliyunRevoke {
+                connection_id: "ali-other".to_owned(),
             }),
             ProviderSubmission::Busy
         );
-        assert_eq!(lane.commands.try_recv().unwrap(), revoke);
-        lane.complete(&revoke);
         assert_eq!(
             handle.submit(&ProviderOperation::SpaceshipConnect {
                 display_label: "Spaceship".into()
+            }),
+            ProviderSubmission::Accepted
+        );
+        assert_eq!(lane.commands.try_recv().unwrap(), revoke);
+        lane.complete(&revoke);
+        let spaceship = lane.commands.try_recv().unwrap();
+        assert_eq!(
+            spaceship,
+            ProviderOperation::SpaceshipConnect {
+                display_label: "Spaceship".into()
+            }
+        );
+        lane.complete(&spaceship);
+        assert_eq!(
+            handle.submit(&ProviderOperation::SpaceshipRefresh {
+                connection_id: "ship".into()
             }),
             ProviderSubmission::Accepted
         );
@@ -1686,5 +2015,157 @@ mod tests {
             ProviderSubmission::Unavailable
         );
         assert_eq!(operations.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn distinct_families_run_concurrently_while_same_family_operations_serialize() {
+        let (handle, lane) = ProviderLane::new();
+        lane.finish_recovery(Some(0), true);
+        let barrier = Arc::new(tokio::sync::Barrier::new(4));
+        let in_flight = Arc::new(AtomicUsize::new(0));
+        let peak = Arc::new(AtomicUsize::new(0));
+        let entered = Arc::new(AtomicUsize::new(0));
+        let all_entered = Arc::new(Notify::new());
+
+        let worker_barrier = Arc::clone(&barrier);
+        let worker_in_flight = Arc::clone(&in_flight);
+        let worker_peak = Arc::clone(&peak);
+        let worker_entered = Arc::clone(&entered);
+        let worker_all_entered = Arc::clone(&all_entered);
+
+        let task = tokio::spawn(lane.run(
+            || async { true.into() },
+            move |_| {
+                let barrier = Arc::clone(&worker_barrier);
+                let in_flight = Arc::clone(&worker_in_flight);
+                let peak = Arc::clone(&worker_peak);
+                let entered = Arc::clone(&worker_entered);
+                let all_entered = Arc::clone(&worker_all_entered);
+                async move {
+                    let current = in_flight.fetch_add(1, Ordering::SeqCst) + 1;
+                    peak.fetch_max(current, Ordering::SeqCst);
+                    if entered.fetch_add(1, Ordering::SeqCst) + 1 == 3 {
+                        all_entered.notify_one();
+                    }
+                    barrier.wait().await;
+                    in_flight.fetch_sub(1, Ordering::SeqCst);
+                }
+            },
+        ));
+
+        let cf_dns = ProviderOperation::CloudflareRegistrarAccountRefreshDns {
+            connection_id: "cf-1".into(),
+        };
+        let ship_refresh = ProviderOperation::SpaceshipRefresh {
+            connection_id: "ship-1".into(),
+        };
+        let (preview_op, _preview_rx) =
+            crate::command_handlers::sellerhub_dns::DnsPreviewOperation::new(
+                gooddealer_local_storage::SellerHubDnsRequest {
+                    schema_version: 1,
+                    parent_plan_id: "plan-1".into(),
+                    domain: "example.com".into(),
+                },
+            );
+        let preview = ProviderOperation::SellerHubDnsPreview(preview_op);
+
+        assert_eq!(handle.submit(&cf_dns), ProviderSubmission::Accepted);
+        assert_eq!(handle.submit(&ship_refresh), ProviderSubmission::Accepted);
+        assert_eq!(handle.submit(&preview), ProviderSubmission::Accepted);
+
+        tokio::time::timeout(Duration::from_secs(2), all_entered.notified())
+            .await
+            .unwrap();
+        // Same-family collisions serialize or coalesce while independent families stay busy/ready.
+        assert_eq!(
+            handle.submit(&ProviderOperation::CloudflareRegistrarAccountRefresh {
+                connection_id: "cf-1".into(),
+            }),
+            ProviderSubmission::Busy
+        );
+        assert_eq!(handle.submit(&cf_dns), ProviderSubmission::Accepted);
+        assert_eq!(
+            handle.submit(&ProviderOperation::SpaceshipConnect {
+                display_label: "Spaceship".into(),
+            }),
+            ProviderSubmission::Busy
+        );
+        assert_eq!(
+            handle.submit(&ProviderOperation::SellerHubRefresh {
+                connection_id: "sh-1".into(),
+            }),
+            ProviderSubmission::Busy
+        );
+        assert_eq!(
+            handle.cloudflare_registrar_account_status(),
+            ProviderStatus::Busy
+        );
+        assert_eq!(handle.spaceship_status(), ProviderStatus::Busy);
+        assert_eq!(handle.sellerhub_status(), ProviderStatus::Busy);
+        assert_eq!(handle.afternic_status(), ProviderStatus::Ready);
+
+        barrier.wait().await;
+        handle.cancel();
+        tokio::time::timeout(Duration::from_secs(2), task)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(peak.load(Ordering::SeqCst), 3);
+    }
+
+    #[tokio::test]
+    async fn cancel_drains_all_concurrent_in_flight_families_before_returning() {
+        let (handle, lane) = ProviderLane::new();
+        lane.finish_recovery(Some(0), true);
+        let release = Arc::new(Notify::new());
+        let entered = Arc::new(AtomicUsize::new(0));
+        let both_entered = Arc::new(Notify::new());
+
+        let worker_release = Arc::clone(&release);
+        let worker_entered = Arc::clone(&entered);
+        let worker_both = Arc::clone(&both_entered);
+
+        let mut task = tokio::spawn(lane.run(
+            || async { true.into() },
+            move |_| {
+                let release = Arc::clone(&worker_release);
+                let entered = Arc::clone(&worker_entered);
+                let both = Arc::clone(&worker_both);
+                async move {
+                    if entered.fetch_add(1, Ordering::SeqCst) + 1 == 2 {
+                        both.notify_one();
+                    }
+                    release.notified().await;
+                }
+            },
+        ));
+
+        assert_eq!(
+            handle.submit(&ProviderOperation::CloudflareRegistrarAccountRefreshDns {
+                connection_id: "cf-1".into(),
+            }),
+            ProviderSubmission::Accepted
+        );
+        assert_eq!(
+            handle.submit(&ProviderOperation::SpaceshipRefresh {
+                connection_id: "ship-1".into(),
+            }),
+            ProviderSubmission::Accepted
+        );
+
+        tokio::time::timeout(Duration::from_secs(2), both_entered.notified())
+            .await
+            .unwrap();
+        handle.cancel();
+        assert!(
+            tokio::time::timeout(Duration::from_millis(30), &mut task)
+                .await
+                .is_err()
+        );
+        release.notify_waiters();
+        tokio::time::timeout(Duration::from_secs(2), task)
+            .await
+            .unwrap()
+            .unwrap();
     }
 }

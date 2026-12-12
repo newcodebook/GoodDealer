@@ -35,7 +35,7 @@ export class PostgresCloudflareDnsObservationIngress implements CloudflareDnsObs
     const parsed = cloudflareDnsProjectionRequestSchema.safeParse(value);
     if (!parsed.success) return null;
     const request = parsed.data as CloudflareDnsProjectionRequest;
-    for (let attempt = 0; attempt < 2; attempt += 1) {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
       try {
         return await this.dependencies.transactions.withAccountCredential(
           principal.transactionCredential,
@@ -52,10 +52,11 @@ export class PostgresCloudflareDnsObservationIngress implements CloudflareDnsObs
           },
         );
       } catch (error) {
-        // A same-ID race can lose the composite receipt insert after the advisory lock was
-        // acquired on another connection. The aborted transaction is discarded and replay
-        // lookup is retried from a fresh capability transaction exactly once.
-        if (!isUniqueViolation(error) || attempt === 1) return null;
+        // Retry same-ID insert races (23505) and transient Postgres deadlock/serialization
+        // aborts (40P01/40001) on a fresh capability transaction within the bounded budget.
+        if (attempt === 2 || (!isUniqueViolation(error) && !isRetryableTransactionError(error))) {
+          return null;
+        }
       }
     }
     return null;
@@ -86,8 +87,9 @@ export class PostgresCloudflareDnsObservationIngress implements CloudflareDnsObs
       return ack(request, digest, existing.observationSequence, existing.disposition);
     }
 
+    // Use JSON tuple encoding rather than NUL delimiters because PostgreSQL text rejects 0x00.
     await transaction.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
-      `${transaction.scope.accountId}\u0000${transaction.scope.workspaceId}\u0000${request.observationId}`,
+      JSON.stringify([transaction.scope.accountId, transaction.scope.workspaceId, request.observationId]),
     ]);
     const raced = await transaction.query<Record<string, unknown>>(
       `SELECT observation_id, device_id, lease_epoch, source_sequence, entity_id,
@@ -126,11 +128,21 @@ export class PostgresCloudflareDnsObservationIngress implements CloudflareDnsObs
          FROM device_active_leases lease
          JOIN device_lease_epoch_allocations allocation
            ON allocation.account_id = lease.account_id AND allocation.lease_epoch = lease.lease_epoch
-        WHERE lease.account_id = $1 AND allocation.workspace_id = $2
+        WHERE lease.account_id = $1
+          AND (allocation.workspace_id = $2 OR (
+            allocation.allocation_source = 'desktop_login'
+            AND allocation.workspace_id IS NULL AND allocation.workflow_id IS NULL
+            AND EXISTS (SELECT 1 FROM workspace_account_bindings binding
+              WHERE binding.account_id = lease.account_id
+                AND binding.workspace_id = $2
+                AND binding.owner_kind = 'account'
+                AND binding.role = 'default_owner'
+                AND binding.is_default)
+          ))
           AND lease.released_at IS NULL AND lease.issued_at <= clock_timestamp()
           AND lease.offline_execute_until > clock_timestamp() AND allocation.status = 'activated'
           AND lease.device_id = $3
-        FOR UPDATE OF lease`,
+        FOR SHARE OF lease`,
       [transaction.scope.accountId, transaction.scope.workspaceId, deviceId],
     );
     const heldLease = parseLeaseRows(lease.rows)[0];
@@ -139,14 +151,17 @@ export class PostgresCloudflareDnsObservationIngress implements CloudflareDnsObs
     const skew = await transaction.query<Record<string, unknown>>("SELECT clock_timestamp() AS now");
     const now = toMillis(parseClockRows(skew.rows));
     const observed = Date.parse(request.observedAt);
-    if (now === null || !Number.isFinite(observed) || Math.abs(now - observed) > 300_000) return null;
+    // Desktop queues DNS projections offline under an active lease epoch and must deliver
+    // immutable source_sequence = 1..N rows in order on reconnect. Reject future-dated clocks
+    // (> 5m ahead) and pre-product timestamps while recording server-authoritative received_at.
+    if (now === null || !Number.isFinite(observed) || observed < Date.UTC(2020, 0, 1) || observed > now + 300_000) return null;
 
     // Fixed lock order after the observation-ID lock: parent workspace, entity, latest head,
     // then sequence head and immutable receipt.
     await transaction.query(
       `SELECT 1 FROM workspace_revisions
         WHERE account_id = $1 AND workspace_id = $2
-        FOR UPDATE`,
+        FOR KEY SHARE`,
       [transaction.scope.accountId, transaction.scope.workspaceId],
     ).then((result) => { if (result.rowCount !== 1) throw new ObservationRejectedError(); });
 
@@ -239,20 +254,31 @@ export class PostgresCloudflareDnsObservationIngress implements CloudflareDnsObs
     transaction: TenantTransaction,
     principal: PublicPrincipal,
   ): Promise<string | null> {
+    // Follow the canonical authorization lock order (security state before session/family)
+    // using shared row locks so concurrent execution-evidence or sync requests never deadlock.
+    const security = await transaction.query<Record<string, unknown>>(
+      `SELECT account_security_epoch, status
+         FROM identity_account_security_states
+        WHERE account_id = $1
+        FOR SHARE`,
+      [transaction.scope.accountId],
+    );
+    const securityRows = parseSecurityRows(security.rows);
+    if (securityRows.length !== 1) return null;
+    const accountSecurityEpoch = securityRows[0]!.accountSecurityEpoch;
+
     const result = await transaction.query<Record<string, unknown>>(
       `SELECT session.device_id
          FROM identity_auth_sessions session
          JOIN identity_refresh_families family
            ON family.account_id = session.account_id AND family.session_id = session.session_id
-         JOIN identity_account_security_states security
-           ON security.account_id = session.account_id
         WHERE session.account_id = $1 AND session.session_id = $2
           AND session.client_kind = 'desktop' AND session.revoked_at IS NULL
-          AND session.epoch_at_issue = security.account_security_epoch AND security.status = 'normal'
+          AND session.epoch_at_issue = $3
           AND family.state = 'active'
           AND (session.expires_at IS NULL OR session.expires_at > clock_timestamp())
-        FOR UPDATE OF session, family, security`,
-      [transaction.scope.accountId, principal.sessionId],
+        FOR SHARE OF session, family`,
+      [transaction.scope.accountId, principal.sessionId, accountSecurityEpoch],
     );
     const rows = parseDeviceRows(result.rows);
     return rows.length === 1 ? rows[0]!.deviceId : null;
@@ -269,7 +295,7 @@ export class PostgresCloudflareDnsObservationIngress implements CloudflareDnsObs
          FROM device_account_states device_state
          JOIN device_bindings binding ON binding.account_id = device_state.account_id
         WHERE device_state.account_id = $1 AND binding.device_id = $2
-        FOR UPDATE OF device_state, binding`,
+        FOR SHARE OF device_state, binding`,
       [transaction.scope.accountId, deviceId],
     );
     const rows = parseBindingRows(authority.rows);
@@ -322,6 +348,13 @@ function isUniqueViolation(error: unknown): boolean {
   return typeof error === "object" && error !== null && "code" in error && (error as { code?: unknown }).code === "23505";
 }
 
+function isRetryableTransactionError(error: unknown): boolean {
+  const code = typeof error === "object" && error !== null && "code" in error
+    ? (error as { code?: unknown }).code
+    : undefined;
+  return code === "40P01" || code === "40001";
+}
+
 function parseReceiptRows(rows: unknown): ReceiptRow[] {
   if (!Array.isArray(rows)) throw new ObservationRejectedError();
   return rows.map((row) => {
@@ -363,6 +396,17 @@ function parseLeaseRows(rows: unknown): Array<{ readonly leaseEpoch: number; rea
     const deviceId = identifier.safeParse(value.device_id);
     if (leaseEpoch === null || !deviceId.success) throw new ObservationRejectedError();
     return { leaseEpoch, deviceId: deviceId.data };
+  });
+}
+
+function parseSecurityRows(rows: unknown): Array<{ readonly accountSecurityEpoch: number; readonly status: string }> {
+  if (!Array.isArray(rows)) throw new ObservationRejectedError();
+  return rows.map((row) => {
+    if (!exactKeys(row, ["account_security_epoch", "status"])) throw new ObservationRejectedError();
+    const value = row as Record<string, unknown>;
+    const accountSecurityEpoch = parseSafePositive(value.account_security_epoch);
+    if (accountSecurityEpoch === null || value.status !== "normal") throw new ObservationRejectedError();
+    return { accountSecurityEpoch, status: "normal" };
   });
 }
 

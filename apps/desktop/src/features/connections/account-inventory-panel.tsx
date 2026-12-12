@@ -50,7 +50,7 @@ function AccountInventoryPanel({ provider, locale, port, writable, onChanged, re
     readonly provider: "spaceship" | "sellerhub" | "aliyun" | "godaddy" | "porkbun" | "atom" | "sedo" | "cloudflare_registrar_account";
   }) {
   const copy = getPresentationCopy(locale, "settings");
-  const providerName = { spaceship: "Spaceship", sellerhub: "SellerHub", aliyun: copy.aliyunRegistrarName, godaddy: "GoDaddy", porkbun: "Porkbun", atom: "Atom", sedo: "Sedo", cloudflare_registrar_account: "Cloudflare Registrar" }[provider];
+  const providerName = { spaceship: "Spaceship", sellerhub: "SellerHub", aliyun: copy.aliyunRegistrarName, godaddy: "GoDaddy", porkbun: "Porkbun", atom: "Atom", sedo: "Sedo", cloudflare_registrar_account: "Cloudflare" }[provider];
   const copyPrefix = { spaceship: "spaceshipRegistrar", sellerhub: "sellerHub", aliyun: "aliyunRegistrar", godaddy: "godaddyRegistrar", porkbun: "porkbunRegistrar", atom: "atomMarketplace", sedo: "sedoMarketplace", cloudflare_registrar_account: "cloudflareRegistrarAccount" } as const;
   const prefix = copyPrefix[provider];
   const refresh = provider === "sellerhub" ? copy.sellerHubRefresh
@@ -197,7 +197,7 @@ function AccountInventoryPanel({ provider, locale, port, writable, onChanged, re
               : null}
           </div>
           {writable ? <div>
-            {connection.state === "revoked" || (provider === "cloudflare_registrar_account" && connection.state === "prepared") ? null : <Button type="button" size="sm" disabled={!canScan}
+            {connection.state === "revoked" || (provider === "cloudflare_registrar_account" && (connection.state === "prepared" || ("hasRegistrar" in connection && !connection.hasRegistrar))) ? null : <Button type="button" size="sm" disabled={!canScan}
               aria-label={`${refresh} ${name}`}
               onClick={() => submit({ schemaVersion: 1, action: "refresh", connectionId: connection.connectionId })}>{refresh}</Button>}
             <Button type="button" size="sm" disabled={readFailed || busy || view.laneState === "blocked"}

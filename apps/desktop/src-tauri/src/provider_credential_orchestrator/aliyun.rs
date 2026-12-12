@@ -140,7 +140,11 @@ impl Run {
                     .check_preparation(&admission)
                     .map_err(|_| AliyunError::AuthorityStale)
             })
-            .map_err(native_error)?;
+            .map_err(|error| {
+                #[cfg(debug_assertions)]
+                eprintln!("[gooddealer::aliyun] connect capture error={error:?}");
+                native_error(error)
+            })?;
             Ok::<_, ProviderCredentialError>((admission, credential))
         })
         .await
@@ -161,7 +165,11 @@ impl Run {
             publish_aliyun_credential_guarded(&Slot(&connection), &credential, &mut || {
                 publish.check(&connection)
             })
-            .map_err(native_error)?;
+            .map_err(|error| {
+                #[cfg(debug_assertions)]
+                eprintln!("[gooddealer::aliyun] connect publish error={error:?}");
+                native_error(error)
+            })?;
             Ok::<_, ProviderCredentialError>(connection)
         })
         .await
@@ -244,7 +252,11 @@ impl Run {
             _ = self.power.wait_for_epoch_change(self.epoch) => Err(AliyunError::AuthorityStale),
             result = client.scan(credential, admission, expected_binding, guard) => result,
         }
-        .map_err(native_error)?;
+        .map_err(|error| {
+            #[cfg(debug_assertions)]
+            eprintln!("[gooddealer::aliyun] scan error={error:?}");
+            native_error(error)
+        })?;
         Ok(registrations.into_iter().map(registration_fact).collect())
     }
 

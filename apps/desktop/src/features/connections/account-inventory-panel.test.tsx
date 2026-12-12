@@ -328,13 +328,22 @@ it("connects a Cloudflare account without a Zone, and refreshes only a published
   const root = createRoot(container);
   const connectionId = "11111111-1111-4111-a111-111111111111";
   const summary: CloudflareRegistrarAccountStatus = {
-    schemaVersion: 1, laneState: "ready", observeQualified: true, observeEntitled: true, capturable: true,
-    lastOperation: null, connections: [{ connectionId, displayLabel: "Cloudflare Registrar", state: "prepared", lastScan: null, scanPending: false }],
+    schemaVersion: 1, laneState: "ready", observeQualified: true, observeEntitled: true,
+    dnsObserveQualified: true, dnsObserveEntitled: true, connectAvailable: true, capturable: true,
+    lastOperation: null, connections: [{
+      connectionId, displayLabel: "Cloudflare", state: "prepared",
+      hasRegistrar: true, hasDns: false, scanPending: false, lastScan: null, dnsScanPending: false, lastDnsScan: null,
+    }],
   };
   const scan: CloudflareRegistrarAccountStatus = {
     ...summary, lastOperation: { kind: "cloudflare_registrar_account_connect", outcome: "confirmed" },
-    connections: [{ connectionId, displayLabel: "Cloudflare Registrar", state: "active", scanPending: false,
-      lastScan: { observed: 2, imported: 1, skipped: 0, completedAt: "2026-11-20T00:00:00Z" } }],
+    connections: [{
+      connectionId, displayLabel: "Cloudflare", state: "active",
+      hasRegistrar: true, hasDns: true, scanPending: false,
+      lastScan: { observed: 2, imported: 1, skipped: 0, completedAt: "2026-11-20T00:00:00Z" },
+      dnsScanPending: false,
+      lastDnsScan: { observed: 3, imported: 2, skipped: 1, completedAt: "2026-11-20T00:00:00Z" },
+    }],
   };
   const submit = vi.fn().mockResolvedValue(undefined);
   const status = vi.fn<() => Promise<CloudflareRegistrarAccountStatus>>().mockResolvedValueOnce(summary).mockResolvedValue(scan);
@@ -347,7 +356,7 @@ it("connects a Cloudflare account without a Zone, and refreshes only a published
     });
     expect(container.querySelector("input")).toBeNull();
     expect(button("刷新注册域名")).toBeUndefined();
-    await act(async () => { button("连接 Cloudflare Registrar")!.click(); });
+    await act(async () => { button("连接 Cloudflare")!.click(); });
     expect(submit).toHaveBeenCalledExactlyOnceWith({ schemaVersion: 1, action: "connect" });
     expect(container.querySelector('[role="status"]')?.textContent).toContain("归集结果已保存");
     await act(async () => { button("刷新注册域名")!.click(); });

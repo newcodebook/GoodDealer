@@ -22,9 +22,6 @@ import type { LocalDeviceLease } from "../adapters/tauri";
 import { NativeWindow, type ShellWindowFrame } from "../app-shell";
 import {
   ConnectPrepareDialog,
-  cloudflareNoticeCopyKey,
-  readCloudflareNotice,
-  settleCloudflareNotice,
   type ConnectDialogOutcome,
   type ConnectDialogStage,
   type ConnectPrepareSubmit,
@@ -71,6 +68,15 @@ export function onboardingOffer(publication: AuthoritativeWorkspacePublication):
   return sync.transport === "reachable" && !sync.recoveryRequired ? "offer" : "decline";
 }
 
+const unavailableCloudflareProvider: OnboardingProviderItem = {
+  providerId: "cloudflare",
+  displayName: "Cloudflare",
+  metadata: "Registrar + DNS",
+  category: "dns",
+  connectionState: "unavailable",
+  admittedActions: [],
+};
+
 /**
  * The wizard view for one step, built only from Host facts and validated by the client-core
  * schema. Null means the facts do not form a valid step, and the caller leaves onboarding.
@@ -80,14 +86,10 @@ export function onboardingView(
   lease: LocalDeviceLease,
   publication: AuthoritativeWorkspacePublication,
   _locale: Locale,
-  cloudflare: CloudflareRead | null = null,
-  cloudflarePending = false,
-  extraProviders: readonly OnboardingProviderItem[] = [],
+  providers: readonly OnboardingProviderItem[] = [],
 ): ActivationWizardViewModel | null {
   const sync = publication.sync;
-  const cardState = cloudflarePending ? "connecting" : cloudflareCardState(cloudflare);
-  const admitted = cloudflarePending ? [] : cloudflareAdmittedActions(cloudflare, onboardingWritable(publication));
-  const cloudflareConnected = cloudflare?.status?.state === "ready";
+  const listedProviders = providers.length > 0 ? providers : [unavailableCloudflareProvider];
   const base = (() => {
     switch (step) {
       case "welcome":
@@ -102,23 +104,12 @@ export function onboardingView(
           availableActions: ["back", "continue"],
         };
       case "connections": {
-        const providers: readonly OnboardingProviderItem[] = [
-          {
-            providerId: "cloudflare",
-            displayName: "Cloudflare",
-            metadata: "API Token",
-            category: "dns",
-            connectionState: cardState,
-            admittedActions: admitted,
-          },
-          ...extraProviders,
-        ];
-        const connectedCount = providers.filter((item) => item.connectionState === "connected").length;
-        const canConnectAny = providers.some((item) => item.admittedActions.includes("connect"));
-        const canDisconnectAny = providers.some((item) => item.admittedActions.includes("disconnect"));
+        const connectedCount = listedProviders.filter((item) => item.connectionState === "connected").length;
+        const canConnectAny = listedProviders.some((item) => item.admittedActions.includes("connect"));
+        const canDisconnectAny = listedProviders.some((item) => item.admittedActions.includes("disconnect"));
         return {
           step,
-          providers,
+          providers: listedProviders,
           connectedCount,
           availableActions: [
             "back",
@@ -129,10 +120,10 @@ export function onboardingView(
         };
       }
       case "initial_import": {
-        const extraConnected = extraProviders.filter((item) => item.connectionState === "connected").length;
+        const connectedCount = listedProviders.filter((item) => item.connectionState === "connected").length;
         return {
           step,
-          connectedCount: (cloudflareConnected ? 1 : 0) + extraConnected,
+          connectedCount,
           importState: "unavailable",
           progress: 0,
           importedDomains: null,
@@ -157,30 +148,7 @@ export function onboardingView(
   return projected.ok ? projected.value : null;
 }
 
-function cloudflareCardState(cloudflare: CloudflareRead | null): "disconnected" | "connected" | "failed" | "unavailable" {
-  if (cloudflare === null) return "unavailable";
-  const { notice, status } = cloudflare;
-  if (notice === "connected") return "connected";
-  if (notice === "notConfigured") return "disconnected";
-  if (notice === "revoked") return status?.state === "ready" ? "connected" : "disconnected";
-  if (notice === "operationFailed" || notice === "operationUnconfirmed" || notice === "zoneUnimportable" || notice === "providerUnreachable"
-    || notice === "providerRetryLater" || notice === "credentialRejected") {
-    return status?.state === "ready" ? "connected" : "failed";
-  }
-  return "unavailable";
-}
-
-function cloudflareAdmittedActions(cloudflare: CloudflareRead | null, writable: boolean): readonly ("connect" | "disconnect")[] {
-  if (!writable || cloudflare === null || cloudflare.status === null || !cloudflare.status.qualified || !cloudflare.status.capturable) return [];
-  const { notice, status } = cloudflare;
-  if (notice === "unreadable" || notice === "busy" || notice === "recovering" || notice === "blocked") return [];
-  if (status.state === "ready" && status.connectionRef !== null) return ["disconnect"];
-  return status.state === "not-configured" ? ["connect"] : [];
-}
-
-type CloudflareRead = Awaited<ReturnType<typeof readCloudflareNotice>>;
-
-interface ExtraProviderReads {
+interface ProviderReads {
   readonly spaceship: SpaceshipRegistrarStatus | null;
   readonly porkbun: PorkbunRegistrarStatus | null;
   readonly godaddy: GoDaddyRegistrarStatus | null;
@@ -191,7 +159,7 @@ interface ExtraProviderReads {
   readonly sedo: SedoMarketplaceStatus | null;
 }
 
-const emptyExtras: ExtraProviderReads = {
+const emptyReads: ProviderReads = {
   spaceship: null,
   porkbun: null,
   godaddy: null,
@@ -248,14 +216,25 @@ function standardProviderItem(
   };
 }
 
-function buildExtraProviders(
+function buildProviders(
   ports: AuthoritativeWorkspacePorts,
-  reads: ExtraProviderReads,
+  reads: ProviderReads,
   writable: boolean,
   pendingId: string | null,
   aliyunName: string,
 ): readonly OnboardingProviderItem[] {
-  const items: OnboardingProviderItem[] = [];
+  const items: OnboardingProviderItem[] = [
+    standardProviderItem(
+      "cloudflare",
+      "Cloudflare",
+      "Registrar + DNS",
+      "dns",
+      ports.cloudflareRegistrarAccount === undefined ? null : reads.cloudflareRegistrarAccount,
+      writable,
+      pendingId,
+      reads.cloudflareRegistrarAccount?.connectAvailable ?? false,
+    ),
+  ];
   if (ports.spaceship !== undefined) {
     items.push(standardProviderItem(
       "spaceship",
@@ -276,9 +255,6 @@ function buildExtraProviders(
   }
   if (ports.aliyun !== undefined) {
     items.push(standardProviderItem("aliyun", aliyunName, "AccessKey", "registrar", reads.aliyun, writable, pendingId));
-  }
-  if (ports.cloudflareRegistrarAccount !== undefined) {
-    items.push(standardProviderItem("cloudflare_registrar", "Cloudflare Registrar", "Account ID + Token", "registrar", reads.cloudflareRegistrarAccount, writable, pendingId));
   }
   if (ports.afternic !== undefined) {
     const af = reads.afternic;
@@ -304,11 +280,11 @@ function buildExtraProviders(
 }
 
 const providerIdToPlatform: Readonly<Record<string, LaunchPlatformKind>> = {
+  cloudflare: "cloudflare",
   spaceship: "spaceship",
   porkbun: "porkbun",
   godaddy: "godaddy",
   aliyun: "aliyun",
-  cloudflare_registrar: "cloudflare",
   afternic: "afternic",
   atom: "atom",
   sedo: "sedo",
@@ -337,9 +313,7 @@ export function Onboarding({ locale, windowFrame, lease, publication, ports, onP
   const mutations = useRef(createPortfolioMutationController(ports.business)).current;
   useEffect(() => { mutations.mount(); return () => mutations.unmount(); }, [mutations]);
 
-  const [cloudflare, setCloudflare] = useState<CloudflareRead | null>(null);
-  const [cloudflarePending, setCloudflarePending] = useState(false);
-  const [extras, setExtras] = useState<ExtraProviderReads>(emptyExtras);
+  const [reads, setReads] = useState<ProviderReads>(emptyReads);
   const [pendingProviderId, setPendingProviderId] = useState<string | null>(null);
   const [prepDialog, setPrepDialog] = useState<{
     readonly providerId: string;
@@ -351,7 +325,7 @@ export function Onboarding({ locale, windowFrame, lease, publication, ports, onP
   const mounted = useRef(true);
   useEffect(() => () => { mounted.current = false; }, []);
 
-  const readExtras = useCallback(async (): Promise<ExtraProviderReads> => {
+  const readAll = useCallback(async (): Promise<ProviderReads> => {
     const safe = <T,>(port: { status(): Promise<T> } | undefined): Promise<T | null> =>
       port === undefined ? Promise.resolve(null) : port.status().catch(() => null);
     const [spaceship, porkbun, godaddy, aliyun, cloudflareRegistrarAccount, afternic, atom, sedo] = await Promise.all([
@@ -370,14 +344,13 @@ export function Onboarding({ locale, windowFrame, lease, publication, ports, onP
   useEffect(() => {
     if (step !== "connections" && step !== "initial_import") return undefined;
     let current = true;
-    void readCloudflareNotice(ports.cloudflare).then((read) => { if (current) setCloudflare(read); });
-    void readExtras().then((next) => { if (current) setExtras(next); });
+    void readAll().then((next) => { if (current) setReads(next); });
     return () => { current = false; };
-  }, [step, ports, readExtras]);
+  }, [step, readAll]);
 
   const writable = onboardingWritable(publication);
-  const extraProviders = buildExtraProviders(ports, extras, writable, pendingProviderId, settingsCopy.aliyunRegistrarName);
-  const view = onboardingView(step, lease, publication, locale, cloudflare, cloudflarePending, extraProviders);
+  const providers = buildProviders(ports, reads, writable, pendingProviderId, settingsCopy.aliyunRegistrarName);
+  const view = onboardingView(step, lease, publication, locale, providers);
 
   const refreshWorkspaceAfterProvider = useCallback(() => {
     void readAuthoritativeWorkspacePublication(ports).then(
@@ -390,38 +363,13 @@ export function Onboarding({ locale, windowFrame, lease, publication, ports, onP
     if (view === null || view.step !== "connections") return;
     const provider = view.providers.find((entry) => entry.providerId === providerId);
     if (provider === undefined || !provider.admittedActions.includes(connect ? "connect" : "disconnect")) return;
-
-    if (provider.providerId === "cloudflare") {
-      if (cloudflarePending) return;
-      const connectionRef = cloudflare?.status?.connectionRef ?? null;
-      setCloudflarePending(true);
-      void (async () => {
-        try {
-          if (connect) {
-            const created = await ports.cloudflare.create("Cloudflare");
-            await ports.cloudflare.activate(created.connectionRef);
-          } else if (connectionRef !== null) {
-            await ports.cloudflare.revoke(connectionRef);
-          }
-        } catch {
-          // The Host's status names the reason; the settle read below reports it.
-        }
-        const read = await settleCloudflareNotice(ports.cloudflare, () => mounted.current);
-        if (!mounted.current) return;
-        setCloudflare(read);
-        setCloudflarePending(false);
-        if (connect && read.notice === "connected") refreshWorkspaceAfterProvider();
-      })();
-      return;
-    }
-
     if (!connect || pendingProviderId !== null) return;
     const platform = providerIdToPlatform[providerId];
     if (platform === undefined) return;
     setPrepDialog({ providerId, platform, stage: "prepare", outcome: null });
-  }, [view, cloudflarePending, cloudflare, ports, pendingProviderId, refreshWorkspaceAfterProvider]);
+  }, [view, pendingProviderId]);
 
-  const submitExtraConnect = (request: ConnectPrepareSubmit) => {
+  const submitProviderConnect = (request: ConnectPrepareSubmit) => {
     if (prepDialog === null || pendingProviderId !== null) return;
     const targetId = prepDialog.providerId;
     setPendingProviderId(targetId);
@@ -432,7 +380,7 @@ export function Onboarding({ locale, windowFrame, lease, publication, ports, onP
       try {
         if (targetId === "afternic") {
           await ports.afternic.connect(request.displayLabel);
-        } else if (targetId === "cloudflare_registrar" && ports.cloudflareRegistrarAccount) {
+        } else if (targetId === "cloudflare" && ports.cloudflareRegistrarAccount) {
           await ports.cloudflareRegistrarAccount.submit({ schemaVersion: 1, action: "connect", displayLabel: request.displayLabel });
         } else if (targetId === "spaceship" && ports.spaceship) {
           await ports.spaceship.submit({ schemaVersion: 1, action: "connect", displayLabel: request.displayLabel });
@@ -451,26 +399,26 @@ export function Onboarding({ locale, windowFrame, lease, publication, ports, onP
         rejected = true;
       }
 
-      let settled = await readExtras();
+      let settled = await readAll();
       for (let attempt = 0; attempt < 120 && mounted.current; attempt += 1) {
-        const lane = targetId === "spaceship" ? settled.spaceship?.laneState
-          : targetId === "porkbun" ? settled.porkbun?.laneState
-            : targetId === "godaddy" ? settled.godaddy?.laneState
-              : targetId === "aliyun" ? settled.aliyun?.laneState
-                : targetId === "cloudflare_registrar" ? settled.cloudflareRegistrarAccount?.laneState
+        const lane = targetId === "cloudflare" ? settled.cloudflareRegistrarAccount?.laneState
+          : targetId === "spaceship" ? settled.spaceship?.laneState
+            : targetId === "porkbun" ? settled.porkbun?.laneState
+              : targetId === "godaddy" ? settled.godaddy?.laneState
+                : targetId === "aliyun" ? settled.aliyun?.laneState
                   : targetId === "afternic" ? settled.afternic?.laneState
                     : targetId === "atom" ? settled.atom?.laneState
                       : targetId === "sedo" ? settled.sedo?.laneState
                         : "ready";
         if (lane !== "busy" && lane !== "recovering") break;
         await new Promise<void>((resolve) => setTimeout(resolve, 500));
-        settled = await readExtras();
+        settled = await readAll();
       }
       if (!mounted.current) return;
-      setExtras(settled);
+      setReads(settled);
       setPendingProviderId(null);
 
-      const activeNow = buildExtraProviders(ports, settled, writable, null, settingsCopy.aliyunRegistrarName)
+      const activeNow = buildProviders(ports, settled, writable, null, settingsCopy.aliyunRegistrarName)
         .some((item) => item.providerId === targetId && item.connectionState === "connected");
       const succeeded = !rejected && activeNow;
       setPrepDialog((cur) => cur ? {
@@ -515,9 +463,8 @@ export function Onboarding({ locale, windowFrame, lease, publication, ports, onP
           view={view}
           onAction={onAction}
           onToggleProvider={toggleProvider}
-          multiPlatform={extraProviders.length > 0}
+          multiPlatform
           workspaceDomainCount={totalWorkspaceDomains}
-          {...(cloudflare === null ? {} : { connectionsNotice: settingsCopy[cloudflareNoticeCopyKey[cloudflare.notice]] })}
           importActions={(
             <>
               {added > 0 ? <span className="gd-t-meta">{copy.addedDomains.replace("{count}", formatNumber(locale, added))}</span> : null}
@@ -532,9 +479,7 @@ export function Onboarding({ locale, windowFrame, lease, publication, ports, onP
         platform={prepDialog?.platform ?? null}
         stage={prepDialog?.stage ?? "prepare"}
         outcome={prepDialog?.outcome ?? null}
-        cloudflareZoneAvailable={false}
-        cloudflareRegistrarAvailable={prepDialog?.providerId === "cloudflare_registrar"}
-        onSubmit={submitExtraConnect}
+        onSubmit={submitProviderConnect}
         onRetry={() => setPrepDialog((cur) => cur ? { ...cur, stage: "prepare", outcome: null } : cur)}
         onClose={() => setPrepDialog(null)}
       />

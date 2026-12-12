@@ -12,7 +12,6 @@ pub(super) const MAX_DNS_RECORDS: usize = 1024;
 /// description promises one on every `/dns/*` response for a domain moved to Cloudflare and adds
 /// it to writes for domains delegated elsewhere, so it is accepted here only as a bounded hint.
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 struct RecordsWire {
     status: String,
     cloudflare: Option<CloudflareProxy>,
@@ -30,7 +29,6 @@ enum CloudflareProxy {
 /// The schema marks no record field required. `GoodDealer` requires every value-bearing field and
 /// refuses a record without them: a fail-closed choice, not a documented rule.
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 struct RecordWire {
     id: String,
     name: String,
@@ -292,12 +290,23 @@ mod tests {
             ("id", json!("abc")),
             ("content", json!("")),
             ("content", json!("a\nb")),
-            ("extra", json!(true)),
         ] {
             let mut row = record("1", "www.example.com", "A", "192.0.2.1");
             row[field] = value;
             assert!(accept("example.com", &body(&[row])).is_err(), "{field}");
         }
+        let mut with_v3123 = record("1", "www.example.com", "A", "192.0.2.1");
+        with_v3123["futureField"] = json!("ignored");
+        let envelope_v3123 = json!({
+            "status": "SUCCESS",
+            "cloudflare": "disabled",
+            "requestId": "req-dns-3123",
+            "records": [with_v3123]
+        });
+        assert!(matches!(
+            accept("example.com", &serde_json::to_vec(&envelope_v3123).unwrap()),
+            Ok(PorkbunDnsZone::Records { .. })
+        ));
         let mut missing = record("1", "www.example.com", "A", "192.0.2.1");
         missing.as_object_mut().unwrap().remove("ttl");
         assert!(accept("example.com", &body(&[missing])).is_err());
@@ -321,7 +330,6 @@ mod tests {
             json!({"status":"SUCCESS"}),
             json!({"status":"SUCCESS","records":[],"cloudflare":"maybe"}),
             json!({"status":"SUCCESS","records":[],"warnings":[]}),
-            json!({"status":"SUCCESS","records":[],"account":"private"}),
         ] {
             assert!(accept("example.com", &serde_json::to_vec(&page).unwrap()).is_err());
         }

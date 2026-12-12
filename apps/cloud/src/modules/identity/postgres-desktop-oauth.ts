@@ -15,8 +15,8 @@ import {
   issueDesktopBearerToken,
 } from "./desktop-bearer-token";
 import {
+  boundDesktopAccessExpiresAt,
   ConsumableDesktopCredentials,
-  DESKTOP_ACCESS_TOKEN_TTL_SECONDS,
   DESKTOP_REFRESH_TOKEN_TTL_SECONDS,
 } from "./desktop-token-refresh-service";
 import type { PostgresIdentityAuthenticationRepository } from "./postgres-authentication-repository";
@@ -263,7 +263,7 @@ export class PostgresDesktopOAuthAuthorizationService {
     const refresh = issueDesktopBearerToken("refresh", code.accountId);
     const sessionId = `session-${randomBytes(18).toString("base64url")}`;
     const familyId = `family-${randomBytes(18).toString("base64url")}`;
-    const accessExpiresAt = addSeconds(input.evaluatedAt, DESKTOP_ACCESS_TOKEN_TTL_SECONDS);
+    const accessExpiresAt = boundDesktopAccessExpiresAt(input.evaluatedAt, leased);
     const refreshExpiresAt = addSeconds(input.evaluatedAt, DESKTOP_REFRESH_TOKEN_TTL_SECONDS);
     const issued = await this.authentication.issueInitial({
       accountId: code.accountId,

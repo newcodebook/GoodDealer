@@ -82,8 +82,9 @@ pub use godaddy::{
 pub use porkbun::{
     PorkbunCapture, PorkbunCredential, PorkbunCredentialPlan, PorkbunDelegation, PorkbunDnsClient,
     PorkbunDnsRecord, PorkbunDnsRecordType, PorkbunDnsZone, PorkbunError, PorkbunGuard,
-    PorkbunRegistrarClient, PorkbunRegistration, load_porkbun_credential_guarded,
-    publish_porkbun_credential_guarded, purge_porkbun_credential_guarded,
+    PorkbunRegistrarClient, PorkbunRegistration, PorkbunRegistrationStanding,
+    load_porkbun_credential_guarded, publish_porkbun_credential_guarded,
+    purge_porkbun_credential_guarded,
 };
 
 pub use sedo::{
@@ -118,6 +119,7 @@ pub use cloudflare_keychain::{
     publish_cloudflare_tombstone_guarded, purge_retired_cloudflare_slot,
 };
 pub use cloudflare_provider::{
+    CloudflareAccountZoneObservation, CloudflareAccountZonesInventory,
     CloudflareCredentialObservationPlan, CloudflareProviderClient, CloudflareProviderError,
     CloudflareProviderGuard, CloudflareProviderObservation, CloudflareProviderRecord,
     CloudflareProviderZone, CloudflareProviderZoneStatus, CloudflareRecordType,

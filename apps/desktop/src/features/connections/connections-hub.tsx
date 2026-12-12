@@ -33,7 +33,6 @@ import {
 } from "./cloudflare-notice";
 import {
   ConnectPrepareDialog,
-  type CloudflareConnectMode,
   type ConnectDialogOutcome,
   type ConnectDialogStage,
   type ConnectPrepareSubmit,
@@ -97,6 +96,7 @@ interface HubSnapshot {
 
 type DisconnectTarget =
   | { readonly kind: "cloudflare_zone"; readonly connectionRef: string; readonly name: string }
+  | { readonly kind: "cloudflare_account"; readonly connectionId: string; readonly name: string }
   | { readonly kind: "afternic"; readonly connectionId: string; readonly name: string }
   | { readonly kind: "spaceship"; readonly connectionId: string; readonly name: string; readonly useSellerHub: boolean }
   | {
@@ -108,7 +108,6 @@ type DisconnectTarget =
 
 interface ConnectSession {
   readonly platform: LaunchPlatformKind;
-  readonly mode: CloudflareConnectMode;
   readonly stage: ConnectDialogStage;
   readonly outcome: ConnectDialogOutcome | null;
   readonly submitted: boolean;
@@ -157,8 +156,8 @@ function isLaneBusy(value: { readonly laneState: string } | null | "error"): boo
   return isObjectStatus(value) && (value.laneState === "busy" || value.laneState === "recovering");
 }
 
-function hasScanPending(value: { readonly connections: readonly { readonly scanPending?: boolean }[] } | null | "error"): boolean {
-  return isObjectStatus(value) && value.connections.some((conn) => conn.scanPending === true);
+function hasScanPending(value: { readonly connections: readonly { readonly scanPending?: boolean; readonly dnsScanPending?: boolean }[] } | null | "error"): boolean {
+  return isObjectStatus(value) && value.connections.some((conn) => conn.scanPending === true || conn.dnsScanPending === true);
 }
 
 function resolveAccountNames<T extends { readonly connectionId: string; readonly displayLabel: string }>(
@@ -244,6 +243,10 @@ function inventoryOutcomeMessage(
   ) {
     return null;
   }
+  if (lastOperation.kind === "cloudflare_registrar_account_refresh_dns") {
+    if (lastOperation.outcome === "confirmed") return copy.cloudflareDnsImported;
+    if (lastOperation.outcome === "credential_rejected") return copy.cloudflareDnsPermission;
+  }
   const genericFailure = prefix === "spaceshipRegistrar" ? copy.spaceshipRegistrarFailed : copy.platformsActionFailed;
   const map: Record<string, string> = {
     confirmed: copy[`${prefix}Imported`],
@@ -286,15 +289,58 @@ function buildConnectOutcome(
   session: ConnectSession,
   snap: HubSnapshot,
 ): ConnectDialogOutcome {
-  if (session.platform === "cloudflare" && session.mode === "zone") {
-    const notice = snap.cloudflare.notice;
-    const message = copy[cloudflareNoticeCopyKey[notice]];
-    const ok = !session.rejected && snap.cloudflare.status?.state === "ready"
-      && (snap.cloudflare.status.lastOperation === null || snap.cloudflare.status.lastOperation.outcome === "confirmed");
+  if (session.platform === "cloudflare") {
+    const cf = isObjectStatus(snap.cloudflareRegistrarAccount) ? snap.cloudflareRegistrarAccount : null;
+    const lastOp = cf?.lastOperation ?? null;
+    const latest = cf?.connections.at(-1) ?? null;
+    const regActive = latest !== null && latest.state !== "revoked" && latest.hasRegistrar;
+    const dnsActive = latest !== null && latest.state !== "revoked" && latest.hasDns;
+    const ok = !session.rejected && (lastOp ? lastOp.outcome === "confirmed" : (regActive || dnsActive));
+    const roleBadges: { readonly label: string; readonly tone: "success" | "warning" | "neutral" }[] = ok
+      ? [
+          {
+            label: regActive
+              ? fill(copy.statusRoleActive, { role: copy.roleRegistrarShort })
+              : fill(copy.statusRoleMissingScope, { role: copy.roleRegistrarShort }),
+            tone: regActive ? "success" : "warning",
+          },
+          {
+            label: dnsActive
+              ? fill(copy.statusRoleActive, { role: copy.roleDnsShort })
+              : fill(copy.statusRoleMissingScope, { role: copy.roleDnsShort }),
+            tone: dnsActive ? "success" : "warning",
+          },
+        ]
+      : [];
+    const detailParts: string[] = [];
+    if (ok && latest?.lastScan) {
+      detailParts.push(
+        copy.spaceshipRegistrarCounts
+          .replace("{observed}", formatNumber(locale, latest.lastScan.observed))
+          .replace("{imported}", formatNumber(locale, latest.lastScan.imported))
+          .replace("{skipped}", formatNumber(locale, latest.lastScan.skipped)),
+      );
+    }
+    if (ok && latest?.lastDnsScan) {
+      detailParts.push(
+        copy.cloudflareDnsCounts
+          .replace("{observed}", formatNumber(locale, latest.lastDnsScan.observed))
+          .replace("{imported}", formatNumber(locale, latest.lastDnsScan.imported))
+          .replace("{skipped}", formatNumber(locale, latest.lastDnsScan.skipped)),
+      );
+    }
+    const message = lastOp ? inventoryOutcomeMessage(copy, "cloudflareRegistrarAccount", lastOp) : null;
+    const fallbackSummary = regActive
+      ? copy.cloudflareRegistrarAccountImported
+      : dnsActive
+        ? copy.cloudflareDnsImported
+        : copy.platformsActionFailed;
+    const detail = detailParts.length > 0 ? detailParts.join(" · ") : undefined;
     return {
       succeeded: ok,
-      summary: message,
-      roleBadges: ok ? [{ label: copy.cloudflareModeZone, tone: "success" }] : [],
+      summary: message ?? fallbackSummary,
+      roleBadges,
+      ...(detail === undefined ? {} : { detail }),
     };
   }
   if (session.platform === "spaceship") {
@@ -341,7 +387,6 @@ function buildConnectOutcome(
     };
   }
   const map: Partial<Record<LaunchPlatformKind, { readonly status: StandardInventoryStatus | null | "error"; readonly prefix: CopyPrefix }>> = {
-    cloudflare: { status: snap.cloudflareRegistrarAccount, prefix: "cloudflareRegistrarAccount" },
     aliyun: { status: snap.aliyun, prefix: "aliyunRegistrar" },
     godaddy: { status: snap.godaddy, prefix: "godaddyRegistrar" },
     porkbun: { status: snap.porkbun, prefix: "porkbunRegistrar" },
@@ -363,9 +408,7 @@ function isSettledConnect(session: ConnectSession, snap: HubSnapshot): boolean {
   if (!session.submitted) return false;
   switch (session.platform) {
     case "cloudflare":
-      return session.mode === "zone"
-        ? snap.cloudflare.notice !== "busy" && snap.cloudflare.notice !== "recovering"
-        : !isLaneBusy(snap.cloudflareRegistrarAccount);
+      return !isLaneBusy(snap.cloudflareRegistrarAccount);
     case "spaceship":
       return !isLaneBusy(snap.spaceship) && !isLaneBusy(snap.sellerhub);
     case "afternic":
@@ -527,7 +570,6 @@ export function ConnectionsHub({ locale, writable, ports, revision = 0, onChange
     if (!writable || busyAction) return;
     const session: ConnectSession = {
       platform: request.platform,
-      mode: request.cloudflareMode,
       stage: "working",
       outcome: null,
       submitted: false,
@@ -538,10 +580,7 @@ export function ConnectionsHub({ locale, writable, ports, revision = 0, onChange
 
     const invoke = async () => {
       if (request.platform === "cloudflare") {
-        if (request.cloudflareMode === "zone") {
-          const created = await ports.cloudflare.create(request.displayLabel);
-          await ports.cloudflare.activate(created.connectionRef);
-        } else if (ports.cloudflareRegistrarAccount) {
+        if (ports.cloudflareRegistrarAccount) {
           await ports.cloudflareRegistrarAccount.submit({
             schemaVersion: 1,
             action: "connect",
@@ -595,6 +634,10 @@ export function ConnectionsHub({ locale, writable, ports, revision = 0, onChange
     setDisconnectTarget(null);
     if (target.kind === "cloudflare_zone") {
       runAction(() => ports.cloudflare.revoke(target.connectionRef));
+    } else if (target.kind === "cloudflare_account") {
+      if (ports.cloudflareRegistrarAccount) {
+        runAction(() => ports.cloudflareRegistrarAccount!.submit({ schemaVersion: 1, action: "revoke", connectionId: target.connectionId }));
+      }
     } else if (target.kind === "afternic") {
       runAction(() => ports.afternic.revoke(target.connectionId));
     } else if (target.kind === "spaceship") {
@@ -649,20 +692,11 @@ export function ConnectionsHub({ locale, writable, ports, revision = 0, onChange
 
   const cfStatus = snap?.cloudflare.status ?? null;
   const cfNotice = snap?.cloudflare.notice ?? "unreadable";
-  const cfZoneConnectable = writable
-    && cfStatus !== null
-    && cfStatus.qualified
-    && cfStatus.capturable
-    && cfStatus.state === "not-configured"
-    && cfNotice !== "busy"
-    && cfNotice !== "recovering"
-    && cfNotice !== "blocked";
   const cfRegStatus = snap && isObjectStatus(snap.cloudflareRegistrarAccount) ? snap.cloudflareRegistrarAccount : null;
   const cfRegConnectable = writable
     && cfRegStatus !== null
     && cfRegStatus.laneState === "ready"
-    && cfRegStatus.observeQualified
-    && cfRegStatus.observeEntitled
+    && cfRegStatus.connectAvailable
     && cfRegStatus.capturable;
 
   const platformAvailability = (entry: PlatformCatalogEntry): {
@@ -676,13 +710,15 @@ export function ConnectionsHub({ locale, writable, ports, revision = 0, onChange
     if (entry.platform === "cloudflare") {
       const zoneCount = cfStatus !== null && cfStatus.connectionRef !== null && cfStatus.state === "ready" ? 1 : 0;
       const regCount = cfRegStatus?.connections.filter((c) => c.state !== "revoked").length ?? 0;
-      const reason = cfNotice !== "connected" && cfNotice !== "notConfigured"
-        ? copy[cloudflareNoticeCopyKey[cfNotice]]
-        : cfRegStatus !== null && !cfRegStatus.observeEntitled
+      const reason = cfRegStatus === null
+        ? (snap.cloudflareRegistrarAccount === "error" ? copy.cloudflareRegistrarAccountUnavailable : null)
+        : !cfRegStatus.observeEntitled && !cfRegStatus.dnsObserveEntitled
           ? copy.cloudflareRegistrarAccountEntitlement
-          : null;
+          : (!cfRegStatus.observeQualified && !cfRegStatus.dnsObserveQualified) || !cfRegStatus.capturable
+            ? copy.cloudflareRegistrarAccountQualification
+            : null;
       return {
-        connectable: cfZoneConnectable || cfRegConnectable,
+        connectable: cfRegConnectable,
         configuredCount: zoneCount + regCount,
         reason,
       };
@@ -1025,13 +1061,12 @@ export function ConnectionsHub({ locale, writable, ports, revision = 0, onChange
     const hasZoneRow = cfStatus !== null
       && cfStatus.connectionRef !== null
       && (cfStatus.state === "ready" || cfNotice === "busy" || cfNotice === "recovering" || cfNotice === "blocked");
-    const regAccounts = renderStandardAccountRows(
-      "cloudflareRegistrarAccount",
-      copy.cloudflareRegistrarAccountRefresh,
-      ports.cloudflareRegistrarAccount,
-      snap?.cloudflareRegistrarAccount ?? null,
-      copy.cloudflareModeRegistrar,
-    );
+    const regSt = snap && isObjectStatus(snap.cloudflareRegistrarAccount) ? snap.cloudflareRegistrarAccount : null;
+    const regLaneBusy = regSt?.laneState === "busy" || regSt?.laneState === "recovering";
+    const regOpMsg = regSt && !regLaneBusy && regSt.lastOperation?.outcome !== "confirmed"
+      ? inventoryOutcomeMessage(copy, "cloudflareRegistrarAccount", regSt.lastOperation)
+      : null;
+
     const notices: ReactNode[] = [];
     if (cfRetireResult !== null) {
       notices.push(
@@ -1047,20 +1082,19 @@ export function ConnectionsHub({ locale, writable, ports, revision = 0, onChange
         />,
       );
     }
+    const hasLegacyZoneOrRetirement = (cfStatus?.connectionRef !== null) || ((snap?.retirementCandidates.length ?? 0) > 0);
     const showCfStatusBanner = snap !== null && (
-      cfNotice === "unreadable"
-      || cfNotice === "revoked"
-      || cfNotice === "unqualified"
-      || cfNotice === "captureUnsupported"
-      || cfNotice === "blocked"
+      cfNotice === "revoked"
       || cfNotice === "busy"
       || cfNotice === "recovering"
+      || cfNotice === "blocked"
       || cfNotice === "operationFailed"
       || cfNotice === "operationUnconfirmed"
       || cfNotice === "zoneUnimportable"
       || cfNotice === "providerUnreachable"
       || cfNotice === "providerRetryLater"
       || cfNotice === "credentialRejected"
+      || (hasLegacyZoneOrRetirement && (cfNotice === "unreadable" || cfNotice === "unqualified" || cfNotice === "captureUnsupported"))
     );
     if (showCfStatusBanner) {
       notices.push(
@@ -1071,9 +1105,149 @@ export function ConnectionsHub({ locale, writable, ports, revision = 0, onChange
         />,
       );
     }
-    if (regAccounts.banner) notices.push(<div key="cf-reg-err">{regAccounts.banner}</div>);
+    if (snap?.cloudflareRegistrarAccount === "error") {
+      notices.push(<Banner key="cf-acct-unavail" tone="warning" title={copy.cloudflareRegistrarAccountUnavailable} />);
+    } else if (regOpMsg) {
+      notices.push(<Banner key="cf-acct-err" tone="warning" title={regOpMsg} />);
+    }
 
     const rows: ReactNode[] = [];
+    const cfNames = resolveAccountNames(regSt?.connections ?? []);
+    for (const conn of regSt?.connections ?? []) {
+      const name = cfNames.get(conn.connectionId) ?? "Cloudflare";
+      const regKey = `cf-reg:${conn.connectionId}`;
+      const dnsKey = `cf-dns:${conn.connectionId}`;
+      const regScanning = conn.scanPending || regLaneBusy || refreshingKey === regKey;
+      const dnsScanning = conn.dnsScanPending || regLaneBusy || refreshingKey === dnsKey;
+      const anyRowScanning = regScanning || dnsScanning;
+      const canRefreshReg = writable && !busyAction && !regScanning && regSt !== null && regSt.laneState === "ready"
+        && regSt.observeQualified && regSt.observeEntitled && conn.state === "active" && conn.hasRegistrar && conn.lastScan !== null;
+      const canRefreshDns = writable && !busyAction && !dnsScanning && regSt !== null && regSt.laneState === "ready"
+        && regSt.dnsObserveQualified && regSt.dnsObserveEntitled && conn.state === "active" && conn.hasDns && conn.lastDnsScan !== null;
+      const stateBadge = conn.state === "active"
+        ? copy.spaceshipRegistrarActive
+        : conn.state === "prepared"
+          ? copy.spaceshipRegistrarPrepared
+          : copy.spaceshipRegistrarRevoked;
+      const laneBlocked = regSt?.laneState === "blocked";
+
+      rows.push(
+        <div key={`cf-account-${conn.connectionId}`} className="platform-account-row">
+          <div className="platform-account-top">
+            <div className="platform-account-id">
+              <StatusDot kind={anyRowScanning ? "sync" : stateDotKind(conn.state)} pulse={anyRowScanning} />
+              <strong className="platform-account-name">{name}</strong>
+              <Badge tone={conn.state === "active" ? "success" : conn.state === "prepared" ? "warning" : "neutral"} mono={false}>
+                {stateBadge}
+              </Badge>
+              {anyRowScanning ? (
+                <Badge tone="sync" mono={false}>
+                  <RefreshCwIcon size={11} className="gd-spin-icon" />
+                  {copy.platformsScanning}
+                </Badge>
+              ) : null}
+            </div>
+            {writable && ports.cloudflareRegistrarAccount ? (
+              <div className="platform-account-actions">
+                {conn.state === "revoked" ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={busyAction || laneBlocked}
+                    aria-label={`${copy.spaceshipRegistrarCleanup} ${name}`}
+                    onClick={() => runAction(() => ports.cloudflareRegistrarAccount!.submit({ schemaVersion: 1, action: "revoke", connectionId: conn.connectionId }))}
+                  >
+                    {copy.spaceshipRegistrarCleanup}
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={busyAction || laneBlocked}
+                    aria-label={`${copy.spaceshipRegistrarDisconnect} ${name}`}
+                    onClick={() => setDisconnectTarget({
+                      kind: "cloudflare_account",
+                      connectionId: conn.connectionId,
+                      name,
+                    })}
+                  >
+                    {copy.spaceshipRegistrarDisconnect}
+                  </Button>
+                )}
+              </div>
+            ) : null}
+          </div>
+          <div className="platform-account-roles">
+            <div className="platform-account-role">
+              <div className="platform-account-meta">
+                <Tag>{copy.roleRegistrarShort}</Tag>
+                {!conn.hasRegistrar ? (
+                  <span>{fill(copy.statusRoleMissingScope, { role: copy.roleRegistrarShort })}</span>
+                ) : (
+                  <>
+                    <span>
+                      {conn.lastScan === null
+                        ? copy.spaceshipRegistrarNeverScanned
+                        : copy.spaceshipRegistrarCounts
+                            .replace("{observed}", formatNumber(locale, conn.lastScan.observed))
+                            .replace("{imported}", formatNumber(locale, conn.lastScan.imported))
+                            .replace("{skipped}", formatNumber(locale, conn.lastScan.skipped))}
+                    </span>
+                    {conn.lastScan ? <span className="conn-hub-time">{formatLocalTimestamp(locale, conn.lastScan.completedAt)}</span> : null}
+                  </>
+                )}
+              </div>
+              {writable && conn.hasRegistrar && conn.state !== "revoked" && ports.cloudflareRegistrarAccount ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={!canRefreshReg}
+                  icon={<RefreshCwIcon size={12} className={regScanning ? "gd-spin-icon" : undefined} />}
+                  aria-label={`${copy.cloudflareRegistrarAccountRefresh} ${name}`}
+                  onClick={() => runAction(() => ports.cloudflareRegistrarAccount!.submit({ schemaVersion: 1, action: "refresh", connectionId: conn.connectionId }), regKey)}
+                >
+                  {copy.cloudflareRegistrarAccountRefresh}
+                </Button>
+              ) : null}
+            </div>
+            <div className="platform-account-role">
+              <div className="platform-account-meta">
+                <Tag>{copy.roleDnsShort}</Tag>
+                {!conn.hasDns ? (
+                  <span>{fill(copy.statusRoleMissingScope, { role: copy.roleDnsShort })}</span>
+                ) : (
+                  <>
+                    <span>
+                      {conn.lastDnsScan === null
+                        ? copy.cloudflareDnsNeverScanned
+                        : copy.cloudflareDnsCounts
+                            .replace("{observed}", formatNumber(locale, conn.lastDnsScan.observed))
+                            .replace("{imported}", formatNumber(locale, conn.lastDnsScan.imported))
+                            .replace("{skipped}", formatNumber(locale, conn.lastDnsScan.skipped))}
+                    </span>
+                    {conn.lastDnsScan ? <span className="conn-hub-time">{formatLocalTimestamp(locale, conn.lastDnsScan.completedAt)}</span> : null}
+                  </>
+                )}
+              </div>
+              {writable && conn.hasDns && conn.state !== "revoked" && ports.cloudflareRegistrarAccount ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={!canRefreshDns}
+                  icon={<RefreshCwIcon size={12} className={dnsScanning ? "gd-spin-icon" : undefined} />}
+                  aria-label={`${copy.cloudflareDnsRefresh} ${name}`}
+                  onClick={() => runAction(() => ports.cloudflareRegistrarAccount!.submit({ schemaVersion: 1, action: "refresh-dns", connectionId: conn.connectionId }), dnsKey)}
+                >
+                  {copy.cloudflareDnsRefresh}
+                </Button>
+              ) : null}
+            </div>
+          </div>
+        </div>,
+      );
+    }
+
     if (hasZoneRow && cfStatus !== null && cfStatus.connectionRef !== null) {
       const zoneName = cfStatus.displayLabel || "Cloudflare";
       rows.push(
@@ -1138,8 +1312,6 @@ export function ConnectionsHub({ locale, writable, ports, revision = 0, onChange
       );
     }
 
-    rows.push(...regAccounts.rows);
-
     for (const candidate of snap?.retirementCandidates ?? []) {
       rows.push(
         <div key={`cf-retire-${candidate.connectionRef}`} className="platform-account-row">
@@ -1178,7 +1350,7 @@ export function ConnectionsHub({ locale, writable, ports, revision = 0, onChange
       );
     }
 
-    return { rows, notices, hasOwnNotice: showCfStatusBanner };
+    return { rows, notices, hasOwnNotice: showCfStatusBanner || snap?.cloudflareRegistrarAccount === "error" || Boolean(regOpMsg) };
   };
 
   const renderAfternicChannel = (): { readonly rows: ReactNode[]; readonly notices: ReactNode[] } => {
@@ -1472,7 +1644,6 @@ export function ConnectionsHub({ locale, writable, ports, revision = 0, onChange
                       aria-label={fill(copy.platformsAddAccountAria, { platform: displayName })}
                       onClick={() => setConnectSession({
                         platform: entry.platform,
-                        mode: cfZoneConnectable || !cfRegConnectable ? "zone" : "registrar_account",
                         stage: "prepare",
                         outcome: null,
                         submitted: false,
@@ -1522,10 +1693,6 @@ export function ConnectionsHub({ locale, writable, ports, revision = 0, onChange
         platform={connectSession?.platform ?? null}
         stage={connectSession?.stage ?? "prepare"}
         outcome={connectSession?.outcome ?? null}
-        cloudflareZoneAvailable={cfZoneConnectable}
-        cloudflareZoneReason={cfNotice !== "connected" && cfNotice !== "notConfigured" ? copy[cloudflareNoticeCopyKey[cfNotice]] : null}
-        cloudflareRegistrarAvailable={cfRegConnectable}
-        cloudflareRegistrarReason={cfRegStatus === null ? null : !cfRegStatus.observeEntitled ? copy.cloudflareRegistrarAccountEntitlement : !cfRegStatus.observeQualified || !cfRegStatus.capturable ? copy.cloudflareRegistrarAccountQualification : null}
         onSubmit={submitConnect}
         onRetry={() => setConnectSession((cur) => cur ? { ...cur, stage: "prepare", outcome: null, submitted: false, rejected: false } : cur)}
         onClose={() => setConnectSession(null)}
@@ -1547,7 +1714,11 @@ export function ConnectionsHub({ locale, writable, ports, revision = 0, onChange
       >
         {disconnectTarget === null ? null : (
           <p className="gd-t-body-2">
-            {disconnectTarget.kind === "spaceship" ? copy.disconnectConfirmSpaceshipBody : copy.disconnectConfirmBody}
+            {disconnectTarget.kind === "spaceship"
+              ? copy.disconnectConfirmSpaceshipBody
+              : disconnectTarget.kind === "cloudflare_account"
+                ? copy.disconnectConfirmCloudflareBody
+                : copy.disconnectConfirmBody}
           </p>
         )}
       </Dialog>

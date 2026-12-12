@@ -186,17 +186,42 @@ async fn read_page(
     let status = response.status();
     match status {
         StatusCode::OK => {}
-        StatusCode::UNAUTHORIZED => return Err(AliyunError::AuthenticationRequired),
-        StatusCode::FORBIDDEN => return Err(AliyunError::Forbidden),
-        StatusCode::TOO_MANY_REQUESTS => return Err(AliyunError::RateLimited),
-        status if status.is_server_error() => return Err(AliyunError::Unavailable),
-        _ => return Err(invalid),
+        StatusCode::UNAUTHORIZED => {
+            #[cfg(debug_assertions)]
+            eprintln!("[gooddealer::aliyun] HTTP 401 mapped to AuthenticationRequired");
+            return Err(AliyunError::AuthenticationRequired);
+        }
+        StatusCode::FORBIDDEN => {
+            #[cfg(debug_assertions)]
+            eprintln!("[gooddealer::aliyun] HTTP 403 mapped to Forbidden");
+            return Err(AliyunError::Forbidden);
+        }
+        StatusCode::TOO_MANY_REQUESTS => {
+            #[cfg(debug_assertions)]
+            eprintln!("[gooddealer::aliyun] HTTP 429 mapped to RateLimited");
+            return Err(AliyunError::RateLimited);
+        }
+        StatusCode::BAD_REQUEST | StatusCode::NOT_FOUND => {
+            let body = read_bounded_body(response, 16 * 1024, guard).await?;
+            return Err(classify_error_response(status, &body));
+        }
+        status if status.is_server_error() => {
+            #[cfg(debug_assertions)]
+            eprintln!("[gooddealer::aliyun] HTTP {status} mapped to Unavailable");
+            return Err(AliyunError::Unavailable);
+        }
+        _ => {
+            #[cfg(debug_assertions)]
+            eprintln!("[gooddealer::aliyun] HTTP {status} mapped to ProtocolRejected");
+            return Err(invalid);
+        }
     }
     let mut content_types = response.headers().get_all(header::CONTENT_TYPE).iter();
-    let content_type = content_types
-        .next()
-        .and_then(|value| value.to_str().ok())
-        .ok_or(invalid)?;
+    let content_type = content_types.next().and_then(|value| value.to_str().ok()).ok_or_else(|| {
+        #[cfg(debug_assertions)]
+        eprintln!("[gooddealer::aliyun] 200 missing content-type");
+        invalid
+    })?;
     let mut parts = content_type.split(';').map(str::trim);
     if !parts
         .next()
@@ -210,19 +235,81 @@ async fn read_page(
             .content_length()
             .is_some_and(|size| size > MAX_BODY as u64)
     {
+        #[cfg(debug_assertions)]
+        eprintln!("[gooddealer::aliyun] 200 rejected content-type or content-length");
         return Err(invalid);
+    }
+    read_bounded_body(response, MAX_BODY, guard).await
+}
+
+async fn read_bounded_body(
+    response: reqwest::Response,
+    max_bytes: usize,
+    guard: &mut AliyunGuard<'_>,
+) -> Result<Zeroizing<Vec<u8>>, AliyunError> {
+    if response
+        .content_length()
+        .is_some_and(|size| size > max_bytes as u64)
+    {
+        return Err(AliyunError::ProtocolRejected);
     }
     let mut stream = response.bytes_stream();
     let mut body = Zeroizing::new(Vec::new());
     while let Some(chunk) = stream.next().await {
         guard()?;
         let chunk = chunk.map_err(|_| AliyunError::Unavailable)?;
-        if chunk.len() > MAX_BODY - body.len() {
-            return Err(invalid);
+        if chunk.len() > max_bytes - body.len() {
+            return Err(AliyunError::ProtocolRejected);
         }
         body.extend_from_slice(&chunk);
     }
     Ok(body)
+}
+
+fn classify_error_response(status: StatusCode, body: &[u8]) -> AliyunError {
+    #[derive(serde::Deserialize)]
+    struct ErrorWire {
+        #[serde(rename = "Code")]
+        code: Option<String>,
+    }
+    let code = serde_json::from_slice::<ErrorWire>(body)
+        .ok()
+        .and_then(|wire| wire.code);
+    let mapped = match code.as_deref() {
+        Some(c)
+            if c == "InvalidAccessKeyId.NotFound"
+                || c.starts_with("InvalidAccessKeyId")
+                || c == "SignatureDoesNotMatch"
+                || c == "IncompleteSignature"
+                || c.starts_with("InvalidSecurityToken") =>
+        {
+            AliyunError::AuthenticationRequired
+        }
+        Some(c)
+            if c.starts_with("Forbidden")
+                || c.starts_with("NoPermission")
+                || c.starts_with("Unauthorized") =>
+        {
+            AliyunError::Forbidden
+        }
+        Some(c) if c.starts_with("Throttling") => AliyunError::RateLimited,
+        _ => AliyunError::ProtocolRejected,
+    };
+    #[cfg(debug_assertions)]
+    {
+        let safe_code = code
+            .as_deref()
+            .filter(|c| {
+                c.len() <= 64
+                    && c.bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+            })
+            .unwrap_or("<none>");
+        eprintln!("[gooddealer::aliyun] HTTP {status} code={safe_code} mapped={mapped:?}");
+    }
+    #[cfg(not(debug_assertions))]
+    let _ = status;
+    mapped
 }
 
 #[cfg(test)]
@@ -285,5 +372,41 @@ mod tests {
             .await;
         assert!(matches!(result, Err(AliyunError::AuthorityStale)));
         assert!(!guard_called);
+    }
+
+    #[test]
+    fn http_404_and_400_acs3_errors_map_to_closed_classifications() {
+        assert_eq!(
+            classify_error_response(
+                StatusCode::NOT_FOUND,
+                br#"{"RequestId":"req","Code":"InvalidAccessKeyId.NotFound","Message":"secret"}"#,
+            ),
+            AliyunError::AuthenticationRequired
+        );
+        assert_eq!(
+            classify_error_response(
+                StatusCode::BAD_REQUEST,
+                br#"{"Code":"SignatureDoesNotMatch","Message":"secret"}"#,
+            ),
+            AliyunError::AuthenticationRequired
+        );
+        assert_eq!(
+            classify_error_response(
+                StatusCode::BAD_REQUEST,
+                br#"{"Code":"Forbidden.RAM","Message":"secret"}"#,
+            ),
+            AliyunError::Forbidden
+        );
+        assert_eq!(
+            classify_error_response(
+                StatusCode::BAD_REQUEST,
+                br#"{"Code":"Throttling.User","Message":"slow down"}"#,
+            ),
+            AliyunError::RateLimited
+        );
+        assert_eq!(
+            classify_error_response(StatusCode::BAD_REQUEST, b"<html>bad</html>"),
+            AliyunError::ProtocolRejected
+        );
     }
 }

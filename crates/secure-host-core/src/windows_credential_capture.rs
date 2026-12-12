@@ -37,10 +37,10 @@ impl Purpose {
                 &[("Zone ID", false), ("API token", true)],
             ),
             Self::CloudflareRegistrar => (
-                "Connect Cloudflare Registrar - GoodDealer",
+                "Connect Cloudflare - GoodDealer",
                 &[
                     ("Cloudflare Account ID", true),
-                    ("Cloudflare user API token", true),
+                    ("Cloudflare API token", true),
                 ],
             ),
             Self::Afternic => (

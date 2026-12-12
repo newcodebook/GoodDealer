@@ -301,7 +301,25 @@ describe("write entries follow the presentation gate", () => {
     ["commercial_read_only", ["local:read"], false],
   ] as const)("offers the onboarding Cloudflare connect for %s %j only when writable and qualified", async (state, capabilities, writable) => {
     for (const qualified of [true, false]) {
-      const workspacePorts = ports(async () => ({ ...cloudflareStatus, state: "not-configured", connectionRef: null, qualified }));
+      const cfSubmit = vi.fn(async () => undefined);
+      const workspacePorts: AuthoritativeWorkspacePorts = {
+        ...ports(),
+        cloudflareRegistrarAccount: {
+          status: vi.fn(async () => ({
+            schemaVersion: 1 as const,
+            observeQualified: qualified,
+            observeEntitled: true,
+            dnsObserveQualified: qualified,
+            dnsObserveEntitled: true,
+            connectAvailable: qualified,
+            capturable: true,
+            laneState: "ready" as const,
+            connections: [],
+            lastOperation: null,
+          })),
+          submit: cfSubmit,
+        },
+      };
       const publication: AuthoritativeWorkspacePublication = {
         status: { schemaVersion: 2, state, capabilities: [...capabilities], readGeneration: generation } as BusinessStatus,
         portfolio: { ...portfolio, totalRows: 0, window: { ...portfolio.window, rows: [] } }, conflicts, sync,
@@ -315,10 +333,20 @@ describe("write entries follow the presentation gate", () => {
       await clickButton("Get started");
       await clickButton("Continue");
       for (let index = 0; index < 3; index += 1) await act(async () => { await Promise.resolve(); });
-      const card = [...container.querySelectorAll("button")].find((candidate) => candidate.textContent?.includes("Cloudflare"));
+      const cards = [...container.querySelectorAll("button")].filter((candidate) => candidate.textContent?.includes("Cloudflare"));
+      expect(cards).toHaveLength(1);
+      const card = cards[0];
       expect(card?.disabled).toBe(!(writable && qualified));
       await act(async () => { card?.click(); });
-      expect(vi.mocked(workspacePorts.cloudflare.create).mock.calls.length).toBe(writable && qualified ? 1 : 0);
+      if (writable && qualified) {
+        expect(document.body.textContent).toContain("Prepare to connect Cloudflare");
+        const submitBtn = [...document.body.querySelectorAll("button")].find((candidate) => candidate.textContent?.trim() === "Open secure credential prompt");
+        await act(async () => { submitBtn?.click(); });
+        for (let index = 0; index < 3; index += 1) await act(async () => { await Promise.resolve(); });
+        expect(cfSubmit).toHaveBeenCalledWith({ schemaVersion: 1, action: "connect", displayLabel: "Cloudflare" });
+      } else {
+        expect(cfSubmit).not.toHaveBeenCalled();
+      }
       act(() => root.render(<></>));
     }
   });

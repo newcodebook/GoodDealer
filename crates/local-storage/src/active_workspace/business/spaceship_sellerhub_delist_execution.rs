@@ -7,8 +7,11 @@ use super::{
 };
 use crate::{
     DesktopSellerHubListingObservation, DesktopSellerHubListingState,
-    active_workspace::business::execution_evidence::sql,
-    active_workspace::business::spaceship_sellerhub::listing_binding_digest,
+    active_workspace::business::{
+        afternic::random_id,
+        execution_evidence::sql,
+        spaceship_sellerhub::{listing_binding_digest, queue_scan_in_transaction},
+    },
 };
 use marketplace_approval::ReconciliationOutcome;
 
@@ -270,7 +273,7 @@ impl BusinessDatabase {
               AND f.source_device_id=?4 AND f.active_lease_epoch=?5 AND f.source_installation_digest=?6
               AND a.action=?7 AND a.credential_epoch=?8 AND a.signing_key_id=?9 AND a.signing_key_version=?10
               AND json_extract(f.envelope_json,'$.authorizationHash')=?11
-              AND json_extract(f.envelope_json,'$.eventType')='sellerhub_delist_listing_dispatch_claimed')",
+              AND json_extract(f.envelope_json,'$.eventType')='sellerhub_delist_dispatch_claimed')",
             params![workspace,work.operation_id,work.target.item_id,context.source_device_id,
                 sql(context.active_lease_epoch)?,context.source_installation_digest,ACTION,sql(context.credential_epoch)?,
                 context.signing_key_id,sql(context.signing_key_version)?,context.authorization_hash],
@@ -353,8 +356,15 @@ impl BusinessDatabase {
                 }
             }
         }
-        next_sequence(&tx, at)?;
+        let sequence = next_sequence(&tx, at)?;
         if removed {
+            record_immediate_delist_unlisted_and_detach(&tx, workspace, work, at, sequence)?;
+            queue_scan_in_transaction(
+                &tx,
+                workspace,
+                &work.target.connection_id,
+                (&context.source_device_id, context.active_lease_epoch),
+            )?;
             finish_absent_plan(&tx, context.workspace_id.as_str(), work, at)?;
         }
         let _guard = guard()?;
@@ -474,6 +484,100 @@ fn finish_absent_plan(
         "UPDATE operation_plans SET phase='completed',local_commit_sequence=?3
          WHERE workspace_id=?1 AND plan_id=?2",
         params![workspace, work.plan_id, sequence],
+    )
+    .map_err(storage)?;
+    Ok(())
+}
+
+fn record_immediate_delist_unlisted_and_detach(
+    tx: &Connection,
+    workspace: &str,
+    work: &SellerHubDelistWorkSeed,
+    at: &str,
+    sequence: i64,
+) -> Result<()> {
+    let target = &work.target;
+    let asset_generation = i64::try_from(target.asset_generation)
+        .map_err(|_| BusinessDatabaseError::StorageRejected)?;
+    let binding_generation = i64::try_from(target.binding_generation)
+        .map_err(|_| BusinessDatabaseError::StorageRejected)?;
+    let run_id = random_id()?;
+    let observation_id = random_id()?;
+    let unlisted_token = super::hex_digest(
+        format!(
+            "gooddealer:sellerhub:unlisted:v1:{}:{}:{binding_generation}",
+            target.domain, target.resource_binding_digest
+        )
+        .as_bytes(),
+    );
+    tx.execute(
+        "INSERT INTO provider_observation_runs
+           (workspace_id,observation_run_id,connection_id,observation_capability,started_at,status,connector_version)
+         VALUES (?1,?2,?3,'marketplace',?4,'running','spaceship-sellerhub-delist-v1')",
+        params![workspace, run_id, target.connection_id, at],
+    )
+    .map_err(storage)?;
+    tx.execute(
+        "INSERT INTO provider_observation_targets
+           (workspace_id,observation_run_id,entity_id,ordinal,status,requested_at)
+         VALUES (?1,?2,?3,0,'requested',?4)",
+        params![workspace, run_id, target.domain, at],
+    )
+    .map_err(storage)?;
+    tx.execute(
+        "INSERT INTO marketplace_listing_observations
+           (workspace_id,listing_observation_id,observation_run_id,entity_id,marketplace_kind,
+            listing_status,observed_at,provider_version_token,observation_availability,
+            evidence_status,asking_price_currency,asking_price_amount,binding_connection_id,
+            binding_resource_digest,binding_generation,sellerhub_asset_generation)
+         VALUES (?1,?2,?3,?4,'spaceship','unlisted',?5,?6,'available','confirmed',
+            NULL,NULL,?7,?8,?9,?10)",
+        params![
+            workspace,
+            observation_id,
+            run_id,
+            target.domain,
+            at,
+            unlisted_token,
+            target.connection_id,
+            target.resource_binding_digest,
+            binding_generation,
+            asset_generation,
+        ],
+    )
+    .map_err(storage)?;
+    tx.execute(
+        "UPDATE provider_observation_targets SET status='succeeded',completed_at=?1
+         WHERE workspace_id=?2 AND observation_run_id=?3 AND entity_id=?4",
+        params![at, workspace, run_id, target.domain],
+    )
+    .map_err(storage)?;
+    tx.execute(
+        "UPDATE provider_observation_runs SET status='succeeded',completed_at=?1
+         WHERE workspace_id=?2 AND observation_run_id=?3",
+        params![at, workspace, run_id],
+    )
+    .map_err(storage)?;
+    tx.execute(
+        "UPDATE domain_asset_provider_bindings
+         SET validation_status='detached',verified_at=NULL,local_commit_sequence=?1,
+             updated_at=max(created_at,?2)
+         WHERE workspace_id=?3 AND entity_id=?4 AND connection_id=?5
+           AND provider_kind='spaceship' AND resource_kind='listing'
+           AND validation_status!='detached'",
+        params![
+            sequence,
+            at,
+            workspace,
+            target.domain,
+            target.connection_id
+        ],
+    )
+    .map_err(storage)?;
+    tx.execute(
+        "UPDATE active_workspace_metadata SET last_successful_provider_observation_at=?1,updated_at=?1
+         WHERE singleton=1",
+        [at],
     )
     .map_err(storage)?;
     Ok(())
@@ -624,4 +728,161 @@ fn refuse(
         .map_err(storage)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::active_workspace::business::{
+        LocalDatabaseKey, SellerHubInventoryCommit, execution_evidence,
+        spaceship_sellerhub::listing_resource_digest,
+    };
+    use crate::{
+        DesktopSellerHubDelistApproveRequest, DesktopSellerHubDelistPreviewRequest,
+        DesktopSellerHubListingFact,
+    };
+
+    #[test]
+    fn absent_delist_detaches_binding_immediately_and_queues_followup_scan() {
+        const AT: &str = "2026-11-20T00:00:00Z";
+        const DELISTED_AT: &str = "2026-11-20T00:00:15Z";
+        const EXECUTION: (&str, u64) = ("device-local", 1);
+
+        let dir = crate::test_tempdir::tempdir().unwrap();
+        let mut db = BusinessDatabase::open(
+            &dir.path().join("workspace.db"),
+            &LocalDatabaseKey::from_bytes([0x6c; 32]),
+            "workspace-local",
+        )
+        .unwrap();
+        let seller = db
+            .prepare_sellerhub_connection("SellerHub", AT, EXECUTION, || Ok(()))
+            .unwrap();
+        let listing = [DesktopSellerHubListingFact {
+            domain: "remove-me.test".to_owned(),
+            state: DesktopSellerHubListingState::OnSale,
+            enabled_bin_price_usd: Some("1800".to_owned()),
+        }];
+        db.import_sellerhub_inventory(
+            &SellerHubInventoryCommit {
+                seed: &seller,
+                listings: &listing,
+                device_id: EXECUTION.0,
+                lease_epoch: EXECUTION.1,
+                at: AT,
+            },
+            || Ok(()),
+        )
+        .unwrap();
+        assert_eq!(db.read_domain_detail("remove-me.test").unwrap().market_listings.len(), 1);
+        assert_eq!(db.read_sales(0, 20).unwrap().window.rows.len(), 1);
+
+        let preview = db
+            .preview_sellerhub_delist_listing(
+                &DesktopSellerHubDelistPreviewRequest {
+                    schema_version: 1,
+                    connection_id: seller.connection_id.clone(),
+                    domains: vec!["remove-me.test".to_owned()],
+                },
+                AT,
+                AT,
+                || Ok(()),
+            )
+            .unwrap();
+        let (ctx, mut signer) = execution_evidence::test_context("workspace-local", AT);
+        db.approve_sellerhub_delist_listing(
+            &DesktopSellerHubDelistApproveRequest {
+                schema_version: 1,
+                plan_id: preview.plan_id,
+                plan_hash: preview.plan_hash,
+            },
+            AT,
+            &ctx,
+            &mut signer,
+            |_| Ok(()),
+        )
+        .unwrap();
+        let queued = db
+            .next_sellerhub_delist_listing_work(&ctx, true)
+            .unwrap()
+            .unwrap();
+        let preflight = DesktopSellerHubListingObservation {
+            domain: "remove-me.test".to_owned(),
+            resource_digest: listing_resource_digest(
+                "remove-me.test",
+                DesktopSellerHubListingState::OnSale,
+                Some("1800"),
+            ),
+            state: DesktopSellerHubListingState::OnSale,
+        };
+        db.claim_sellerhub_delist_listing(&queued, &preflight, AT, &ctx, &mut signer, || Ok(()))
+            .unwrap();
+        db.recheck_sellerhub_delist_listing_dispatch(&queued, AT, &ctx)
+            .unwrap();
+        let claimed = db
+            .next_sellerhub_delist_listing_work(&ctx, false)
+            .unwrap()
+            .unwrap();
+        assert!(claimed.claimed());
+        db.settle_sellerhub_delist_listing_observation(
+            &claimed,
+            &DesktopSellerHubListingRead::Absent {
+                domain: "remove-me.test".to_owned(),
+            },
+            DELISTED_AT,
+            &ctx,
+            &mut signer,
+            || Ok(()),
+        )
+        .unwrap();
+
+        // Both Domain Detail and Sales Desk drop the removed listing immediately before any scan runs,
+        // and stay empty after the queued follow-up scan commits absence.
+        assert!(db.read_domain_detail("remove-me.test").unwrap().market_listings.is_empty());
+        assert!(db.read_sales(0, 20).unwrap().window.rows.is_empty());
+        let exec = (ctx.source_device_id.as_str(), ctx.active_lease_epoch);
+        assert!(db.sellerhub_connection_summaries(Some(exec)).unwrap()[0].scan_pending);
+        verify_post_delist_scan_and_relist(&mut db, &seller.connection_id, exec);
+    }
+
+    fn verify_post_delist_scan_and_relist(
+        db: &mut BusinessDatabase,
+        connection_id: &str,
+        exec: (&str, u64),
+    ) {
+        let pending = db.sellerhub_connection(connection_id).unwrap();
+        db.import_sellerhub_inventory(
+            &SellerHubInventoryCommit {
+                seed: &pending,
+                listings: &[],
+                device_id: exec.0,
+                lease_epoch: exec.1,
+                at: "2026-11-20T00:01:00Z",
+            },
+            || Ok(()),
+        )
+        .unwrap();
+        assert!(db.read_domain_detail("remove-me.test").unwrap().market_listings.is_empty());
+        assert!(db.read_sales(0, 20).unwrap().window.rows.is_empty());
+
+        let relist_seed = db.queue_sellerhub_scan(connection_id, exec, || Ok(())).unwrap();
+        db.import_sellerhub_inventory(
+            &SellerHubInventoryCommit {
+                seed: &relist_seed,
+                listings: &[DesktopSellerHubListingFact {
+                    domain: "remove-me.test".to_owned(),
+                    state: DesktopSellerHubListingState::OnSale,
+                    enabled_bin_price_usd: Some("1950".to_owned()),
+                }],
+                device_id: exec.0,
+                lease_epoch: exec.1,
+                at: "2026-11-20T00:02:00Z",
+            },
+            || Ok(()),
+        )
+        .unwrap();
+        let relisted = db.read_domain_detail("remove-me.test").unwrap();
+        assert_eq!(relisted.market_listings.len(), 1);
+        assert_eq!(relisted.market_listings[0].asking_price.as_ref().unwrap().amount, "1950");
+    }
 }

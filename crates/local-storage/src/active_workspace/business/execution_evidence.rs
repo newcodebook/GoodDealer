@@ -846,6 +846,310 @@ mod tests {
             assert_eq!(digest(&bytes), fixture[key]["eventHash"]);
         }
     }
+
+    fn seed_sellerhub_bin_reconciled(
+        db: &mut super::super::BusinessDatabase,
+        at: &str,
+        trusted_at: &str,
+        later: &str,
+    ) -> ExecutionEvidenceContext {
+        use super::super::spaceship_sellerhub_bin::{
+            DesktopSellerHubBinApproveRequest, DesktopSellerHubBinPreviewRequest,
+            DesktopSellerHubBinTarget,
+        };
+        use super::super::SellerHubInventoryCommit;
+        use crate::{DesktopSellerHubListingFact, DesktopSellerHubListingState};
+
+        let seller = db
+            .prepare_sellerhub_connection("SellerHub", at, ("device-test", 1), || Ok(()))
+            .unwrap();
+        let seed = db.sellerhub_connection(&seller.connection_id).unwrap();
+        let before = DesktopSellerHubListingFact {
+            domain: "a.test".into(),
+            state: DesktopSellerHubListingState::OnSale,
+            enabled_bin_price_usd: Some("120".into()),
+        };
+        db.import_sellerhub_inventory(
+            &SellerHubInventoryCommit {
+                seed: &seed,
+                listings: std::slice::from_ref(&before),
+                device_id: "device-test",
+                lease_epoch: 1,
+                at,
+            },
+            || Ok(()),
+        )
+        .unwrap();
+        let plan = db
+            .preview_sellerhub_bin_price(
+                &DesktopSellerHubBinPreviewRequest {
+                    schema_version: 1,
+                    connection_id: seller.connection_id,
+                    items: vec![DesktopSellerHubBinTarget {
+                        domain: "a.test".into(),
+                        price_cents: 12_100,
+                    }],
+                },
+                at,
+                trusted_at,
+                || Ok(()),
+            )
+            .unwrap();
+        let (context, mut signer) = test_context("workspace-local", at);
+        db.approve_sellerhub_bin_price(
+            &DesktopSellerHubBinApproveRequest {
+                schema_version: 1,
+                plan_id: plan.plan_id,
+                plan_hash: plan.plan_hash,
+            },
+            at,
+            &context,
+            &mut signer,
+            |_| Ok(()),
+        )
+        .unwrap();
+        let work = db.next_sellerhub_bin_work(true, &context).unwrap().unwrap();
+        db.claim_sellerhub_bin_write(&work, &before, at, &context, &mut signer, || Ok(()))
+            .unwrap();
+        let after = DesktopSellerHubListingFact {
+            domain: "a.test".into(),
+            state: DesktopSellerHubListingState::OnSale,
+            enabled_bin_price_usd: Some("121".into()),
+        };
+        let (later_context, mut later_signer) = test_context("workspace-local", later);
+        let reconcile = db.next_sellerhub_bin_work(false, &later_context).unwrap().unwrap();
+        assert!(reconcile.needs_reconciliation);
+        db.settle_sellerhub_bin_observation(
+            &reconcile,
+            Some(&after),
+            None,
+            false,
+            later,
+            &later_context,
+            &mut later_signer,
+            || Ok(()),
+        )
+        .unwrap();
+        later_context
+    }
+
+    fn accepted_upload_receipt(
+        upload: &super::super::execution_evidence_delivery::EvidenceUploadSeed,
+        received_at: &str,
+    ) -> Vec<u8> {
+        use super::super::execution_evidence_delivery::DesktopExecutionEvidenceStream;
+        let body: Value = serde_json::from_slice(&upload.request).unwrap();
+        let (stream, event, id_key, seq_key, domain) = match upload.stream {
+            DesktopExecutionEvidenceStream::DeviceAudit => (
+                "device_audit",
+                &body["event"],
+                "auditEventId",
+                "auditSequence",
+                AUDIT_DOMAIN,
+            ),
+            DesktopExecutionEvidenceStream::ExecutionFact => (
+                "execution_fact",
+                &body["fact"],
+                "executionFactId",
+                "executionFactSequence",
+                FACT_DOMAIN,
+            ),
+        };
+        let mut claims = event.clone();
+        let sig = claims
+            .as_object_mut()
+            .unwrap()
+            .remove("deviceSignature")
+            .unwrap();
+        let sig_str = sig.as_str().unwrap();
+        let mut envelope = evidence_transcript(domain, &claims).unwrap();
+        envelope.extend(u32::try_from(sig_str.len()).unwrap().to_be_bytes());
+        envelope.extend(sig_str.as_bytes());
+        serde_json::to_vec(&json!({
+            "schemaVersion": 1,
+            "outcome": "accepted",
+            "receipt": {
+                "schemaVersion": 1,
+                "stream": stream,
+                "workspaceId": event["workspaceId"],
+                "sourceDeviceId": event["sourceDeviceId"],
+                "activeLeaseEpoch": event["activeLeaseEpoch"],
+                "sequence": event[seq_key],
+                "eventId": event[id_key],
+                "envelopeDigest": digest(&envelope),
+                "outcome": "accepted",
+                "classification": "current",
+                "receivedAt": received_at,
+            }
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn sellerhub_bin_execution_evidence_delivers_all_stages_in_causal_order() {
+        use super::super::execution_evidence_delivery::{
+            DesktopExecutionEvidenceDeliveryOutcome, DesktopExecutionEvidenceStream,
+        };
+        use super::super::{BusinessDatabase, LocalDatabaseKey};
+
+        const AT: &str = "2026-11-20T10:00:00Z";
+        const TRUSTED_AT: &str = "2026-11-20T09:59:30Z";
+        const LATER: &str = "2026-11-20T10:00:05Z";
+        let dir = crate::test_tempdir::tempdir().unwrap();
+        let key = LocalDatabaseKey::from_bytes([0x61; 32]);
+        let mut db =
+            BusinessDatabase::open(&dir.path().join("workspace.db"), &key, "workspace-local")
+                .unwrap();
+        let later_context = seed_sellerhub_bin_reconciled(&mut db, AT, TRUSTED_AT, LATER);
+
+        let mut observed_stages = Vec::new();
+        while let Some(upload) = db.next_execution_evidence_upload(&later_context).unwrap() {
+            let body: Value = serde_json::from_slice(&upload.request).unwrap();
+            let payload = if upload.stream == DesktopExecutionEvidenceStream::DeviceAudit {
+                &body["event"]["payloadRedacted"]
+            } else {
+                &body["fact"]["payloadRedacted"]
+            };
+            let stage = payload["stage"].as_str().unwrap().to_owned();
+            if stage == "reconciled" {
+                assert_eq!(payload["action"], "set_bin_price");
+                assert_eq!(payload["originalSourceDeviceId"], "device-test");
+                assert_eq!(payload["originalActiveLeaseEpoch"], 1);
+            }
+            observed_stages.push((upload.stream, stage));
+            let response = accepted_upload_receipt(&upload, LATER);
+            assert_eq!(
+                db.record_execution_evidence_response(&later_context, &upload, &response, || Ok(()))
+                    .unwrap(),
+                DesktopExecutionEvidenceDeliveryOutcome::Accepted
+            );
+        }
+        assert_eq!(
+            observed_stages,
+            vec![
+                (DesktopExecutionEvidenceStream::DeviceAudit, "approved".into()),
+                (
+                    DesktopExecutionEvidenceStream::DeviceAudit,
+                    "dispatch_claimed".into()
+                ),
+                (
+                    DesktopExecutionEvidenceStream::ExecutionFact,
+                    "dispatch_claimed".into()
+                ),
+                (
+                    DesktopExecutionEvidenceStream::DeviceAudit,
+                    "reconciled".into()
+                ),
+            ]
+        );
+    }
+
+    fn invalid_reconciled_payloads(sample_digest: &str) -> [Value; 3] {
+        let uuid_a = "11111111-1111-4111-8111-111111111111";
+        let uuid_b = "22222222-2222-4222-8222-222222222222";
+        let uuid_c = "33333333-3333-4333-8333-333333333333";
+        let fact_id = "44444444-4444-4444-8444-444444444444";
+        [
+            json!({
+                "schemaVersion": 1,
+                "provider": "afternic",
+                "action": "update",
+                "stage": "reconciled",
+                "operationId": uuid_a,
+                "operationItemId": uuid_b,
+                "attemptId": uuid_c,
+                "originalExecutionFactId": fact_id,
+                "originalExecutionFactDigest": sample_digest,
+                "originalSourceDeviceId": "device-test",
+                "originalActiveLeaseEpoch": 1,
+                "outcome": "matched",
+                "reason": Value::Null,
+            }),
+            json!({
+                "schemaVersion": 1,
+                "provider": "spaceship",
+                "action": "set_bin_price",
+                "stage": "reconciled",
+                "operationId": uuid_a,
+                "operationItemId": uuid_b,
+                "attemptId": uuid_c,
+                "originalExecutionFactId": fact_id,
+                "originalExecutionFactDigest": sample_digest,
+                "outcome": "matched",
+                "reason": Value::Null,
+            }),
+            json!({
+                "schemaVersion": 1,
+                "provider": "spaceship",
+                "action": "unknown_action",
+                "stage": "reconciled",
+                "operationId": uuid_a,
+                "operationItemId": uuid_b,
+                "attemptId": uuid_c,
+                "originalExecutionFactId": fact_id,
+                "originalExecutionFactDigest": sample_digest,
+                "originalSourceDeviceId": "device-test",
+                "originalActiveLeaseEpoch": 1,
+                "outcome": "matched",
+                "reason": Value::Null,
+            }),
+        ]
+    }
+
+    #[test]
+    fn validate_delivery_source_rejects_mismatched_reconciled_payload_shapes() {
+        let (context, mut signer) = test_context("workspace-local", "2026-11-20T10:00:05Z");
+        let uuid_c = "33333333-3333-4333-8333-333333333333";
+        let event_id = "55555555-5555-4555-8555-555555555555";
+        let sample_digest = URL_SAFE_NO_PAD.encode([7_u8; 32]);
+
+        for payload in invalid_reconciled_payloads(&sample_digest) {
+            let mut event = json!({
+                "schemaVersion": 1,
+                "auditEventId": event_id,
+                "auditEventKind": "device",
+                "eventType": "runtime_security_lifecycle",
+                "accountId": context.account_id,
+                "actorKind": "device_service",
+                "authorizationSource": "runtime_security_context",
+                "targetType": "sellerhub_bin_price_attempt",
+                "targetRef": uuid_c,
+                "sourceDeviceId": context.source_device_id,
+                "credentialEpoch": context.credential_epoch,
+                "chainId": sample_digest,
+                "auditSequence": 1,
+                "previousHash": digest(AUDIT_GENESIS),
+                "occurredAt": context.occurred_at,
+                "signingKeyId": context.signing_key_id,
+                "signingKeyVersion": context.signing_key_version,
+                "signingKeyPurpose": "device_identity_audit",
+                "trustedTimeAnchorId": context.trusted_time_anchor_id,
+                "monotonicDeltaMs": context.monotonic_delta_ms,
+                "authorizationContextHash": context.authorization_hash,
+                "signatureTranscriptVersion": 1,
+                "payloadRedacted": payload,
+                "scopeKind": "workspace",
+                "workspaceId": context.workspace_id,
+                "activeLeaseEpoch": context.active_lease_epoch,
+            });
+            let event_hash =
+                digest(&evidence_transcript("GOODDEALER-DEVICE-AUDIT-EVENT-HASH-V1", &event).unwrap());
+            event["eventHash"] = json!(event_hash);
+            let canonical = sign(
+                &mut event,
+                AUDIT_DOMAIN,
+                EvidenceSignaturePurpose::DeviceAudit,
+                &context,
+                &mut signer,
+            )
+            .unwrap();
+            let wire = encoded(&event).unwrap();
+            assert!(matches!(
+                validate_delivery_source(&wire, &canonical, &context, true),
+                Err(BusinessDatabaseError::MutationStale)
+            ));
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -1015,9 +1319,25 @@ pub(super) fn validate_delivery_source(
             Some("preflight_refused") => {
                 "schemaVersion provider action stage approvedOperationId operationId operationItemId attemptId planHash requestDigest approvalEnvelopeDigest reason"
             }
-            Some("reconciled") => {
-                "schemaVersion provider action stage operationId operationItemId attemptId originalExecutionFactId originalExecutionFactDigest outcome reason"
-            }
+            Some("reconciled") => match payload["action"].as_str() {
+                Some(
+                    "set_bin_price"
+                    | "create_listing"
+                    | "publish_verification_txt"
+                    | "remove_listing"
+                    | "remove_standard"
+                    | "add_standard"
+                    | "domain_insert"
+                    | "domain_edit"
+                    | "domain_delete",
+                ) => {
+                    "schemaVersion provider action stage operationId operationItemId attemptId originalExecutionFactId originalExecutionFactDigest originalSourceDeviceId originalActiveLeaseEpoch outcome reason"
+                }
+                Some("remove" | "create" | "update" | "reactivate_ownership_review") => {
+                    "schemaVersion provider action stage operationId operationItemId attemptId originalExecutionFactId originalExecutionFactDigest outcome reason"
+                }
+                _ => return Err(rejected()),
+            },
             _ => return Err(rejected()),
         };
         require_fields(payload, fields)?;

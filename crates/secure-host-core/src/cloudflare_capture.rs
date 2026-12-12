@@ -211,10 +211,17 @@ fn parse_capture_output(bytes: &[u8]) -> Result<CloudflareCandidate, CloudflareC
     let text = std::str::from_utf8(bytes).map_err(|_| CloudflareCaptureError::OutputInvalid)?;
     let text = text.strip_suffix('\n').unwrap_or(text);
     let mut lines = text.split('\n');
-    let zone_id = lines.next().ok_or(CloudflareCaptureError::OutputInvalid)?;
-    let token = lines.next().ok_or(CloudflareCaptureError::OutputInvalid)?;
+    let zone_id = lines
+        .next()
+        .ok_or(CloudflareCaptureError::OutputInvalid)?
+        .trim_matches([' ', '\t'])
+        .to_ascii_lowercase();
+    let token = lines
+        .next()
+        .ok_or(CloudflareCaptureError::OutputInvalid)?
+        .trim_matches([' ', '\t']);
     if lines.next().is_some()
-        || !is_zone_id(zone_id)
+        || !is_zone_id(&zone_id)
         || token.is_empty()
         || token.len() > MAX_TOKEN_BYTES
         || token.bytes().any(|byte| !byte.is_ascii_graphic())
@@ -222,7 +229,7 @@ fn parse_capture_output(bytes: &[u8]) -> Result<CloudflareCandidate, CloudflareC
         return Err(CloudflareCaptureError::OutputInvalid);
     }
     Ok(CloudflareCandidate {
-        zone_id: zone_id.to_owned(),
+        zone_id,
         token: Zeroizing::new(token.to_owned()),
     })
 }
@@ -265,13 +272,17 @@ mod tests {
             parse_capture_output(valid.strip_suffix(b"\n").unwrap()).unwrap(),
             candidate
         );
+        assert_eq!(
+            parse_capture_output(b"  0123456789ABCDEF0123456789ABCDEF  \n  token-123  \n").unwrap(),
+            candidate
+        );
         assert_eq!(format!("{candidate:?}"), "CloudflareCandidate([REDACTED])");
         assert!(!format!("{candidate:?}").contains("token-123"));
         for invalid in [
             b"bad\ntoken\n".as_slice(),
             b"0123456789abcdef0123456789abcdef\n\n",
             b"0123456789abcdef0123456789abcdef\ntoken\nextra",
-            b"0123456789ABCDEF0123456789ABCDEF\ntoken",
+            b"0123456789abcdef0123456789abcdeg\ntoken",
             b"0123456789abcdef0123456789abcdef\nbad token",
             b"0123456789abcdef0123456789abcdef\ntoken\r",
             b"0123456789abcdef0123456789abcdef\ntoken\0",

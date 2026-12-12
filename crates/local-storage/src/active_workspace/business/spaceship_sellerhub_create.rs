@@ -292,6 +292,46 @@ fn verified_cloudflare_zone_exists(db: &Connection, workspace: &str, domain: &st
         "SELECT EXISTS(
            SELECT 1 FROM domain_asset_provider_bindings b
            JOIN local_provider_connections c USING(workspace_id,connection_id)
+           JOIN cloudflare_registrar_account_slots s
+             ON s.workspace_id=c.workspace_id AND s.connection_id=c.connection_id
+            AND s.incarnation_id=c.connection_incarnation_id
+           JOIN cloudflare_account_dns_slots d
+             ON d.workspace_id=c.workspace_id AND d.connection_id=c.connection_id
+            AND d.incarnation_id=c.connection_incarnation_id
+           JOIN cloudflare_account_dns_zones z
+             ON z.workspace_id=b.workspace_id AND z.connection_id=b.connection_id
+            AND z.entity_id=b.entity_id AND z.zone_name_ascii=b.resource_label
+            AND z.zone_digest=b.resource_binding_digest AND z.observation_digest=b.observation_digest
+           JOIN cloudflare_account_dns_scans scan
+             ON scan.workspace_id=z.workspace_id AND scan.scan_id=z.scan_id
+            AND scan.connection_id=z.connection_id
+           JOIN dns_zone_observations o
+             ON o.workspace_id=z.workspace_id AND o.zone_observation_id=z.zone_observation_id
+           WHERE b.workspace_id=?1 AND b.entity_id=?2 AND b.resource_kind='zone'
+             AND b.provider_kind='cloudflare' AND b.resource_label=b.entity_id
+             AND b.validation_status='verified' AND c.provider_kind='cloudflare'
+             AND c.lifecycle_status='active' AND c.validation_status='valid'
+             AND c.credential_use_state='active' AND c.revoked_at IS NULL AND c.deleted_at IS NULL
+             AND c.active_credential_generation IS NULL
+             AND json(c.capabilities_json) IN ('[\"dns\"]','[\"dns\",\"registrar\"]')
+             AND s.state='active' AND s.purged_at IS NULL
+             AND d.state='active' AND d.purged_at IS NULL
+             AND o.observation_availability='available' AND o.evidence_status='confirmed'
+             AND z.cloudflare_zone_status='active'
+             AND scan.scan_id=(
+               SELECT latest.scan_id FROM cloudflare_account_dns_scans latest
+                WHERE latest.workspace_id=z.workspace_id AND latest.connection_id=z.connection_id
+                ORDER BY latest.rowid DESC LIMIT 1
+             )
+             AND NOT EXISTS(
+               SELECT 1 FROM storage_repair_receipts x
+                WHERE x.workspace_id=z.workspace_id
+                  AND x.repair_kind='dns_zone_observation'
+                  AND x.row_key=z.zone_observation_id
+             )
+         ) OR EXISTS(
+           SELECT 1 FROM domain_asset_provider_bindings b
+           JOIN local_provider_connections c USING(workspace_id,connection_id)
            JOIN cloudflare_credential_roots r
              ON r.workspace_id=b.workspace_id AND r.logical_connection_id=b.connection_id
             AND r.connection_incarnation_id=c.connection_incarnation_id
@@ -319,6 +359,15 @@ fn verified_cloudflare_zone_exists(db: &Connection, workspace: &str, domain: &st
         |row| row.get(0),
     )
     .map_err(storage)
+}
+
+#[cfg(test)]
+pub(super) fn verified_cloudflare_zone_exists_for_test(
+    db: &Connection,
+    workspace: &str,
+    domain: &str,
+) -> bool {
+    verified_cloudflare_zone_exists(db, workspace, domain).unwrap()
 }
 
 #[expect(

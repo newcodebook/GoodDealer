@@ -5,6 +5,8 @@ mod command_handlers;
 mod device_switch_drain;
 mod execution_context_native;
 mod forced_takeover;
+#[cfg(all(debug_assertions, feature = "development-qualification"))]
+mod live_investor_suite;
 mod native_cloud_runtime;
 mod native_cloud_session;
 mod oauth_loopback;
@@ -205,6 +207,10 @@ fn native_builder(
     reason = "the application registers the reviewed IPC surface in one composition root"
 )]
 fn main() {
+    #[cfg(all(debug_assertions, feature = "development-qualification"))]
+    if let Some(exit_code) = live_investor_suite::maybe_run_from_args() {
+        std::process::exit(exit_code);
+    }
     let power_monitor = gooddealer_secure_host_core::NativePowerMonitor::start();
     let app = native_builder(power_monitor.gate())
         .invoke_handler(tauri::generate_handler![

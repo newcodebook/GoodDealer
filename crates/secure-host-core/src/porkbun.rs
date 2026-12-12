@@ -85,15 +85,23 @@ impl fmt::Debug for PorkbunCredential {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PorkbunRegistrationStanding {
+    Active,
+    Pending,
+    Inactive,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct PorkbunRegistration {
     pub domain: String,
     pub registered_on: String,
-    pub expires_on: String,
+    pub expires_on: Option<String>,
     pub auto_renew: bool,
     pub transfer_locked: bool,
     /// Whether the account owner opted this domain in to API access. Inventory still lists it.
     pub api_access: bool,
+    pub standing: PorkbunRegistrationStanding,
 }
 
 /// The record types the official `/dns/create` request enumerates (v3.112). The retrieve schema
@@ -475,12 +483,26 @@ fn credential_headers(
 fn status_class(status: StatusCode) -> Result<(), PorkbunError> {
     match status {
         StatusCode::OK => Ok(()),
-        StatusCode::BAD_REQUEST | StatusCode::FORBIDDEN => {
+        StatusCode::BAD_REQUEST | StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
+            #[cfg(debug_assertions)]
+            eprintln!("[gooddealer::porkbun] HTTP {status} mapped to AuthenticationRequired");
             Err(PorkbunError::AuthenticationRequired)
         }
-        StatusCode::TOO_MANY_REQUESTS => Err(PorkbunError::RateLimited),
-        status if status.is_server_error() => Err(PorkbunError::Unavailable),
-        _ => Err(PorkbunError::ProtocolRejected),
+        StatusCode::TOO_MANY_REQUESTS => {
+            #[cfg(debug_assertions)]
+            eprintln!("[gooddealer::porkbun] HTTP 429 mapped to RateLimited");
+            Err(PorkbunError::RateLimited)
+        }
+        status if status.is_server_error() => {
+            #[cfg(debug_assertions)]
+            eprintln!("[gooddealer::porkbun] HTTP {status} mapped to Unavailable");
+            Err(PorkbunError::Unavailable)
+        }
+        _ => {
+            #[cfg(debug_assertions)]
+            eprintln!("[gooddealer::porkbun] HTTP {status} mapped to ProtocolRejected");
+            Err(PorkbunError::ProtocolRejected)
+        }
     }
 }
 
@@ -499,10 +521,11 @@ async fn read_body(
 ) -> Result<Zeroizing<Vec<u8>>, PorkbunError> {
     let invalid = PorkbunError::ProtocolRejected;
     let mut types = response.headers().get_all(header::CONTENT_TYPE).iter();
-    let content_type = types
-        .next()
-        .and_then(|value| value.to_str().ok())
-        .ok_or(invalid)?;
+    let content_type = types.next().and_then(|value| value.to_str().ok()).ok_or_else(|| {
+        #[cfg(debug_assertions)]
+        eprintln!("[gooddealer::porkbun] read_body missing content-type");
+        invalid
+    })?;
     let mut parts = content_type.split(';').map(str::trim);
     if !parts
         .next()
@@ -516,6 +539,8 @@ async fn read_body(
             .content_length()
             .is_some_and(|size| size > MAX_BODY as u64)
     {
+        #[cfg(debug_assertions)]
+        eprintln!("[gooddealer::porkbun] read_body rejected content-type or content-length");
         return Err(invalid);
     }
     let mut body = Zeroizing::new(Vec::new());
@@ -788,10 +813,10 @@ mod tests {
         for (status, expected) in [
             (200, Ok(())),
             (400, Err(PorkbunError::AuthenticationRequired)),
+            (401, Err(PorkbunError::AuthenticationRequired)),
             (403, Err(PorkbunError::AuthenticationRequired)),
             (429, Err(PorkbunError::RateLimited)),
             (503, Err(PorkbunError::Unavailable)),
-            (401, Err(PorkbunError::ProtocolRejected)),
             (302, Err(PorkbunError::ProtocolRejected)),
             (404, Err(PorkbunError::ProtocolRejected)),
         ] {

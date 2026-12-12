@@ -98,6 +98,7 @@ mod tests {
         Arc,
         atomic::{AtomicUsize, Ordering},
     };
+    use std::time::Duration;
 
     use tokio::sync::Notify;
 
@@ -150,6 +151,70 @@ mod tests {
 
         handle.wake();
         tokio::task::yield_now().await;
+        assert_eq!(cycles.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn completed_item_with_immediate_deadline_drains_queue_until_empty_and_honors_cancel() {
+        let (handle, lane) = ProjectionLane::new();
+        let remaining = Arc::new(AtomicUsize::new(3));
+        let drained = Arc::new(AtomicUsize::new(0));
+        let empty_reached = Arc::new(Notify::new());
+        let cycle_remaining = Arc::clone(&remaining);
+        let cycle_drained = Arc::clone(&drained);
+        let cycle_empty = Arc::clone(&empty_reached);
+        let task = tokio::spawn(lane.run(move || {
+            let remaining = Arc::clone(&cycle_remaining);
+            let drained = Arc::clone(&cycle_drained);
+            let empty_reached = Arc::clone(&cycle_empty);
+            async move {
+                let left = remaining.load(Ordering::SeqCst);
+                if left > 0 {
+                    remaining.store(left - 1, Ordering::SeqCst);
+                    drained.fetch_add(1, Ordering::SeqCst);
+                    ProjectionCycleResult {
+                        next_durable_attempt: Some(Instant::now()),
+                    }
+                } else {
+                    empty_reached.notify_one();
+                    ProjectionCycleResult {
+                        next_durable_attempt: None,
+                    }
+                }
+            }
+        }));
+
+        handle.wake();
+        tokio::time::timeout(Duration::from_millis(500), empty_reached.notified())
+            .await
+            .unwrap();
+        assert_eq!(drained.load(Ordering::SeqCst), 3);
+
+        handle.cancel();
+        task.await.unwrap();
+
+        let (cancel_handle, cancel_lane) = ProjectionLane::new();
+        let started = Arc::new(Notify::new());
+        let cancel_started = Arc::clone(&started);
+        let cycles = Arc::new(AtomicUsize::new(0));
+        let cancel_cycles = Arc::clone(&cycles);
+        let handle_for_cycle = cancel_handle.clone();
+        let cancel_task = tokio::spawn(cancel_lane.run(move || {
+            let started = Arc::clone(&cancel_started);
+            let cycles = Arc::clone(&cancel_cycles);
+            let h = handle_for_cycle.clone();
+            async move {
+                cycles.fetch_add(1, Ordering::SeqCst);
+                h.cancel();
+                started.notify_one();
+                ProjectionCycleResult {
+                    next_durable_attempt: Some(Instant::now()),
+                }
+            }
+        }));
+        cancel_handle.wake();
+        started.notified().await;
+        cancel_task.await.unwrap();
         assert_eq!(cycles.load(Ordering::SeqCst), 1);
     }
 }

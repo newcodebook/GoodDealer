@@ -30,7 +30,7 @@ return apiKey & linefeed & apiSecret"#
         }
         Purpose::CloudflareRegistrar => {
             r#"set accountId to text returned of (display dialog "Cloudflare Account ID" default answer "" with hidden answer)
-set apiToken to text returned of (display dialog "Cloudflare user API token" default answer "" with hidden answer)
+set apiToken to text returned of (display dialog "Cloudflare API token" default answer "" with hidden answer)
 return accountId & linefeed & apiToken"#
         }
         Purpose::Spaceship => {

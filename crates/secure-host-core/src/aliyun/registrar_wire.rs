@@ -30,7 +30,19 @@ impl InventoryScan {
         let invalid = AliyunError::ProtocolRejected;
         // The official request example starts at one. The response example echoes zero on
         // the first page. Pin the returned convention for the entire scan.
-        let page: ScanPageWire = serde_json::from_slice(body).map_err(|_| invalid)?;
+        let page: ScanPageWire = serde_json::from_slice(body).map_err(|error| {
+            #[cfg(debug_assertions)]
+            eprintln!(
+                "[gooddealer::aliyun] QueryDomainList wire mismatch classify={:?} line={} col={} len={}",
+                error.classify(),
+                error.line(),
+                error.column(),
+                body.len()
+            );
+            #[cfg(not(debug_assertions))]
+            let _ = error;
+            invalid
+        })?;
         let first_page_echo = self
             .snapshot
             .map_or(page.current_page_num, |s| s.first_page_echo);
@@ -40,17 +52,53 @@ impl InventoryScan {
             page_count: page.total_page_num,
             first_page_echo,
         };
+        let entries = page.data.map(|d| d.domain).unwrap_or_default();
         if first_page_echo > 1
             || shape.total > MAX_REGISTRATIONS
-            || !(1..=PAGE_SIZE).contains(&shape.page_size)
             || self.snapshot.is_some_and(|initial| initial != shape)
+            || !bounded_request_id(&page.request_id)
+            || !self.requests.insert(page.request_id.to_ascii_lowercase())
+        {
+            #[cfg(debug_assertions)]
+            eprintln!(
+                "[gooddealer::aliyun] QueryDomainList header mismatch echo={} total={} page_size={} total_page={} current_page={}",
+                first_page_echo, shape.total, shape.page_size, shape.page_count, page.current_page_num
+            );
+            return Err(invalid);
+        }
+        if shape.total == 0 {
+            if self.pages_read != 0
+                || shape.page_size > PAGE_SIZE
+                || shape.page_count > 1
+                || page.pre_page
+                || page.next_page
+                || !entries.is_empty()
+            {
+                #[cfg(debug_assertions)]
+                eprintln!(
+                    "[gooddealer::aliyun] QueryDomainList empty scan mismatch page_size={} page_count={} pre={} next={} len={}",
+                    shape.page_size, shape.page_count, page.pre_page, page.next_page, entries.len()
+                );
+                return Err(invalid);
+            }
+            self.snapshot = Some(shape);
+            self.pages_read += 1;
+            return Ok(true);
+        }
+        if !(1..=PAGE_SIZE).contains(&shape.page_size)
             || page.current_page_num != self.pages_read + first_page_echo
         {
+            #[cfg(debug_assertions)]
+            eprintln!(
+                "[gooddealer::aliyun] QueryDomainList pagination mismatch page_size={} current_page={} expected={}",
+                shape.page_size,
+                page.current_page_num,
+                self.pages_read + first_page_echo
+            );
             return Err(invalid);
         }
         let calculated = shape.total.div_ceil(shape.page_size);
-        let exact_count =
-            calculated == shape.page_count || (shape.total == 0 && shape.page_count == 1);
+        let exact_count = calculated == shape.page_count;
         let ordinal = self.next_page();
         let more = ordinal < shape.page_count;
         let received = self.registrations.len();
@@ -59,17 +107,22 @@ impl InventoryScan {
             || page.pre_page != (ordinal > 1)
             || page.next_page != more
             || received > shape.total
-            || page.data.domain.len() != (shape.total - received).min(shape.page_size)
-            || !uuid_shaped(&page.request_id)
-            || !self.requests.insert(page.request_id.to_ascii_lowercase())
+            || entries.len() != (shape.total - received).min(shape.page_size)
         {
+            #[cfg(debug_assertions)]
+            eprintln!(
+                "[gooddealer::aliyun] QueryDomainList page mismatch ordinal={} calc={} page_count={} pre={} next={} entries={} received={} total={}",
+                ordinal, calculated, shape.page_count, page.pre_page, page.next_page, entries.len(), received, shape.total
+            );
             return Err(invalid);
         }
         self.snapshot = Some(shape);
         self.pages_read += 1;
-        for domain in page.data.domain {
+        for domain in entries {
             let fact = domain.project()?;
             if !self.names.insert(fact.domain.clone()) {
+                #[cfg(debug_assertions)]
+                eprintln!("[gooddealer::aliyun] QueryDomainList duplicate domain rejected");
                 return Err(invalid);
             }
             self.registrations.push(fact);
@@ -84,100 +137,79 @@ impl InventoryScan {
     }
 }
 
-fn uuid_shaped(value: &str) -> bool {
-    value.len() == 36
-        && value.bytes().enumerate().all(|(index, byte)| {
-            if matches!(index, 8 | 13 | 18 | 23) {
-                byte == b'-'
-            } else {
-                byte.is_ascii_hexdigit()
-            }
-        })
+fn bounded_request_id(value: &str) -> bool {
+    (1..=128).contains(&value.len()) && value.bytes().all(|byte| byte.is_ascii_graphic())
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "PascalCase", deny_unknown_fields)]
+#[serde(rename_all = "PascalCase")]
 struct ScanPageWire {
     pre_page: bool,
     current_page_num: usize,
     request_id: String,
     page_size: usize,
     total_page_num: usize,
-    data: Domains,
+    #[serde(default)]
+    data: Option<Domains>,
     total_item_num: usize,
     next_page: bool,
 }
 
 #[derive(Deserialize)]
-#[serde(rename_all = "PascalCase", deny_unknown_fields)]
+#[serde(rename_all = "PascalCase")]
 struct Domains {
+    #[serde(default)]
     domain: Vec<RegistrationWire>,
 }
 
+/// Extra Native-only Aliyun fields (`Tag`, `DnsList`, `DomainAuditStatus`, `PunyCode`, etc.)
+/// are ignored and never leave this boundary.
 #[derive(Deserialize)]
-#[serde(rename_all = "PascalCase", deny_unknown_fields)]
+#[serde(rename_all = "PascalCase")]
 struct RegistrationWire {
     domain_name: String,
     registration_date_long: i64,
     expiration_date_long: i64,
     domain_status: CatalogCode,
     expiration_date_status: CatalogCode,
+    #[serde(default)]
     auto_renew_enabled: Option<bool>,
-    // Documented Native fields excluded from the projection. The wire still checks their types
-    // and rejects unknown keys, including within tag and DNS wrappers.
-    #[serde(rename = "DomainAuditStatus")]
-    _domain_audit_status: Option<AuditStatus>,
-    #[serde(rename = "DomainGroupId")]
-    _domain_group_id: Option<CatalogCode>,
-    #[serde(rename = "Remark")]
-    _remark: Option<NativeText>,
-    #[serde(rename = "DomainGroupName")]
-    _domain_group_name: Option<NativeText>,
-    #[serde(rename = "RegistrationDate")]
-    _registration_date: Option<NativeText>,
-    #[serde(rename = "InstanceId")]
-    _instance_id: Option<NativeText>,
-    #[serde(rename = "ExpirationDate")]
-    _expiration_date: Option<NativeText>,
-    #[serde(rename = "RegistrantType")]
-    _registrant_type: Option<CatalogCode>,
-    #[serde(rename = "ExpirationCurrDateDiff")]
-    _expiration_curr_date_diff: Option<i32>,
-    #[serde(rename = "Premium")]
-    _premium: Option<bool>,
-    #[serde(rename = "ProductId")]
-    _product_id: Option<NativeText>,
-    #[serde(rename = "DomainType")]
-    _domain_type: Option<NativeText>,
-    #[serde(rename = "ResourceGroupId")]
-    _resource_group_id: Option<NativeText>,
-    #[serde(rename = "Tag")]
-    _tag: Option<Tags>,
-    #[serde(rename = "Ccompany")]
-    _ccompany: Option<NativeText>,
-    #[serde(rename = "ChgholderStatus")]
-    _chgholder_status: Option<CatalogCode>,
-    #[serde(rename = "Registrar")]
-    _registrar: Option<NativeText>,
-    #[serde(rename = "DnsList")]
-    _dns_list: Option<DnsList>,
 }
 
 impl RegistrationWire {
     fn project(self) -> Result<AliyunRegistration, AliyunError> {
         let invalid = AliyunError::ProtocolRejected;
-        let domain = canonical_domain(&self.domain_name).ok_or(invalid)?;
-        let registered = date(self.registration_date_long).ok_or(invalid)?;
-        let expires = date(self.expiration_date_long).ok_or(invalid)?;
-        let active = match (
-            self.domain_status.value(),
-            self.expiration_date_status.value(),
-        ) {
+        let domain = canonical_domain(&self.domain_name).ok_or_else(|| {
+            #[cfg(debug_assertions)]
+            eprintln!("[gooddealer::aliyun] QueryDomainList invalid domain name");
+            invalid
+        })?;
+        let registered = date(self.registration_date_long).ok_or_else(|| {
+            #[cfg(debug_assertions)]
+            eprintln!("[gooddealer::aliyun] QueryDomainList invalid RegistrationDateLong");
+            invalid
+        })?;
+        let expires = date(self.expiration_date_long).ok_or_else(|| {
+            #[cfg(debug_assertions)]
+            eprintln!("[gooddealer::aliyun] QueryDomainList invalid ExpirationDateLong");
+            invalid
+        })?;
+        let domain_status = self.domain_status.value();
+        let expiration_status = self.expiration_date_status.value();
+        let active = match (domain_status, expiration_status) {
             (Some(1 | 3), Some(1)) => true,
-            (Some(1..=3), Some(2)) => false,
-            _ => return Err(invalid),
+            (Some(2), Some(1)) | (Some(1..=3), Some(2)) => false,
+            _ => {
+                #[cfg(debug_assertions)]
+                eprintln!(
+                    "[gooddealer::aliyun] QueryDomainList rejected status domain_status={domain_status:?} expiration_status={expiration_status:?}"
+                );
+                return Err(invalid);
+            }
         };
         if expires < registered {
+            #[cfg(debug_assertions)]
+            eprintln!("[gooddealer::aliyun] QueryDomainList expiration < registration");
             return Err(invalid);
         }
         Ok(AliyunRegistration {
@@ -236,8 +268,11 @@ impl CatalogCode {
     fn value(&self) -> Option<u64> {
         match self {
             Self::Number(code) => Some(*code),
-            Self::Text(code) if code.0.len() == 1 && code.0.as_bytes()[0].is_ascii_digit() => {
-                Some(u64::from(code.0.as_bytes()[0] - b'0'))
+            Self::Text(code)
+                if (1..=10).contains(&code.0.len())
+                    && code.0.bytes().all(|byte| byte.is_ascii_digit()) =>
+            {
+                code.0.parse().ok()
             }
             Self::Text(_) => None,
         }
@@ -254,41 +289,6 @@ impl<'de> Deserialize<'de> for NativeText {
         }
         Ok(Self(value))
     }
-}
-
-#[derive(Deserialize)]
-enum AuditStatus {
-    #[serde(rename = "FAILED")]
-    Failed,
-    #[serde(rename = "SUCCEED")]
-    Succeed,
-    #[serde(rename = "NONAUDIT")]
-    NonAudit,
-    #[serde(rename = "AUDITING")]
-    Auditing,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Tags {
-    #[serde(rename = "Tag")]
-    _entries: Vec<Tag>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Tag {
-    #[serde(rename = "Key")]
-    _key: NativeText,
-    #[serde(rename = "Value")]
-    _value: NativeText,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct DnsList {
-    #[serde(rename = "DnsList")]
-    _entries: Vec<NativeText>,
 }
 
 #[cfg(test)]
@@ -377,16 +377,7 @@ mod tests {
     }
 
     #[test]
-    fn unknown_nested_keys_duplicate_wire_keys_and_invalid_status_fail_closed() {
-        let mut domain = entry("example.test");
-        domain["Tag"]["Tag"][0]["AccountId"] = json!("unknown");
-        assert_eq!(
-            accept(
-                &mut InventoryScan::default(),
-                &page(1, false, &json!([domain]))
-            ),
-            Err(AliyunError::ProtocolRejected)
-        );
+    fn duplicate_wire_keys_and_invalid_status_fail_closed() {
         let raw = page(1, false, &json!([entry("example.test")])).to_string();
         let raw = raw.replacen("\"PrePage\":false", "\"PrePage\":true,\"PrePage\":false", 1);
         assert_eq!(
@@ -402,6 +393,45 @@ mod tests {
             ),
             Err(AliyunError::ProtocolRejected)
         );
+    }
+
+    #[test]
+    fn accepts_empty_account_empty_wrappers_redemption_status_and_additive_fields() {
+        let empty = json!({
+            "PrePage": false,
+            "CurrentPageNum": 1,
+            "RequestId": "req-empty-1",
+            "PageSize": 0,
+            "TotalPageNum": 0,
+            "Data": {},
+            "TotalItemNum": 0,
+            "NextPage": false
+        });
+        assert_eq!(accept(&mut InventoryScan::default(), &empty), Ok(true));
+
+        let mut row = entry("example.test");
+        row["Tag"] = json!({});
+        row["DnsList"] = json!({"Dns": ["ns1.alidns.com"]});
+        row["DomainAuditStatus"] = json!("");
+        row["PunyCode"] = json!("example.test");
+        row["LongTerm"] = json!(false);
+        row["DomainStatus"] = json!("2");
+        row["ExpirationDateStatus"] = json!("1");
+        let page = json!({
+            "PrePage": false,
+            "CurrentPageNum": 1,
+            "RequestId": "req-redemption-1",
+            "PageSize": 50,
+            "TotalPageNum": 1,
+            "TotalItemNum": 1,
+            "NextPage": false,
+            "Data": {"Domain": [row]}
+        });
+        let mut scan = InventoryScan::default();
+        assert_eq!(accept(&mut scan, &page), Ok(true));
+        let rows = scan.into_registrations();
+        assert_eq!(rows.len(), 1);
+        assert!(!rows[0].active);
     }
 
     /// `ExpirationDateLong` is epoch milliseconds; the stored expiry is its UTC date even where the

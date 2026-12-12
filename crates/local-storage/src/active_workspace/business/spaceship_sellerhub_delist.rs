@@ -243,8 +243,8 @@ fn freeze_listing(
         "SELECT c.incarnation_id,s.scan_id,m.listing_observation_id,m.provider_version_token,
          m.binding_resource_digest,m.sellerhub_asset_generation,m.binding_generation
          FROM spaceship_sellerhub_connections c JOIN spaceship_sellerhub_scans s USING(workspace_id,connection_id)
-         JOIN marketplace_listing_observations m ON m.workspace_id=s.workspace_id AND m.observation_run_id=s.observation_run_id
-           AND m.binding_connection_id=s.connection_id
+         JOIN marketplace_listing_observations_read_facts m ON m.workspace_id=c.workspace_id AND m.binding_connection_id=c.connection_id
+           AND m.marketplace_kind='spaceship' AND m.connection_rank=1 AND m.binding_fresh=1 AND m.binding_valid=1
          JOIN domain_assets a ON a.workspace_id=m.workspace_id AND a.entity_id=m.entity_id AND a.entity_generation=m.sellerhub_asset_generation
          JOIN domain_asset_provider_bindings b ON b.workspace_id=m.workspace_id AND b.entity_id=m.entity_id
            AND b.connection_id=s.connection_id AND b.resource_kind='listing' AND b.provider_kind='spaceship'

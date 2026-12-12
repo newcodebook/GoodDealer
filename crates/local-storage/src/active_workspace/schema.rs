@@ -59,6 +59,15 @@ pub(crate) const CLOUDFLARE_V2_MIGRATION_SQL: &str = include_str!("cloudflare_v2
 #[cfg(test)]
 pub(crate) const ACTIVE_TABLE_MANIFEST: &[(&str, &[&str])] = &[
     (
+        "spaceship_sellerhub_immediate_anchors",
+        &[
+            "workspace_id",
+            "observation_run_id",
+            "connection_id",
+            "anchor_scan_rowid",
+        ],
+    ),
+    (
         "cloudflare_registrar_account_slots",
         &[
             "workspace_id",
@@ -85,6 +94,50 @@ pub(crate) const ACTIVE_TABLE_MANIFEST: &[(&str, &[&str])] = &[
             "imported_count",
             "skipped_count",
             "completed_at",
+        ],
+    ),
+    (
+        "cloudflare_account_dns_slots",
+        &[
+            "workspace_id",
+            "connection_id",
+            "incarnation_id",
+            "state",
+            "request_id",
+            "request_device_id",
+            "request_lease_epoch",
+            "created_at",
+            "purged_at",
+        ],
+    ),
+    (
+        "cloudflare_account_dns_scans",
+        &[
+            "workspace_id",
+            "scan_id",
+            "connection_id",
+            "observation_run_id",
+            "account_scope_digest",
+            "observed_count",
+            "imported_count",
+            "skipped_count",
+            "completed_at",
+        ],
+    ),
+    (
+        "cloudflare_account_dns_zones",
+        &[
+            "workspace_id",
+            "scan_id",
+            "connection_id",
+            "entity_id",
+            "zone_observation_id",
+            "zone_digest",
+            "observation_digest",
+            "zone_name_ascii",
+            "cloudflare_zone_status",
+            "authoritative_nameservers_json",
+            "observed_at",
         ],
     ),
     (
@@ -1744,3 +1797,21 @@ pub(crate) const SELLERHUB_BIN_PRICE_READ_FAILED_TERMINAL_MIGRATION_OWNER: &str 
     "active-workspace/spaceship-sellerhub-bin-read-failed-terminal";
 pub(crate) const SELLERHUB_BIN_PRICE_READ_FAILED_TERMINAL_MIGRATION_SQL: &str =
     include_str!("spaceship_sellerhub_bin_read_failed_terminal.sql");
+
+pub(crate) const CLOUDFLARE_SHARED_ACCOUNT_MIGRATION_ID: i64 = 202_612_090_001;
+pub(crate) const CLOUDFLARE_SHARED_ACCOUNT_MIGRATION_OWNER: &str =
+    "active-workspace/cloudflare-shared-account";
+pub(crate) const CLOUDFLARE_SHARED_ACCOUNT_MIGRATION_SQL: &str =
+    include_str!("cloudflare_shared_account.sql");
+
+pub(crate) const SELLERHUB_BIN_IMMEDIATE_PROJECTION_MIGRATION_ID: i64 = 202_612_100_001;
+pub(crate) const SELLERHUB_BIN_IMMEDIATE_PROJECTION_MIGRATION_OWNER: &str =
+    "active-workspace/spaceship-sellerhub-bin-immediate-projection";
+pub(crate) const SELLERHUB_BIN_IMMEDIATE_PROJECTION_MIGRATION_SQL: &str =
+    include_str!("spaceship_sellerhub_bin_immediate_projection.sql");
+
+pub(crate) const SELLERHUB_CREATE_IMMEDIATE_PROJECTION_MIGRATION_ID: i64 = 202_612_100_002;
+pub(crate) const SELLERHUB_CREATE_IMMEDIATE_PROJECTION_MIGRATION_OWNER: &str =
+    "active-workspace/spaceship-sellerhub-create-immediate-projection";
+pub(crate) const SELLERHUB_CREATE_IMMEDIATE_PROJECTION_MIGRATION_SQL: &str =
+    include_str!("spaceship_sellerhub_create_immediate_projection.sql");

@@ -71,6 +71,11 @@ impl BusinessDatabase {
                 "SELECT connection_id FROM local_provider_connections
                   WHERE workspace_id=?1 AND provider_kind='cloudflare' AND deleted_at IS NULL
                     AND json(capabilities_json)<>'[\"registrar\"]'
+                    AND NOT EXISTS (
+                      SELECT 1 FROM cloudflare_registrar_account_slots s
+                       WHERE s.workspace_id=local_provider_connections.workspace_id
+                         AND s.connection_id=local_provider_connections.connection_id
+                    )
                     AND lifecycle_status<>'deleted'
                     AND credential_use_state IN ('revocation_pending','revoked')
                   ORDER BY connection_id LIMIT 65",

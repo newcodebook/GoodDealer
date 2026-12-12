@@ -1,12 +1,17 @@
 // @vitest-environment happy-dom
-import type { AssetLibraryViewModel, LocalDomainAssetMutationReceipt, SpaceshipRegistrarStatus, SyncSnapshotViewModel } from "@gooddealer/client-core";
+import type {
+  AssetLibraryViewModel,
+  CloudflareRegistrarAccountStatus,
+  LocalDomainAssetMutationReceipt,
+  SpaceshipRegistrarStatus,
+  SyncSnapshotViewModel,
+} from "@gooddealer/client-core";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { LocalWriteError, type CloudflareConnectionStatus, type LocalBusinessStatus } from "../adapters/tauri";
-import { cloudflareNotice } from "../features/connections";
-import { Onboarding, onboardingOffer, onboardingView } from "./onboarding";
+import { LocalWriteError, type LocalBusinessStatus } from "../adapters/tauri";
+import { Onboarding, onboardingOffer, onboardingView, type OnboardingProviderItem } from "./onboarding";
 import type { AuthoritativeWorkspacePorts, AuthoritativeWorkspacePublication } from "./workspace-publication";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -82,10 +87,21 @@ function receipt(entityId: string, readGeneration: number): LocalDomainAssetMuta
   } as LocalDomainAssetMutationReceipt;
 }
 
-const unqualified: CloudflareConnectionStatus = { schemaVersion: 1, state: "not-configured", connectionRef: "opaque", displayLabel: "Cloudflare", qualified: false, capturable: true, lastOperation: null, registrar: null, readGeneration: 1 };
+const unqualifiedCloudflare: CloudflareRegistrarAccountStatus = {
+  schemaVersion: 1,
+  observeQualified: false,
+  observeEntitled: false,
+  dnsObserveQualified: false,
+  dnsObserveEntitled: false,
+  connectAvailable: false,
+  capturable: true,
+  laneState: "ready",
+  connections: [],
+  lastOperation: null,
+};
 
 /** A Host with one generation counter: each committed add advances it and adds a row. */
-function host(cloudflare: CloudflareConnectionStatus = unqualified) {
+function host(cloudflareAccount: CloudflareRegistrarAccountStatus = unqualifiedCloudflare) {
   let generation = 1;
   let rows = 0;
   const held = new Set<string>();
@@ -109,10 +125,17 @@ function host(cloudflare: CloudflareConnectionStatus = unqualified) {
     history: { loadHistory: vi.fn() },
     manualTasks: { loadManualTasks: vi.fn() },
     cloudflare: {
-      status: vi.fn(async () => cloudflare),
-      create: vi.fn(async () => ({ schemaVersion: 1, connectionRef: "fresh-ref", displayLabel: "Cloudflare", created: true, readGeneration: 1 })),
-      activate: vi.fn(async () => undefined),
-      revoke: vi.fn(async () => undefined),
+      status: vi.fn(),
+      create: vi.fn(),
+      activate: vi.fn(),
+      revoke: vi.fn(),
+      refreshRegistrar: vi.fn(),
+      retirementCandidates: vi.fn(async () => []),
+      purge: vi.fn(),
+    },
+    cloudflareRegistrarAccount: {
+      status: vi.fn(async () => cloudflareAccount),
+      submit: vi.fn(async () => undefined),
     },
   } as unknown as AuthoritativeWorkspacePorts;
   return { ports, createDomainAsset };
@@ -197,12 +220,14 @@ describe("first-run onboarding", () => {
     expect(document.body.textContent).toContain("Epoch 3");
     expect(document.body.querySelector("input")).toBeNull();
     await click("继续");
-    const cloudflare = [...document.body.querySelectorAll("button")].find((candidate) => candidate.textContent?.includes("Cloudflare"));
+    const cloudflareButtons = [...document.body.querySelectorAll("button")].filter((candidate) => candidate.textContent?.includes("Cloudflare"));
+    expect(cloudflareButtons).toHaveLength(1);
+    const cloudflare = cloudflareButtons[0];
     expect(cloudflare?.disabled).toBe(true);
-    expect(document.body.textContent).toContain("Cloudflare 能力取得资格前暂不可连接");
     await settle();
-    expect(document.body.textContent).toContain("Cloudflare DNS 尚未通过资格认证，连接、观察与撤销暂不可用。");
+    expect(document.body.textContent).toContain("当前没有已开放连接的平台");
     expect(cloudflare?.disabled).toBe(true);
+    expect(ports.cloudflare.status).not.toHaveBeenCalled();
     await click("继续");
     expect(document.body.textContent).toContain("从观察结果导入不可用");
 
@@ -232,112 +257,160 @@ describe("first-run onboarding", () => {
     expect(onFinish).toHaveBeenCalledOnce();
   });
 
+  const activeCloudflareRow = {
+    connectionId: "22222222-2222-4222-8222-222222222222",
+    displayLabel: "Cloudflare",
+    state: "active" as const,
+    hasRegistrar: true,
+    hasDns: true,
+    scanPending: false,
+    lastScan: { observed: 2, imported: 2, skipped: 0, completedAt: "2026-12-09T00:00:00Z" },
+    dnsScanPending: false,
+    lastDnsScan: { observed: 2, imported: 2, skipped: 0, completedAt: "2026-12-09T00:00:00Z" },
+  };
+
   it.each([
-    [{ ...unqualified, qualified: true }, "Cloudflare 尚未连接。", true],
-    [{ ...unqualified, qualified: true, state: "ready" as const }, "Cloudflare 已连接。", true],
-    [{ ...unqualified, lastOperation: { kind: "revoke" as const, outcome: "confirmed" as const } }, "请同时到 Cloudflare 删除或轮换该 API Token。", false],
-    [{ ...unqualified, qualified: true, capturable: true, lastOperation: { kind: "activate" as const, outcome: "unconfirmed" as const } }, "上一次 Cloudflare 操作未能确认。", true],
-    [{ ...unqualified, qualified: true, state: "busy" as const }, "Cloudflare 操作正在进行。", false],
-    [{ ...unqualified, qualified: true, capturable: true, lastOperation: { kind: "activate" as const, outcome: "credential_rejected" as const } }, "请在 Cloudflare 确认该 Token 处于有效状态并具备所需权限", true],
-    [{ ...unqualified, qualified: true, state: "ready" as const, lastOperation: { kind: "observe" as const, outcome: "unreachable" as const } }, "无法连接 Cloudflare，未做任何更改。", true],
-    [{ ...unqualified, qualified: true, capturable: true, lastOperation: { kind: "activate" as const, outcome: "zone_unimportable" as const } }, "该 Zone 的名称不能作为域名添加", true],
-    // Qualified and writable, but this Host cannot capture a token: nothing to connect with.
-    [{ ...unqualified, qualified: true, capturable: false }, "目前仅 macOS 支持连接", false],
-  ])("shows the Host's Cloudflare reason and offers the card only when qualified and idle (%#)", async (cloudflareStatus, reason, offered) => {
-    const { ports } = host(cloudflareStatus);
+    [{ ...unqualifiedCloudflare, observeQualified: true, observeEntitled: true, connectAvailable: true }, true],
+    [{ ...unqualifiedCloudflare, dnsObserveQualified: true, dnsObserveEntitled: true, connectAvailable: true }, true],
+    [{ ...unqualifiedCloudflare, connectAvailable: true, connections: [activeCloudflareRow] }, false],
+    [{ ...unqualifiedCloudflare, connectAvailable: true, lastOperation: { kind: "cloudflare_registrar_account_connect" as const, outcome: "credential_rejected" as const } }, true],
+    [{ ...unqualifiedCloudflare, connectAvailable: true, laneState: "busy" as const }, false],
+    [{ ...unqualifiedCloudflare, connectAvailable: true, capturable: false }, false],
+    [{ ...unqualifiedCloudflare, connectAvailable: false }, false],
+  ] as const)("renders a single unified Cloudflare card gated strictly by Host account readiness (%#)", async (cfStatus, offered) => {
+    const { ports } = host({ ...cfStatus, connections: [...cfStatus.connections] });
     act(() => root.render(
       <Onboarding locale="zh-CN" windowFrame={frame} lease={lease} publication={publication(1)} ports={ports} onPublication={vi.fn()} onFinish={vi.fn()} />,
     ));
     await click("开始接入");
     await click("继续");
     await settle();
-    expect(document.body.textContent).toContain(reason);
-    const card = [...document.body.querySelectorAll("button")].find((candidate) => candidate.textContent?.includes("Cloudflare"));
-    expect(card?.disabled).toBe(!offered);
+    const cards = [...document.body.querySelectorAll("button")].filter((candidate) => candidate.textContent?.includes("Cloudflare"));
+    expect(cards).toHaveLength(1);
+    expect(cards[0]?.textContent).toContain("Registrar + DNS");
+    expect(cards[0]?.disabled).toBe(!offered);
   });
 
   it.each([
-    [{ ...unqualified, qualified: true, state: "ready" as const, lastOperation: { kind: "observe" as const, outcome: "failed" as const } }, "connected", ["disconnect"]],
-    [{ ...unqualified, qualified: true, capturable: true, lastOperation: { kind: "activate" as const, outcome: "failed" as const } }, "failed", ["connect"]],
-    [{ ...unqualified, qualified: true, state: "busy" as const }, "unavailable", []],
-    [{ ...unqualified, qualified: true, state: "recovering" as const }, "unavailable", []],
-    [{ ...unqualified, qualified: true, state: "blocked" as const }, "unavailable", []],
-    [{ ...unqualified, state: "ready" as const }, "unavailable", []],
-    [{ ...unqualified, lastOperation: { kind: "revoke" as const, outcome: "confirmed" as const } }, "disconnected", []],
-    [{ ...unqualified, qualified: true, capturable: true, lastOperation: { kind: "revoke" as const, outcome: "confirmed" as const } }, "disconnected", ["connect"]],
-    [{ ...unqualified, qualified: true, capturable: false }, "unavailable", []],
-    [{ ...unqualified, qualified: true, capturable: false, lastOperation: { kind: "activate" as const, outcome: "failed" as const } }, "unavailable", []],
-  ] as const)("claims only the credential state on the card and admits only what the Host allows (%#)", (cloudflareStatus, connectionState, admitted) => {
-    const admittedActions: readonly string[] = admitted;
-    const view = onboardingView("connections", lease, publication(1), "zh-CN", { status: cloudflareStatus, notice: cloudflareNotice(cloudflareStatus) });
+    ["disconnected", ["connect"]],
+    ["failed", ["connect"]],
+    ["connecting", []],
+    ["unavailable", []],
+    ["connected", ["disconnect"]],
+  ] as const)("enforces admitted actions for provider state %s and blocks writes when workspace is read-only", (connectionState, admittedActions) => {
+    const expectedActions: readonly string[] = admittedActions;
+    const provider: OnboardingProviderItem = {
+      providerId: "cloudflare",
+      displayName: "Cloudflare",
+      metadata: "Registrar + DNS",
+      category: "dns",
+      connectionState,
+      admittedActions: [...admittedActions],
+    };
+    const view = onboardingView("connections", lease, publication(1), "zh-CN", [provider]);
     expect(view).toMatchObject({ providers: [{ providerId: "cloudflare", connectionState, admittedActions }] });
-    expect(view?.availableActions.includes("connect_provider")).toBe(admittedActions.includes("connect"));
-    expect(view?.availableActions.includes("disconnect_provider")).toBe(admittedActions.includes("disconnect"));
-  });
+    expect(view?.availableActions.includes("connect_provider")).toBe(expectedActions.includes("connect"));
+    expect(view?.availableActions.includes("disconnect_provider")).toBe(expectedActions.includes("disconnect"));
 
-  it("admits nothing on a workspace that cannot take writes, or while an operation it started runs", () => {
-    const qualified = { ...unqualified, qualified: true };
-    const read = { status: qualified, notice: cloudflareNotice(qualified) };
     const standby = { ...publication(1), status: status(1, "standby_read_only") };
-    expect(onboardingView("connections", lease, standby, "zh-CN", read)).toMatchObject({ providers: [{ admittedActions: [] }] });
-    expect(onboardingView("connections", lease, publication(1), "zh-CN", read, true)).toMatchObject({ providers: [{ connectionState: "connecting", admittedActions: [] }] });
+    const locked = onboardingView("connections", lease, standby, "zh-CN", [{
+      providerId: "cloudflare",
+      displayName: "Cloudflare",
+      metadata: "Registrar + DNS",
+      category: "dns",
+      connectionState: "unavailable",
+      admittedActions: [],
+    }]);
+    expect(locked).toMatchObject({ providers: [{ admittedActions: [] }] });
   });
 
-  it("connects through create and activate, then shows what the Host reports", async () => {
-    const { ports } = host({ ...unqualified, qualified: true, connectionRef: null });
-    const ready: CloudflareConnectionStatus = { ...unqualified, qualified: true, state: "ready", connectionRef: "fresh-ref" };
-    const statusRead = ports.cloudflare.status as ReturnType<typeof vi.fn>;
-    act(() => root.render(
-      <Onboarding locale="zh-CN" windowFrame={frame} lease={lease} publication={publication(1)} ports={ports} onPublication={vi.fn()} onFinish={vi.fn()} />,
-    ));
-    await click("开始接入");
-    await click("继续");
-    await settle();
-    statusRead.mockResolvedValue(ready);
-    await act(async () => { [...document.body.querySelectorAll("button")].find((candidate) => candidate.textContent?.includes("Cloudflare"))!.click(); await Promise.resolve(); });
-    await settle();
-    expect(ports.cloudflare.create).toHaveBeenCalledWith("Cloudflare");
-    expect(ports.cloudflare.activate).toHaveBeenCalledWith("fresh-ref");
-    expect(ports.cloudflare.revoke).not.toHaveBeenCalled();
-    expect(document.body.textContent).toContain("Cloudflare 已连接。");
-    await click("继续 · 已连接 1");
-    // The zone was imported when it connected, so the import step says so instead of "none connected".
-    expect(document.body.textContent).toContain("Cloudflare 区域在连接时导入");
-    expect(document.body.textContent).not.toContain("从观察结果导入不可用");
-  });
-
-  it("revokes the ready credential it read, and a refused call still shows the Host's reason", async () => {
-    const ready: CloudflareConnectionStatus = { ...unqualified, qualified: true, state: "ready", connectionRef: "ready-ref" };
+  it("connects unified Cloudflare through ConnectPrepareDialog and refreshes workspace publication", async () => {
+    const ready: CloudflareRegistrarAccountStatus = {
+      ...unqualifiedCloudflare,
+      observeQualified: true,
+      observeEntitled: true,
+      dnsObserveQualified: true,
+      dnsObserveEntitled: true,
+      connectAvailable: true,
+    };
+    const connected: CloudflareRegistrarAccountStatus = {
+      ...ready,
+      connections: [activeCloudflareRow],
+      lastOperation: { kind: "cloudflare_registrar_account_connect", outcome: "confirmed" },
+    };
     const { ports } = host(ready);
-    (ports.cloudflare.revoke as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("DESKTOP_CAPABILITY_UNQUALIFIED"));
-    const statusRead = ports.cloudflare.status as ReturnType<typeof vi.fn>;
+    const cfPort = ports.cloudflareRegistrarAccount!;
+    vi.mocked(ports.portfolio.loadAssetLibrary).mockResolvedValue(portfolio(1, 2));
+    let current = publication(1);
+    const onPublication = vi.fn((next: AuthoritativeWorkspacePublication) => { current = next; rerender(); });
+    const rerender = () => act(() => root.render(
+      <Onboarding locale="zh-CN" windowFrame={frame} lease={lease} publication={current} ports={ports} onPublication={onPublication} onFinish={vi.fn()} />,
+    ));
+    rerender();
+    await click("开始接入");
+    await click("继续");
+    await settle();
+
+    vi.mocked(cfPort.status).mockResolvedValue(connected);
+    const card = [...document.body.querySelectorAll("button")].find((candidate) => candidate.textContent?.includes("Cloudflare"))!;
+    await act(async () => { card.click(); await Promise.resolve(); });
+    expect(document.body.textContent).toContain("准备连接 Cloudflare");
+    expect(document.body.textContent).toContain("DNS:Edit");
+    expect(document.body.textContent).toContain("Registrar Domains:Read");
+
+    await click("打开安全录入窗口");
+    await settle();
+
+    expect(cfPort.submit).toHaveBeenCalledWith({ schemaVersion: 1, action: "connect", displayLabel: "Cloudflare" });
+    expect(ports.cloudflare.create).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain("连接已完成");
+    await click("完成");
+    await settle();
+    expect(onPublication).toHaveBeenCalled();
+    await click("继续 · 已连接 1");
+    expect(document.body.textContent).toContain("连接平台时已同步归集工作区域名（共 2 个）");
+  });
+
+  it("reports failed connect in ConnectPrepareDialog when unified Cloudflare capture or provider check fails", async () => {
+    const ready: CloudflareRegistrarAccountStatus = {
+      ...unqualifiedCloudflare,
+      connectAvailable: true,
+    };
+    const failed: CloudflareRegistrarAccountStatus = {
+      ...ready,
+      lastOperation: { kind: "cloudflare_registrar_account_connect", outcome: "credential_rejected" },
+    };
+    const { ports } = host(ready);
+    const cfPort = ports.cloudflareRegistrarAccount!;
+    vi.mocked(cfPort.submit).mockRejectedValue(new Error("CREDENTIAL_REJECTED"));
+    vi.mocked(cfPort.status).mockResolvedValueOnce(ready).mockResolvedValue(failed);
+
     act(() => root.render(
       <Onboarding locale="zh-CN" windowFrame={frame} lease={lease} publication={publication(1)} ports={ports} onPublication={vi.fn()} onFinish={vi.fn()} />,
     ));
     await click("开始接入");
     await click("继续");
     await settle();
-    statusRead.mockResolvedValue({ ...ready, qualified: false });
-    await act(async () => { [...document.body.querySelectorAll("button")].find((candidate) => candidate.textContent?.includes("Cloudflare"))!.click(); await Promise.resolve(); });
+
+    const card = [...document.body.querySelectorAll("button")].find((candidate) => candidate.textContent?.includes("Cloudflare"))!;
+    await act(async () => { card.click(); await Promise.resolve(); });
+    await click("打开安全录入窗口");
     await settle();
-    expect(ports.cloudflare.revoke).toHaveBeenCalledWith("ready-ref");
-    expect(ports.cloudflare.create).not.toHaveBeenCalled();
-    expect(document.body.textContent).toContain("Cloudflare DNS 尚未通过资格认证");
+    expect(document.body.textContent).toContain("连接未完成");
+  });
+
+  it("keeps Cloudflare unavailable when the Host read fails", async () => {
+    const { ports } = host();
+    vi.mocked(ports.cloudflareRegistrarAccount!.status).mockRejectedValue(new TypeError("invalid Cloudflare status"));
+    act(() => root.render(
+      <Onboarding locale="zh-CN" windowFrame={frame} lease={lease} publication={publication(1)} ports={ports} onPublication={vi.fn()} onFinish={vi.fn()} />,
+    ));
+    await click("开始接入");
+    await click("继续");
+    await settle();
     const card = [...document.body.querySelectorAll("button")].find((candidate) => candidate.textContent?.includes("Cloudflare"));
     expect(card?.disabled).toBe(true);
-  });
-
-  it("says only that the status is unreadable when the Host read fails", async () => {
-    const { ports } = host();
-    (ports.cloudflare.status as ReturnType<typeof vi.fn>).mockRejectedValue(new TypeError("invalid Cloudflare status"));
-    act(() => root.render(
-      <Onboarding locale="zh-CN" windowFrame={frame} lease={lease} publication={publication(1)} ports={ports} onPublication={vi.fn()} onFinish={vi.fn()} />,
-    ));
-    await click("开始接入");
-    await click("继续");
-    await settle();
-    expect(document.body.textContent).toContain("暂时无法读取 Cloudflare 状态。");
-    expect(document.body.textContent).not.toContain("尚未通过资格认证");
+    expect(document.body.textContent).toContain("当前没有已开放连接的平台");
   });
 
   it("can be skipped from the welcome step without writing anything", async () => {
@@ -409,6 +482,8 @@ describe("first-run onboarding", () => {
     await click("继续");
     await settle();
 
+    const cfCards = [...document.body.querySelectorAll("button")].filter((b) => b.textContent?.includes("Cloudflare"));
+    expect(cfCards).toHaveLength(1);
     const spCard = [...document.body.querySelectorAll("button")].find((b) => b.textContent?.includes("Spaceship"));
     const afCard = [...document.body.querySelectorAll("button")].find((b) => b.textContent?.includes("Afternic"));
     expect(spCard?.disabled).toBe(false);

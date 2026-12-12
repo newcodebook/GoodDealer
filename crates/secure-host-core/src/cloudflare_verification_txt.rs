@@ -2,9 +2,10 @@
 use super::{
     API_PREFIX, CloudflareCredentialObservationPlan, CloudflareProviderClient,
     CloudflareProviderError, CloudflareProviderGuard, CloudflareProviderObservation,
-    CloudflareProviderOperation, CloudflareProviderRequest, CloudflareProviderZoneStatus,
-    CloudflareRecordType, ORIGIN, RawRecord, admit_cloudflare_execution, checked_response,
-    load_observation_credential, normalize_fqdn, parse_bounded_json, validate_page, validate_record,
+    CloudflareProviderOperation, CloudflareProviderRecord, CloudflareProviderRequest,
+    CloudflareProviderZoneStatus, CloudflareRecordType, CloudflareRegistrarCredential, ORIGIN,
+    RawRecord, admit_cloudflare_execution, checked_response, load_observation_credential,
+    normalize_fqdn, parse_bounded_json, validate_page, validate_record,
 };
 use gooddealer_local_storage::{ProviderAdmission, ProviderExecution, ProviderStoredCredentialBinding};
 use serde::Serialize;
@@ -118,21 +119,52 @@ impl CloudflareVerificationTxt {
     }
 }
 
+pub(super) fn exclude_verification_txt_records(
+    zone: &str,
+    records: &mut Vec<CloudflareProviderRecord>,
+    known_digests: &std::collections::BTreeSet<String>,
+) {
+    if known_digests.is_empty() {
+        return;
+    }
+    records.retain(|record| {
+        if record.record_type != CloudflareRecordType::TXT {
+            return true;
+        }
+        configuration_digest(zone, &record.name, &record.content)
+            .is_none_or(|digest| !known_digests.contains(&digest))
+    });
+}
+
 impl CloudflareProviderObservation {
     /// Drops saved verification values before an ordinary DNS observation crosses the Native boundary.
     pub fn exclude_verification_txt(&mut self, known_digests: &std::collections::BTreeSet<String>) {
-        if known_digests.is_empty() {
-            return;
-        }
-        let zone = &self.zone.name;
-        self.records.retain(|record| {
-            if record.record_type != CloudflareRecordType::TXT {
-                return true;
-            }
-            configuration_digest(zone, &record.name, &record.content)
-                .is_none_or(|digest| !known_digests.contains(&digest))
-        });
+        exclude_verification_txt_records(&self.zone.name, &mut self.records, known_digests);
     }
+}
+
+fn validate_digest_target(
+    zone: &str,
+    owner: &str,
+    digest: &str,
+) -> Result<(), CloudflareProviderError> {
+    let relative = if zone == owner {
+        "@"
+    } else {
+        owner
+            .strip_suffix(zone)
+            .and_then(|prefix| prefix.strip_suffix('.'))
+            .ok_or(CloudflareProviderError::InvalidInput)?
+    };
+    CloudflareVerificationTxt::new(zone, relative, "scope")?;
+    if digest.len() != 64
+        || !digest
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    {
+        return Err(CloudflareProviderError::InvalidInput);
+    }
+    Ok(())
 }
 
 fn configuration_digest(zone: &str, owner: &str, content: &str) -> Option<String> {
@@ -239,11 +271,12 @@ struct CreateTxt<'a> {
 }
 
 #[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
 struct CreateTxtReceipt {
     success: bool,
     result: RawRecord,
+    #[serde(default)]
     errors: Vec<serde_json::Value>,
+    #[serde(default)]
     messages: Vec<serde_json::Value>,
 }
 
@@ -322,22 +355,7 @@ impl CloudflareProviderClient {
         guard: &mut CloudflareProviderGuard<'_>,
     ) -> Result<CloudflareVerificationTxtPresence, CloudflareProviderError> {
         admit_cloudflare_execution(admission, ProviderExecution::DnsObserve, expected_binding)?;
-        let relative = if zone == owner {
-            "@"
-        } else {
-            owner
-                .strip_suffix(zone)
-                .and_then(|prefix| prefix.strip_suffix('.'))
-                .ok_or(CloudflareProviderError::InvalidInput)?
-        };
-        CloudflareVerificationTxt::new(zone, relative, "scope")?;
-        if digest.len() != 64
-            || !digest
-                .bytes()
-                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-        {
-            return Err(CloudflareProviderError::InvalidInput);
-        }
+        validate_digest_target(zone, owner, digest)?;
         self.read_verification_match_guarded(
             plan,
             admission,
@@ -348,6 +366,128 @@ impl CloudflareProviderClient {
                 digest,
             },
             delegation,
+            guard,
+        )
+        .await
+    }
+
+    /// Reads the exact verification record from a Zone owned by the unified Cloudflare account.
+    ///
+    /// # Errors
+    /// Refuses stale authority, mismatched account/zone digests, inactive zones, or invalid results.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "unified account verification binds credential, admission, account/zone digests, record, and guard explicitly"
+    )]
+    pub async fn read_account_verification_txt_guarded(
+        &mut self,
+        credential: &CloudflareRegistrarCredential,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
+        connection_digest: &str,
+        expected_account_digest: &str,
+        expected_zone_digest: &str,
+        record: &CloudflareVerificationTxt,
+        delegation: &CloudflareVerificationDelegation,
+        guard: &mut CloudflareProviderGuard<'_>,
+    ) -> Result<CloudflareVerificationTxtPresence, CloudflareProviderError> {
+        admit_cloudflare_execution(admission, ProviderExecution::DnsObserve, expected_binding)?;
+        self.read_account_verification_match_guarded(
+            credential,
+            admission,
+            expected_binding,
+            connection_digest,
+            expected_account_digest,
+            expected_zone_digest,
+            VerificationMatch::Record(record),
+            delegation,
+            guard,
+        )
+        .await
+    }
+
+    /// Reads the previously claimed TXT by digest from a Zone owned by the unified Cloudflare account.
+    ///
+    /// # Errors
+    /// Refuses stale authority, mismatched account/zone digests, invalid targets, or incomplete DNS reads.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "unified account verification binds credential, admission, account/zone digests, target digest, and guard explicitly"
+    )]
+    pub async fn read_account_verification_digest_guarded(
+        &mut self,
+        credential: &CloudflareRegistrarCredential,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
+        connection_digest: &str,
+        expected_account_digest: &str,
+        expected_zone_digest: &str,
+        zone: &str,
+        owner: &str,
+        digest: &str,
+        delegation: &CloudflareVerificationDelegation,
+        guard: &mut CloudflareProviderGuard<'_>,
+    ) -> Result<CloudflareVerificationTxtPresence, CloudflareProviderError> {
+        admit_cloudflare_execution(admission, ProviderExecution::DnsObserve, expected_binding)?;
+        validate_digest_target(zone, owner, digest)?;
+        self.read_account_verification_match_guarded(
+            credential,
+            admission,
+            expected_binding,
+            connection_digest,
+            expected_account_digest,
+            expected_zone_digest,
+            VerificationMatch::Digest {
+                zone,
+                owner,
+                digest,
+            },
+            delegation,
+            guard,
+        )
+        .await
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "unified account verification resolves the bounded Zone before listing TXT records"
+    )]
+    async fn read_account_verification_match_guarded(
+        &mut self,
+        credential: &CloudflareRegistrarCredential,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
+        connection_digest: &str,
+        expected_account_digest: &str,
+        expected_zone_digest: &str,
+        target: VerificationMatch<'_>,
+        delegation: &CloudflareVerificationDelegation,
+        guard: &mut CloudflareProviderGuard<'_>,
+    ) -> Result<CloudflareVerificationTxtPresence, CloudflareProviderError> {
+        let (zone_name, _) = target.location();
+        let zone = self
+            .resolve_account_verification_zone(
+                credential,
+                ProviderExecution::DnsObserve,
+                admission,
+                expected_binding,
+                connection_digest,
+                expected_account_digest,
+                expected_zone_digest,
+                zone_name,
+                guard,
+            )
+            .await?;
+        if delegation.zone != zone_name || delegation.nameservers != zone.authoritative_nameservers
+        {
+            return Ok(CloudflareVerificationTxtPresence::DelegationMismatch);
+        }
+        self.read_matching_verification_records(
+            &zone.id,
+            credential.token(),
+            admission,
+            expected_binding,
+            target,
             guard,
         )
         .await
@@ -456,7 +596,7 @@ impl CloudflareProviderClient {
                     present |= target.matches(&observed.content)?;
                 }
             }
-            if page == envelope.result_info.total_pages {
+            if page >= envelope.result_info.total_pages {
                 guard()?;
                 return Ok(if present {
                     CloudflareVerificationTxtPresence::Present
@@ -466,6 +606,63 @@ impl CloudflareProviderClient {
             }
             page += 1;
         }
+    }
+
+    /// Sends one already claimed verification TXT record to an active Zone owned by the unified
+    /// Cloudflare account.
+    ///
+    /// # Errors
+    /// Refuses mismatched account/zone digests, stale authority, delegation mismatches, and any
+    /// unconfirmed receipt.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "unified account TXT write binds credential, admission, account/zone digests, record, delegation, and guard explicitly"
+    )]
+    pub async fn add_account_verification_txt_guarded(
+        &mut self,
+        credential: &CloudflareRegistrarCredential,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
+        connection_digest: &str,
+        expected_account_digest: &str,
+        expected_zone_digest: &str,
+        record: &CloudflareVerificationTxt,
+        delegation: &CloudflareVerificationDelegation,
+        guard: &mut CloudflareProviderGuard<'_>,
+    ) -> Result<(), CloudflareProviderError> {
+        admit_cloudflare_execution(
+            admission,
+            ProviderExecution::DnsVerificationTxtWrite,
+            expected_binding,
+        )?;
+        if record.zone != delegation.zone || delegation.nameservers.is_empty() {
+            return Err(CloudflareProviderError::InvalidInput);
+        }
+        let zone = self
+            .resolve_account_verification_zone(
+                credential,
+                ProviderExecution::DnsVerificationTxtWrite,
+                admission,
+                expected_binding,
+                connection_digest,
+                expected_account_digest,
+                expected_zone_digest,
+                &record.zone,
+                guard,
+            )
+            .await?;
+        if delegation.nameservers != zone.authoritative_nameservers {
+            return Err(CloudflareProviderError::InvalidInput);
+        }
+        self.send_verification_txt(
+            &zone.id,
+            credential.token(),
+            admission,
+            expected_binding,
+            record,
+            guard,
+        )
+        .await
     }
 
     /// Sends one already claimed verification TXT record to the current delegated zone.
@@ -603,7 +800,8 @@ impl CloudflareProviderClient {
         let response = self.transport.execute(request, guard).await?;
         guard()?;
         let receipt: CreateTxtReceipt = parse_bounded_json(&checked_response(response)?)?;
-        if !receipt.success || !receipt.errors.is_empty() || !receipt.messages.is_empty() {
+        let _ = &receipt.messages;
+        if !receipt.success || !receipt.errors.is_empty() {
             return Err(CloudflareProviderError::InvalidResponse);
         }
         let observed = validate_record(receipt.result, CloudflareRecordType::TXT, &record.zone)?;
@@ -622,6 +820,14 @@ pub struct CloudflareVerificationDelegation {
 }
 
 impl CloudflareVerificationDelegation {
+    #[cfg(test)]
+    pub(super) fn for_test(zone: &str, nameservers: Vec<String>) -> Self {
+        Self {
+            zone: zone.to_owned(),
+            nameservers,
+        }
+    }
+
     /// Reads the public resolver's NS set using Cloudflare's fixed DNS-over-HTTPS endpoint.
     ///
     /// # Errors
@@ -742,30 +948,36 @@ struct PublicDnsRecord {
     data: String,
 }
 
+fn matches_zone_name(wire_name: &str, zone: &str) -> bool {
+    wire_name
+        .strip_suffix('.')
+        .unwrap_or(wire_name)
+        .eq_ignore_ascii_case(zone)
+}
+
 fn parse_public_ns(body: &[u8], zone: &str) -> Result<Vec<String>, CloudflareProviderError> {
     let invalid = CloudflareProviderError::InvalidResponse;
     let reply: PublicDnsAnswer = parse_bounded_json(body)?;
     let [question] = reply.question.as_slice() else {
         return Err(invalid);
     };
-    let fqdn = format!("{zone}.");
     if reply.status != 0
         || reply.truncated
         || question.kind != 2
-        || !question.name.eq_ignore_ascii_case(&fqdn)
+        || !matches_zone_name(&question.name, zone)
         || !(1..=32).contains(&reply.answer.len())
     {
         return Err(invalid);
     }
     let mut nameservers = Vec::with_capacity(reply.answer.len());
     for record in reply.answer {
-        if record.kind != 2 || !record.name.eq_ignore_ascii_case(&fqdn) {
+        if record.kind != 2 || !matches_zone_name(&record.name, zone) {
             return Err(invalid);
         }
         let hostname = record
             .data
             .strip_suffix('.')
-            .ok_or(invalid)?
+            .unwrap_or(&record.data)
             .to_ascii_lowercase();
         nameservers.push(normalize_fqdn(&hostname).ok_or(invalid)?);
     }
@@ -803,6 +1015,80 @@ mod tests {
         body["TC"] = serde_json::json!(false);
         body["Answer"][0]["name"] = serde_json::json!("outside.test.");
         assert!(decode(&body).is_err());
+    }
+
+    #[test]
+    fn public_ns_response_accepts_cloudflare_doh_untrailing_names_and_rejects_malformed() {
+        let decode = |value: &serde_json::Value| {
+            parse_public_ns(&serde_json::to_vec(value).unwrap(), "aie.cc")
+        };
+        let doh = serde_json::json!({
+            "Status": 0, "TC": false, "RD": true, "RA": true, "AD": false, "CD": false,
+            "Question": [{"name": "aie.cc", "type": 2}],
+            "Answer": [
+                {"name": "aie.cc", "type": 2, "TTL": 86400, "data": "hans.ns.cloudflare.com."},
+                {"name": "AIE.CC", "type": 2, "TTL": 86400, "data": "Maleah.NS.Cloudflare.Com."}
+            ]
+        });
+        assert_eq!(
+            decode(&doh).unwrap(),
+            vec!["hans.ns.cloudflare.com", "maleah.ns.cloudflare.com"]
+        );
+
+        let untrailed_data = serde_json::json!({
+            "Status": 0, "TC": false, "RD": true, "RA": true, "AD": false, "CD": false,
+            "Question": [{"name": "aie.cc", "type": 2}],
+            "Answer": [
+                {"name": "aie.cc", "type": 2, "TTL": 86400, "data": "hans.ns.cloudflare.com"},
+                {"name": "aie.cc", "type": 2, "TTL": 86400, "data": "maleah.ns.cloudflare.com"}
+            ]
+        });
+        assert_eq!(
+            decode(&untrailed_data).unwrap(),
+            vec!["hans.ns.cloudflare.com", "maleah.ns.cloudflare.com"]
+        );
+
+        let invalid_cases = [
+            serde_json::json!({
+                "Status": 0, "TC": false, "RD": true, "RA": true, "AD": false, "CD": false,
+                "Question": [{"name": "aie.cc..", "type": 2}],
+                "Answer": [{"name": "aie.cc", "type": 2, "TTL": 60, "data": "hans.ns.cloudflare.com."}]
+            }),
+            serde_json::json!({
+                "Status": 0, "TC": false, "RD": true, "RA": true, "AD": false, "CD": false,
+                "Question": [{"name": "aie.cc", "type": 2}],
+                "Answer": [{"name": "aie.cc..", "type": 2, "TTL": 60, "data": "hans.ns.cloudflare.com."}]
+            }),
+            serde_json::json!({
+                "Status": 0, "TC": false, "RD": true, "RA": true, "AD": false, "CD": false,
+                "Question": [{"name": "aie.cc", "type": 2}],
+                "Answer": [{"name": "aie.cc", "type": 2, "TTL": 60, "data": "hans.ns.cloudflare.com.."}]
+            }),
+            serde_json::json!({
+                "Status": 0, "TC": false, "RD": true, "RA": true, "AD": false, "CD": false,
+                "Question": [{"name": "aie.cc", "type": 2}],
+                "Answer": [{"name": "sub.aie.cc", "type": 2, "TTL": 60, "data": "hans.ns.cloudflare.com."}]
+            }),
+            serde_json::json!({
+                "Status": 0, "TC": false, "RD": true, "RA": true, "AD": false, "CD": false,
+                "Question": [{"name": "other.cc", "type": 2}],
+                "Answer": [{"name": "other.cc", "type": 2, "TTL": 60, "data": "hans.ns.cloudflare.com."}]
+            }),
+            serde_json::json!({
+                "Status": 0, "TC": false, "RD": true, "RA": true, "AD": false, "CD": false,
+                "Question": [{"name": "aie.cc", "type": 2}],
+                "Answer": [
+                    {"name": "aie.cc", "type": 2, "TTL": 60, "data": "hans.ns.cloudflare.com."},
+                    {"name": "aie.cc", "type": 2, "TTL": 60, "data": "hans.ns.cloudflare.com"}
+                ]
+            }),
+        ];
+        for bad in invalid_cases {
+            assert!(
+                matches!(decode(&bad), Err(CloudflareProviderError::InvalidResponse)),
+                "expected InvalidResponse for {bad}"
+            );
+        }
     }
 
     #[test]

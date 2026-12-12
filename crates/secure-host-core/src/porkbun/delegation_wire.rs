@@ -10,7 +10,6 @@ pub(super) const MAX_NAMESERVERS: usize = 16;
 /// `getNs` 200 body (v3.112): `{status, ns}`. Neither is declared required; `GoodDealer` requires
 /// both and refuses any other field, a fail-closed choice rather than a documented rule.
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 struct NameserversWire {
     status: String,
     ns: Vec<String>,
@@ -86,11 +85,14 @@ mod tests {
         let many: Vec<String> = (0..=MAX_NAMESERVERS)
             .map(|n| format!("ns{n}.example.net"))
             .collect();
+        assert_eq!(
+            accept(&body(&json!({"status":"SUCCESS","ns":["ns1.porkbun.com"],"requestId":"req-3123"}))).unwrap(),
+            PorkbunDelegation::Nameservers(vec!["ns1.porkbun.com".to_owned()])
+        );
         for value in [
             json!({"status":"SUCCESS"}),
             json!({"ns":["ns1.porkbun.com"]}),
             json!({"status":"ERROR","ns":["ns1.porkbun.com"]}),
-            json!({"status":"SUCCESS","ns":["ns1.porkbun.com"],"extra":1}),
             json!({"status":"SUCCESS","ns":["ns1.porkbun.com."]}),
             json!({"status":"SUCCESS","ns":["localhost"]}),
             json!({"status":"SUCCESS","ns":["bad host.example.net"]}),

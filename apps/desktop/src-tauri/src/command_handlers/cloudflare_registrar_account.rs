@@ -30,6 +30,11 @@ enum Intent {
         schema_version: u8,
         connection_id: String,
     },
+    #[serde(rename = "refresh-dns")]
+    RefreshDns {
+        schema_version: u8,
+        connection_id: String,
+    },
     Revoke {
         schema_version: u8,
         connection_id: String,
@@ -43,7 +48,7 @@ impl Intent {
                 schema_version: 1,
                 display_label,
             } => Ok(ProviderOperation::CloudflareRegistrarAccountConnect {
-                display_label: resolve_display_label(display_label, "Cloudflare Registrar")
+                display_label: resolve_display_label(display_label, "Cloudflare")
                     .map_err(|()| "CLOUDFLARE_REGISTRAR_ACCOUNT_INPUT_REJECTED")?,
             }),
             Self::Refresh {
@@ -51,6 +56,12 @@ impl Intent {
                 connection_id,
             } if is_provider_connection_uuid(&connection_id) => {
                 Ok(ProviderOperation::CloudflareRegistrarAccountRefresh { connection_id })
+            }
+            Self::RefreshDns {
+                schema_version: 1,
+                connection_id,
+            } if is_provider_connection_uuid(&connection_id) => {
+                Ok(ProviderOperation::CloudflareRegistrarAccountRefreshDns { connection_id })
             }
             Self::Revoke {
                 schema_version: 1,
@@ -72,12 +83,14 @@ pub(crate) async fn cloudflare_registrar_account_submit(
     let intent: Intent = decode_provider_request(&request, 1_024)
         .map_err(|_| "CLOUDFLARE_REGISTRAR_ACCOUNT_INPUT_REJECTED")?;
     let operation = intent.operation()?;
-    let submission = if let ProviderOperation::CloudflareRegistrarAccountRefresh { connection_id } =
-        &operation
-    {
-        cloud.submit_cloudflare_registrar_account_refresh(&host, connection_id)
-    } else {
-        cloud.submit_provider(&operation)
+    let submission = match &operation {
+        ProviderOperation::CloudflareRegistrarAccountRefresh { connection_id } => {
+            cloud.submit_cloudflare_registrar_account_refresh(&host, connection_id)
+        }
+        ProviderOperation::CloudflareRegistrarAccountRefreshDns { connection_id } => {
+            cloud.submit_cloudflare_account_dns_refresh(&host, connection_id)
+        }
+        _ => cloud.submit_provider(&operation),
     };
     match submission {
         ProviderSubmission::Accepted => Ok(()),
@@ -148,7 +161,7 @@ mod tests {
         assert_eq!(
             parse(r#"{"action":"connect","schemaVersion":1}"#),
             Ok(ProviderOperation::CloudflareRegistrarAccountConnect {
-                display_label: "Cloudflare Registrar".into()
+                display_label: "Cloudflare".into()
             })
         );
         assert_eq!(
@@ -157,7 +170,18 @@ mod tests {
                 display_label: "CF Org".into()
             })
         );
-        assert!(parse(r#"{"action":"refresh","schemaVersion":1,"connectionId":"11111111-1111-4111-a111-111111111111"}"#).is_ok());
+        assert_eq!(
+            parse(r#"{"action":"refresh","schemaVersion":1,"connectionId":"11111111-1111-4111-a111-111111111111"}"#),
+            Ok(ProviderOperation::CloudflareRegistrarAccountRefresh {
+                connection_id: "11111111-1111-4111-a111-111111111111".into()
+            })
+        );
+        assert_eq!(
+            parse(r#"{"action":"refresh-dns","schemaVersion":1,"connectionId":"11111111-1111-4111-a111-111111111111"}"#),
+            Ok(ProviderOperation::CloudflareRegistrarAccountRefreshDns {
+                connection_id: "11111111-1111-4111-a111-111111111111".into()
+            })
+        );
         for input in [
             r#"{"action":"connect","schemaVersion":1,"displayLabel":""}"#,
             r#"{"action":"connect","schemaVersion":1,"displayLabel":null}"#,

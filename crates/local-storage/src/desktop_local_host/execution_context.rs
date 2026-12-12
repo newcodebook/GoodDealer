@@ -868,30 +868,57 @@ impl DesktopLocalHost {
         &self,
         run: &DesktopSyncRunAdmission,
     ) -> Result<(), DesktopSyncError> {
-        let native = self
-            .execution_context_native
-            .as_ref()
-            .ok_or(DesktopSyncError::StaleAuthority)?;
+        let Some(native) = self.execution_context_native.as_ref() else {
+            #[cfg(all(debug_assertions, not(test)))]
+            eprintln!("[gooddealer::sync::evidence] require_execution_context failed reason=no_native");
+            return Err(DesktopSyncError::StaleAuthority);
+        };
         let state = self
             .execution_context_state
             .lock()
             .map_err(|_| DesktopSyncError::StorageRejected)?;
-        let current = state
-            .current
-            .as_ref()
-            .ok_or(DesktopSyncError::StaleAuthority)?;
+        let Some(current) = state.current.as_ref() else {
+            #[cfg(all(debug_assertions, not(test)))]
+            eprintln!(
+                "[gooddealer::sync::evidence] require_execution_context failed reason=no_current_context"
+            );
+            return Err(DesktopSyncError::StaleAuthority);
+        };
         let check = (|| {
-            if self.transition_requested_epoch.load(Ordering::Acquire) != current.generation
-                || current.snapshot_digest != run.authority_snapshot_digest()
-                || native.signing_identity()? != current.identity
-            {
+            if self.transition_requested_epoch.load(Ordering::Acquire) != current.generation {
+                #[cfg(all(debug_assertions, not(test)))]
+                eprintln!(
+                    "[gooddealer::sync::evidence] require_execution_context failed reason=generation_mismatch"
+                );
                 return Err(Error::Stale);
             }
-            upper_bound(
+            if current.snapshot_digest != run.authority_snapshot_digest() {
+                #[cfg(all(debug_assertions, not(test)))]
+                eprintln!(
+                    "[gooddealer::sync::evidence] require_execution_context failed reason=snapshot_digest_mismatch"
+                );
+                return Err(Error::Stale);
+            }
+            if native.signing_identity()? != current.identity {
+                #[cfg(all(debug_assertions, not(test)))]
+                eprintln!(
+                    "[gooddealer::sync::evidence] require_execution_context failed reason=identity_mismatch"
+                );
+                return Err(Error::Stale);
+            }
+            if upper_bound(
                 current.observed,
                 native.capture_clock()?.elapsed(sample(&current.anchor)?)?,
                 current.expires,
-            )?;
+            )
+            .is_err()
+            {
+                #[cfg(all(debug_assertions, not(test)))]
+                eprintln!(
+                    "[gooddealer::sync::evidence] require_execution_context failed reason=clock_expired"
+                );
+                return Err(Error::Stale);
+            }
             Ok(())
         })();
         check.map_err(|_: Error| DesktopSyncError::StaleAuthority)

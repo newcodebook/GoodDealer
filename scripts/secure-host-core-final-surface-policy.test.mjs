@@ -115,7 +115,7 @@ const expectedGoDaddyExports = [
 const expectedPorkbunExports = [
   "PorkbunCapture", "PorkbunCredential", "PorkbunCredentialPlan", "PorkbunDelegation", "PorkbunDnsClient", "PorkbunDnsRecord",
   "PorkbunDnsRecordType", "PorkbunDnsZone", "PorkbunError", "PorkbunGuard",
-  "PorkbunRegistrarClient", "PorkbunRegistration",
+  "PorkbunRegistrarClient", "PorkbunRegistration", "PorkbunRegistrationStanding",
   "load_porkbun_credential_guarded", "publish_porkbun_credential_guarded", "purge_porkbun_credential_guarded",
 ];
 const expectedAtomExports = [
@@ -151,6 +151,8 @@ const expectedCloudflareKeychainExports = [
   "purge_retired_cloudflare_slot",
 ];
 const expectedCloudflareProviderExports = [
+  "CloudflareAccountZoneObservation",
+  "CloudflareAccountZonesInventory",
   "CloudflareCredentialObservationPlan",
   "CloudflareProviderClient",
   "CloudflareProviderError",
@@ -382,6 +384,7 @@ const expectedLocalStoragePublicExports = [
   "AssetLibraryReadSnapshot",
   "AssetLibraryRow",
   "AssetLibraryWindow",
+  "CloudflareAccountRoles",
   "CloudflareDnsRecordWrite",
   "DesktopAfternicConnection",
   "DesktopAfternicConnectionSummary",
@@ -452,6 +455,8 @@ const expectedLocalStoragePublicExports = [
   "DesktopCloudflareRecoveryPlan",
   "DesktopCloudflareRecoveryScan",
   "DesktopCloudflareRegistrarScanReceipt",
+  "DesktopCloudflareAccountPreparation",
+  "DesktopCloudflareAccountZone",
   "DesktopCloudflareRegistrarAccount",
   "DesktopCloudflareRegistrarAccountState",
   "DesktopCloudflareRegistrarAccountStatus",
@@ -486,6 +491,7 @@ const expectedLocalStoragePublicExports = [
   "DesktopSellerHubCreateApproval",
   "DesktopSellerHubCreateApproveRequest",
   "DesktopSellerHubDnsClaim",
+  "DesktopSellerHubDnsSlot",
   "DesktopSellerHubDnsStatus",
   "DesktopSellerHubDnsTarget",
   "DesktopSellerHubDnsWork",

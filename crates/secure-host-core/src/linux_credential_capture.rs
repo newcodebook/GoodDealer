@@ -35,8 +35,7 @@ pub(super) enum Purpose {
 impl Purpose {
     const fn title(self) -> &'static str {
         match self {
-            Self::Cloudflare => "GoodDealer — Connect Cloudflare",
-            Self::CloudflareRegistrar => "GoodDealer — Connect Cloudflare Registrar",
+            Self::Cloudflare | Self::CloudflareRegistrar => "GoodDealer — Connect Cloudflare",
             Self::Afternic => "GoodDealer — Connect Afternic",
             Self::Spaceship => "GoodDealer — Connect Spaceship",
             Self::Aliyun => "GoodDealer — Connect Alibaba Cloud",
@@ -227,8 +226,8 @@ fn capture_controls(purpose: Purpose, form: &Form) -> (gtk::Grid, gtk::Button, g
             ),
             Purpose::CloudflareRegistrar => (
                 "Cloudflare _Account ID",
-                "Cloudflare user API _token",
-                "Connect Cloudflare Registrar",
+                "Cloudflare API _token",
+                "Connect Cloudflare",
             ),
             Purpose::Spaceship => (
                 "Spaceship API _key",
@@ -290,7 +289,7 @@ fn open_capture(purpose: Purpose, sender: SyncSender<Event>, cancelled: Arc<Atom
         key: entry(
             purpose != Purpose::Cloudflare,
             if purpose == Purpose::Cloudflare {
-                32
+                64
             } else {
                 512
             },

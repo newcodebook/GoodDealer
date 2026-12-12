@@ -10,8 +10,9 @@ pub use crate::active_workspace::business::sellerhub_dns_verification::{
     SellerHubDnsRecord, SellerHubDnsRecordProgress, SellerHubDnsRequest,
 };
 use crate::{
-    BusinessDatabaseError, PreparedCloudflareObservation, ProviderAdmission, ProviderExecution,
-    ProviderPlatform, ProviderRole,
+    BusinessDatabaseError, DesktopCloudflareRegistrarAccount, PreparedCloudflareObservation,
+    ProviderAdmission, ProviderExecution, ProviderPlatform, ProviderRole,
+    ProviderStoredCredentialBinding,
     active_workspace::{
         business::sellerhub_dns_verification::{
             DNS_WRITE, SellerHubDnsClaim, SellerHubDnsTarget, SellerHubDnsWork,
@@ -98,6 +99,35 @@ pub struct DesktopSellerHubDnsStatus {
 pub struct DesktopSellerHubDnsClaim {
     admission: DesktopNativeCloudAdmission,
     claim: SellerHubDnsClaim,
+}
+
+/// Prepared Cloudflare slot for a `SellerHub` DNS verification read/write turn.
+pub enum DesktopSellerHubDnsSlot {
+    Account {
+        slot: DesktopCloudflareRegistrarAccount,
+        scope_digest: String,
+        zone_digest: String,
+    },
+    LegacyZone(PreparedCloudflareObservation),
+}
+
+impl DesktopSellerHubDnsSlot {
+    /// Returns the stored credential binding for Native execution admission checks.
+    ///
+    /// # Errors
+    /// Refuses candidate/revoked handles or malformed stored binding metadata.
+    pub fn stored_credential_binding(
+        &self,
+    ) -> Result<ProviderStoredCredentialBinding, DesktopLocalHostError> {
+        match self {
+            Self::Account { slot, .. } => slot
+                .expected_credential_binding()?
+                .ok_or(DesktopLocalHostError::AuthorityRejected),
+            Self::LegacyZone(prepared) => prepared
+                .stored_credential_binding()
+                .map_err(|_| DesktopLocalHostError::AuthorityRejected),
+        }
+    }
 }
 
 fn require_read(
@@ -397,7 +427,7 @@ impl DesktopLocalHost {
         }))
     }
 
-    /// Prepares the exact Cloudflare slot for a verification preflight or readback.
+    /// Prepares the exact Cloudflare slot (unified account or legacy zone) for verification.
     ///
     /// # Errors
     /// Rejects any replaced workspace authority, slot, or binding.
@@ -405,23 +435,58 @@ impl DesktopLocalHost {
         &self,
         admission: DesktopNativeCloudAdmission,
         work: &DesktopSellerHubDnsWork,
-    ) -> Result<PreparedCloudflareObservation, DesktopLocalHostError> {
-        let prepared = self.prepare_cloudflare_observation(
-            admission,
-            &work.work.target.dns_connection,
-            &work.work.target.domain,
-        )?;
+    ) -> Result<DesktopSellerHubDnsSlot, DesktopLocalHostError> {
         let target = &work.work.target;
-        if prepared.connection_incarnation_id() != target.dns_incarnation
-            || prepared.zone_digest() != target.zone_digest
-            || prepared.scope_digest() != target.scope_digest
-            || prepared.public_proof() != target.public_proof
-            || i64::try_from(prepared.generation()).ok() != Some(target.credential_generation)
-        {
-            return Err(DesktopLocalHostError::AuthorityRejected);
-        }
+        let is_account = self.is_cloudflare_account_slot(&admission, &target.dns_connection)?;
+        let slot = if is_account {
+            let account = self.prepare_cloudflare_account_dns_verification(
+                admission,
+                &target.dns_connection,
+                &target.dns_incarnation,
+                &target.scope_digest,
+                &target.public_proof,
+            )?;
+            DesktopSellerHubDnsSlot::Account {
+                slot: account,
+                scope_digest: target.scope_digest.clone(),
+                zone_digest: target.zone_digest.clone(),
+            }
+        } else {
+            let prepared = self.prepare_cloudflare_observation(
+                admission,
+                &target.dns_connection,
+                &target.domain,
+            )?;
+            if prepared.connection_incarnation_id() != target.dns_incarnation
+                || prepared.zone_digest() != target.zone_digest
+                || prepared.scope_digest() != target.scope_digest
+                || prepared.public_proof() != target.public_proof
+                || i64::try_from(prepared.generation()).ok() != Some(target.credential_generation)
+            {
+                return Err(DesktopLocalHostError::AuthorityRejected);
+            }
+            DesktopSellerHubDnsSlot::LegacyZone(prepared)
+        };
         let _ = self.recheck_sellerhub_dns_work(work)?;
-        Ok(prepared)
+        Ok(slot)
+    }
+
+    /// Rechecks the exact Cloudflare slot immediately around a verification read.
+    ///
+    /// # Errors
+    /// Rejects stale workspace authority, revoked connections, or credential replacement.
+    pub fn recheck_sellerhub_dns_observation(
+        &self,
+        slot: &DesktopSellerHubDnsSlot,
+    ) -> Result<ProviderAdmission, DesktopLocalHostError> {
+        match slot {
+            DesktopSellerHubDnsSlot::Account {
+                slot, scope_digest, ..
+            } => self.recheck_cloudflare_account_dns_verification(slot, scope_digest),
+            DesktopSellerHubDnsSlot::LegacyZone(prepared) => {
+                self.recheck_cloudflare_observation(prepared)
+            }
+        }
     }
 
     /// Rechecks the saved parent and DNS scope before a Native read.
@@ -518,7 +583,7 @@ impl DesktopLocalHost {
     pub fn recheck_sellerhub_dns_dispatch(
         &self,
         claim: &DesktopSellerHubDnsClaim,
-        prepared: &PreparedCloudflareObservation,
+        slot: &DesktopSellerHubDnsSlot,
     ) -> Result<ProviderAdmission, DesktopLocalHostError> {
         self.with_sync_runtime(Some(&claim.admission.inner), |sync, db, run| {
             let run = run.ok_or(DesktopSyncError::StaleAuthority)?;
@@ -529,9 +594,18 @@ impl DesktopLocalHost {
             let context = self.execution_evidence_context(run)?;
             db.check_sellerhub_dns_dispatch(&claim.claim, &context)
                 .map_err(database_error)?;
-            let binding = prepared
-                .stored_credential_binding()
-                .map_err(|_| DesktopSyncError::StaleAuthority)?;
+            let binding = match slot {
+                DesktopSellerHubDnsSlot::Account {
+                    slot, scope_digest, ..
+                } => super::super::cloudflare_registrar_account::verify_cloudflare_account_dns_verification_in_tx(
+                    db,
+                    slot,
+                    scope_digest,
+                )?,
+                DesktopSellerHubDnsSlot::LegacyZone(prepared) => prepared
+                    .stored_credential_binding()
+                    .map_err(|_| DesktopSyncError::StaleAuthority)?,
+            };
             claim.admission.admit_provider_execution(
                 sync,
                 db,

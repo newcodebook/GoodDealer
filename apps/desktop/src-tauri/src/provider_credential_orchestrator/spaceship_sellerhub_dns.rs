@@ -3,16 +3,20 @@ use super::{
     Arc, ProviderCredentialError, Result, Run, Slot, SpaceshipClient, SpaceshipError, host_error,
     load_spaceship_credential_guarded, native_error,
 };
-use crate::provider_credential_orchestrator::cloudflare::ForwardedObservationPlan;
+use crate::provider_credential_orchestrator::{
+    cloudflare::ForwardedObservationPlan,
+    cloudflare_registrar_account::Slot as CloudflareAccountSlot,
+};
 use gooddealer_local_storage::{
-    DesktopSellerHubDnsWork, PreparedCloudflareObservation, ProviderAdmission,
+    DesktopSellerHubDnsSlot, DesktopSellerHubDnsWork, ProviderAdmission,
     ProviderStoredCredentialBinding, SellerHubDnsObservation, SellerHubDnsPreview,
     SellerHubDnsRecord, SellerHubDnsRequest,
 };
 use gooddealer_secure_host_core::{
-    CloudflareProviderClient, CloudflareProviderError, CloudflareVerificationDelegation,
+    CloudflareProviderClient, CloudflareProviderError, CloudflareRegistrarCredential,
+    CloudflareRegistrarCredentialError, CloudflareVerificationDelegation,
     CloudflareVerificationTxt, CloudflareVerificationTxtPresence, SpaceshipCredential,
-    SpaceshipSellerHubTxtOption,
+    SpaceshipSellerHubTxtOption, load_cloudflare_registrar_credential,
 };
 
 enum TxtReadOutcome {
@@ -154,77 +158,110 @@ impl Run {
             let prepared = run.commit(|host| {
                 host.prepare_sellerhub_dns_observation(host.begin_native_cloud_run()?, &work)
             })?;
-            Ok::<_, ProviderCredentialError>((false, Some((work, credential, prepared))))
+            let cf_credential = run.load_account_dns_credential(&work, &prepared)?;
+            Ok::<_, ProviderCredentialError>((
+                false,
+                Some((work, credential, prepared, cf_credential)),
+            ))
         })
         .await
         .map_err(|_| ProviderCredentialError::Unavailable)??;
         let (closed, pending) = pending;
-        let Some((work, credential, prepared)) = pending else {
+        let Some((work, credential, prepared, cf_credential)) = pending else {
             return Ok(closed);
         };
         if work.reconciliation_only() {
-            return self.reconcile_dns(work, prepared).await;
+            return self.reconcile_dns(work, prepared, cf_credential).await;
         }
         let Some(credential) = credential else {
+            drop(cf_credential);
             return self
                 .settle_dns(work, SellerHubDnsObservation::Unavailable)
                 .await;
         };
-        self.preflight_and_send_dns(work, &credential, prepared)
+        self.preflight_and_send_dns(work, &credential, prepared, cf_credential)
             .await
+    }
+
+    fn load_account_dns_credential(
+        &self,
+        work: &DesktopSellerHubDnsWork,
+        prepared: &DesktopSellerHubDnsSlot,
+    ) -> Result<Option<CloudflareRegistrarCredential>> {
+        let DesktopSellerHubDnsSlot::Account { slot, .. } = prepared else {
+            return Ok(None);
+        };
+        match load_cloudflare_registrar_credential(&CloudflareAccountSlot(slot), &mut || {
+            self.check_sellerhub_dns_read(work, prepared)
+                .map(|_| ())
+                .map_err(|_| CloudflareRegistrarCredentialError::AuthorityStale)
+        }) {
+            Ok(credential) => Ok(credential),
+            Err(CloudflareRegistrarCredentialError::AuthorityStale) => {
+                Err(ProviderCredentialError::Host)
+            }
+            Err(_) => Ok(None),
+        }
     }
 
     async fn preflight_and_send_dns(
         self: &Arc<Self>,
         work: DesktopSellerHubDnsWork,
         credential: &SpaceshipCredential,
-        prepared: PreparedCloudflareObservation,
+        prepared: DesktopSellerHubDnsSlot,
+        cf_credential: Option<CloudflareRegistrarCredential>,
     ) -> Result<bool> {
         let txt = match self.read_matching_verification_txt(&work, credential).await? {
             TxtReadOutcome::Matched(txt) => txt,
             TxtReadOutcome::OptionsChanged => {
+                drop(cf_credential);
                 return self
                     .settle_dns(work, SellerHubDnsObservation::OptionsChanged)
                     .await;
             }
             TxtReadOutcome::Unavailable => {
+                drop(cf_credential);
                 return self
                     .settle_dns(work, SellerHubDnsObservation::Unavailable)
                     .await;
             }
-            TxtReadOutcome::AuthorityStale => return Ok(false),
+            TxtReadOutcome::AuthorityStale => {
+                drop(cf_credential);
+                return Ok(false);
+            }
         };
 
-        let cf_plan = ForwardedObservationPlan(&prepared);
-        let binding = Self::sellerhub_dns_binding(&prepared)
-            .map_err(|_| ProviderCredentialError::Host)?;
-        let mut provider = CloudflareProviderClient::production();
-        let mut read_guard = || self.check_sellerhub_dns_read(&work, &prepared).map(|_| ());
-        let observed = tokio::select! {
-            biased;
-            _=self.power.wait_for_epoch_change(self.epoch)=>Err(CloudflareProviderError::AuthorityStale),
-            result=async {
-                let admission=self.check_sellerhub_dns_read(&work,&prepared)?;
-                let delegation=CloudflareVerificationDelegation::observe_guarded(work.domain(),&admission,Some(&binding),&mut read_guard).await?;
-                let admission=self.check_sellerhub_dns_read(&work,&prepared)?;
-                let read=provider.read_verification_txt_guarded(&cf_plan,&admission,Some(&binding),&txt,&delegation,&mut read_guard).await?;
-                Ok((read,delegation))
-            }=>result,
-        };
+        if matches!(prepared, DesktopSellerHubDnsSlot::Account { .. }) && cf_credential.is_none() {
+            return self
+                .settle_dns(work, SellerHubDnsObservation::Unavailable)
+                .await;
+        }
+        let binding =
+            Self::sellerhub_dns_binding(&prepared).map_err(|_| ProviderCredentialError::Host)?;
+        let observed = self
+            .read_txt_for_preflight(&work, &prepared, cf_credential.as_ref(), &txt, &binding)
+            .await;
         let delegation = match observed {
             Ok((CloudflareVerificationTxtPresence::Present, _)) => {
+                drop(cf_credential);
                 return self
                     .settle_dns(work, SellerHubDnsObservation::Present)
                     .await;
             }
             Ok((CloudflareVerificationTxtPresence::DelegationMismatch, _)) => {
+                drop(cf_credential);
                 return self
                     .settle_dns(work, SellerHubDnsObservation::DelegationMismatch)
                     .await;
             }
             Ok((CloudflareVerificationTxtPresence::Absent, delegation)) => delegation,
-            Err(CloudflareProviderError::AuthorityStale) => return Ok(false),
-            Err(_) => {
+            Err(CloudflareProviderError::AuthorityStale) => {
+                drop(cf_credential);
+                return Ok(false);
+            }
+            Err(err) => {
+                eprintln!("[gooddealer::sellerhub::dns] preflight error={err:?}");
+                drop(cf_credential);
                 return self
                     .settle_dns(work, SellerHubDnsObservation::Unavailable)
                     .await;
@@ -232,6 +269,7 @@ impl Run {
         };
         // The TXT list can run across several pages. Refresh the public NS observation before
         // claiming so a change during that read can't authorize a dispatch.
+        let mut read_guard = || self.check_sellerhub_dns_read(&work, &prepared).map(|_| ());
         let current = tokio::select! {
             biased;
             _=self.power.wait_for_epoch_change(self.epoch)=>Err(CloudflareProviderError::AuthorityStale),
@@ -242,17 +280,69 @@ impl Run {
         };
         match current {
             Ok(current) if current == delegation => {
-                self.send_dns(work, prepared, &txt, &current).await
+                self.send_dns(work, prepared, cf_credential, &txt, &current)
+                    .await
             }
             Ok(_) => {
+                drop(cf_credential);
                 self.settle_dns(work, SellerHubDnsObservation::DelegationMismatch)
                     .await
             }
-            Err(CloudflareProviderError::AuthorityStale) => Ok(false),
-            Err(_) => {
+            Err(CloudflareProviderError::AuthorityStale) => {
+                drop(cf_credential);
+                Ok(false)
+            }
+            Err(err) => {
+                eprintln!("[gooddealer::sellerhub::dns] preflight delegation error={err:?}");
+                drop(cf_credential);
                 self.settle_dns(work, SellerHubDnsObservation::Unavailable)
                     .await
             }
+        }
+    }
+
+    async fn read_txt_for_preflight(
+        &self,
+        work: &DesktopSellerHubDnsWork,
+        prepared: &DesktopSellerHubDnsSlot,
+        cf_credential: Option<&CloudflareRegistrarCredential>,
+        txt: &CloudflareVerificationTxt,
+        binding: &ProviderStoredCredentialBinding,
+    ) -> std::result::Result<
+        (CloudflareVerificationTxtPresence, CloudflareVerificationDelegation),
+        CloudflareProviderError,
+    > {
+        let mut provider = CloudflareProviderClient::production();
+        let mut read_guard = || self.check_sellerhub_dns_read(work, prepared).map(|_| ());
+        tokio::select! {
+            biased;
+            _=self.power.wait_for_epoch_change(self.epoch)=>Err(CloudflareProviderError::AuthorityStale),
+            result=async {
+                let admission=self.check_sellerhub_dns_read(work,prepared)?;
+                let delegation=CloudflareVerificationDelegation::observe_guarded(work.domain(),&admission,Some(binding),&mut read_guard).await?;
+                let admission=self.check_sellerhub_dns_read(work,prepared)?;
+                let read = match prepared {
+                    DesktopSellerHubDnsSlot::Account { slot, scope_digest, zone_digest } => {
+                        let cf_cred = cf_credential.ok_or(CloudflareProviderError::AuthorityStale)?;
+                        provider.read_account_verification_txt_guarded(
+                            cf_cred,
+                            &admission,
+                            Some(binding),
+                            slot.connection_digest(),
+                            scope_digest,
+                            zone_digest,
+                            txt,
+                            &delegation,
+                            &mut read_guard,
+                        ).await?
+                    }
+                    DesktopSellerHubDnsSlot::LegacyZone(legacy) => {
+                        let cf_plan = ForwardedObservationPlan(legacy);
+                        provider.read_verification_txt_guarded(&cf_plan,&admission,Some(binding),txt,&delegation,&mut read_guard).await?
+                    }
+                };
+                Ok((read,delegation))
+            }=>result,
         }
     }
 
@@ -296,20 +386,23 @@ impl Run {
                 Ok(matched.map_or(TxtReadOutcome::OptionsChanged, TxtReadOutcome::Matched))
             }
             Err(SpaceshipError::AuthorityStale) => Ok(TxtReadOutcome::AuthorityStale),
-            Err(_) => Ok(TxtReadOutcome::Unavailable),
+            Err(err) => {
+                eprintln!("[gooddealer::sellerhub::dns] spaceship txt options error={err:?}");
+                Ok(TxtReadOutcome::Unavailable)
+            }
         }
     }
 
     async fn send_dns(
         self: &Arc<Self>,
         work: DesktopSellerHubDnsWork,
-        prepared: PreparedCloudflareObservation,
+        prepared: DesktopSellerHubDnsSlot,
+        cf_credential: Option<CloudflareRegistrarCredential>,
         txt: &CloudflareVerificationTxt,
         delegation: &CloudflareVerificationDelegation,
     ) -> Result<bool> {
-        let cf_plan = ForwardedObservationPlan(&prepared);
-        let binding = Self::sellerhub_dns_binding(&prepared)
-            .map_err(|_| ProviderCredentialError::Host)?;
+        let binding =
+            Self::sellerhub_dns_binding(&prepared).map_err(|_| ProviderCredentialError::Host)?;
         let mut provider = CloudflareProviderClient::production();
         let run = Arc::clone(self);
         let claim = tauri::async_runtime::spawn_blocking(move || {
@@ -333,41 +426,73 @@ impl Run {
             );
             self.check_dns_provider(|| {
                 self.host.recheck_sellerhub_dns_dispatch(&claim, &prepared)?;
-                self.host.recheck_cloudflare_observation(&prepared).map(|_| ())
+                self.host
+                    .recheck_sellerhub_dns_observation(&prepared)
+                    .map(|_| ())
             })
         };
         // A possible dispatch leaves the durable claim in place for a separate read turn.
-        let _ = tokio::select! {
+        let dispatch_result = tokio::select! {
             biased;
             _=self.power.wait_for_epoch_change(self.epoch)=>Err(CloudflareProviderError::AuthorityStale),
             result=async {
                 let admission = self.check_dns_provider(|| {
-                    self.host.recheck_cloudflare_observation(&prepared)?;
+                    self.host.recheck_sellerhub_dns_observation(&prepared)?;
                     self.host.recheck_sellerhub_dns_dispatch(&claim, &prepared)
                 })?;
-                provider
-                    .add_verification_txt_guarded(
-                        &cf_plan,
-                        &admission,
-                        Some(&binding),
-                        txt,
-                        delegation,
-                        &mut dispatch_guard,
-                    )
-                    .await
+                match &prepared {
+                    DesktopSellerHubDnsSlot::Account { slot, scope_digest, zone_digest } => {
+                        let cf_cred = cf_credential.as_ref().ok_or(CloudflareProviderError::AuthorityStale)?;
+                        provider
+                            .add_account_verification_txt_guarded(
+                                cf_cred,
+                                &admission,
+                                Some(&binding),
+                                slot.connection_digest(),
+                                scope_digest,
+                                zone_digest,
+                                txt,
+                                delegation,
+                                &mut dispatch_guard,
+                            )
+                            .await
+                    }
+                    DesktopSellerHubDnsSlot::LegacyZone(legacy) => {
+                        let cf_plan = ForwardedObservationPlan(legacy);
+                        provider
+                            .add_verification_txt_guarded(
+                                &cf_plan,
+                                &admission,
+                                Some(&binding),
+                                txt,
+                                delegation,
+                                &mut dispatch_guard,
+                            )
+                            .await
+                    }
+                }
             }=>result,
         };
+        if let Err(err) = dispatch_result {
+            eprintln!("[gooddealer::sellerhub::dns] dispatch error={err:?}");
+        }
+        drop(cf_credential);
         Ok(true)
     }
 
     async fn reconcile_dns(
         self: &Arc<Self>,
         work: DesktopSellerHubDnsWork,
-        prepared: PreparedCloudflareObservation,
+        prepared: DesktopSellerHubDnsSlot,
+        cf_credential: Option<CloudflareRegistrarCredential>,
     ) -> Result<bool> {
-        let cf_plan = ForwardedObservationPlan(&prepared);
-        let binding = Self::sellerhub_dns_binding(&prepared)
-            .map_err(|_| ProviderCredentialError::Host)?;
+        if matches!(prepared, DesktopSellerHubDnsSlot::Account { .. }) && cf_credential.is_none() {
+            return self
+                .settle_dns(work, SellerHubDnsObservation::Unavailable)
+                .await;
+        }
+        let binding =
+            Self::sellerhub_dns_binding(&prepared).map_err(|_| ProviderCredentialError::Host)?;
         let mut provider = CloudflareProviderClient::production();
         let mut guard = || self.check_sellerhub_dns_read(&work, &prepared).map(|_| ());
         let check = tokio::select! {
@@ -377,11 +502,33 @@ impl Run {
                 let admission=self.check_sellerhub_dns_read(&work,&prepared)?;
                 let delegation=CloudflareVerificationDelegation::observe_guarded(work.domain(),&admission,Some(&binding),&mut guard).await?;
                 let admission=self.check_sellerhub_dns_read(&work,&prepared)?;
-                provider.read_verification_digest_guarded(
-                    &cf_plan,&admission,Some(&binding),work.domain(),&work.record().owner,&work.record().digest,&delegation,&mut guard,
-                ).await
+                match &prepared {
+                    DesktopSellerHubDnsSlot::Account { slot, scope_digest, zone_digest } => {
+                        let cf_cred = cf_credential.as_ref().ok_or(CloudflareProviderError::AuthorityStale)?;
+                        provider.read_account_verification_digest_guarded(
+                            cf_cred,
+                            &admission,
+                            Some(&binding),
+                            slot.connection_digest(),
+                            scope_digest,
+                            zone_digest,
+                            work.domain(),
+                            &work.record().owner,
+                            &work.record().digest,
+                            &delegation,
+                            &mut guard,
+                        ).await
+                    }
+                    DesktopSellerHubDnsSlot::LegacyZone(legacy) => {
+                        let cf_plan = ForwardedObservationPlan(legacy);
+                        provider.read_verification_digest_guarded(
+                            &cf_plan,&admission,Some(&binding),work.domain(),&work.record().owner,&work.record().digest,&delegation,&mut guard,
+                        ).await
+                    }
+                }
             }=>result,
         };
+        drop(cf_credential);
         let outcome = match check {
             Ok(CloudflareVerificationTxtPresence::Present) => SellerHubDnsObservation::Present,
             Ok(CloudflareVerificationTxtPresence::Absent) => SellerHubDnsObservation::Missing,
@@ -389,7 +536,10 @@ impl Run {
                 SellerHubDnsObservation::DelegationMismatch
             }
             Err(CloudflareProviderError::AuthorityStale) => return Ok(false),
-            Err(_) => SellerHubDnsObservation::Unavailable,
+            Err(err) => {
+                eprintln!("[gooddealer::sellerhub::dns] reconcile error={err:?}");
+                SellerHubDnsObservation::Unavailable
+            }
         };
         self.settle_dns(work, outcome).await
     }
@@ -411,16 +561,16 @@ impl Run {
     fn check_sellerhub_dns_read(
         &self,
         work: &DesktopSellerHubDnsWork,
-        prepared: &PreparedCloudflareObservation,
+        prepared: &DesktopSellerHubDnsSlot,
     ) -> std::result::Result<ProviderAdmission, CloudflareProviderError> {
         self.check_dns_provider(|| {
             self.host.recheck_sellerhub_dns_work(work)?;
-            self.host.recheck_cloudflare_observation(prepared)
+            self.host.recheck_sellerhub_dns_observation(prepared)
         })
     }
 
     fn sellerhub_dns_binding(
-        prepared: &PreparedCloudflareObservation,
+        prepared: &DesktopSellerHubDnsSlot,
     ) -> std::result::Result<ProviderStoredCredentialBinding, CloudflareProviderError> {
         prepared
             .stored_credential_binding()

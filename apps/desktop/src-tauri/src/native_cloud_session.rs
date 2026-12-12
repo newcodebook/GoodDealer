@@ -180,7 +180,7 @@ impl BootstrapInstallationExchange {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum DataPlaneRoute {
     DeviceAuditIngest,
     ExecutionFactIngest,
@@ -280,6 +280,15 @@ impl DataPlaneRoute {
             Ok(())
         } else {
             Err(NativeCloudRequestError::AuthorityStale)
+        }
+    }
+
+    /// Cloud's mutation ingest allows up to a 20s Postgres statement timeout for a full 256-item
+    /// batch; give `SyncPush` 30s so large batches over WAN do not trip false `OutcomeUnknown`.
+    const fn request_timeout(self) -> Option<Duration> {
+        match self {
+            Self::SyncPush => Some(Duration::from_secs(30)),
+            _ => None,
         }
     }
 
@@ -1433,16 +1442,7 @@ impl NativeCloudSession {
             .map_err(|_| NativeCloudRequestError::AuthorityStale)?;
         self.require_credential_instance(credential.credential_instance)?;
         if status != StatusCode::OK {
-            let error = classify_non_success_status(status);
-            match error {
-                NativeCloudRequestError::ProtocolBlocked => {
-                    self.block_protocol(credential.credential_instance)?;
-                }
-                NativeCloudRequestError::ConfigurationBlocked => {
-                    self.block_configuration(credential.credential_instance)?;
-                }
-                _ => {}
-            }
+            let error = self.record_non_success_status(route, status, credential.credential_instance)?;
             return Err(DataPlaneAttemptError::Request(error));
         }
         if !response
@@ -1495,6 +1495,47 @@ impl NativeCloudSession {
             body,
             credential_instance: credential.credential_instance,
         })
+    }
+
+    pub(crate) fn preflight_data_plane_access(&self) -> Result<(), NativeCloudRequestError> {
+        if self
+            .mutation_admission
+            .state
+            .lock()
+            .map_err(|_| NativeCloudRequestError::Unavailable)?
+            .closed
+        {
+            return Err(NativeCloudRequestError::Unavailable);
+        }
+        if self.cloud_origin.is_none() {
+            return Err(NativeCloudRequestError::Unavailable);
+        }
+        let state = self
+            .state
+            .lock()
+            .map_err(|_| NativeCloudRequestError::Unavailable)?;
+        match state.data_plane_suspension {
+            DataPlaneSuspension::None => {}
+            DataPlaneSuspension::RefreshRequired => {
+                return Err(NativeCloudRequestError::AuthorizationRequired);
+            }
+            DataPlaneSuspension::AuthorizationDenied => {
+                return Err(NativeCloudRequestError::AuthorizationDenied);
+            }
+            DataPlaneSuspension::ProtocolBlocked => {
+                return Err(NativeCloudRequestError::ProtocolBlocked);
+            }
+            DataPlaneSuspension::ConfigurationBlocked => {
+                return Err(NativeCloudRequestError::ConfigurationBlocked);
+            }
+        }
+        let Some(access) = state.access.as_ref() else {
+            return Err(NativeCloudRequestError::AuthorizationRequired);
+        };
+        if Instant::now() >= access.usable_until {
+            return Err(NativeCloudRequestError::AuthorizationRequired);
+        }
+        Ok(())
     }
 
     fn prepare_data_plane_request(
@@ -1556,12 +1597,17 @@ impl NativeCloudSession {
             let mut authorization = header::HeaderValue::from_str(&authorization_value)
                 .map_err(|_| NativeCloudRequestError::ConfigurationBlocked)?;
             authorization.set_sensitive(true);
-            self.client
+            let mut builder = self
+                .client
                 .post(endpoint)
                 .header(header::ACCEPT, "application/json")
                 .header(header::CONTENT_TYPE, "application/json")
                 .header(header::AUTHORIZATION, authorization)
-                .body(request_body.to_vec())
+                .body(request_body.to_vec());
+            if let Some(timeout) = route.request_timeout() {
+                builder = builder.timeout(timeout);
+            }
+            builder
                 .build()
                 .map_err(|_| NativeCloudRequestError::ConfigurationBlocked)
         })?;
@@ -1660,6 +1706,29 @@ impl NativeCloudSession {
             state.data_plane_suspension = DataPlaneSuspension::ProtocolBlocked;
         }
         Ok(())
+    }
+
+    fn record_non_success_status(
+        &self,
+        route: DataPlaneRoute,
+        status: StatusCode,
+        credential_instance: u64,
+    ) -> Result<NativeCloudRequestError, NativeCloudRequestError> {
+        let error = classify_non_success_status(status);
+        // Optional DNS projection 404s only affect projection delivery and must not suspend sync.
+        if route == DataPlaneRoute::CloudflareProjection && status == StatusCode::NOT_FOUND {
+            return Ok(NativeCloudRequestError::ConfigurationBlocked);
+        }
+        match error {
+            NativeCloudRequestError::ProtocolBlocked => {
+                self.block_protocol(credential_instance)?;
+            }
+            NativeCloudRequestError::ConfigurationBlocked => {
+                self.block_configuration(credential_instance)?;
+            }
+            _ => {}
+        }
+        Ok(error)
     }
 
     fn block_configuration(&self, credential_instance: u64) -> Result<(), NativeCloudRequestError> {
@@ -2230,10 +2299,13 @@ fn classify_non_success_status(status: StatusCode) -> NativeCloudRequestError {
 }
 
 pub(crate) fn refresh_authorization_failure(error: NativeOAuthError) -> AuthorizationFailure {
-    if error == NativeOAuthError::TransportRejected {
-        AuthorizationFailure::RefreshRetryable
-    } else {
-        AuthorizationFailure::ReauthenticationRequired
+    match error {
+        NativeOAuthError::TransportRejected
+        | NativeOAuthError::Unavailable
+        | NativeOAuthError::Busy => AuthorizationFailure::RefreshRetryable,
+        NativeOAuthError::CredentialRejected | NativeOAuthError::CallbackRejected => {
+            AuthorizationFailure::ReauthenticationRequired
+        }
     }
 }
 
@@ -3453,5 +3525,118 @@ mod tests {
             session.state.lock().unwrap().data_plane_suspension,
             DataPlaneSuspension::None
         );
+    }
+
+    #[test]
+    fn cloudflare_projection_404_does_not_suspend_sync_and_transient_oauth_stays_retryable() {
+        assert_eq!(
+            refresh_authorization_failure(NativeOAuthError::TransportRejected),
+            AuthorizationFailure::RefreshRetryable
+        );
+        assert_eq!(
+            refresh_authorization_failure(NativeOAuthError::Unavailable),
+            AuthorizationFailure::RefreshRetryable
+        );
+        assert_eq!(
+            refresh_authorization_failure(NativeOAuthError::Busy),
+            AuthorizationFailure::RefreshRetryable
+        );
+        assert_eq!(
+            refresh_authorization_failure(NativeOAuthError::CredentialRejected),
+            AuthorizationFailure::ReauthenticationRequired
+        );
+        assert_eq!(
+            refresh_authorization_failure(NativeOAuthError::CallbackRejected),
+            AuthorizationFailure::ReauthenticationRequired
+        );
+
+        let session = NativeCloudSession::new(
+            Some("https://api.gooddealer.com/"),
+            None,
+            Arc::new(DesktopLocalHost::default()),
+            None,
+        );
+        assert_eq!(
+            session.preflight_data_plane_access(),
+            Err(NativeCloudRequestError::AuthorizationRequired)
+        );
+        session
+            .commit_access(prepared_credentials().access, false)
+            .unwrap();
+        assert_eq!(session.preflight_data_plane_access(), Ok(()));
+        let current = session.state.lock().unwrap().credential_instance;
+        assert_eq!(
+            session.record_non_success_status(
+                DataPlaneRoute::CloudflareProjection,
+                StatusCode::NOT_FOUND,
+                current,
+            ),
+            Ok(NativeCloudRequestError::ConfigurationBlocked)
+        );
+        assert_eq!(
+            session.state.lock().unwrap().data_plane_suspension,
+            DataPlaneSuspension::None
+        );
+        assert_eq!(session.preflight_data_plane_access(), Ok(()));
+        assert!(
+            session
+                .prepare_data_plane_request(br#"{"schemaVersion":3}"#, DataPlaneRoute::SyncPush, None)
+                .is_ok()
+        );
+
+        assert_eq!(
+            session.record_non_success_status(
+                DataPlaneRoute::SyncPush,
+                StatusCode::NOT_FOUND,
+                current,
+            ),
+            Ok(NativeCloudRequestError::ConfigurationBlocked)
+        );
+        assert_eq!(
+            session.preflight_data_plane_access(),
+            Err(NativeCloudRequestError::ConfigurationBlocked)
+        );
+        assert_eq!(
+            session.state.lock().unwrap().data_plane_suspension,
+            DataPlaneSuspension::ConfigurationBlocked
+        );
+        assert_eq!(
+            session
+                .prepare_data_plane_request(br#"{"schemaVersion":3}"#, DataPlaneRoute::SyncPush, None)
+                .err(),
+            Some(NativeCloudRequestError::ConfigurationBlocked)
+        );
+    }
+
+    #[test]
+    fn sync_push_sets_30s_request_timeout_and_other_routes_inherit_default() {
+        let session = NativeCloudSession::new(
+            Some("https://api.gooddealer.com/"),
+            None,
+            Arc::new(DesktopLocalHost::default()),
+            None,
+        );
+        session
+            .commit_access(prepared_credentials().access, false)
+            .unwrap();
+
+        let (_, sync_push_req) = session
+            .prepare_data_plane_request(br#"{"schemaVersion":3}"#, DataPlaneRoute::SyncPush, None)
+            .unwrap();
+        assert_eq!(sync_push_req.timeout(), Some(&Duration::from_secs(30)));
+
+        let (_, sync_pull_req) = session
+            .prepare_data_plane_request(br#"{"schemaVersion":3}"#, DataPlaneRoute::SyncPull, None)
+            .unwrap();
+        assert_eq!(sync_pull_req.timeout(), None);
+
+        let (_, projection_req) = session
+            .prepare_data_plane_request(
+                br#"{"schemaVersion":1}"#,
+                DataPlaneRoute::CloudflareProjection,
+                None,
+            )
+            .unwrap();
+        assert_eq!(projection_req.timeout(), None);
     }
 }

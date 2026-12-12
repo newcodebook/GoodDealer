@@ -309,7 +309,10 @@ fn load_target(
            AND a.entity_generation=m.sellerhub_asset_generation
          JOIN spaceship_sellerhub_connections s ON s.workspace_id=m.workspace_id AND s.connection_id=m.binding_connection_id
          JOIN spaceship_sellerhub_scans scan ON scan.workspace_id=s.workspace_id AND scan.connection_id=s.connection_id
-           AND scan.observation_run_id=m.observation_run_id
+           AND scan.rowid=(
+             SELECT max(s2.rowid) FROM spaceship_sellerhub_scans s2
+             WHERE s2.workspace_id=s.workspace_id AND s2.connection_id=s.connection_id
+           )
          WHERE m.workspace_id=?1 AND m.binding_connection_id=?2 AND m.entity_id=?3
            AND m.connection_rank=1 AND m.binding_fresh=1 AND m.binding_valid=1
            AND m.marketplace_kind='spaceship' AND m.sellerhub_asset_generation IS NOT NULL
@@ -1925,6 +1928,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "verifies immediate BIN projection before scan, consecutive round-trip reprice, and stale-on-omission"
+    )]
     fn settled_bin_write_with_followup_scan_updates_domain_detail_listing_price() {
         let dir = crate::test_tempdir::tempdir().unwrap();
         let mut db = BusinessDatabase::open(
@@ -1961,8 +1968,40 @@ mod tests {
         let after = listing("a.test", "125");
         db.settle_sellerhub_bin_observation(&reconcile, Some(&after), None, false, AT, &context, &mut signer, || Ok(()))
             .unwrap();
+
         let before_scan = db.read_domain_detail("a.test").unwrap();
-        assert_eq!(before_scan.market_listings[0].asking_price.as_ref().unwrap().amount, "120");
+        assert_eq!(before_scan.market_listings[0].asking_price.as_ref().unwrap().amount, "125");
+        let sales_before_scan = db.read_sales(0, 20).unwrap();
+        assert_eq!(sales_before_scan.window.rows[0].listing.asking_price.as_ref().unwrap().amount, "125");
+
+        let revert_at = "2026-11-20T10:00:30Z";
+        let (revert_ctx, mut revert_signer) = execution_evidence::test_context("workspace-local", revert_at);
+        let revert_preview = db
+            .preview_sellerhub_bin_price(
+                &DesktopSellerHubBinPreviewRequest {
+                    schema_version: 1,
+                    connection_id: seller.connection_id.clone(),
+                    items: vec![item("a.test", 12_000)],
+                },
+                revert_at,
+                revert_at,
+                || Ok(()),
+            )
+            .unwrap();
+        db.approve_sellerhub_bin_price(&approval_request(revert_preview), revert_at, &revert_ctx, &mut revert_signer, |_| Ok(()))
+            .unwrap();
+        let queued_rev = db.next_sellerhub_bin_work(true, &revert_ctx).unwrap().unwrap();
+        db.claim_sellerhub_bin_write(&queued_rev, &after, revert_at, &revert_ctx, &mut revert_signer, || Ok(()))
+            .unwrap();
+        let mut reconcile_rev = queued_rev;
+        reconcile_rev.mark_reconciliation_only();
+        db.settle_sellerhub_bin_observation(&reconcile_rev, Some(&before), None, false, revert_at, &revert_ctx, &mut revert_signer, || Ok(()))
+            .unwrap();
+        let reverted_detail = db.read_domain_detail("a.test").unwrap();
+        assert_eq!(reverted_detail.market_listings[0].asking_price.as_ref().unwrap().amount, "120");
+        let sales_reverted = db.read_sales(0, 20).unwrap();
+        assert_eq!(sales_reverted.window.rows[0].listing.asking_price.as_ref().unwrap().amount, "120");
+
         let seed = db.sellerhub_connection(&seller.connection_id).unwrap();
         db.import_sellerhub_inventory(
             &SellerHubInventoryCommit {
@@ -1977,5 +2016,31 @@ mod tests {
         .unwrap();
         let after_scan = db.read_domain_detail("a.test").unwrap();
         assert_eq!(after_scan.market_listings[0].asking_price.as_ref().unwrap().amount, "125");
+
+        db.queue_sellerhub_scan(&seller.connection_id, (&revert_ctx.source_device_id, revert_ctx.active_lease_epoch), || Ok(()))
+            .unwrap();
+        let seed_empty = db.sellerhub_connection(&seller.connection_id).unwrap();
+        db.import_sellerhub_inventory(
+            &SellerHubInventoryCommit {
+                seed: &seed_empty,
+                listings: &[],
+                device_id: &revert_ctx.source_device_id,
+                lease_epoch: revert_ctx.active_lease_epoch,
+                at: "2026-11-20T10:02:00Z",
+            },
+            || Ok(()),
+        )
+        .unwrap();
+        let stale_fresh: bool = db
+            .store
+            .raw_connection()
+            .query_row(
+                "SELECT binding_fresh FROM marketplace_listing_observations_read_facts
+                 WHERE workspace_id='workspace-local' AND entity_id='a.test' AND connection_rank=1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(!stale_fresh);
     }
 }

@@ -5,7 +5,6 @@ import { useEffect, useId, useState } from "react";
 
 import { catalogEntryForPlatform } from "./platform-catalog";
 
-export type CloudflareConnectMode = "zone" | "registrar_account";
 export type ConnectDialogStage = "prepare" | "working" | "result";
 
 export interface ConnectDialogOutcome {
@@ -17,7 +16,6 @@ export interface ConnectDialogOutcome {
 
 export interface ConnectPrepareSubmit {
   readonly platform: LaunchPlatformKind;
-  readonly cloudflareMode: CloudflareConnectMode;
   readonly displayLabel: string;
 }
 
@@ -26,10 +24,6 @@ export interface ConnectPrepareDialogProps {
   readonly platform: LaunchPlatformKind | null;
   readonly stage: ConnectDialogStage;
   readonly outcome: ConnectDialogOutcome | null;
-  readonly cloudflareZoneAvailable?: boolean;
-  readonly cloudflareZoneReason?: string | null;
-  readonly cloudflareRegistrarAvailable?: boolean;
-  readonly cloudflareRegistrarReason?: string | null;
   readonly onSubmit: (request: ConnectPrepareSubmit) => void;
   readonly onRetry: () => void;
   readonly onClose: () => void;
@@ -62,17 +56,12 @@ export function ConnectPrepareDialog({
   platform,
   stage,
   outcome,
-  cloudflareZoneAvailable = true,
-  cloudflareZoneReason = null,
-  cloudflareRegistrarAvailable = false,
-  cloudflareRegistrarReason = null,
   onSubmit,
   onRetry,
   onClose,
 }: ConnectPrepareDialogProps) {
   const copy = getPresentationCopy(locale, "settings");
   const labelId = useId();
-  const [cloudflareMode, setCloudflareMode] = useState<CloudflareConnectMode>("zone");
   const [label, setLabel] = useState("");
   const [labelInvalid, setLabelInvalid] = useState(false);
   const [copiedScope, setCopiedScope] = useState<string | null>(null);
@@ -82,21 +71,8 @@ export function ConnectPrepareDialog({
     setLabel("");
     setLabelInvalid(false);
     setCopiedScope(null);
-    if (platform === "cloudflare") {
-      setCloudflareMode(cloudflareZoneAvailable || !cloudflareRegistrarAvailable ? "zone" : "registrar_account");
-    }
     // Re-initialize form only when switching platforms so background polling never clears typed labels.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [platform]);
-
-  useEffect(() => {
-    if (platform !== "cloudflare") return;
-    setCloudflareMode((current) => {
-      if (current === "zone" && !cloudflareZoneAvailable && cloudflareRegistrarAvailable) return "registrar_account";
-      if (current === "registrar_account" && !cloudflareRegistrarAvailable && cloudflareZoneAvailable) return "zone";
-      return current;
-    });
-  }, [platform, cloudflareZoneAvailable, cloudflareRegistrarAvailable]);
 
   const entry = platform === null ? null : catalogEntryForPlatform(platform);
   const title = entry === null
@@ -105,22 +81,8 @@ export function ConnectPrepareDialog({
       ? fill(copy.connectPrepResultTitle, { platform: entry.displayName })
       : fill(copy.connectPrepTitle, { platform: entry.displayName });
 
-  const selectedCloudflareAvailable = cloudflareMode === "zone"
-    ? cloudflareZoneAvailable
-    : cloudflareRegistrarAvailable;
-  const selectedCloudflareReason = cloudflareMode === "zone"
-    ? cloudflareZoneReason
-    : cloudflareRegistrarReason;
-  const displayedRoles: readonly DomainProviderRole[] = entry === null
-    ? []
-    : platform === "cloudflare" && cloudflareMode === "registrar_account"
-      ? ["registrar"]
-      : entry.productRoles;
-  const displayedScopes: readonly string[] = entry === null
-    ? []
-    : platform === "cloudflare" && cloudflareMode === "registrar_account"
-      ? ["Registrar Domains:Read"]
-      : entry.minimalScopes;
+  const displayedRoles: readonly DomainProviderRole[] = entry?.productRoles ?? [];
+  const displayedScopes: readonly string[] = entry?.minimalScopes ?? [];
 
   const copyScope = (scope: string) => {
     setCopiedScope(scope);
@@ -129,7 +91,6 @@ export function ConnectPrepareDialog({
 
   const handleConfirm = () => {
     if (platform === null) return;
-    if (platform === "cloudflare" && !selectedCloudflareAvailable) return;
     const trimmed = label.trim();
     if (platform === "afternic") {
       const parsed = afternicConnectIntentSchema.safeParse({ schemaVersion: 1, displayLabel: trimmed });
@@ -138,22 +99,20 @@ export function ConnectPrepareDialog({
         document.getElementById(labelId)?.focus();
         return;
       }
-      onSubmit({ platform, cloudflareMode, displayLabel: parsed.data.displayLabel });
+      onSubmit({ platform, displayLabel: parsed.data.displayLabel });
       return;
     }
-    const defaultLabel = platform === "cloudflare" && cloudflareMode === "registrar_account"
-      ? "Cloudflare Registrar"
-      : (entry?.displayName ?? platform);
+    const defaultLabel = entry?.displayName ?? platform;
     if (trimmed !== "") {
       if (trimmed.length > 80 || !connectionLabelSchema.safeParse(trimmed).success) {
         setLabelInvalid(true);
         document.getElementById(labelId)?.focus();
         return;
       }
-      onSubmit({ platform, cloudflareMode, displayLabel: trimmed });
+      onSubmit({ platform, displayLabel: trimmed });
       return;
     }
-    onSubmit({ platform, cloudflareMode, displayLabel: defaultLabel });
+    onSubmit({ platform, displayLabel: defaultLabel });
   };
 
   const footer = entry === null ? null : stage === "prepare" ? (
@@ -162,7 +121,6 @@ export function ConnectPrepareDialog({
       <Button
         type="button"
         variant="primary"
-        disabled={platform === "cloudflare" && !selectedCloudflareAvailable}
         onClick={handleConfirm}
       >
         {copy.connectPrepOpenCapture}
@@ -197,43 +155,6 @@ export function ConnectPrepareDialog({
           </div>
           <p className="gd-t-body-2">{copy[entry.caveatKey]}</p>
           <p className="gd-t-meta">{copy.connectPrepStepsNote}</p>
-
-          {platform === "cloudflare" ? (
-            <div className="conn-prep-block">
-              <span className="gd-t-label">{copy.connectPrepCloudflareModeLabel}</span>
-              <div className="conn-prep-modes" role="radiogroup" aria-label={copy.connectPrepCloudflareModeLabel}>
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={cloudflareMode === "zone"}
-                  className={`conn-prep-mode${cloudflareMode === "zone" ? " conn-prep-mode--active" : ""}${cloudflareZoneAvailable ? "" : " conn-prep-mode--unavailable"}`}
-                  onClick={() => setCloudflareMode("zone")}
-                >
-                  <span className="conn-prep-mode-head">
-                    <strong>{copy.cloudflareModeZone}</strong>
-                    {cloudflareZoneAvailable ? null : <Badge mono={false}>{copy.statusRestricted}</Badge>}
-                  </span>
-                  <span className="gd-t-meta">{copy.cloudflareZoneHelp}</span>
-                </button>
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={cloudflareMode === "registrar_account"}
-                  className={`conn-prep-mode${cloudflareMode === "registrar_account" ? " conn-prep-mode--active" : ""}${cloudflareRegistrarAvailable ? "" : " conn-prep-mode--unavailable"}`}
-                  onClick={() => setCloudflareMode("registrar_account")}
-                >
-                  <span className="conn-prep-mode-head">
-                    <strong>{copy.cloudflareModeRegistrar}</strong>
-                    {cloudflareRegistrarAvailable ? null : <Badge mono={false}>{copy.statusRestricted}</Badge>}
-                  </span>
-                  <span className="gd-t-meta">{copy.cloudflareRegistrarAccountHelp}</span>
-                </button>
-              </div>
-              {!selectedCloudflareAvailable && selectedCloudflareReason ? (
-                <Banner tone="warning" title={selectedCloudflareReason} />
-              ) : null}
-            </div>
-          ) : null}
 
           {displayedScopes.length > 0 ? (
             <div className="conn-prep-block">

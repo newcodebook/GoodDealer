@@ -168,10 +168,11 @@ pub use active_workspace::business::{
     DesktopAtomStandardDelistStatusRequest, DesktopAtomStandardListingApproveRequest,
     DesktopAtomStandardListingPreview, DesktopAtomStandardListingPreviewRequest,
     DesktopAtomStandardListingStatus, DesktopAtomStandardListingStatusRequest,
-    DesktopAtomStandardListingTerms, DesktopCloudflareRegistrarAccountState,
-    DesktopCloudflareRegistrarAccountSummary, DesktopCloudflareRegistrarScanReceipt,
-    DesktopCloudflareRegistrationFact, DesktopCloudflareRegistrationStanding,
-    DesktopGoDaddyConnectionState, DesktopGoDaddyConnectionSummary, DesktopPorkbunConnectionState,
+    DesktopAtomStandardListingTerms, CloudflareAccountRoles, DesktopCloudflareAccountZone,
+    DesktopCloudflareRegistrarAccountState, DesktopCloudflareRegistrarAccountSummary,
+    DesktopCloudflareRegistrarScanReceipt, DesktopCloudflareRegistrationFact,
+    DesktopCloudflareRegistrationStanding, DesktopGoDaddyConnectionState,
+    DesktopGoDaddyConnectionSummary, DesktopPorkbunConnectionState,
     DesktopPorkbunConnectionSummary, DesktopPorkbunDelegationReceipt, DesktopPorkbunDnsReceipt,
     DesktopPorkbunDnsRecord, DesktopRegistrarScanReceipt, DesktopRegistrationFact,
     DesktopRegistrationStanding, DesktopSedoConnectionState, DesktopSedoCurrency,
@@ -238,7 +239,8 @@ pub use desktop_local_host::atom_marketplace::{
     DesktopAtomStandardDelistWork, DesktopAtomStandardListingClaim, DesktopAtomStandardListingWork,
 };
 pub use desktop_local_host::cloudflare_registrar_account::{
-    DesktopCloudflareRegistrarAccount, DesktopCloudflareRegistrarAccountStatus,
+    DesktopCloudflareAccountPreparation, DesktopCloudflareRegistrarAccount,
+    DesktopCloudflareRegistrarAccountStatus,
 };
 pub use desktop_local_host::godaddy_registrar::{
     DesktopGoDaddyConnection, DesktopGoDaddyRegistrarStatus,
@@ -259,10 +261,10 @@ pub use desktop_local_host::spaceship_registrar::{
     DesktopSpaceshipConnection, DesktopSpaceshipRegistrarStatus,
 };
 pub use desktop_local_host::spaceship_sellerhub::dns_verification::{
-    DesktopSellerHubDnsClaim, DesktopSellerHubDnsStatus, DesktopSellerHubDnsTarget,
-    DesktopSellerHubDnsWork, SellerHubDnsApproveRequest, SellerHubDnsObservation,
-    SellerHubDnsPreview, SellerHubDnsProgress, SellerHubDnsRecord, SellerHubDnsRecordProgress,
-    SellerHubDnsRequest,
+    DesktopSellerHubDnsClaim, DesktopSellerHubDnsSlot, DesktopSellerHubDnsStatus,
+    DesktopSellerHubDnsTarget, DesktopSellerHubDnsWork, SellerHubDnsApproveRequest,
+    SellerHubDnsObservation, SellerHubDnsPreview, SellerHubDnsProgress, SellerHubDnsRecord,
+    SellerHubDnsRecordProgress, SellerHubDnsRequest,
 };
 pub use desktop_local_host::spaceship_sellerhub::{
     DesktopSellerHubBinClaim, DesktopSellerHubBinStatus, DesktopSellerHubBinWork,

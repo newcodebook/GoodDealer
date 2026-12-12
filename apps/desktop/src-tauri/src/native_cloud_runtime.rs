@@ -264,6 +264,7 @@ impl NativeCloudCoordinator {
         let sync_notify_host = Arc::clone(host);
         let sync_notified_gen = Arc::clone(&last_notified_generation);
         let sync_notifier = Arc::clone(on_workspace_changed);
+        let sync_projection = projection_handle.clone();
         let sync_task = tauri::async_runtime::spawn(async move {
             sync_lane
                 .run(move |plan| {
@@ -278,12 +279,16 @@ impl NativeCloudCoordinator {
                     let notify_host = Arc::clone(&sync_notify_host);
                     let notified_gen = Arc::clone(&sync_notified_gen);
                     let notifier = Arc::clone(&sync_notifier);
+                    let projection = sync_projection.clone();
                     async move {
                         if let Ok(mut current) = observation.lock() {
                             current.syncing = true;
                         }
                         let mut result =
                             run_sync_cycle(host, session, Arc::clone(&fence), plan).await;
+                        if result.push == SyncStageOutcome::Valid && !fence.is_cancelled() {
+                            projection.wake();
+                        }
                         // Resume durable source handoff even when its settings panel is closed.
                         // A waiting background advance must not wake itself into a busy loop.
                         if plan.handoff_due && !fence.is_cancelled() {
@@ -370,7 +375,7 @@ impl NativeCloudCoordinator {
         let durable_waker = provider_handle.clone();
         let provider_task = tauri::async_runtime::spawn(async move {
             let mut listing_turn = crate::provider_credential_orchestrator::afternic_listing_write::ListingTurn::default();
-            provider_lane
+            Box::pin(provider_lane
                 .run_with_power(
                     move || {
                         let host = Arc::clone(&provider_recovery_host);
@@ -379,58 +384,109 @@ impl NativeCloudCoordinator {
                         let notified_gen = Arc::clone(&provider_recovery_notified_gen);
                         let notifier = Arc::clone(&provider_recovery_notifier);
                         async move {
-                            let cloudflare = crate::provider_credential_orchestrator::recover(
-                                Arc::clone(&host),
-                                Arc::clone(&cancel_fence),
-                                power.clone(),
-                            )
-                            .await
-                            .is_ok();
-                            let cloudflare_registrar_account = Arc::new(
-                                crate::provider_credential_orchestrator::cloudflare_registrar_account::Run::new(
-                                    Arc::clone(&host), Arc::clone(&cancel_fence), power.clone(), true,
-                                ),
-                            ).recover().await.is_ok();
-                            let afternic =
-                                crate::provider_credential_orchestrator::afternic::recover(
-                                    Arc::clone(&host),
-                                    Arc::clone(&cancel_fence),
-                                    power.clone(),
-                                )
-                                .await
-                                .is_ok();
-                            let spaceship_run = Arc::new(
-                                crate::provider_credential_orchestrator::spaceship::Run::new(
-                                    Arc::clone(&host), Arc::clone(&cancel_fence), power.clone(), true,
-                                ),
+                            let spaceship_host = Arc::clone(&host);
+                            let spaceship_fence = Arc::clone(&cancel_fence);
+                            let spaceship_power = power.clone();
+                            let (
+                                cloudflare,
+                                cloudflare_registrar_account,
+                                afternic,
+                                (spaceship, sellerhub),
+                                aliyun,
+                                godaddy,
+                                porkbun,
+                                sedo,
+                                atom,
+                            ) = tokio::join!(
+                                async {
+                                    crate::provider_credential_orchestrator::recover(
+                                        Arc::clone(&host),
+                                        Arc::clone(&cancel_fence),
+                                        power.clone(),
+                                    )
+                                    .await
+                                    .is_ok()
+                                },
+                                async {
+                                    Arc::new(
+                                        crate::provider_credential_orchestrator::cloudflare_registrar_account::Run::new(
+                                            Arc::clone(&host), Arc::clone(&cancel_fence), power.clone(), true,
+                                        ),
+                                    )
+                                    .recover()
+                                    .await
+                                    .is_ok()
+                                },
+                                async {
+                                    crate::provider_credential_orchestrator::afternic::recover(
+                                        Arc::clone(&host),
+                                        Arc::clone(&cancel_fence),
+                                        power.clone(),
+                                    )
+                                    .await
+                                    .is_ok()
+                                },
+                                async {
+                                    let spaceship_run = Arc::new(
+                                        crate::provider_credential_orchestrator::spaceship::Run::new(
+                                            spaceship_host, spaceship_fence, spaceship_power, true,
+                                        ),
+                                    );
+                                    let spaceship = spaceship_run.recover().await.is_ok();
+                                    let sellerhub = spaceship_run.sellerhub_recover().await.is_ok();
+                                    (spaceship, sellerhub)
+                                },
+                                async {
+                                    Arc::new(
+                                        crate::provider_credential_orchestrator::aliyun::Run::new(
+                                            Arc::clone(&host), Arc::clone(&cancel_fence), power.clone(), true,
+                                        ),
+                                    )
+                                    .recover()
+                                    .await
+                                    .is_ok()
+                                },
+                                async {
+                                    Arc::new(
+                                        crate::provider_credential_orchestrator::godaddy::Run::new(
+                                            Arc::clone(&host), Arc::clone(&cancel_fence), power.clone(), true,
+                                        ),
+                                    )
+                                    .recover()
+                                    .await
+                                    .is_ok()
+                                },
+                                async {
+                                    Arc::new(
+                                        crate::provider_credential_orchestrator::porkbun::Run::new(
+                                            Arc::clone(&host), Arc::clone(&cancel_fence), power.clone(), true,
+                                        ),
+                                    )
+                                    .recover()
+                                    .await
+                                    .is_ok()
+                                },
+                                async {
+                                    Arc::new(
+                                        crate::provider_credential_orchestrator::sedo::Run::new(
+                                            Arc::clone(&host), Arc::clone(&cancel_fence), power.clone(), true,
+                                        ),
+                                    )
+                                    .recover()
+                                    .await
+                                    .is_ok()
+                                },
+                                async {
+                                    Arc::new(
+                                        crate::provider_credential_orchestrator::atom::Run::new(
+                                            Arc::clone(&host), Arc::clone(&cancel_fence), power.clone(), true,
+                                        ),
+                                    )
+                                    .recover()
+                                    .await
+                                    .is_ok()
+                                },
                             );
-                            let spaceship = spaceship_run.recover().await.is_ok();
-                            let sellerhub = spaceship_run.sellerhub_recover().await.is_ok();
-                            let aliyun = Arc::new(
-                                crate::provider_credential_orchestrator::aliyun::Run::new(
-                                    Arc::clone(&host), Arc::clone(&cancel_fence), power.clone(), true,
-                                ),
-                            ).recover().await.is_ok();
-                            let godaddy = Arc::new(
-                                crate::provider_credential_orchestrator::godaddy::Run::new(
-                                    Arc::clone(&host), Arc::clone(&cancel_fence), power.clone(), true,
-                                ),
-                            ).recover().await.is_ok();
-                            let porkbun = Arc::new(
-                                crate::provider_credential_orchestrator::porkbun::Run::new(
-                                    Arc::clone(&host), Arc::clone(&cancel_fence), power.clone(), true,
-                                ),
-                            ).recover().await.is_ok();
-                            let sedo = Arc::new(
-                                crate::provider_credential_orchestrator::sedo::Run::new(
-                                    Arc::clone(&host), Arc::clone(&cancel_fence), power.clone(), true,
-                                ),
-                            ).recover().await.is_ok();
-                            let atom = Arc::new(
-                                crate::provider_credential_orchestrator::atom::Run::new(
-                                    Arc::clone(&host), Arc::clone(&cancel_fence), power, true,
-                                ),
-                            ).recover().await.is_ok();
                             if !cancel_fence.is_cancelled() {
                                 notify_if_read_generation_changed(
                                     &host,
@@ -570,7 +626,7 @@ impl NativeCloudCoordinator {
                         }
                     },
                     Some(lane_power),
-                )
+                ))
                 .await;
         });
         let coordinator = Arc::new(Self {
@@ -655,7 +711,9 @@ impl NativeCloudCoordinator {
     }
 
     pub(crate) fn sellerhub_dns_lane_available(&self) -> bool {
-        self.sellerhub_write_lane_available() && self.provider.cloudflare_recovered()
+        self.sellerhub_write_lane_available()
+            && self.provider.cloudflare_recovered()
+            && self.provider.cloudflare_registrar_account_recovered()
     }
 
     pub(crate) fn wake_sellerhub_operations(&self) {
@@ -751,6 +809,30 @@ impl NativeCloudCoordinator {
                     .commit(|| {
                         host.begin_native_cloud_run().and_then(|admission| {
                             host.queue_cloudflare_registrar_account_scan(&admission, connection_id)
+                        })
+                    })
+                    .is_some_and(|result| result.is_ok())
+            })
+    }
+
+    pub(crate) fn submit_cloudflare_account_dns_refresh(
+        &self,
+        host: &DesktopLocalHost,
+        connection_id: &str,
+    ) -> ProviderSubmission {
+        if self.cancel_fence.is_cancelled() {
+            return ProviderSubmission::Unavailable;
+        }
+        let epoch = self.power.snapshot().epoch;
+        self.provider
+            .submit_cloudflare_account_dns_refresh_after(connection_id.to_owned(), || {
+                let Ok(_power) = self.power.hold_write_epoch(epoch) else {
+                    return false;
+                };
+                self.cancel_fence
+                    .commit(|| {
+                        host.begin_native_cloud_run().and_then(|admission| {
+                            host.queue_cloudflare_account_dns_scan(&admission, connection_id)
                         })
                     })
                     .is_some_and(|result| result.is_ok())
@@ -1395,6 +1477,21 @@ async fn run_provider_operation(
                     .map(|()| "confirmed"),
             ))
         }
+        ProviderOperation::CloudflareRegistrarAccountRefreshDns { connection_id } => {
+            let run = Arc::new(cloudflare_registrar_account::Run::new(
+                host,
+                cancel_fence,
+                power,
+                false,
+            ));
+            Some(ProviderOperationRecord::of(
+                "cloudflare_registrar_account_refresh_dns",
+                run.refresh_dns(connection_id)
+                    .await
+                    .as_ref()
+                    .map(|()| "confirmed"),
+            ))
+        }
         ProviderOperation::CloudflareRegistrarAccountRevoke { connection_id } => {
             let run = Arc::new(cloudflare_registrar_account::Run::new(
                 host,
@@ -1638,6 +1735,9 @@ async fn run_push(
     if cancel_fence.is_cancelled() {
         return PushCycleResult::new(SyncStageOutcome::NotAttempted, None);
     }
+    if let Err(error) = session.preflight_data_plane_access() {
+        return PushCycleResult::new(push_stage_from_request_error(error), None);
+    }
     let role_host = Arc::clone(&host);
     if matches!(tokio::task::spawn_blocking(move || role_host.begin_native_cloud_read_run()).await,
         Ok(Ok(admission)) if !admission.is_active())
@@ -1712,23 +1812,25 @@ async fn run_push(
             .await
         {
             Ok(response) => response,
-            Err(error) => match durable_wake_from_request_error(error) {
-                DurableWakeDisposition::Defer => {
-                    let wake =
-                        defer_push_claim(host, cancel_fence, unresolved, claim, retained_until)
-                            .await;
-                    return PushCycleResult::new(push_stage_from_request_error(error), wake);
+            Err(error) => {
+                match durable_wake_from_request_error(error) {
+                    DurableWakeDisposition::Defer => {
+                        let wake =
+                            defer_push_claim(host, cancel_fence, unresolved, claim, retained_until)
+                                .await;
+                        return PushCycleResult::new(push_stage_from_request_error(error), wake);
+                    }
+                    DurableWakeDisposition::RetainLease => {
+                        return PushCycleResult::new(
+                            push_stage_from_request_error(error),
+                            Some(retained_until),
+                        );
+                    }
+                    DurableWakeDisposition::None => {
+                        return PushCycleResult::new(push_stage_from_request_error(error), None);
+                    }
                 }
-                DurableWakeDisposition::RetainLease => {
-                    return PushCycleResult::new(
-                        push_stage_from_request_error(error),
-                        Some(retained_until),
-                    );
-                }
-                DurableWakeDisposition::None => {
-                    return PushCycleResult::new(push_stage_from_request_error(error), None);
-                }
-            },
+            }
         };
         let (response_admission, body, credential_instance) = response.into_parts();
         let commit_host = Arc::clone(&host);
@@ -1769,8 +1871,14 @@ async fn run_push(
                 unresolved.push(left);
             }
             Ok(DesktopSyncPushDisposition::Retryable) => {
-                let wake =
-                    defer_push_claim(host, cancel_fence, unresolved, claim, retained_until).await;
+                let wake = defer_push_claim(
+                    host,
+                    cancel_fence,
+                    unresolved,
+                    claim,
+                    retained_until,
+                )
+                .await;
                 return PushCycleResult::new(SyncStageOutcome::Retryable, wake);
             }
             Ok(DesktopSyncPushDisposition::AuthorizationBlocked) => {
@@ -1779,17 +1887,19 @@ async fn run_push(
             Ok(DesktopSyncPushDisposition::SecurityBlocked) => {
                 return PushCycleResult::new(SyncStageOutcome::SecurityBlocked, None);
             }
-            Err(error) => match durable_wake_from_completion_error(error) {
-                DurableWakeDisposition::Defer | DurableWakeDisposition::None => {
-                    return PushCycleResult::new(push_stage_from_request_error(error), None);
+            Err(error) => {
+                match durable_wake_from_completion_error(error) {
+                    DurableWakeDisposition::Defer | DurableWakeDisposition::None => {
+                        return PushCycleResult::new(push_stage_from_request_error(error), None);
+                    }
+                    DurableWakeDisposition::RetainLease => {
+                        return PushCycleResult::new(
+                            push_stage_from_request_error(error),
+                            Some(retained_until),
+                        );
+                    }
                 }
-                DurableWakeDisposition::RetainLease => {
-                    return PushCycleResult::new(
-                        push_stage_from_request_error(error),
-                        Some(retained_until),
-                    );
-                }
-            },
+            }
         }
     }
     PushCycleResult::new(SyncStageOutcome::Valid, None)
@@ -1885,21 +1995,18 @@ async fn run_pull(
     .await
     {
         Ok(Some(Ok(DesktopSyncPullDisposition::Completed))) => SyncStageOutcome::Valid,
-        Ok(Some(
-            Ok(DesktopSyncPullDisposition::Retryable) | Err(NativeCloudRequestError::Retryable),
-        ))
-        | Err(_) => SyncStageOutcome::Retryable,
-        Ok(Some(Ok(DesktopSyncPullDisposition::AuthorizationBlocked))) => {
-            SyncStageOutcome::AuthorizationBlocked
-        }
-        Ok(Some(Ok(DesktopSyncPullDisposition::SecurityBlocked))) => {
-            SyncStageOutcome::SecurityBlocked
-        }
+        Ok(Some(Ok(disposition))) => match disposition {
+            DesktopSyncPullDisposition::Completed => SyncStageOutcome::Valid,
+            DesktopSyncPullDisposition::Retryable => SyncStageOutcome::Retryable,
+            DesktopSyncPullDisposition::AuthorizationBlocked => {
+                SyncStageOutcome::AuthorizationBlocked
+            }
+            DesktopSyncPullDisposition::SecurityBlocked => SyncStageOutcome::SecurityBlocked,
+            DesktopSyncPullDisposition::RebootstrapRequired => SyncStageOutcome::RecoveryRequired,
+        },
         Ok(Some(Err(error))) => stage_from_request_error(error),
+        Err(_) => SyncStageOutcome::Retryable,
         Ok(None) => SyncStageOutcome::NotAttempted,
-        Ok(Some(Ok(DesktopSyncPullDisposition::RebootstrapRequired))) => {
-            SyncStageOutcome::RecoveryRequired
-        }
     }
 }
 
@@ -2089,6 +2196,11 @@ async fn run_projection_cycle(
             next_durable_attempt: None,
         };
     }
+    if session.preflight_data_plane_access().is_err() {
+        return ProjectionCycleResult {
+            next_durable_attempt: None,
+        };
+    }
     let prepared_host = Arc::clone(&host);
     let prepared = tokio::task::spawn_blocking(move || {
         let admission = prepared_host.begin_native_cloud_run()?;
@@ -2147,7 +2259,7 @@ async fn run_projection_cycle(
                     next_durable_attempt: None,
                 };
             }
-        },
+        }
     };
     let (admission, body, credential_instance) = response.into_parts();
     let commit_session = Arc::clone(&session);
@@ -2161,12 +2273,13 @@ async fn run_projection_cycle(
     .await;
     ProjectionCycleResult {
         next_durable_attempt: match completion {
+            Ok(Some(Ok(_))) => Some(tokio::time::Instant::now()),
             Ok(Some(Err(error))) => match durable_wake_from_completion_error(error) {
                 DurableWakeDisposition::RetainLease => Some(retry_at),
                 DurableWakeDisposition::Defer | DurableWakeDisposition::None => None,
             },
             Err(_) => Some(retry_at),
-            Ok(Some(Ok(_)) | None) => None,
+            Ok(None) => None,
         },
     }
 }

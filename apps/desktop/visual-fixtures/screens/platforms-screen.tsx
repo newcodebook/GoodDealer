@@ -67,6 +67,9 @@ function createMockHubPorts(empty: boolean): ConnectionsHubPorts {
     schemaVersion: 1,
     observeQualified: true,
     observeEntitled: true,
+    dnsObserveQualified: true,
+    dnsObserveEntitled: true,
+    connectAvailable: true,
     capturable: true,
     laneState: "ready",
     lastOperation: null,
@@ -74,10 +77,14 @@ function createMockHubPorts(empty: boolean): ConnectionsHubPorts {
       ? []
       : [{
         connectionId: cfRegId1,
-        displayLabel: "CF 注册商账户",
+        displayLabel: "Cloudflare 主号",
         state: "active",
+        hasRegistrar: true,
+        hasDns: true,
         scanPending: false,
         lastScan: { observed: 3, imported: 3, skipped: 0, completedAt: "2026-11-26T08:05:00Z" },
+        dnsScanPending: false,
+        lastDnsScan: { observed: 5, imported: 4, skipped: 1, completedAt: "2026-11-26T08:06:00Z" },
       }],
   };
 

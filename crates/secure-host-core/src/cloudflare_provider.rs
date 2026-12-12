@@ -33,7 +33,8 @@ mod registrar_credential;
 #[path = "cloudflare_verification_txt.rs"]
 mod verification_txt;
 pub use registrar::{
-    CloudflareRegistration, CloudflareRegistrationInventory, CloudflareRegistrationStanding,
+    CloudflareAccountZoneObservation, CloudflareAccountZonesInventory, CloudflareRegistration,
+    CloudflareRegistrationInventory, CloudflareRegistrationStanding,
 };
 pub use registrar_credential::{
     CloudflareRegistrarCredential, CloudflareRegistrarCredentialError,
@@ -47,12 +48,12 @@ pub use verification_txt::{
 
 const API_PREFIX: &str = "/client/v4";
 const ORIGIN: &str = "https://api.cloudflare.com";
-const MAX_RESPONSE_BYTES: usize = 16 * 1024;
+const MAX_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
 const MAX_RECORDS: usize = 1024;
 const MAX_PAGES_PER_TYPE: u16 = 9;
 const MAX_REQUESTS: usize = 37;
 const MAX_JSON_DEPTH: usize = 32;
-const MAX_JSON_NODES: usize = 8192;
+const MAX_JSON_NODES: usize = 65_536;
 
 pub(super) fn admit_cloudflare_execution(
     admission: &ProviderAdmission,
@@ -107,6 +108,9 @@ impl fmt::Debug for CloudflareProviderRequest {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.path.ends_with("/registrar/registrations") {
             return formatter.write_str("CloudflareRegistrarRequest([REDACTED])");
+        }
+        if self.query.contains("account.id=") {
+            return formatter.write_str("CloudflareAccountZonesRequest([REDACTED])");
         }
         formatter
             .debug_struct("CloudflareProviderRequest")
@@ -166,17 +170,30 @@ impl CloudflareProviderRequest {
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct CloudflareProviderResponse {
     pub(crate) status: u16,
     pub(crate) content_type: Option<String>,
     pub(crate) body: Vec<u8>,
 }
 
-pub(crate) trait CloudflareProviderTransport: Send {
+pub(crate) trait CloudflareProviderTransport: Send + Sync {
     fn execute<'a>(
         &'a mut self,
         request: CloudflareProviderRequest,
         guard: &'a mut CloudflareProviderGuard<'a>,
+    ) -> Pin<
+        Box<
+            dyn Future<Output = Result<CloudflareProviderResponse, CloudflareProviderError>>
+                + Send
+                + 'a,
+        >,
+    >;
+
+    fn execute_concurrent<'a>(
+        &'a self,
+        request: CloudflareProviderRequest,
+        check_guard: &'a (dyn Fn() -> Result<(), CloudflareProviderError> + Send + Sync),
     ) -> Pin<
         Box<
             dyn Future<Output = Result<CloudflareProviderResponse, CloudflareProviderError>>
@@ -301,7 +318,7 @@ impl CloudflareProviderClient {
                     }
                     records.push(record);
                 }
-                if page == envelope.result_info.total_pages {
+                if page >= envelope.result_info.total_pages {
                     break;
                 }
                 page = page
@@ -384,7 +401,7 @@ impl CloudflareProviderClient {
         guard: &mut CloudflareProviderGuard<'_>,
     ) -> Result<CloudflareProviderZone, CloudflareProviderError> {
         let zone = self
-            .request_raw_zone(zone_id, token, execution, admission, expected_binding, guard)
+            .request_raw_zone::<Value>(zone_id, token, execution, admission, expected_binding, guard)
             .await?;
         project_zone(zone)
     }
@@ -414,11 +431,11 @@ impl CloudflareProviderClient {
         let envelope: ZoneEnvelope<Account> = parse_bounded_json(&body)?;
         if !envelope.success
             || !envelope.errors.is_empty()
-            || !envelope.messages.is_empty()
-            || envelope.result.id != zone_id
+            || !envelope.result.id.eq_ignore_ascii_case(zone_id)
         {
             return Err(CloudflareProviderError::InvalidResponse);
         }
+        let _ = &envelope.messages;
         Ok(envelope.result)
     }
 
@@ -483,6 +500,17 @@ impl CloudflareProviderClient {
         .await
     }
 
+    fn build_get_request(path: &str, query: &str, token: &str) -> CloudflareProviderRequest {
+        CloudflareProviderRequest {
+            origin: ORIGIN,
+            operation: CloudflareProviderOperation::Get,
+            path: path.to_owned(),
+            query: query.to_owned(),
+            accept: "application/json",
+            authorization: Zeroizing::new(format!("Bearer {token}")),
+        }
+    }
+
     #[expect(
         clippy::too_many_arguments,
         reason = "ProviderAdmission and expected credential binding travel explicitly with each Cloudflare request"
@@ -501,19 +529,33 @@ impl CloudflareProviderClient {
         admit_cloudflare_execution(admission, execution, expected_binding)?;
         let response = self
             .transport
-            .execute(
-                CloudflareProviderRequest {
-                    origin: ORIGIN,
-                    operation: CloudflareProviderOperation::Get,
-                    path: path.to_owned(),
-                    query: query.to_owned(),
-                    accept: "application/json",
-                    authorization: Zeroizing::new(format!("Bearer {token}")),
-                },
-                guard,
-            )
+            .execute(Self::build_get_request(path, query, token), guard)
             .await?;
         guard()?;
+        checked_response(response)
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "ProviderAdmission and expected credential binding travel explicitly with each Cloudflare request"
+    )]
+    pub(crate) async fn request_at_provider_concurrent(
+        &self,
+        path: &str,
+        query: &str,
+        token: &str,
+        execution: ProviderExecution,
+        admission: &ProviderAdmission,
+        expected_binding: Option<&ProviderStoredCredentialBinding>,
+        check_guard: &(dyn Fn() -> Result<(), CloudflareProviderError> + Send + Sync),
+    ) -> Result<Vec<u8>, CloudflareProviderError> {
+        check_guard()?;
+        admit_cloudflare_execution(admission, execution, expected_binding)?;
+        let response = self
+            .transport
+            .execute_concurrent(Self::build_get_request(path, query, token), check_guard)
+            .await?;
+        check_guard()?;
         checked_response(response)
     }
 }
@@ -540,35 +582,78 @@ fn load_observation_credential(
     Ok(credential)
 }
 
-fn project_zone(zone: RawZone) -> Result<CloudflareProviderZone, CloudflareProviderError> {
-    if zone.name.is_empty()
-        || zone.name.len() > 253
-        || zone.name.ends_with('.')
-        || zone.name.bytes().any(|b| b.is_ascii_uppercase())
-    {
+pub(super) fn project_zone<Account>(
+    zone: RawZone<Account>,
+) -> Result<CloudflareProviderZone, CloudflareProviderError> {
+    let id = zone.id.to_ascii_lowercase();
+    let name = zone.name.to_ascii_lowercase();
+    if name.is_empty() || name.len() > 253 || name.ends_with('.') {
         return Err(CloudflareProviderError::InvalidResponse);
     }
     let status = match zone.status.as_str() {
         "active" => CloudflareProviderZoneStatus::Active,
-        "pending" => CloudflareProviderZoneStatus::Pending,
+        "pending" | "initializing" => CloudflareProviderZoneStatus::Pending,
         _ => return Err(CloudflareProviderError::InvalidResponse),
     };
-    let mut authoritative_nameservers = zone.name_servers.unwrap_or_default();
-    if authoritative_nameservers.len() > 32
-        || authoritative_nameservers
-            .iter()
-            .any(|value| normalize_fqdn(value).as_deref() != Some(value.as_str()))
-    {
-        return Err(CloudflareProviderError::InvalidResponse);
+    let mut authoritative_nameservers = Vec::new();
+    if let Some(names) = zone.name_servers {
+        if names.len() > 32 {
+            return Err(CloudflareProviderError::InvalidResponse);
+        }
+        for value in names {
+            let lower = value.to_ascii_lowercase();
+            let Some(fqdn) = normalize_fqdn(&lower) else {
+                return Err(CloudflareProviderError::InvalidResponse);
+            };
+            authoritative_nameservers.push(fqdn);
+        }
     }
     authoritative_nameservers.sort();
     authoritative_nameservers.dedup();
     Ok(CloudflareProviderZone {
-        id: zone.id,
-        name: zone.name,
+        id,
+        name,
         status,
         authoritative_nameservers,
     })
+}
+
+fn cloudflare_error_codes(body: &[u8]) -> Vec<u64> {
+    #[derive(Deserialize)]
+    struct ErrorChain {
+        code: Option<u64>,
+    }
+    #[derive(Deserialize)]
+    struct ErrorItem {
+        code: Option<u64>,
+        #[serde(default)]
+        error_chain: Vec<ErrorChain>,
+    }
+    #[derive(Deserialize)]
+    struct ErrorEnvelope {
+        #[serde(default)]
+        errors: Vec<ErrorItem>,
+    }
+    let Ok(parsed) = serde_json::from_slice::<ErrorEnvelope>(body) else {
+        return Vec::new();
+    };
+    let mut codes = Vec::new();
+    for item in parsed.errors {
+        if let Some(code) = item.code {
+            codes.push(code);
+        }
+        for inner in item.error_chain {
+            if let Some(code) = inner.code {
+                codes.push(code);
+            }
+        }
+    }
+    codes
+}
+
+fn is_cloudflare_auth_400(codes: &[u64]) -> bool {
+    const AUTH_CODES: [u64; 6] = [6003, 6111, 9103, 9106, 9109, 10_000];
+    codes.iter().any(|code| AUTH_CODES.contains(code))
 }
 
 fn checked_response(
@@ -592,6 +677,13 @@ fn checked_response(
         // permission produces (ADR-0027 fact snapshot), so they stay one credential refusal.
         Ok(StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) => {
             Err(CloudflareProviderError::CredentialRefused)
+        }
+        Ok(StatusCode::BAD_REQUEST) => {
+            if is_cloudflare_auth_400(&cloudflare_error_codes(&response.body)) {
+                Err(CloudflareProviderError::CredentialRefused)
+            } else {
+                Err(CloudflareProviderError::Deterministic)
+            }
         }
         Ok(StatusCode::REQUEST_TIMEOUT | StatusCode::TOO_EARLY | StatusCode::TOO_MANY_REQUESTS) => {
             Err(CloudflareProviderError::Retryable)
@@ -731,12 +823,57 @@ impl CloudflareProductionTransport {
                 .no_proxy()
                 .redirect(reqwest::redirect::Policy::none())
                 .retry(reqwest::retry::never())
-                .connect_timeout(Duration::from_secs(5))
-                .timeout(Duration::from_secs(15))
+                .connect_timeout(Duration::from_secs(10))
+                .timeout(Duration::from_secs(30))
                 .build()
                 .ok(),
         }
     }
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "shared pagination invariant check parameterizes per_page, max_total, and max_pages across zone and DNS endpoints"
+)]
+pub(super) fn validate_page_info(
+    success: bool,
+    errors_empty: bool,
+    info: &ResultInfo,
+    result_len: usize,
+    page: u16,
+    expected_per_page: u16,
+    max_total: usize,
+    max_pages: u16,
+    expected_total: Option<usize>,
+) -> Result<(), CloudflareProviderError> {
+    if !success
+        || !errors_empty
+        || info.page != page
+        || info.per_page != expected_per_page
+        || info.count != result_len
+        || info.count > usize::from(expected_per_page)
+        || info.total_count > max_total
+        || info.total_pages > max_pages
+        || expected_total.is_some_and(|total| total != info.total_count)
+    {
+        return Err(CloudflareProviderError::InvalidResponse);
+    }
+    if info.total_count == 0 {
+        if page != 1 || info.count != 0 || info.total_pages > 1 {
+            return Err(CloudflareProviderError::InvalidResponse);
+        }
+        return Ok(());
+    }
+    if info.total_pages == 0
+        || page > info.total_pages
+        || (page < info.total_pages && info.count != usize::from(expected_per_page))
+        || (page == info.total_pages
+            && info.total_count
+                != (usize::from(page - 1) * usize::from(expected_per_page) + info.count))
+    {
+        return Err(CloudflareProviderError::InvalidResponse);
+    }
+    Ok(())
 }
 
 fn validate_page(
@@ -744,69 +881,72 @@ fn validate_page(
     page: u16,
     expected_total: Option<usize>,
 ) -> Result<(), CloudflareProviderError> {
-    let info = &envelope.result_info;
-    if !envelope.success
-        || !envelope.errors.is_empty()
-        || !envelope.messages.is_empty()
-        || info.page != page
-        || info.per_page != 100
-        || info.count != envelope.result.len()
-        || info.count > 100
-        || info.total_count > MAX_RECORDS
-        || info.total_pages == 0
-        || info.total_pages > MAX_PAGES_PER_TYPE
-        || page > info.total_pages
-        || expected_total.is_some_and(|total| total != info.total_count)
-        || (page < info.total_pages && info.count != 100)
-        || (page == info.total_pages
-            && info.total_count != (usize::from(page - 1) * 100 + info.count))
-    {
-        return Err(CloudflareProviderError::InvalidResponse);
-    }
-    Ok(())
+    let _ = &envelope.messages;
+    validate_page_info(
+        envelope.success,
+        envelope.errors.is_empty(),
+        &envelope.result_info,
+        envelope.result.len(),
+        page,
+        100,
+        MAX_RECORDS,
+        MAX_PAGES_PER_TYPE,
+        expected_total,
+    )
 }
 
-fn validate_record(
+pub(super) fn validate_record(
     raw: RawRecord,
     expected_type: CloudflareRecordType,
     zone_name: &str,
 ) -> Result<CloudflareProviderRecord, CloudflareProviderError> {
-    if !is_lower_hex_id(&raw.id)
+    let id = raw.id.to_ascii_lowercase();
+    let name = raw.name.to_ascii_lowercase();
+    if !is_lower_hex_id(&id)
         || raw.record_type != expected_type.as_str()
         || raw.ttl == 0
         || raw.ttl > 2_147_483_647
         || raw.content.len() > 4096
-        || raw.name.is_empty()
-        || raw.name.len() > 253
-        || raw.name.ends_with('.')
-        || raw.name.bytes().any(|b| b.is_ascii_uppercase())
+        || name.is_empty()
+        || name.len() > 253
+        || name.ends_with('.')
     {
         return Err(CloudflareProviderError::InvalidResponse);
     }
-    if raw.name != zone_name
-        && !raw
-            .name
+    if name != zone_name
+        && !name
             .strip_suffix(zone_name)
             .is_some_and(|prefix| prefix.ends_with('.') && prefix.len() > 1)
     {
         return Err(CloudflareProviderError::InvalidResponse);
     }
     let content = match expected_type {
-        CloudflareRecordType::A => raw
-            .content
-            .parse::<Ipv4Addr>()
-            .ok()
-            .filter(|v| v.to_string() == raw.content)
-            .map(|_| raw.content.clone()),
-        CloudflareRecordType::AAAA => raw
-            .content
-            .parse::<Ipv6Addr>()
-            .ok()
-            .filter(|v| v.to_string() == raw.content)
-            .map(|_| raw.content.clone()),
-        CloudflareRecordType::CNAME => normalize_fqdn(&raw.content),
+        CloudflareRecordType::A => {
+            if raw
+                .content
+                .parse::<Ipv4Addr>()
+                .is_ok_and(|v| v.to_string() == raw.content)
+            {
+                Some(raw.content)
+            } else {
+                None
+            }
+        }
+        CloudflareRecordType::AAAA => raw.content.parse::<Ipv6Addr>().ok().map(|v| v.to_string()),
+        CloudflareRecordType::CNAME => {
+            let trimmed = raw
+                .content
+                .strip_suffix('.')
+                .unwrap_or(&raw.content)
+                .to_ascii_lowercase();
+            normalize_fqdn(&trimmed)
+        }
         CloudflareRecordType::TXT => {
-            (!raw.content.chars().any(is_control_or_format)).then(|| raw.content.clone())
+            if raw.content.chars().any(is_control_or_format) {
+                None
+            } else {
+                Some(raw.content)
+            }
         }
     };
     if content.is_none() || (expected_type == CloudflareRecordType::TXT && raw.proxied) {
@@ -815,8 +955,8 @@ fn validate_record(
     let modified_on =
         canonicalize_timestamp(&raw.modified_on).ok_or(CloudflareProviderError::InvalidResponse)?;
     Ok(CloudflareProviderRecord {
-        id: raw.id,
-        name: raw.name,
+        id,
+        name,
         record_type: expected_type,
         content: content.unwrap_or_default(),
         ttl: raw.ttl,
@@ -957,6 +1097,72 @@ fn canonicalize_timestamp(value: &str) -> Option<String> {
         "{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}.{milliseconds}Z"
     ))
 }
+impl CloudflareProductionTransport {
+    async fn send_cloudflare_http<F>(
+        &self,
+        request: CloudflareProviderRequest,
+        mut check_guard: F,
+    ) -> Result<CloudflareProviderResponse, CloudflareProviderError>
+    where
+        F: FnMut() -> Result<(), CloudflareProviderError> + Send,
+    {
+        check_guard()?;
+        let client = self
+            .client
+            .as_ref()
+            .ok_or(CloudflareProviderError::Transport)?;
+        let url = if request.query.is_empty() {
+            format!("{}{}", request.origin, request.path)
+        } else {
+            format!("{}{}?{}", request.origin, request.path, request.query)
+        };
+        let mut auth = header::HeaderValue::from_str(request.authorization())
+            .map_err(|_| CloudflareProviderError::Transport)?;
+        auth.set_sensitive(true);
+        let request_builder = match request.operation {
+            CloudflareProviderOperation::Get => client.get(url),
+            CloudflareProviderOperation::CreateVerificationTxt(mut body) => client
+                .post(url)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(std::mem::take(&mut *body)),
+        };
+        let response = request_builder
+            .header(header::AUTHORIZATION, auth)
+            .header(header::ACCEPT, request.accept)
+            .send()
+            .await
+            .map_err(|_| CloudflareProviderError::Transport)?;
+        check_guard()?;
+        let status = response.status().as_u16();
+        let content_type = response
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned);
+        let mut body = Vec::new();
+        let mut stream = response.bytes_stream();
+        loop {
+            check_guard()?;
+            let next = stream.next().await;
+            check_guard()?;
+            let Some(chunk) = next else {
+                break;
+            };
+            let chunk = chunk
+                .map_err(|_| CloudflareProviderError::Transport)?;
+            if body.len().saturating_add(chunk.len()) > MAX_RESPONSE_BYTES {
+                return Err(CloudflareProviderError::ResponseLimit);
+            }
+            body.extend_from_slice(&chunk);
+        }
+        Ok(CloudflareProviderResponse {
+            status,
+            content_type,
+            body,
+        })
+    }
+}
+
 impl CloudflareProviderTransport for CloudflareProductionTransport {
     fn execute<'a>(
         &'a mut self,
@@ -969,67 +1175,26 @@ impl CloudflareProviderTransport for CloudflareProductionTransport {
                 + 'a,
         >,
     > {
-        Box::pin(async move {
-            guard()?;
-            let client = self
-                .client
-                .as_ref()
-                .ok_or(CloudflareProviderError::Transport)?;
-            let url = if request.query.is_empty() {
-                format!("{}{}", request.origin, request.path)
-            } else {
-                format!("{}{}?{}", request.origin, request.path, request.query)
-            };
-            let mut auth = header::HeaderValue::from_str(request.authorization())
-                .map_err(|_| CloudflareProviderError::Transport)?;
-            auth.set_sensitive(true);
-            let request_builder = match request.operation {
-                CloudflareProviderOperation::Get => client.get(url),
-                CloudflareProviderOperation::CreateVerificationTxt(mut body) => client
-                    .post(url)
-                    .header(header::CONTENT_TYPE, "application/json")
-                    .body(std::mem::take(&mut *body)),
-            };
-            let response = request_builder
-                .header(header::AUTHORIZATION, auth)
-                .header(header::ACCEPT, request.accept)
-                .send()
-                .await
-                .map_err(|_| CloudflareProviderError::Transport)?;
-            guard()?;
-            let status = response.status().as_u16();
-            let content_type = response
-                .headers()
-                .get(header::CONTENT_TYPE)
-                .and_then(|value| value.to_str().ok())
-                .map(str::to_owned);
-            let mut body = Vec::new();
-            let mut stream = response.bytes_stream();
-            loop {
-                guard()?;
-                let next = stream.next().await;
-                guard()?;
-                let Some(chunk) = next else {
-                    break;
-                };
-                let chunk = chunk.map_err(|_| CloudflareProviderError::Transport)?;
-                if body.len().saturating_add(chunk.len()) > MAX_RESPONSE_BYTES {
-                    return Err(CloudflareProviderError::ResponseLimit);
-                }
-                body.extend_from_slice(&chunk);
-            }
-            Ok(CloudflareProviderResponse {
-                status,
-                content_type,
-                body,
-            })
-        })
+        Box::pin(async move { self.send_cloudflare_http(request, guard).await })
+    }
+
+    fn execute_concurrent<'a>(
+        &'a self,
+        request: CloudflareProviderRequest,
+        check_guard: &'a (dyn Fn() -> Result<(), CloudflareProviderError> + Send + Sync),
+    ) -> Pin<
+        Box<
+            dyn Future<Output = Result<CloudflareProviderResponse, CloudflareProviderError>>
+                + Send
+                + 'a,
+        >,
+    > {
+        Box::pin(async move { self.send_cloudflare_http(request, check_guard).await })
     }
 }
 
 /// Strict `GoodDealer` projection of Cloudflare's success envelope.
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 pub(crate) struct ZoneEnvelope<Account = Value> {
     pub(crate) success: bool,
     pub(crate) result: RawZone<Account>,
@@ -1040,14 +1205,13 @@ pub(crate) struct ZoneEnvelope<Account = Value> {
 }
 
 /// Zone fields used by v1 plus named Provider fields returned in the same object.
-/// Non-domain fields are bounded by the caller and discarded without crossing the Host boundary.
+/// Unknown additive provider fields are ignored and discarded within Native.
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 pub(crate) struct RawZone<Account = Value> {
     pub(crate) id: String,
     pub(crate) name: String,
     pub(crate) status: String,
-    account: Option<Account>,
+    pub(super) account: Option<Account>,
     #[serde(default, rename = "activated_on")]
     _activated_on: Option<Value>,
     #[serde(default, rename = "betas")]
@@ -1097,7 +1261,6 @@ pub(crate) struct RawZone<Account = Value> {
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 pub(crate) struct RecordsEnvelope {
     pub(crate) success: bool,
     pub(crate) result: Vec<RawRecord>,
@@ -1109,7 +1272,6 @@ pub(crate) struct RecordsEnvelope {
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 pub(crate) struct ResultInfo {
     pub(crate) page: u16,
     pub(crate) per_page: u16,
@@ -1121,7 +1283,6 @@ pub(crate) struct ResultInfo {
 /// DNS record payloads do not carry a trusted Zone binding. `GoodDealer` binds each record to the
 /// selected Zone through the fixed endpoint context and an apex-or-subdomain FQDN check.
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 pub(crate) struct RawRecord {
     pub(crate) id: String,
     pub(crate) name: String,
@@ -1185,7 +1346,7 @@ mod tests {
     }
 
     struct ScriptTransport {
-        responses: Vec<CloudflareProviderResponse>,
+        responses: Mutex<Vec<CloudflareProviderResponse>>,
         requests: Arc<Mutex<Vec<CloudflareProviderRequest>>>,
     }
 
@@ -1202,8 +1363,28 @@ mod tests {
             >,
         > {
             self.requests.lock().expect("lock").push(request);
-            let response = self.responses.remove(0);
+            let response = self.responses.lock().expect("lock").remove(0);
             Box::pin(async move { Ok(response) })
+        }
+
+        fn execute_concurrent<'a>(
+            &'a self,
+            request: CloudflareProviderRequest,
+            check_guard: &'a (dyn Fn() -> Result<(), CloudflareProviderError> + Send + Sync),
+        ) -> Pin<
+            Box<
+                dyn Future<Output = Result<CloudflareProviderResponse, CloudflareProviderError>>
+                    + Send
+                    + 'a,
+            >,
+        > {
+            let guard_result = check_guard();
+            self.requests.lock().expect("lock").push(request);
+            let response = self.responses.lock().expect("lock").remove(0);
+            Box::pin(async move {
+                guard_result?;
+                Ok(response)
+            })
         }
     }
 
@@ -1269,7 +1450,7 @@ mod tests {
             .collect();
         let client = CloudflareProviderClient::with_transport(ScriptTransport {
             requests: Arc::clone(&requests),
-            responses,
+            responses: Mutex::new(responses),
         });
         (client, requests)
     }
@@ -1659,7 +1840,7 @@ mod tests {
             },
         ];
         let transport = ScriptTransport {
-            responses,
+            responses: Mutex::new(responses),
             requests: Arc::clone(&requests),
         };
         let mut client = CloudflareProviderClient::with_transport(transport);
@@ -1708,11 +1889,11 @@ mod tests {
         );
         for status in [408, 425, 429, 500, 503] {
             let transport = ScriptTransport {
-                responses: vec![CloudflareProviderResponse {
+                responses: Mutex::new(vec![CloudflareProviderResponse {
                     status,
                     content_type: None,
                     body: Vec::new(),
-                }],
+                }]),
                 requests: Arc::new(Mutex::new(Vec::new())),
             };
             let mut client = CloudflareProviderClient::with_transport(transport);
@@ -1733,11 +1914,11 @@ mod tests {
             (409, CloudflareProviderError::Deterministic),
         ] {
             let transport = ScriptTransport {
-                responses: vec![CloudflareProviderResponse {
+                responses: Mutex::new(vec![CloudflareProviderResponse {
                     status,
                     content_type: Some("application/json".to_owned()),
                     body: Vec::new(),
-                }],
+                }]),
                 requests: Arc::new(Mutex::new(Vec::new())),
             };
             let mut client = CloudflareProviderClient::with_transport(transport);
@@ -1748,11 +1929,11 @@ mod tests {
             assert_eq!(error, expected);
         }
         let transport = ScriptTransport {
-            responses: vec![CloudflareProviderResponse {
+            responses: Mutex::new(vec![CloudflareProviderResponse {
                 status: 200,
                 content_type: Some("application/json".to_owned()),
                 body: vec![0; MAX_RESPONSE_BYTES + 1],
-            }],
+            }]),
             requests: Arc::new(Mutex::new(Vec::new())),
         };
         let mut client = CloudflareProviderClient::with_transport(transport);
@@ -1775,11 +1956,11 @@ mod tests {
             Some("application/json; charset=utf-8; q=1"),
         ] {
             let transport = ScriptTransport {
-                responses: vec![CloudflareProviderResponse {
+                responses: Mutex::new(vec![CloudflareProviderResponse {
                     status: 200,
                     content_type: content_type.map(str::to_owned),
                     body: zone_body(),
-                }],
+                }]),
                 requests: Arc::new(Mutex::new(Vec::new())),
             };
             let mut client = CloudflareProviderClient::with_transport(transport);
@@ -1795,7 +1976,7 @@ mod tests {
     fn authority_guard_after_provider_await_stops_pagination_immediately() {
         let requests = Arc::new(Mutex::new(Vec::new()));
         let transport = ScriptTransport {
-            responses: vec![
+            responses: Mutex::new(vec![
                 CloudflareProviderResponse {
                     status: 200,
                     content_type: Some("application/json".to_owned()),
@@ -1806,7 +1987,7 @@ mod tests {
                     content_type: Some("application/json".to_owned()),
                     body: records_page_body("A", 1, 2, 100),
                 },
-            ],
+            ]),
             requests: Arc::clone(&requests),
         };
         let mut guard = || {
@@ -1833,5 +2014,1010 @@ mod tests {
             .expect_err("stale authority after the record await must stop observation");
         assert_eq!(error, CloudflareProviderError::AuthorityStale);
         assert_eq!(requests.lock().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn zone_accepts_empty_record_types_unknown_fields_and_http400_auth_codes() {
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let zone_with_extra = br#"{"success":true,"result":{"id":"0123456789abcdef0123456789abcdef","name":"Example.COM","status":"initializing","name_servers":["NS1.cloudflare.com"],"future_zone_field":"ignored"},"errors":[],"messages":[{"code":1000,"message":"info"}],"future_envelope_field":true}"#.to_vec();
+        let a_page = br#"{"success":true,"result":[{"id":"0123456789abcdef0123456789abcde1","name":"WWW.example.com","type":"A","content":"192.0.2.1","ttl":1,"proxied":true,"modified_on":"2026-01-01T00:00:00Z","future_rec_field":42}],"result_info":{"page":1,"per_page":100,"count":1,"total_count":1,"total_pages":1,"cursor":"c1"},"errors":[],"messages":[]}"#.to_vec();
+        let aaaa_empty = br#"{"success":true,"result":[],"result_info":{"page":1,"per_page":100,"count":0,"total_count":0,"total_pages":0},"errors":[],"messages":[]}"#.to_vec();
+        let cname_trailing_dot = br#"{"success":true,"result":[{"id":"0123456789abcdef0123456789abcde2","name":"blog.example.com","type":"CNAME","content":"TARGET.Example.com.","ttl":300,"proxied":false,"modified_on":"2026-01-01T00:00:00Z"}],"result_info":{"page":1,"per_page":100,"count":1,"total_count":1,"total_pages":1},"errors":[],"messages":[]}"#.to_vec();
+        let txt_empty = br#"{"success":true,"result":[],"result_info":{"page":1,"per_page":100,"count":0,"total_count":0,"total_pages":0},"errors":[],"messages":[]}"#.to_vec();
+        let responses = vec![
+            CloudflareProviderResponse {
+                status: 200,
+                content_type: Some("application/json".to_owned()),
+                body: zone_with_extra,
+            },
+            CloudflareProviderResponse {
+                status: 200,
+                content_type: Some("application/json".to_owned()),
+                body: a_page,
+            },
+            CloudflareProviderResponse {
+                status: 200,
+                content_type: Some("application/json".to_owned()),
+                body: aaaa_empty,
+            },
+            CloudflareProviderResponse {
+                status: 200,
+                content_type: Some("application/json".to_owned()),
+                body: cname_trailing_dot,
+            },
+            CloudflareProviderResponse {
+                status: 200,
+                content_type: Some("application/json".to_owned()),
+                body: txt_empty,
+            },
+        ];
+        let mut client = CloudflareProviderClient::with_transport(ScriptTransport {
+            requests: Arc::clone(&requests),
+            responses: Mutex::new(responses),
+        });
+        let admission = ProviderAdmission::for_test(
+            ProviderPlatform::Cloudflare,
+            ProviderExecution::DnsObserve,
+            None,
+        );
+        let obs = runtime()
+            .block_on(client.observe(
+                "0123456789abcdef0123456789abcdef",
+                "token",
+                &admission,
+                None,
+                &mut || Ok(()),
+            ))
+            .expect("zone with empty AAAA/TXT types and additive fields should succeed");
+        assert_eq!(obs.zone.name, "example.com");
+        assert_eq!(obs.zone.status, CloudflareProviderZoneStatus::Pending);
+        assert_eq!(obs.zone.authoritative_nameservers, vec!["ns1.cloudflare.com"]);
+        assert_eq!(obs.records.len(), 2);
+        assert_eq!(obs.records[0].name, "blog.example.com");
+        assert_eq!(obs.records[0].content, "target.example.com");
+        assert_eq!(obs.records[1].name, "www.example.com");
+
+        for (body, expected) in [
+            (
+                br#"{"success":false,"errors":[{"code":9106,"message":"Authentication failed (status: 400)"}],"messages":[]}"#.as_slice(),
+                CloudflareProviderError::CredentialRefused,
+            ),
+            (
+                br#"{"success":false,"errors":[{"code":6003,"error_chain":[{"code":6111}]}],"messages":[]}"#.as_slice(),
+                CloudflareProviderError::CredentialRefused,
+            ),
+            (
+                br#"{"success":false,"errors":[{"code":7003,"message":"Could not route"}],"messages":[]}"#.as_slice(),
+                CloudflareProviderError::Deterministic,
+            ),
+            (b"".as_slice(), CloudflareProviderError::Deterministic),
+        ] {
+            let mut client = CloudflareProviderClient::with_transport(ScriptTransport {
+                requests: Arc::new(Mutex::new(Vec::new())),
+                responses: Mutex::new(vec![CloudflareProviderResponse {
+                    status: 400,
+                    content_type: Some("application/json".to_owned()),
+                    body: body.to_vec(),
+                }]),
+            });
+            let error = runtime()
+                .block_on(client.observe(
+                    "0123456789abcdef0123456789abcdef",
+                    "token",
+                    &admission,
+                    None,
+                    &mut || Ok(()),
+                ))
+                .expect_err("400 must fail");
+            assert_eq!(error, expected);
+        }
+    }
+
+    #[test]
+    fn registrar_accepts_default_per_page_omitted_cursor_messages_and_unknown_fields() {
+        let credential = CloudflareRegistrarCredential::decode_capture(
+            format!("{ACCOUNT_ID}\nfixture-token").as_bytes(),
+        )
+        .unwrap();
+        let page = serde_json::to_vec(&serde_json::json!({
+            "success": true,
+            "errors": [],
+            "messages": [{"code": 1, "message": "beta"}],
+            "result": [{
+                "id": "reg-1",
+                "domain_name": "Example.COM",
+                "created_at": "2025-07-02T00:00:00Z",
+                "expires_at": "2026-07-02T00:00:00Z",
+                "auto_renew": true,
+                "locked": false,
+                "status": "active",
+                "registry_created_at": "2025-07-02T00:00:00Z"
+            }],
+            "result_info": {
+                "count": 1,
+                "per_page": 20,
+                "total_count": 1
+            }
+        }))
+        .unwrap();
+        let (mut client, _requests) = registrar_response_client([page]);
+        let admission = ProviderAdmission::for_test(
+            ProviderPlatform::Cloudflare,
+            ProviderExecution::RegistrarObserve,
+            None,
+        );
+        let inventory = runtime()
+            .block_on(client.scan_account_registrations_guarded(
+                &credential,
+                &admission,
+                None,
+                REGISTRAR_CONNECTION,
+                None,
+                &mut || Ok(()),
+            ))
+            .expect("registrar page with per_page=20 and omitted cursor should succeed");
+        assert_eq!(inventory.registrations.len(), 1);
+        assert_eq!(inventory.registrations[0].domain, "example.com");
+    }
+
+    #[test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "verifies multi-zone pagination, record filtering, redaction, and cross-role digest parity in one fixture"
+    )]
+    fn account_dns_scan_handles_pagination_skipped_statuses_records_and_digest_parity() {
+        let connection_digest = "a".repeat(64);
+        let credential = CloudflareRegistrarCredential::decode_capture(
+            format!("{ACCOUNT_ID}\nfixture-token").as_bytes(),
+        )
+        .unwrap();
+        let admission = ProviderAdmission::for_test(
+            ProviderPlatform::Cloudflare,
+            ProviderExecution::DnsObserve,
+            None,
+        );
+
+        let zones_page = serde_json::to_vec(&serde_json::json!({
+            "success": true,
+            "errors": [],
+            "messages": [],
+            "result": [
+                {
+                    "id": ZONE_ID,
+                    "name": "Example.COM",
+                    "status": "active",
+                    "account": { "id": ACCOUNT_ID, "name": "Owner" },
+                    "name_servers": ["ns2.cloudflare.com", "ns1.cloudflare.com"]
+                },
+                {
+                    "id": "11111111111111111111111111111111",
+                    "name": "moved.example",
+                    "status": "moved",
+                    "account": { "id": ACCOUNT_ID }
+                },
+                {
+                    "id": "22222222222222222222222222222222",
+                    "name": "pending.example",
+                    "status": "initializing",
+                    "account": { "id": ACCOUNT_ID }
+                }
+            ],
+            "result_info": {
+                "page": 1,
+                "per_page": 50,
+                "count": 3,
+                "total_count": 3,
+                "total_pages": 1
+            }
+        }))
+        .unwrap();
+
+        let rec = |idx: u32, rtype: &str, name: &str, content: &str, proxied: bool| {
+            serde_json::json!({
+                "id": format!("{idx:032x}"),
+                "name": name,
+                "type": rtype,
+                "content": content,
+                "ttl": 300,
+                "proxied": proxied,
+                "modified_on": "2026-10-01T00:00:00Z"
+            })
+        };
+        let mut page1_records: Vec<Value> = (1..=99)
+            .map(|i| rec(i, "A", "www.example.com", "192.0.2.1", true))
+            .collect();
+        // Unsupported record types (even without content/modified_on like SRV) are skipped cleanly.
+        page1_records.push(serde_json::json!({
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "name": "_sip._tcp.example.com",
+            "type": "SRV"
+        }));
+        let z1_page1 = serde_json::to_vec(&serde_json::json!({
+            "success": true,
+            "errors": [],
+            "messages": [],
+            "result": page1_records,
+            "result_info": { "page": 1, "per_page": 100, "count": 100, "total_count": 102, "total_pages": 2 }
+        }))
+        .unwrap();
+        let z1_page2 = serde_json::to_vec(&serde_json::json!({
+            "success": true,
+            "errors": [],
+            "messages": [],
+            "result": [
+                rec(200, "TXT", "_dmarc.example.com", "v=DMARC1; p=none", false),
+                serde_json::json!({
+                    "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                    "name": "example.com",
+                    "type": "MX",
+                    "content": "mail.example.com",
+                    "ttl": 300,
+                    "modified_on": "2026-10-01T00:00:00Z"
+                })
+            ],
+            "result_info": { "page": 2, "per_page": 100, "count": 2, "total_count": 102, "total_pages": 2 }
+        }))
+        .unwrap();
+        let z2_empty = serde_json::to_vec(&serde_json::json!({
+            "success": true,
+            "errors": [],
+            "messages": [],
+            "result": [],
+            "result_info": { "page": 1, "per_page": 100, "count": 0, "total_count": 0, "total_pages": 0 }
+        }))
+        .unwrap();
+
+        let (mut client, requests) =
+            registrar_response_client([zones_page, z1_page1, z1_page2, z2_empty]);
+        let inventory = runtime()
+            .block_on(client.scan_account_dns_guarded(
+                &credential,
+                &admission,
+                None,
+                &connection_digest,
+                None,
+                &mut || Ok(()),
+            ))
+            .expect("multi-zone DNS scan should succeed");
+        assert_eq!(
+            format!("{inventory:?}"),
+            "CloudflareAccountZonesInventory([REDACTED])"
+        );
+        assert_eq!(inventory.zones.len(), 2);
+        assert_eq!(inventory.zones[0].zone_name, "example.com");
+        assert_eq!(
+            inventory.zones[0].status,
+            CloudflareProviderZoneStatus::Active
+        );
+        assert_eq!(
+            inventory.zones[0].authoritative_nameservers,
+            vec!["ns1.cloudflare.com", "ns2.cloudflare.com"]
+        );
+        // 99 A + 1 TXT supported records; SRV and MX omitted cleanly.
+        assert_eq!(inventory.zones[0].records.len(), 100);
+        assert_eq!(inventory.zones[1].zone_name, "pending.example");
+        assert_eq!(
+            inventory.zones[1].status,
+            CloudflareProviderZoneStatus::Pending
+        );
+        assert_eq!(inventory.zones[1].records.len(), 0);
+        assert_eq!(
+            format!("{:?}", inventory.zones[0]),
+            "CloudflareAccountZoneObservation([REDACTED])"
+        );
+        {
+            let requests = requests.lock().unwrap();
+            assert_eq!(requests.len(), 4);
+            assert_eq!(
+                format!("{:?}", requests[0]),
+                "CloudflareAccountZonesRequest([REDACTED])"
+            );
+            assert!(!format!("{:?}", requests[0]).contains(ACCOUNT_ID));
+        }
+
+        // Registrar and Account DNS derive the identical account_scope_digest for the same slot+token.
+        let reg_page = registrar_page(&[], "");
+        let (mut reg_client, _) = registrar_response_client([reg_page]);
+        let reg_admission = ProviderAdmission::for_test(
+            ProviderPlatform::Cloudflare,
+            ProviderExecution::RegistrarObserve,
+            None,
+        );
+        let reg_inv = runtime()
+            .block_on(reg_client.scan_account_registrations_guarded(
+                &credential,
+                &reg_admission,
+                None,
+                &connection_digest,
+                Some(&inventory.account_digest),
+                &mut || Ok(()),
+            ))
+            .expect("matching account digest must be accepted across both roles");
+        assert_eq!(reg_inv.account_digest, inventory.account_digest);
+
+        // Empty zone list (total_pages = 0) returns empty zones cleanly.
+        let empty_zones = serde_json::to_vec(&serde_json::json!({
+            "success": true,
+            "errors": [],
+            "messages": [],
+            "result": [],
+            "result_info": { "page": 1, "per_page": 50, "count": 0, "total_count": 0, "total_pages": 0 }
+        }))
+        .unwrap();
+        let (mut client, _) = registrar_response_client([empty_zones]);
+        let empty = runtime()
+            .block_on(client.scan_account_dns_guarded(
+                &credential,
+                &admission,
+                None,
+                &connection_digest,
+                None,
+                &mut || Ok(()),
+            ))
+            .expect("empty zones account scan should succeed");
+        assert_eq!(empty.zones.len(), 0);
+    }
+
+    #[test]
+    fn account_dns_scan_fails_closed_on_wrong_account_403_and_mismatched_digest() {
+        let connection_digest = "a".repeat(64);
+        let credential = CloudflareRegistrarCredential::decode_capture(
+            format!("{ACCOUNT_ID}\nfixture-token").as_bytes(),
+        )
+        .unwrap();
+        let admission = ProviderAdmission::for_test(
+            ProviderPlatform::Cloudflare,
+            ProviderExecution::DnsObserve,
+            None,
+        );
+        let wrong_account = serde_json::to_vec(&serde_json::json!({
+            "success": true,
+            "errors": [],
+            "messages": [],
+            "result": [{
+                "id": ZONE_ID,
+                "name": "example.com",
+                "status": "active",
+                "account": { "id": "99999999999999999999999999999999" }
+            }],
+            "result_info": { "page": 1, "per_page": 50, "count": 1, "total_count": 1, "total_pages": 1 }
+        }))
+        .unwrap();
+        let (mut client, _) = registrar_response_client([wrong_account]);
+        assert_eq!(
+            runtime()
+                .block_on(client.scan_account_dns_guarded(
+                    &credential,
+                    &admission,
+                    None,
+                    &connection_digest,
+                    None,
+                    &mut || Ok(()),
+                ))
+                .unwrap_err(),
+            CloudflareProviderError::InvalidResponse
+        );
+
+        let single_zone = serde_json::to_vec(&serde_json::json!({
+            "success": true,
+            "errors": [],
+            "messages": [],
+            "result": [{
+                "id": ZONE_ID,
+                "name": "example.com",
+                "status": "active",
+                "account": { "id": ACCOUNT_ID }
+            }],
+            "result_info": { "page": 1, "per_page": 50, "count": 1, "total_count": 1, "total_pages": 1 }
+        }))
+        .unwrap();
+        let mut client = CloudflareProviderClient::with_transport(ScriptTransport {
+            requests: Arc::new(Mutex::new(Vec::new())),
+            responses: Mutex::new(vec![
+                CloudflareProviderResponse {
+                    status: 200,
+                    content_type: Some("application/json".to_owned()),
+                    body: single_zone,
+                },
+                CloudflareProviderResponse {
+                    status: 403,
+                    content_type: Some("application/json".to_owned()),
+                    body: br#"{"success":false,"errors":[{"code":10000}],"messages":[]}"#.to_vec(),
+                },
+            ]),
+        });
+        assert_eq!(
+            runtime()
+                .block_on(client.scan_account_dns_guarded(
+                    &credential,
+                    &admission,
+                    None,
+                    &connection_digest,
+                    None,
+                    &mut || Ok(()),
+                ))
+                .unwrap_err(),
+            CloudflareProviderError::CredentialRefused
+        );
+
+        let wrong_digest = "b".repeat(64);
+        assert_eq!(
+            runtime()
+                .block_on(client.scan_account_dns_guarded(
+                    &credential,
+                    &admission,
+                    None,
+                    &connection_digest,
+                    Some(&wrong_digest),
+                    &mut || Ok(()),
+                ))
+                .unwrap_err(),
+            CloudflareProviderError::InvalidInput
+        );
+    }
+
+    #[test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "verifies account TXT read, digest read, delegation mismatch, guarded write, and scan exclusion"
+    )]
+    fn account_verification_txt_operations_bind_digests_and_exclude_verification_records() {
+        let connection_digest = "c".repeat(64);
+        let token = "fixture-token";
+        let credential = CloudflareRegistrarCredential::decode_capture(
+            format!("{ACCOUNT_ID}\n{token}").as_bytes(),
+        )
+        .unwrap();
+        let expected_account_digest =
+            registrar::account_scope_digest(token, &connection_digest, ACCOUNT_ID);
+        let expected_zone_digest = registrar::account_zone_digest(&connection_digest, ZONE_ID);
+        let nameservers = vec![
+            "ns1.cloudflare.com".to_owned(),
+            "ns2.cloudflare.com".to_owned(),
+        ];
+        let delegation = CloudflareVerificationDelegation::for_test("example.com", nameservers.clone());
+        let txt = CloudflareVerificationTxt::new("example.com", "_proof", "fixture-challenge").unwrap();
+        let digest_hex: String = txt
+            .plan_digest()
+            .iter()
+            .fold(String::with_capacity(64), |mut out, byte| {
+                use std::fmt::Write as _;
+                write!(&mut out, "{byte:02x}").expect("hex");
+                out
+            });
+
+        let active_zone_page = serde_json::to_vec(&serde_json::json!({
+            "success": true,
+            "errors": [],
+            "messages": [],
+            "result": [{
+                "id": ZONE_ID,
+                "name": "example.com",
+                "status": "active",
+                "name_servers": ["ns2.cloudflare.com", "ns1.cloudflare.com"],
+                "account": { "id": ACCOUNT_ID }
+            }],
+            "result_info": { "page": 1, "per_page": 5, "count": 1, "total_count": 1, "total_pages": 1 }
+        }))
+        .unwrap();
+        let empty_txt_page = serde_json::to_vec(&serde_json::json!({
+            "success": true,
+            "errors": [],
+            "messages": [],
+            "result": [],
+            "result_info": { "page": 1, "per_page": 100, "count": 0, "total_count": 0, "total_pages": 0 }
+        }))
+        .unwrap();
+        let created_txt = serde_json::json!({
+            "id": "1234567890abcdef1234567890abcdef",
+            "name": "_proof.example.com",
+            "type": "TXT",
+            "ttl": 1,
+            "proxied": false,
+            "content": "\"fixture-challenge\"",
+            "modified_on": "2026-12-09T10:00:00Z",
+        });
+        let post_receipt = serde_json::to_vec(&serde_json::json!({
+            "success": true,
+            "errors": [],
+            "messages": [],
+            "result": created_txt,
+        }))
+        .unwrap();
+        let present_txt_page = serde_json::to_vec(&serde_json::json!({
+            "success": true,
+            "errors": [],
+            "messages": [],
+            "result": [created_txt],
+            "result_info": { "page": 1, "per_page": 100, "count": 1, "total_count": 1, "total_pages": 1 }
+        }))
+        .unwrap();
+
+        let (mut client, requests) = registrar_response_client([
+            active_zone_page.clone(),
+            empty_txt_page,
+            active_zone_page.clone(),
+            post_receipt,
+            active_zone_page.clone(),
+            present_txt_page,
+            active_zone_page.clone(),
+        ]);
+        let rt = runtime();
+        let read_admission =
+            ProviderAdmission::for_test(ProviderPlatform::Cloudflare, ProviderExecution::DnsObserve, None);
+        let write_admission = ProviderAdmission::for_test(
+            ProviderPlatform::Cloudflare,
+            ProviderExecution::DnsVerificationTxtWrite,
+            None,
+        );
+        let mut guard = || Ok(());
+
+        // 1. Read finds Absent cleanly.
+        assert_eq!(
+            rt.block_on(client.read_account_verification_txt_guarded(
+                &credential,
+                &read_admission,
+                None,
+                &connection_digest,
+                &expected_account_digest,
+                &expected_zone_digest,
+                &txt,
+                &delegation,
+                &mut guard,
+            )),
+            Ok(CloudflareVerificationTxtPresence::Absent)
+        );
+        // 2. Write succeeds when account, zone digest, and delegation all match.
+        rt.block_on(client.add_account_verification_txt_guarded(
+            &credential,
+            &write_admission,
+            None,
+            &connection_digest,
+            &expected_account_digest,
+            &expected_zone_digest,
+            &txt,
+            &delegation,
+            &mut guard,
+        ))
+        .expect("account verification TXT write should succeed");
+        // 3. Digest readback finds Present cleanly.
+        assert_eq!(
+            rt.block_on(client.read_account_verification_digest_guarded(
+                &credential,
+                &read_admission,
+                None,
+                &connection_digest,
+                &expected_account_digest,
+                &expected_zone_digest,
+                "example.com",
+                "_proof.example.com",
+                &digest_hex,
+                &delegation,
+                &mut guard,
+            )),
+            Ok(CloudflareVerificationTxtPresence::Present)
+        );
+        // 4. Delegation mismatch returns DelegationMismatch without listing records.
+        let bad_delegation =
+            CloudflareVerificationDelegation::for_test("example.com", vec!["else.ns.example".to_owned()]);
+        assert_eq!(
+            rt.block_on(client.read_account_verification_txt_guarded(
+                &credential,
+                &read_admission,
+                None,
+                &connection_digest,
+                &expected_account_digest,
+                &expected_zone_digest,
+                &txt,
+                &bad_delegation,
+                &mut guard,
+            )),
+            Ok(CloudflareVerificationTxtPresence::DelegationMismatch)
+        );
+        assert_eq!(requests.lock().unwrap().len(), 7);
+        assert_eq!(
+            requests.lock().unwrap()[3].method(),
+            CloudflareProviderMethod::Post
+        );
+
+        // 5. Wrong account digest or zone digest rejects before POST.
+        let wrong_digest = "d".repeat(64);
+        assert_eq!(
+            rt.block_on(client.add_account_verification_txt_guarded(
+                &credential,
+                &write_admission,
+                None,
+                &connection_digest,
+                &wrong_digest,
+                &expected_zone_digest,
+                &txt,
+                &delegation,
+                &mut guard,
+            )),
+            Err(CloudflareProviderError::InvalidInput)
+        );
+        let (mut zone_mismatch_client, zone_mismatch_reqs) =
+            registrar_response_client([active_zone_page.clone()]);
+        assert_eq!(
+            rt.block_on(zone_mismatch_client.add_account_verification_txt_guarded(
+                &credential,
+                &write_admission,
+                None,
+                &connection_digest,
+                &expected_account_digest,
+                &wrong_digest,
+                &txt,
+                &delegation,
+                &mut guard,
+            )),
+            Err(CloudflareProviderError::InvalidInput)
+        );
+        assert_eq!(zone_mismatch_reqs.lock().unwrap().len(), 1);
+
+        // 6. 403 maps to CredentialRefused.
+        let mut forbidden_client = CloudflareProviderClient::with_transport(ScriptTransport {
+            requests: Arc::new(Mutex::new(Vec::new())),
+            responses: Mutex::new(vec![
+                CloudflareProviderResponse {
+                    status: 200,
+                    content_type: Some("application/json".to_owned()),
+                    body: active_zone_page,
+                },
+                CloudflareProviderResponse {
+                    status: 403,
+                    content_type: Some("application/json".to_owned()),
+                    body: br#"{"success":false,"errors":[{"code":10000}],"messages":[]}"#.to_vec(),
+                },
+            ]),
+        });
+        assert_eq!(
+            rt.block_on(forbidden_client.add_account_verification_txt_guarded(
+                &credential,
+                &write_admission,
+                None,
+                &connection_digest,
+                &expected_account_digest,
+                &expected_zone_digest,
+                &txt,
+                &delegation,
+                &mut guard,
+            )),
+            Err(CloudflareProviderError::CredentialRefused)
+        );
+
+        // 7. Account zone DNS scan filter strips matching verification TXT while keeping others.
+        let mut zone_obs = CloudflareAccountZoneObservation {
+            zone_digest: expected_zone_digest,
+            zone_name: "example.com".to_owned(),
+            status: CloudflareProviderZoneStatus::Active,
+            authoritative_nameservers: nameservers,
+            records: vec![
+                CloudflareProviderRecord {
+                    id: "1".repeat(32),
+                    name: "_proof.example.com".to_owned(),
+                    record_type: CloudflareRecordType::TXT,
+                    content: "\"fixture-challenge\"".to_owned(),
+                    ttl: 1,
+                    proxied: false,
+                    modified_on: "2026-12-09T10:00:00Z".to_owned(),
+                },
+                CloudflareProviderRecord {
+                    id: "2".repeat(32),
+                    name: "example.com".to_owned(),
+                    record_type: CloudflareRecordType::TXT,
+                    content: "v=spf1 ~all".to_owned(),
+                    ttl: 300,
+                    proxied: false,
+                    modified_on: "2026-12-09T10:00:00Z".to_owned(),
+                },
+                CloudflareProviderRecord {
+                    id: "3".repeat(32),
+                    name: "example.com".to_owned(),
+                    record_type: CloudflareRecordType::A,
+                    content: "192.0.2.1".to_owned(),
+                    ttl: 300,
+                    proxied: true,
+                    modified_on: "2026-12-09T10:00:00Z".to_owned(),
+                },
+            ],
+        };
+        let known = std::collections::BTreeSet::from([digest_hex]);
+        zone_obs.exclude_verification_txt(&known);
+        assert_eq!(zone_obs.records.len(), 2);
+        assert_eq!(zone_obs.records[0].content, "v=spf1 ~all");
+        assert_eq!(zone_obs.records[1].record_type, CloudflareRecordType::A);
+    }
+
+    #[test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "verifies 6-way concurrent zone DNS scan, deterministic sorting, request quota, and single-zone fail-closed"
+    )]
+    fn account_dns_scan_runs_up_to_six_zones_concurrently_sorts_deterministically_and_fails_closed()
+    {
+        use std::collections::HashMap;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        struct ConcurrentZoneTransport {
+            zones_pages: Mutex<Vec<Vec<u8>>>,
+            dns_responses: HashMap<String, CloudflareProviderResponse>,
+            active_dns: Arc<AtomicUsize>,
+            peak_dns: Arc<AtomicUsize>,
+            entered_dns: Arc<AtomicUsize>,
+            first_batch_barrier: Option<Arc<tokio::sync::Barrier>>,
+        }
+
+        impl CloudflareProviderTransport for ConcurrentZoneTransport {
+            fn execute<'a>(
+                &'a mut self,
+                _request: CloudflareProviderRequest,
+                _guard: &'a mut CloudflareProviderGuard<'a>,
+            ) -> Pin<
+                Box<
+                    dyn Future<
+                            Output = Result<CloudflareProviderResponse, CloudflareProviderError>,
+                        > + Send
+                        + 'a,
+                >,
+            > {
+                let body = self.zones_pages.lock().expect("lock").remove(0);
+                Box::pin(async move {
+                    Ok(CloudflareProviderResponse {
+                        status: 200,
+                        content_type: Some("application/json".to_owned()),
+                        body,
+                    })
+                })
+            }
+
+            fn execute_concurrent<'a>(
+                &'a self,
+                request: CloudflareProviderRequest,
+                check_guard: &'a (dyn Fn() -> Result<(), CloudflareProviderError> + Send + Sync),
+            ) -> Pin<
+                Box<
+                    dyn Future<
+                            Output = Result<CloudflareProviderResponse, CloudflareProviderError>,
+                        > + Send
+                        + 'a,
+                >,
+            > {
+                Box::pin(async move {
+                    check_guard()?;
+                    let entry_index = self.entered_dns.fetch_add(1, Ordering::SeqCst);
+                    let current = self.active_dns.fetch_add(1, Ordering::SeqCst) + 1;
+                    self.peak_dns.fetch_max(current, Ordering::SeqCst);
+                    if let Some(barrier) = &self.first_batch_barrier
+                        && entry_index < 6
+                    {
+                        barrier.wait().await;
+                    } else {
+                        tokio::task::yield_now().await;
+                    }
+                    self.active_dns.fetch_sub(1, Ordering::SeqCst);
+                    check_guard()?;
+                    let key = format!("{}?{}", request.path, request.query);
+                    let response = self
+                        .dns_responses
+                        .get(&key)
+                        .or_else(|| self.dns_responses.get(&request.path))
+                        .expect("mock DNS response for zone")
+                        .clone();
+                    Ok(response)
+                })
+            }
+        }
+
+        let connection_digest = "a".repeat(64);
+        let credential = CloudflareRegistrarCredential::decode_capture(
+            format!("{ACCOUNT_ID}\nfixture-token").as_bytes(),
+        )
+        .unwrap();
+        let admission = ProviderAdmission::for_test(
+            ProviderPlatform::Cloudflare,
+            ProviderExecution::DnsObserve,
+            None,
+        );
+
+        let mut zone_entries = Vec::new();
+        let mut dns_responses = HashMap::new();
+        // Provide zones in reverse name order to verify deterministic ascending sort.
+        for idx in (1..=10).rev() {
+            let zone_id = format!("{idx:032x}");
+            let zone_name = format!("z{idx:02}.example.com");
+            let record_id = format!("{idx:032x}");
+            zone_entries.push(serde_json::json!({
+                "id": zone_id,
+                "name": zone_name,
+                "status": "active",
+                "account": { "id": ACCOUNT_ID },
+                "name_servers": ["ns1.cloudflare.com", "ns2.cloudflare.com"],
+            }));
+            let dns_body = serde_json::to_vec(&serde_json::json!({
+                "success": true,
+                "errors": [],
+                "messages": [],
+                "result": [{
+                    "id": record_id,
+                    "name": zone_name,
+                    "type": "A",
+                    "content": format!("192.0.2.{idx}"),
+                    "ttl": 300,
+                    "proxied": false,
+                    "modified_on": "2026-12-09T10:00:00Z"
+                }],
+                "result_info": { "page": 1, "per_page": 100, "count": 1, "total_count": 1, "total_pages": 1 }
+            }))
+            .unwrap();
+            dns_responses.insert(
+                format!("{API_PREFIX}/zones/{zone_id}/dns_records"),
+                CloudflareProviderResponse {
+                    status: 200,
+                    content_type: Some("application/json".to_owned()),
+                    body: dns_body,
+                },
+            );
+        }
+        let zones_page = serde_json::to_vec(&serde_json::json!({
+            "success": true,
+            "errors": [],
+            "messages": [],
+            "result": zone_entries,
+            "result_info": { "page": 1, "per_page": 50, "count": 10, "total_count": 10, "total_pages": 1 }
+        }))
+        .unwrap();
+
+        let active_dns = Arc::new(AtomicUsize::new(0));
+        let peak_dns = Arc::new(AtomicUsize::new(0));
+        let mut client = CloudflareProviderClient::with_transport(ConcurrentZoneTransport {
+            zones_pages: Mutex::new(vec![zones_page.clone()]),
+            dns_responses: dns_responses.clone(),
+            active_dns: Arc::clone(&active_dns),
+            peak_dns: Arc::clone(&peak_dns),
+            entered_dns: Arc::new(AtomicUsize::new(0)),
+            first_batch_barrier: Some(Arc::new(tokio::sync::Barrier::new(6))),
+        });
+
+        let inventory = runtime()
+            .block_on(client.scan_account_dns_guarded(
+                &credential,
+                &admission,
+                None,
+                &connection_digest,
+                None,
+                &mut || Ok(()),
+            ))
+            .expect("10-zone concurrent scan must succeed");
+        let peak = peak_dns.load(Ordering::SeqCst);
+        assert!(peak > 1 && peak <= 6, "unexpected peak concurrency: {peak}");
+        assert_eq!(peak, 6);
+        let sorted_names: Vec<_> = inventory
+            .zones
+            .iter()
+            .map(|zone| zone.zone_name.as_str())
+            .collect();
+        let expected_names: Vec<_> = (1..=10).map(|idx| format!("z{idx:02}.example.com")).collect();
+        assert_eq!(
+            sorted_names,
+            expected_names.iter().map(String::as_str).collect::<Vec<_>>()
+        );
+
+        // Any single zone failing in a concurrent batch fails the whole scan closed.
+        let mut failing_responses = dns_responses;
+        failing_responses.insert(
+            format!("{API_PREFIX}/zones/{:032x}/dns_records", 7usize),
+            CloudflareProviderResponse {
+                status: 500,
+                content_type: Some("application/json".to_owned()),
+                body: br#"{"success":false,"errors":[{"code":999}],"messages":[]}"#.to_vec(),
+            },
+        );
+        let mut failing_client = CloudflareProviderClient::with_transport(ConcurrentZoneTransport {
+            zones_pages: Mutex::new(vec![zones_page]),
+            dns_responses: failing_responses,
+            active_dns: Arc::new(AtomicUsize::new(0)),
+            peak_dns: Arc::new(AtomicUsize::new(0)),
+            entered_dns: Arc::new(AtomicUsize::new(0)),
+            first_batch_barrier: Some(Arc::new(tokio::sync::Barrier::new(6))),
+        });
+        assert!(
+            runtime()
+                .block_on(failing_client.scan_account_dns_guarded(
+                    &credential,
+                    &admission,
+                    None,
+                    &connection_digest,
+                    None,
+                    &mut || Ok(()),
+                ))
+                .is_err()
+        );
+
+        // Shared MAX_ACCOUNT_DNS_REQUESTS quota holds under concurrent multi-page zone scans.
+        let mut quota_zones = Vec::new();
+        let mut quota_dns = HashMap::new();
+        for idx in 1..=110usize {
+            let zone_id = format!("{idx:032x}");
+            let zone_name = format!("q{idx:03}.example.com");
+            quota_zones.push(serde_json::json!({
+                "id": zone_id,
+                "name": zone_name,
+                "status": "active",
+                "account": { "id": ACCOUNT_ID },
+                "name_servers": ["ns1.cloudflare.com", "ns2.cloudflare.com"],
+            }));
+            for page in 1..=10u16 {
+                let page_count = if page < 10 { 100 } else { 1 };
+                let page_records: Vec<_> = (0..page_count)
+                    .map(|rec_idx| {
+                        serde_json::json!({
+                            "id": format!("{idx:024x}{page:04x}{rec_idx:04x}"),
+                            "name": zone_name,
+                            "type": "A",
+                            "content": "192.0.2.1",
+                            "ttl": 300,
+                            "proxied": false,
+                            "modified_on": "2026-12-09T10:00:00Z"
+                        })
+                    })
+                    .collect();
+                quota_dns.insert(
+                    format!("{API_PREFIX}/zones/{zone_id}/dns_records?page={page}&per_page=100&order=name&direction=asc"),
+                    CloudflareProviderResponse {
+                        status: 200,
+                        content_type: Some("application/json".to_owned()),
+                        body: serde_json::to_vec(&serde_json::json!({
+                            "success": true,
+                            "errors": [],
+                            "messages": [],
+                            "result": page_records,
+                            "result_info": { "page": page, "per_page": 100, "count": page_count, "total_count": 901, "total_pages": 10 }
+                        }))
+                        .unwrap(),
+                    },
+                );
+            }
+        }
+        let quota_pages: Vec<Vec<u8>> = quota_zones
+            .chunks(50)
+            .enumerate()
+            .map(|(page_idx, chunk)| {
+                serde_json::to_vec(&serde_json::json!({
+                    "success": true,
+                    "errors": [],
+                    "messages": [],
+                    "result": chunk,
+                    "result_info": {
+                        "page": page_idx + 1,
+                        "per_page": 50,
+                        "count": chunk.len(),
+                        "total_count": 110,
+                        "total_pages": 3
+                    }
+                }))
+                .unwrap()
+            })
+            .collect();
+        let mut quota_client = CloudflareProviderClient::with_transport(ConcurrentZoneTransport {
+            zones_pages: Mutex::new(quota_pages),
+            dns_responses: quota_dns,
+            active_dns: Arc::new(AtomicUsize::new(0)),
+            peak_dns: Arc::new(AtomicUsize::new(0)),
+            entered_dns: Arc::new(AtomicUsize::new(0)),
+            first_batch_barrier: None,
+        });
+        assert_eq!(
+            runtime()
+                .block_on(quota_client.scan_account_dns_guarded(
+                    &credential,
+                    &admission,
+                    None,
+                    &connection_digest,
+                    None,
+                    &mut || Ok(()),
+                ))
+                .unwrap_err(),
+            CloudflareProviderError::ResponseLimit
+        );
     }
 }

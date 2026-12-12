@@ -6,7 +6,13 @@ use super::{
     next_sequence, params, price_cents, provider_block_reason, request_digest, storage,
     validate_timestamp,
 };
-use crate::active_workspace::business::spaceship_sellerhub::queue_scan_in_transaction;
+use crate::active_workspace::business::{
+    afternic::random_id,
+    spaceship_sellerhub::{
+        displayed_price, listing_observation_digest, listing_resource_digest,
+        queue_scan_in_transaction, upsert_sellerhub_listing_binding,
+    },
+};
 use execution_evidence::marketplace_approval::{
     self as evidence, ApprovalPurpose, ReconciliationOutcome,
 };
@@ -92,6 +98,7 @@ impl BusinessDatabase {
                 &audit_hash,
             )?;
             if status == "succeeded" {
+                record_immediate_bin_observation(&tx, workspace, work, observation, at, sequence)?;
                 queue_scan_in_transaction(
                     &tx,
                     workspace,
@@ -120,6 +127,103 @@ impl BusinessDatabase {
         let _guard = guard()?;
         tx.commit().map_err(storage)
     }
+}
+
+fn record_immediate_bin_observation(
+    tx: &Connection,
+    workspace: &str,
+    work: &SellerHubBinWorkSeed,
+    observation: Option<&DesktopSellerHubListingFact>,
+    at: &str,
+    sequence: i64,
+) -> Result<()> {
+    let target = &work.target;
+    let fact = observation.ok_or(BusinessDatabaseError::StorageRejected)?;
+    let asset_generation: i64 = tx
+        .query_row(
+            "SELECT entity_generation FROM domain_assets
+             WHERE workspace_id=?1 AND entity_id=?2 AND deleted_at IS NULL",
+            params![workspace, target.domain],
+            |row| row.get(0),
+        )
+        .map_err(storage)?;
+    let amount = displayed_price(fact.enabled_bin_price_usd.as_deref())?;
+    let run_id = random_id()?;
+    tx.execute(
+        "INSERT INTO provider_observation_runs
+           (workspace_id,observation_run_id,connection_id,observation_capability,started_at,status,connector_version)
+         VALUES (?1,?2,?3,'marketplace',?4,'running','spaceship-sellerhub-bin-v1')",
+        params![workspace, run_id, target.connection_id, at],
+    )
+    .map_err(storage)?;
+    let provider_resource_digest = listing_resource_digest(
+        &target.domain,
+        fact.state,
+        fact.enabled_bin_price_usd.as_deref(),
+    );
+    let (resource, binding_generation) = upsert_sellerhub_listing_binding(
+        tx,
+        workspace,
+        &target.connection_id,
+        &target.connection_incarnation_id,
+        &target.domain,
+        asset_generation,
+        sequence,
+        at,
+        &provider_resource_digest,
+        fact.state,
+    )?;
+    let observed = listing_observation_digest(&resource, &target.domain, fact.state)?;
+    tx.execute(
+        "INSERT INTO provider_observation_targets
+           (workspace_id,observation_run_id,entity_id,ordinal,status,requested_at)
+         VALUES (?1,?2,?3,0,'requested',?4)",
+        params![workspace, run_id, target.domain, at],
+    )
+    .map_err(storage)?;
+    tx.execute(
+        "INSERT INTO marketplace_listing_observations
+           (workspace_id,listing_observation_id,observation_run_id,entity_id,marketplace_kind,
+            listing_status,observed_at,provider_version_token,observation_availability,
+            evidence_status,asking_price_currency,asking_price_amount,binding_connection_id,
+            binding_resource_digest,binding_generation,sellerhub_asset_generation)
+         VALUES (?1,?2,?3,?4,'spaceship',?5,?6,?7,'available','confirmed',
+            CASE WHEN ?8 IS NOT NULL THEN 'USD' END,?8,?9,?10,?11,?12)",
+        params![
+            workspace,
+            random_id()?,
+            run_id,
+            target.domain,
+            fact.state.listing_status(),
+            at,
+            observed,
+            amount,
+            target.connection_id,
+            resource,
+            binding_generation,
+            asset_generation,
+        ],
+    )
+    .map_err(storage)?;
+    tx.execute(
+        "UPDATE provider_observation_targets SET status='succeeded',completed_at=?1
+         WHERE workspace_id=?2 AND observation_run_id=?3 AND entity_id=?4",
+        params![at, workspace, run_id, target.domain],
+    )
+    .map_err(storage)?;
+    tx.execute(
+        "UPDATE provider_observation_runs SET status='succeeded',completed_at=?1
+         WHERE workspace_id=?2 AND observation_run_id=?3",
+        params![at, workspace, run_id],
+    )
+    .map_err(storage)?;
+    tx.execute(
+        "UPDATE active_workspace_metadata SET last_successful_provider_observation_at=?1,updated_at=?1
+         WHERE singleton=1",
+        [at],
+    )
+    .map_err(storage)?;
+    Ok(())
 }
 
 type TerminalObservation = (&'static str, Option<&'static str>, String, String);

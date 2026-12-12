@@ -262,7 +262,14 @@ impl Run {
         drop(credential);
         match scan_result {
             Err(ProviderCredentialError::Host) => Err(ProviderCredentialError::Host),
-            Ok(()) | Err(_) => Ok(false),
+            Ok(()) => Ok(false),
+            Err(error) => {
+                #[cfg(all(debug_assertions, not(test)))]
+                eprintln!("[gooddealer::sellerhub] resume_pending_scan error={error:?}");
+                #[cfg(not(all(debug_assertions, not(test))))]
+                let _ = error;
+                Ok(false)
+            }
         }
     }
 

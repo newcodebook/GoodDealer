@@ -39,7 +39,7 @@ pub use execution_evidence_delivery::{
     DesktopExecutionEvidenceDeliveryOutcome, DesktopExecutionEvidenceStream,
 };
 mod assets;
-pub(crate) use afternic::AfternicConnectionSeed;
+pub(crate) use afternic::{AfternicConnectionSeed, random_id};
 pub use afternic::{
     DesktopAfternicConnectionSummary, DesktopAfternicConnectionsRead,
     DesktopAfternicInventoryReceipt, DesktopAfternicListingObservation, DesktopAfternicScanSummary,
@@ -155,9 +155,12 @@ pub use cloudflare_registrar::{
     DesktopCloudflareRegistrationStanding,
 };
 pub use cloudflare_registrar_account::{
-    DesktopCloudflareRegistrarAccountState, DesktopCloudflareRegistrarAccountSummary,
+    CloudflareAccountRoles, DesktopCloudflareAccountZone, DesktopCloudflareRegistrarAccountState,
+    DesktopCloudflareRegistrarAccountSummary,
 };
-pub(crate) use cloudflare_registrar_account::{RegistrarAccountCommit, RegistrarAccountSeed};
+pub(crate) use cloudflare_registrar_account::{
+    CloudflareAccountDnsCommit, RegistrarAccountCommit, RegistrarAccountRequest, RegistrarAccountSeed,
+};
 pub use godaddy_registrar::{DesktopGoDaddyConnectionState, DesktopGoDaddyConnectionSummary};
 pub(crate) use godaddy_registrar::{GoDaddyConnectionSeed, GoDaddyInventoryCommit};
 pub use porkbun_delegation::DesktopPorkbunDelegationReceipt;
@@ -534,8 +537,15 @@ impl BusinessDatabase {
         &self,
     ) -> Result<(Option<String>, Option<String>), BusinessDatabaseError> {
         let row: Option<(String, String)> = self.store.raw_connection().query_row(
-            "SELECT connection_id, display_label FROM local_provider_connections WHERE workspace_id=?1 AND provider_kind='cloudflare' AND lifecycle_status='active' AND validation_status='valid'
-             AND json(capabilities_json)<>'[\"registrar\"]' ORDER BY connection_id LIMIT 1",
+            "SELECT connection_id, display_label FROM local_provider_connections
+              WHERE workspace_id=?1 AND provider_kind='cloudflare' AND lifecycle_status='active' AND validation_status='valid'
+                AND json(capabilities_json)<>'[\"registrar\"]'
+                AND NOT EXISTS (
+                  SELECT 1 FROM cloudflare_registrar_account_slots s
+                   WHERE s.workspace_id=local_provider_connections.workspace_id
+                     AND s.connection_id=local_provider_connections.connection_id
+                )
+              ORDER BY connection_id LIMIT 1",
             [&self.workspace_id],
             |row| Ok((row.get(0)?, row.get(1)?)),
         ).optional().map_err(|_| BusinessDatabaseError::StorageRejected)?;
@@ -1442,6 +1452,99 @@ fn validate_bindable_zone(row: BindableZoneRow) -> Result<BindableZone, Business
     })
 }
 
+const LATEST_BINDABLE_ZONE_SQL: &str = "SELECT connection_id, display_label, zone_digest, observation_digest,
+       zone_name_ascii, active_credential_generation, observed_at,
+       authoritative_nameservers_json
+  FROM (
+    SELECT c.connection_id, c.display_label, b.zone_digest, b.observation_digest,
+           b.zone_name_ascii, c.active_credential_generation, b.observed_at,
+           b.authoritative_nameservers_json,
+           b.updated_at AS sort_secondary, b.staged_batch_id AS sort_tertiary
+      FROM cloudflare_dns_staged_batches b
+      JOIN domain_assets a
+        ON a.workspace_id=b.workspace_id
+       AND a.entity_id=b.entity_id
+      JOIN cloudflare_credential_roots r
+        ON r.workspace_id=b.workspace_id
+       AND r.connection_incarnation_id=b.connection_incarnation_id
+      JOIN local_provider_connections c
+        ON c.workspace_id=r.workspace_id
+       AND c.connection_id=r.logical_connection_id
+     WHERE b.workspace_id=?1
+       AND b.entity_id=?2
+       AND b.entity_id=b.zone_name_ascii
+       AND a.deleted_at IS NULL
+       AND a.lifecycle_status IN ('active','expired','sold','dropped')
+       AND b.visibility='committed'
+       AND b.observation_availability='available'
+       AND b.cloudflare_zone_status IN ('active','pending')
+       AND r.retirement_requested_at IS NULL AND r.retired_at IS NULL
+       AND r.known_envelope_kind='active'
+       AND r.known_envelope_generation=c.active_credential_generation
+       AND r.known_zone_digest=b.zone_digest
+       AND c.provider_kind='cloudflare'
+       AND c.lifecycle_status='active'
+       AND c.validation_status='valid'
+       AND c.credential_use_state='active'
+       AND c.active_credential_generation IS NOT NULL
+       AND c.active_credential_zone_digest=b.zone_digest
+    UNION ALL
+    SELECT c.connection_id, c.display_label, z.zone_digest, z.observation_digest,
+           z.zone_name_ascii, 1 AS active_credential_generation, z.observed_at,
+           z.authoritative_nameservers_json,
+           z.observed_at AS sort_secondary, z.scan_id AS sort_tertiary
+      FROM cloudflare_account_dns_zones z
+      JOIN cloudflare_account_dns_scans s
+        ON s.workspace_id=z.workspace_id
+       AND s.scan_id=z.scan_id
+       AND s.connection_id=z.connection_id
+      JOIN cloudflare_account_dns_slots d
+        ON d.workspace_id=z.workspace_id
+       AND d.connection_id=z.connection_id
+      JOIN cloudflare_registrar_account_slots r
+        ON r.workspace_id=z.workspace_id
+       AND r.connection_id=z.connection_id
+      JOIN local_provider_connections c
+        ON c.workspace_id=z.workspace_id
+       AND c.connection_id=z.connection_id
+      JOIN dns_zone_observations o
+        ON o.workspace_id=z.workspace_id
+       AND o.zone_observation_id=z.zone_observation_id
+      JOIN domain_assets a
+        ON a.workspace_id=z.workspace_id
+       AND a.entity_id=z.entity_id
+     WHERE z.workspace_id=?1
+       AND z.entity_id=?2
+       AND z.entity_id=z.zone_name_ascii
+       AND s.scan_id=(
+         SELECT latest.scan_id FROM cloudflare_account_dns_scans latest
+          WHERE latest.workspace_id=z.workspace_id AND latest.connection_id=z.connection_id
+          ORDER BY latest.rowid DESC LIMIT 1
+       )
+       AND a.deleted_at IS NULL
+       AND a.lifecycle_status IN ('active','expired','sold','dropped')
+       AND o.observation_availability='available'
+       AND o.evidence_status='confirmed'
+       AND z.cloudflare_zone_status IN ('active','pending')
+       AND d.state='active' AND d.purged_at IS NULL
+       AND r.state='active' AND r.purged_at IS NULL AND r.incarnation_id=d.incarnation_id
+       AND c.provider_kind='cloudflare'
+       AND c.lifecycle_status='active'
+       AND c.validation_status='valid'
+       AND c.credential_use_state='active'
+       AND c.revoked_at IS NULL AND c.deleted_at IS NULL
+       AND c.connection_incarnation_id=r.incarnation_id
+       AND json(c.capabilities_json) IN ('[\"dns\"]','[\"dns\",\"registrar\"]')
+       AND NOT EXISTS (
+         SELECT 1 FROM storage_repair_receipts x
+          WHERE x.workspace_id=z.workspace_id
+            AND x.repair_kind='dns_zone_observation'
+            AND x.row_key=z.zone_observation_id
+       )
+  )
+ ORDER BY observed_at DESC, sort_secondary DESC, sort_tertiary DESC
+ LIMIT 1";
+
 /// # Errors
 ///
 /// Returns `StorageRejected` when the query fails or a selected field is not in its stored form,
@@ -1452,41 +1555,7 @@ pub(crate) fn latest_bindable_zone(
     entity_id: &str,
 ) -> Result<Option<BindableZone>, BusinessDatabaseError> {
     let selected: Option<BindableZoneRow> = connection
-        .prepare(
-            "SELECT c.connection_id,c.display_label,b.zone_digest,b.observation_digest,
-                    b.zone_name_ascii,c.active_credential_generation,b.observed_at,
-                    b.authoritative_nameservers_json
-               FROM cloudflare_dns_staged_batches b
-               JOIN domain_assets a
-                 ON a.workspace_id=b.workspace_id
-                AND a.entity_id=b.entity_id
-               JOIN cloudflare_credential_roots r
-                 ON r.workspace_id=b.workspace_id
-                AND r.connection_incarnation_id=b.connection_incarnation_id
-               JOIN local_provider_connections c
-                 ON c.workspace_id=r.workspace_id
-                AND c.connection_id=r.logical_connection_id
-              WHERE b.workspace_id=?1
-                AND b.entity_id=?2
-                AND b.entity_id=b.zone_name_ascii
-                AND a.deleted_at IS NULL
-                AND a.lifecycle_status IN ('active','expired','sold','dropped')
-                AND b.visibility='committed'
-                AND b.observation_availability='available'
-                AND b.cloudflare_zone_status IN ('active','pending')
-                AND r.retirement_requested_at IS NULL AND r.retired_at IS NULL
-                AND r.known_envelope_kind='active'
-                AND r.known_envelope_generation=c.active_credential_generation
-                AND r.known_zone_digest=b.zone_digest
-                AND c.provider_kind='cloudflare'
-                AND c.lifecycle_status='active'
-                AND c.validation_status='valid'
-                AND c.credential_use_state='active'
-                AND c.active_credential_generation IS NOT NULL
-                AND c.active_credential_zone_digest=b.zone_digest
-               ORDER BY b.observed_at DESC,b.updated_at DESC,b.staged_batch_id DESC
-               LIMIT 1",
-        )
+        .prepare(LATEST_BINDABLE_ZONE_SQL)
         .and_then(|mut statement| {
             statement
                 .query_row(params![workspace_id, entity_id], |row| {

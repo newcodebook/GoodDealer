@@ -361,7 +361,13 @@ fn ingest_stream_row(
     let complex = (10..=14).any(|index| !matches!(row.get_ref(index), Ok(ValueRef::Null)))
         || matches!(
             run.connector_version.as_deref(),
-            Some("spaceship-sellerhub-v1" | "sedo-marketplace-v1")
+            Some(
+                "spaceship-sellerhub-v1"
+                    | "spaceship-sellerhub-bin-v1"
+                    | "spaceship-sellerhub-create-v1"
+                    | "spaceship-sellerhub-delist-v1"
+                    | "sedo-marketplace-v1"
+            )
         );
     if complex {
         state.needs_view = true;

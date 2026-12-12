@@ -113,17 +113,19 @@ impl CloudflareRegistrarCredential {
     #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows", test))]
     pub(super) fn decode_capture(bytes: &[u8]) -> Result<Self, CloudflareRegistrarCredentialError> {
         let rejected = CloudflareRegistrarCredentialError::InputRejected;
-        if bytes.len() > 32 + MAX_TOKEN_BYTES + 2 {
+        if bytes.len() > 64 + MAX_TOKEN_BYTES + 16 {
             return Err(rejected);
         }
         let text = std::str::from_utf8(bytes).map_err(|_| rejected)?;
         let text = text.strip_suffix('\n').unwrap_or(text);
         let (account_id, token) = text.split_once('\n').ok_or(rejected)?;
-        if !is_lower_hex_id(account_id) || !valid_token(token) {
+        let account_id = account_id.trim_matches([' ', '\t']).to_ascii_lowercase();
+        let token = token.trim_matches([' ', '\t']);
+        if !is_lower_hex_id(&account_id) || !valid_token(token) {
             return Err(rejected);
         }
         Ok(Self {
-            account_id: Zeroizing::new(account_id.to_owned()),
+            account_id: Zeroizing::new(account_id),
             token: Zeroizing::new(token.to_owned()),
         })
     }
@@ -308,6 +310,13 @@ mod tests {
         let credential = CloudflareRegistrarCredential::decode_capture(raw.as_bytes()).unwrap();
         assert_eq!(credential.account_id(), ACCOUNT);
         assert_eq!(credential.token(), "synthetic_token-123");
+        let padded = format!(
+            "  {}\t\n  synthetic_token-123  \n",
+            ACCOUNT.to_ascii_uppercase()
+        );
+        let padded_cred = CloudflareRegistrarCredential::decode_capture(padded.as_bytes()).unwrap();
+        assert_eq!(padded_cred.account_id(), ACCOUNT);
+        assert_eq!(padded_cred.token(), "synthetic_token-123");
         assert_eq!(
             format!("{credential:?}"),
             "CloudflareRegistrarCredential([REDACTED])"

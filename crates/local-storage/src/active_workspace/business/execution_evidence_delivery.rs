@@ -142,11 +142,17 @@ impl BusinessDatabase {
         context: &ExecutionEvidenceContext,
     ) -> Result<Option<EvidenceUploadSeed>> {
         if context.workspace_id != self.workspace_id {
+            #[cfg(all(debug_assertions, not(test)))]
+            eprintln!("[gooddealer::sync::evidence] next_upload rejected reason=workspace_mismatch");
             return Err(rejected());
         }
         let c = self.store.raw_connection();
         let quarantined:bool=c.query_row("SELECT EXISTS(SELECT 1 FROM execution_evidence_receipts WHERE workspace_id=?1 AND source_device_id=?2 AND outcome='quarantined')",params![self.workspace_id,context.source_device_id],|r|r.get(0)).map_err(storage)?;
         if quarantined {
+            #[cfg(all(debug_assertions, not(test)))]
+            eprintln!(
+                "[gooddealer::sync::evidence] next_upload rejected reason=quarantined_receipt_present"
+            );
             return Err(BusinessDatabaseError::InvalidInput);
         }
         // An observation audit depends on its original fact, which in turn depends on its claim audit.

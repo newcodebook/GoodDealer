@@ -76,7 +76,7 @@ pub(super) fn listing_resource_digest(
     )
 }
 impl DesktopSellerHubListingState {
-    fn listing_status(self) -> &'static str {
+    pub(super) fn listing_status(self) -> &'static str {
         match self {
             Self::OnSale => "active",
             Self::Sold => "sold",
@@ -249,12 +249,15 @@ impl SellerHubInventoryCommit<'_> {
              WHERE singleton=1 RETURNING local_commit_sequence", [self.at], |row| row.get(0),
         ).map_err(|_| BusinessDatabaseError::SequenceExhausted)?;
         let amount = displayed_price(item.enabled_bin_price_usd.as_deref())?;
-        let (resource, binding_generation) = self.write_binding(
+        let (resource, binding_generation) = upsert_sellerhub_listing_binding(
             tx,
             workspace,
+            connection,
+            &self.seed.incarnation_id,
             domain,
             asset_generation,
             sequence,
+            self.at,
             &listing_resource_digest(domain, item.state, item.enabled_bin_price_usd.as_deref()),
             item.state,
         )?;
@@ -282,88 +285,87 @@ impl SellerHubInventoryCommit<'_> {
         .map_err(storage)?;
         Ok(())
     }
+}
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "the single writer binds the exact connection, asset and provider observation"
-    )]
-    fn write_binding(
-        &self,
-        tx: &Connection,
-        workspace: &str,
-        domain: &str,
-        asset_generation: i64,
-        sequence: i64,
-        provider_resource_digest: &str,
-        state: DesktopSellerHubListingState,
-    ) -> Result<(String, i64)> {
-        let connection = &self.seed.connection_id;
-        let expected_resource = listing_binding_digest(
-            &self.seed.incarnation_id,
-            provider_resource_digest,
-            asset_generation,
-        );
-        let current: Option<(String, i64, Option<i64>)> = tx.query_row(
-            "SELECT b.resource_binding_digest,b.binding_generation,(
-                SELECT m.sellerhub_asset_generation FROM marketplace_listing_observations m
-                WHERE m.workspace_id=b.workspace_id AND m.entity_id=b.entity_id
-                  AND m.marketplace_kind=b.provider_kind AND m.binding_connection_id=b.connection_id
-                  AND m.binding_resource_digest=b.resource_binding_digest AND m.binding_generation=b.binding_generation
-                ORDER BY m.rowid DESC LIMIT 1
-             ) FROM domain_asset_provider_bindings b WHERE b.workspace_id=?1 AND b.entity_id=?2
-               AND b.connection_id=?3 AND b.provider_kind='spaceship' AND b.resource_kind='listing'
-               AND b.validation_status!='detached' AND b.resource_binding_digest=?4",
-            params![workspace,domain,connection,expected_resource], |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?)),
-        ).optional().map_err(storage)?;
-        if let Some((resource, generation, prior_asset)) = current {
-            if prior_asset == Some(asset_generation) {
-                tx.execute(
-                    "UPDATE domain_asset_provider_bindings SET observation_digest=?1,local_commit_sequence=?2,
-                     last_observed_at=?3,updated_at=?3 WHERE workspace_id=?4 AND entity_id=?5 AND connection_id=?6
-                     AND resource_kind='listing' AND resource_binding_digest=?7 AND binding_generation=?8",
-                    params![listing_observation_digest(&resource, domain, state)?,sequence,self.at,workspace,domain,connection,resource,generation],
-                ).map_err(storage)?;
-                return Ok((resource, generation));
-            }
-            // A later asset generation cannot use an earlier asset's binding, even when the
-            // observed domain name is identical. Scan absence itself never detaches a binding.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the single writer binds the exact connection, asset and provider observation"
+)]
+pub(super) fn upsert_sellerhub_listing_binding(
+    tx: &Connection,
+    workspace: &str,
+    connection: &str,
+    incarnation_id: &str,
+    domain: &str,
+    asset_generation: i64,
+    sequence: i64,
+    at: &str,
+    provider_resource_digest: &str,
+    state: DesktopSellerHubListingState,
+) -> Result<(String, i64)> {
+    let expected_resource =
+        listing_binding_digest(incarnation_id, provider_resource_digest, asset_generation);
+    let current: Option<(String, i64, Option<i64>)> = tx.query_row(
+        "SELECT b.resource_binding_digest,b.binding_generation,(
+            SELECT m.sellerhub_asset_generation FROM marketplace_listing_observations m
+            WHERE m.workspace_id=b.workspace_id AND m.entity_id=b.entity_id
+              AND m.marketplace_kind=b.provider_kind AND m.binding_connection_id=b.connection_id
+              AND m.binding_resource_digest=b.resource_binding_digest AND m.binding_generation=b.binding_generation
+            ORDER BY m.rowid DESC LIMIT 1
+         ) FROM domain_asset_provider_bindings b WHERE b.workspace_id=?1 AND b.entity_id=?2
+           AND b.connection_id=?3 AND b.provider_kind='spaceship' AND b.resource_kind='listing'
+           AND b.validation_status!='detached' AND b.resource_binding_digest=?4",
+        params![workspace,domain,connection,expected_resource], |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?)),
+    ).optional().map_err(storage)?;
+    if let Some((resource, generation, prior_asset)) = current {
+        if prior_asset == Some(asset_generation) {
             tx.execute(
-                "UPDATE domain_asset_provider_bindings SET validation_status='detached',verified_at=NULL,
-                 local_commit_sequence=?1,updated_at=?2 WHERE workspace_id=?3 AND entity_id=?4 AND connection_id=?5
-                 AND resource_kind='listing' AND resource_binding_digest=?6 AND binding_generation=?7",
-                params![sequence,self.at,workspace,domain,connection,resource,generation],
+                "UPDATE domain_asset_provider_bindings SET observation_digest=?1,local_commit_sequence=?2,
+                 last_observed_at=?3,updated_at=max(created_at,?3) WHERE workspace_id=?4 AND entity_id=?5 AND connection_id=?6
+                 AND resource_kind='listing' AND resource_binding_digest=?7 AND binding_generation=?8",
+                params![listing_observation_digest(&resource, domain, state)?,sequence,at,workspace,domain,connection,resource,generation],
             ).map_err(storage)?;
+            return Ok((resource, generation));
         }
+        // A later asset generation cannot use an earlier asset's binding, even when the
+        // observed domain name is identical. Scan absence itself never detaches a binding.
         tx.execute(
             "UPDATE domain_asset_provider_bindings SET validation_status='detached',verified_at=NULL,
              local_commit_sequence=?1,updated_at=?2 WHERE workspace_id=?3 AND entity_id=?4 AND connection_id=?5
-             AND provider_kind='spaceship' AND resource_kind='listing' AND validation_status!='detached'",
-            params![sequence,self.at,workspace,domain,connection],
-        ).map_err(storage)?;
-        let binding_generation: i64 = tx
-            .query_row(
-                "SELECT COALESCE(MAX(binding_generation),0)+1 FROM domain_asset_provider_bindings
-             WHERE workspace_id=?1 AND entity_id=?2 AND connection_id=?3
-               AND provider_kind='spaceship' AND resource_kind='listing'",
-                params![workspace, domain, connection],
-                |row| row.get(0),
-            )
-            .map_err(storage)?;
-        // The API supplies no immutable Listing ID. Scope a local occurrence to this
-        // connection and never reconstruct an old digest from the domain.
-        let resource = expected_resource;
-        tx.execute(
-            "INSERT INTO domain_asset_provider_bindings (workspace_id,entity_id,connection_id,provider_kind,
-             resource_kind,resource_binding_digest,observation_digest,resource_label,binding_generation,
-             local_commit_sequence,validation_status,last_observed_at,created_at,updated_at)
-             VALUES (?1,?2,?3,'spaceship','listing',?4,?5,?2,?6,?7,'unverified',?8,?8,?8)",
-            params![workspace,domain,connection,resource,listing_observation_digest(&resource, domain, state)?,binding_generation,sequence,self.at],
-        ).map_err(storage)?;
-        Ok((resource, binding_generation))
+             AND resource_kind='listing' AND resource_binding_digest=?6 AND binding_generation=?7",
+            params![sequence, at, workspace, domain, connection, resource, generation],
+        )
+        .map_err(storage)?;
     }
+    tx.execute(
+        "UPDATE domain_asset_provider_bindings SET validation_status='detached',verified_at=NULL,
+         local_commit_sequence=?1,updated_at=?2 WHERE workspace_id=?3 AND entity_id=?4 AND connection_id=?5
+         AND provider_kind='spaceship' AND resource_kind='listing' AND validation_status!='detached'",
+        params![sequence,at,workspace,domain,connection],
+    ).map_err(storage)?;
+    let binding_generation: i64 = tx
+        .query_row(
+            "SELECT COALESCE(MAX(binding_generation),0)+1 FROM domain_asset_provider_bindings
+         WHERE workspace_id=?1 AND entity_id=?2 AND connection_id=?3
+           AND provider_kind='spaceship' AND resource_kind='listing'",
+            params![workspace, domain, connection],
+            |row| row.get(0),
+        )
+        .map_err(storage)?;
+    // The API supplies no immutable Listing ID. Scope a local occurrence to this connection
+    // and pair it with monotonic binding_generation so revisiting a prior price never collides.
+    let resource = expected_resource;
+    tx.execute(
+        "INSERT INTO domain_asset_provider_bindings (workspace_id,entity_id,connection_id,provider_kind,
+         resource_kind,resource_binding_digest,observation_digest,resource_label,binding_generation,
+         local_commit_sequence,validation_status,last_observed_at,created_at,updated_at)
+         VALUES (?1,?2,?3,'spaceship','listing',?4,?5,?2,?6,?7,'unverified',?8,?8,?8)",
+        params![workspace,domain,connection,resource,listing_observation_digest(&resource, domain, state)?,binding_generation,sequence,at],
+    ).map_err(storage)?;
+    Ok((resource, binding_generation))
 }
 
-fn displayed_price(value: Option<&str>) -> Result<Option<String>> {
+pub(super) fn displayed_price(value: Option<&str>) -> Result<Option<String>> {
     let Some(value) = value else { return Ok(None) };
     let (whole, fractional) = value
         .split_once('.')
@@ -867,5 +869,60 @@ mod tests {
                 Err(BusinessDatabaseError::InvalidInput)
             );
         }
+    }
+
+    #[test]
+    fn reprice_back_to_previous_price_does_not_collide_on_binding_pk() {
+        let dir = crate::test_tempdir::tempdir().unwrap();
+        let path = dir.path().join("workspace.db");
+        let key = LocalDatabaseKey::from_bytes([0x77; 32]);
+        let mut db = BusinessDatabase::open(&path, &key, "workspace-local").unwrap();
+        let seed = db
+            .prepare_sellerhub_connection("Spaceship SellerHub", AT, EXECUTION, || Ok(()))
+            .unwrap();
+        let price = |usd: &str| {
+            [DesktopSellerHubListingFact {
+                domain: "example.test".to_owned(),
+                state: DesktopSellerHubListingState::OnSale,
+                enabled_bin_price_usd: Some(usd.to_owned()),
+            }]
+        };
+        import(&mut db, &seed, &price("2000.00"), || Ok(())).unwrap();
+        let pending = db
+            .queue_sellerhub_scan(&seed.connection_id, EXECUTION, || Ok(()))
+            .unwrap();
+        import(&mut db, &pending, &price("2010.00"), || Ok(())).unwrap();
+        let pending = db
+            .queue_sellerhub_scan(&seed.connection_id, EXECUTION, || Ok(()))
+            .unwrap();
+        import(&mut db, &pending, &price("2000.00"), || Ok(())).unwrap();
+
+        let (_, _, fresh, amount) = latest(&db);
+        assert!(fresh);
+        assert_eq!(amount.as_deref(), Some("2000.00"));
+        let (total, detached, live_gen): (i64, i64, i64) = db
+            .store
+            .raw_connection()
+            .query_row(
+                "SELECT count(*),
+                        coalesce(sum(validation_status='detached'),0),
+                        max(CASE WHEN validation_status!='detached' THEN binding_generation ELSE 0 END)
+                 FROM domain_asset_provider_bindings
+                 WHERE workspace_id='workspace-local' AND entity_id='example.test' AND resource_kind='listing'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!((total, detached, live_gen), (3, 2, 3));
+        assert!(
+            db.store
+                .fixture_connection()
+                .execute(
+                    "UPDATE domain_asset_provider_bindings SET validation_status='unverified'
+                     WHERE workspace_id='workspace-local' AND entity_id='example.test' AND binding_generation=1",
+                    [],
+                )
+                .is_err()
+        );
     }
 }

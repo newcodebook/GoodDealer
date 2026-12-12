@@ -32,7 +32,17 @@ export class PostgresMutationAuthority implements TransactionalMutationAuthority
        FROM device_active_leases lease
        JOIN device_lease_epoch_allocations allocation
          ON allocation.account_id = lease.account_id AND allocation.lease_epoch = lease.lease_epoch
-       WHERE lease.account_id = $1 AND allocation.workspace_id = $2
+       WHERE lease.account_id = $1
+         AND (allocation.workspace_id = $2 OR (
+           allocation.allocation_source = 'desktop_login'
+           AND allocation.workspace_id IS NULL AND allocation.workflow_id IS NULL
+           AND EXISTS (SELECT 1 FROM workspace_account_bindings binding
+             WHERE binding.account_id = lease.account_id
+               AND binding.workspace_id = $2
+               AND binding.owner_kind = 'account'
+               AND binding.role = 'default_owner'
+               AND binding.is_default)
+         ))
          AND lease.released_at IS NULL
          AND lease.offline_execute_until > transaction_timestamp()
          AND allocation.status = 'activated'
@@ -47,7 +57,16 @@ export class PostgresMutationAuthority implements TransactionalMutationAuthority
        JOIN device_lease_epoch_allocations allocation
          ON allocation.account_id = lease.account_id AND allocation.lease_epoch = lease.lease_epoch
        WHERE lease.account_id = $1 AND lease.device_id = $2 AND lease.lease_epoch = $3
-         AND allocation.workspace_id = $4
+         AND (allocation.workspace_id = $4 OR (
+           allocation.allocation_source = 'desktop_login'
+           AND allocation.workspace_id IS NULL AND allocation.workflow_id IS NULL
+           AND EXISTS (SELECT 1 FROM workspace_account_bindings binding
+             WHERE binding.account_id = lease.account_id
+               AND binding.workspace_id = $4
+               AND binding.owner_kind = 'account'
+               AND binding.role = 'default_owner'
+               AND binding.is_default)
+         ))
          AND allocation.status = 'activated'
        FOR UPDATE OF lease`,
       [transaction.scope.accountId, input.sourceDeviceId, input.activeLeaseEpoch, transaction.scope.workspaceId],

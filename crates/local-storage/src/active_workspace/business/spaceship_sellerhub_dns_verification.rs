@@ -317,7 +317,96 @@ fn current_target(
         |row| row.get::<_, String>(0),
     ).optional().map_err(storage)?.ok_or(MutationStale)?;
 
-    let target = db.query_row(
+    let (
+        dns_connection,
+        dns_incarnation,
+        zone_digest,
+        credential_generation,
+        scope_digest,
+        public_proof,
+        dns_connection_label,
+    ) = query_cloudflare_dns_target(db, workspace, domain)?;
+    let target = SellerHubDnsTarget {
+        parent_plan: plan_id.to_owned(),
+        parent_operation,
+        parent_item: item.item_id.clone(),
+        parent_request,
+        domain: domain.to_owned(),
+        asset_generation: item.asset_generation,
+        sellerhub_connection: plan.connection_id,
+        sellerhub_incarnation: item.connection_incarnation_id.clone(),
+        dns_connection,
+        dns_incarnation,
+        zone_digest,
+        credential_generation,
+        scope_digest,
+        public_proof,
+        dns_connection_label,
+    };
+    if !crate::portfolio_projection::valid_connection_label(&target.dns_connection_label) {
+        return Err(StorageRejected);
+    }
+    Ok(target)
+}
+
+type CloudflareDnsTargetRow = (String, String, String, i64, String, String, String);
+
+fn read_cloudflare_target_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<CloudflareDnsTargetRow> {
+    Ok((
+        row.get(0)?,
+        row.get(1)?,
+        row.get(2)?,
+        row.get(3)?,
+        row.get(4)?,
+        row.get(5)?,
+        row.get(6)?,
+    ))
+}
+
+fn query_cloudflare_dns_target(
+    db: &Connection,
+    workspace: &str,
+    domain: &str,
+) -> Result<CloudflareDnsTargetRow> {
+    let unified = db.query_row(
+        "SELECT c.connection_id,c.connection_incarnation_id,b.resource_binding_digest,
+                b.binding_generation,scan.account_scope_digest,s.credential_proof,c.display_label
+           FROM domain_asset_provider_bindings b JOIN local_provider_connections c USING(workspace_id,connection_id)
+           JOIN cloudflare_registrar_account_slots s ON s.workspace_id=c.workspace_id
+               AND s.connection_id=c.connection_id AND s.incarnation_id=c.connection_incarnation_id
+           JOIN cloudflare_account_dns_slots d ON d.workspace_id=c.workspace_id
+               AND d.connection_id=c.connection_id AND d.incarnation_id=c.connection_incarnation_id
+           JOIN cloudflare_account_dns_zones z ON z.workspace_id=b.workspace_id
+               AND z.connection_id=b.connection_id AND z.entity_id=b.entity_id
+               AND z.zone_name_ascii=b.resource_label AND z.zone_digest=b.resource_binding_digest
+               AND z.observation_digest=b.observation_digest
+           JOIN cloudflare_account_dns_scans scan ON scan.workspace_id=z.workspace_id
+               AND scan.scan_id=z.scan_id AND scan.connection_id=z.connection_id
+           JOIN dns_zone_observations o ON o.workspace_id=z.workspace_id
+               AND o.zone_observation_id=z.zone_observation_id
+          WHERE b.workspace_id=?1 AND b.entity_id=?2 AND b.resource_kind='zone'
+            AND b.provider_kind='cloudflare' AND b.resource_label=b.entity_id AND b.validation_status='verified'
+            AND c.lifecycle_status='active' AND c.validation_status='valid' AND c.credential_use_state='active'
+            AND c.revoked_at IS NULL AND c.deleted_at IS NULL AND c.provider_kind='cloudflare'
+            AND c.active_credential_generation IS NULL
+            AND json(c.capabilities_json) IN ('[\"dns\"]','[\"dns\",\"registrar\"]')
+            AND s.state='active' AND s.purged_at IS NULL
+            AND d.state='active' AND d.purged_at IS NULL
+            AND o.observation_availability='available' AND o.evidence_status='confirmed'
+            AND z.cloudflare_zone_status='active'
+            AND scan.scan_id=(SELECT latest.scan_id FROM cloudflare_account_dns_scans latest
+                WHERE latest.workspace_id=z.workspace_id AND latest.connection_id=z.connection_id
+                ORDER BY latest.rowid DESC LIMIT 1)
+            AND NOT EXISTS(SELECT 1 FROM storage_repair_receipts x WHERE x.workspace_id=z.workspace_id
+                AND x.repair_kind='dns_zone_observation' AND x.row_key=z.zone_observation_id)
+          ORDER BY z.observed_at DESC, z.scan_id DESC LIMIT 1",
+        params![workspace, domain],
+        read_cloudflare_target_row,
+    ).optional().map_err(storage)?;
+    if let Some(row) = unified {
+        return Ok(row);
+    }
+    db.query_row(
         "SELECT c.connection_id,c.connection_incarnation_id,b.resource_binding_digest,
                 b.binding_generation,c.active_credential_scope_digest,c.active_credential_public_proof,
                 c.display_label
@@ -338,28 +427,8 @@ fn current_target(
                  AND stage.observation_digest=b.observation_digest AND stage.scope_digest=c.active_credential_scope_digest
                  AND stage.visibility='committed' AND stage.observation_availability='available' AND stage.cloudflare_zone_status='active')",
         params![workspace, domain],
-        |row| Ok(SellerHubDnsTarget {
-            parent_plan: plan_id.to_owned(),
-            parent_operation,
-            parent_item: item.item_id.clone(),
-            parent_request,
-            domain: domain.to_owned(),
-            asset_generation: item.asset_generation,
-            sellerhub_connection: plan.connection_id,
-            sellerhub_incarnation: item.connection_incarnation_id.clone(),
-            dns_connection: row.get(0)?,
-            dns_incarnation: row.get(1)?,
-            zone_digest: row.get(2)?,
-            credential_generation: row.get(3)?,
-            scope_digest: row.get(4)?,
-            public_proof: row.get(5)?,
-            dns_connection_label: row.get(6)?,
-        }),
-    ).optional().map_err(storage)?.ok_or(MutationStale)?;
-    if !crate::portfolio_projection::valid_connection_label(&target.dns_connection_label) {
-        return Err(StorageRejected);
-    }
-    Ok(target)
+        read_cloudflare_target_row,
+    ).optional().map_err(storage)?.ok_or(MutationStale)
 }
 
 fn json(value: &impl Serialize) -> Result<String> {
@@ -2024,5 +2093,376 @@ mod tests {
         let claims:i64=db.query_row("SELECT count(*) FROM device_execution_fact_outbox WHERE
             json_extract(envelope_json,'$.eventType')='sellerhub_dns_verification_dispatch_claimed'",[],|row|row.get(0)).unwrap();
         assert_eq!(claims, 0);
+    }
+
+    #[test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "exercises unified Cloudflare account SellerHub create gate, TXT verification lifecycle, and revocation"
+    )]
+    fn unified_cloudflare_account_gates_sellerhub_create_and_completes_dns_verification() {
+        use crate::active_workspace::business::{
+            CloudflareAccountRoles, DesktopCloudflareAccountZone,
+            cloudflare_registrar_account::CloudflareAccountDnsCommit, random_id,
+        };
+
+        let directory = crate::test_tempdir::tempdir().unwrap();
+        let path = directory.path().join("unified-cf-sellerhub.db");
+        let key = LocalDatabaseKey::from_bytes([0x79; 32]);
+        let mut db = BusinessDatabase::open(&path, &key, WORKSPACE).unwrap();
+        let (context, mut signer) = execution_evidence::test_context(WORKSPACE, AT);
+        let admission = (
+            context.source_device_id.as_str(),
+            context.active_lease_epoch,
+        );
+        let scope_digest = "d".repeat(64);
+        let zone_digest = "e".repeat(64);
+        let cf_conn_id = random_id().unwrap();
+        let cf_inc_id = random_id().unwrap();
+        let cf_slot = db
+            .prepare_cloudflare_account_with_ids(
+                &cf_conn_id,
+                &cf_inc_id,
+                "Unified Cloudflare",
+                CloudflareAccountRoles {
+                    registrar: false,
+                    dns: true,
+                },
+                admission.0,
+                admission.1,
+                AT,
+                || Ok(()),
+            )
+            .unwrap();
+        let zone_write = |status: &str| {
+            vec![DesktopCloudflareAccountZone {
+                zone_digest: zone_digest.clone(),
+                zone_name: DOMAIN.to_owned(),
+                zone_status: status.to_owned(),
+                authoritative_nameservers: vec![
+                    "ada.ns.cloudflare.com".to_owned(),
+                    "bob.ns.cloudflare.com".to_owned(),
+                ],
+                records: vec![],
+            }]
+        };
+        db.import_cloudflare_account_dns(
+            &CloudflareAccountDnsCommit {
+                seed: &cf_slot,
+                zones: &zone_write("active"),
+                scope_digest: &scope_digest,
+                device_id: admission.0,
+                lease_epoch: admission.1,
+                at: AT,
+            },
+            || Ok(()),
+        )
+        .unwrap();
+
+        // While the zone binding is still unverified, SellerHub create does NOT open a DNS gate.
+        let unverified_binding = db
+            .store
+            .raw_connection()
+            .query_row(
+                "SELECT validation_status FROM domain_asset_provider_bindings
+                  WHERE workspace_id=?1 AND entity_id=?2 AND resource_kind='zone'",
+                params![WORKSPACE, DOMAIN],
+                |row| row.get::<_, String>(0),
+            )
+            .unwrap();
+        assert_eq!(unverified_binding, "unverified");
+        assert!(
+            !crate::active_workspace::business::spaceship_sellerhub_create::verified_cloudflare_zone_exists_for_test(
+                db.store.raw_connection(),
+                WORKSPACE,
+                DOMAIN,
+            )
+        );
+
+        // Explicitly verifying the unified Cloudflare zone binding enables both create DNS gating and target lookup.
+        db.bind_latest_cloudflare_zone(DOMAIN, true, true, AT, || Ok(()))
+            .unwrap();
+        assert!(
+            crate::active_workspace::business::spaceship_sellerhub_create::verified_cloudflare_zone_exists_for_test(
+                db.store.raw_connection(),
+                WORKSPACE,
+                DOMAIN,
+            )
+        );
+
+        let sh_conn = db
+            .prepare_sellerhub_connection("SellerHub", AT, admission, || Ok(()))
+            .unwrap();
+        db.import_sellerhub_inventory(
+            &SellerHubInventoryCommit {
+                seed: &sh_conn,
+                listings: &[DesktopSellerHubListingFact {
+                    domain: DOMAIN.to_owned(),
+                    state: DesktopSellerHubListingState::Verifying,
+                    enabled_bin_price_usd: None,
+                }],
+                device_id: admission.0,
+                lease_epoch: admission.1,
+                at: AT,
+            },
+            || Ok(()),
+        )
+        .unwrap();
+        let sh_refresh = db
+            .queue_sellerhub_scan(&sh_conn.connection_id, admission, || Ok(()))
+            .unwrap();
+        db.import_sellerhub_inventory(
+            &SellerHubInventoryCommit {
+                seed: &sh_refresh,
+                listings: &[],
+                device_id: admission.0,
+                lease_epoch: admission.1,
+                at: AT,
+            },
+            || Ok(()),
+        )
+        .unwrap();
+        let create_input = serde_json::from_value(json!({
+            "schemaVersion":1, "connectionId":sh_conn.connection_id,
+            "items":[{"domain":DOMAIN,"priceCents":25000}],
+        }))
+        .unwrap();
+        let create_plan = db
+            .preview_sellerhub_create(&create_input, AT, AT, || Ok(()))
+            .unwrap();
+        db.approve_sellerhub_create(
+            &DesktopSellerHubCreateApproveRequest {
+                schema_version: 1,
+                plan_id: create_plan.plan_id.clone(),
+                plan_hash: create_plan.plan_hash,
+            },
+            AT,
+            &context,
+            &mut signer,
+            |_| Ok(()),
+        )
+        .unwrap();
+        let (_, create_detail) = db
+            .read_sellerhub_create_status(
+                &DesktopSellerHubCreateStatusRequest {
+                    schema_version: 1,
+                    plan_id: Some(create_plan.plan_id.clone()),
+                },
+                AT,
+            )
+            .unwrap();
+        assert_eq!(create_detail.unwrap().phase, "awaiting_dns_scope");
+
+        let target = db
+            .sellerhub_dns_target(&create_plan.plan_id, DOMAIN)
+            .unwrap();
+        assert_eq!(target.dns_connection, cf_conn_id);
+        assert_eq!(target.dns_incarnation, cf_inc_id);
+        assert_eq!(target.scope_digest, scope_digest);
+        assert_eq!(target.zone_digest, zone_digest);
+        assert_eq!(target.dns_connection_label, "Unified Cloudflare");
+
+        let digest = "f".repeat(64);
+        let preview = db
+            .preview_sellerhub_dns(
+                &target,
+                &[SellerHubDnsRecord {
+                    owner: format!("_proof.{DOMAIN}"),
+                    digest: digest.clone(),
+                }],
+                &context,
+                || Ok(()),
+            )
+            .unwrap();
+        assert_eq!(
+            db.cloudflare_dns_verification_digests(DOMAIN).unwrap(),
+            std::collections::BTreeSet::from([digest])
+        );
+        db.approve_sellerhub_dns(
+            &SellerHubDnsApproveRequest {
+                schema_version: 1,
+                plan_id: preview.plan_id,
+                plan_hash: preview.plan_hash,
+            },
+            &context,
+            &mut signer,
+            |_| Ok(()),
+        )
+        .unwrap();
+        // Approving the DNS child plan released the parent create plan; send parent and record
+        // OwnershipPending before claiming and reconciling the TXT dispatch.
+        let parent_work = db.next_sellerhub_create_work(true, &context).unwrap().unwrap();
+        db.claim_sellerhub_create(&parent_work, &[], AT, &context, &mut signer, || Ok(()))
+            .unwrap();
+        let parent_readback = db.next_sellerhub_create_work(false, &context).unwrap().unwrap();
+        db.settle_sellerhub_create_observation(
+            &parent_readback,
+            SellerHubCreateReadback::OwnershipPending,
+            None,
+            AT,
+            &context,
+            &mut signer,
+            || Ok(()),
+        )
+        .unwrap();
+        let work = db.next_sellerhub_dns_work(&context, true).unwrap().unwrap();
+        let claim = db
+            .claim_sellerhub_dns(work, &context, &mut signer, || Ok(()))
+            .unwrap();
+        db.check_sellerhub_dns_dispatch(&claim, &context).unwrap();
+
+        // A pending zone on the latest DNS scan removes active zone eligibility immediately.
+        db.queue_cloudflare_account_dns_scan(&cf_conn_id, admission.0, admission.1, || Ok(()))
+            .unwrap();
+        let queued_dns = db.cloudflare_registrar_account(&cf_conn_id).unwrap();
+        db.import_cloudflare_account_dns(
+            &CloudflareAccountDnsCommit {
+                seed: &queued_dns,
+                zones: &zone_write("pending"),
+                scope_digest: &scope_digest,
+                device_id: admission.0,
+                lease_epoch: admission.1,
+                at: "2026-11-20T00:01:00Z",
+            },
+            || Ok(()),
+        )
+        .unwrap();
+        assert!(matches!(
+            db.check_sellerhub_dns_dispatch(&claim, &context),
+            Err(MutationStale)
+        ));
+
+        // Restoring an active zone on the latest scan allows clean readback and settlement.
+        db.queue_cloudflare_account_dns_scan(&cf_conn_id, admission.0, admission.1, || Ok(()))
+            .unwrap();
+        let queued_dns = db.cloudflare_registrar_account(&cf_conn_id).unwrap();
+        db.import_cloudflare_account_dns(
+            &CloudflareAccountDnsCommit {
+                seed: &queued_dns,
+                zones: &zone_write("active"),
+                scope_digest: &scope_digest,
+                device_id: admission.0,
+                lease_epoch: admission.1,
+                at: "2026-11-20T00:02:00Z",
+            },
+            || Ok(()),
+        )
+        .unwrap();
+        db.check_sellerhub_dns_dispatch(&claim, &context).unwrap();
+        let readback = db.next_sellerhub_dns_work(&context, false).unwrap().unwrap();
+        assert!(readback.is_reconciliation());
+        db.settle_sellerhub_dns(
+            &readback,
+            SellerHubDnsObservation::Present,
+            &context,
+            &mut signer,
+            || Ok(()),
+        )
+        .unwrap();
+
+        // Revoking the unified Cloudflare account removes verified_cloudflare_zone_exists cleanly.
+        let active_cf = db.cloudflare_registrar_account(&cf_conn_id).unwrap();
+        db.revoke_cloudflare_registrar_account(&active_cf, "2026-11-20T00:03:00Z", || Ok(()))
+            .unwrap();
+        assert!(
+            !crate::active_workspace::business::spaceship_sellerhub_create::verified_cloudflare_zone_exists_for_test(
+                db.store.raw_connection(),
+                WORKSPACE,
+                DOMAIN,
+            )
+        );
+    }
+
+    #[test]
+    fn revoking_unified_cloudflare_account_closes_queued_sellerhub_dns_scope() {
+        use crate::active_workspace::business::{
+            CloudflareAccountRoles, DesktopCloudflareAccountZone,
+            cloudflare_registrar_account::CloudflareAccountDnsCommit, random_id,
+        };
+
+        let directory = crate::test_tempdir::tempdir().unwrap();
+        let path = directory.path().join("unified-cf-revoke-close.db");
+        let key = LocalDatabaseKey::from_bytes([0x7a; 32]);
+        let mut db = BusinessDatabase::open(&path, &key, WORKSPACE).unwrap();
+        let (context, mut signer) = execution_evidence::test_context(WORKSPACE, AT);
+        let admission = (
+            context.source_device_id.as_str(),
+            context.active_lease_epoch,
+        );
+        let parent = pending_listing(&mut db, &context);
+        let cf_conn_id = random_id().unwrap();
+        let cf_inc_id = random_id().unwrap();
+        let cf_slot = db
+            .prepare_cloudflare_account_with_ids(
+                &cf_conn_id,
+                &cf_inc_id,
+                "Unified Cloudflare",
+                CloudflareAccountRoles {
+                    registrar: false,
+                    dns: true,
+                },
+                admission.0,
+                admission.1,
+                AT,
+                || Ok(()),
+            )
+            .unwrap();
+        db.import_cloudflare_account_dns(
+            &CloudflareAccountDnsCommit {
+                seed: &cf_slot,
+                zones: &[DesktopCloudflareAccountZone {
+                    zone_digest: "e".repeat(64),
+                    zone_name: DOMAIN.to_owned(),
+                    zone_status: "active".to_owned(),
+                    authoritative_nameservers: vec!["ada.ns.cloudflare.com".to_owned()],
+                    records: vec![],
+                }],
+                scope_digest: &"d".repeat(64),
+                device_id: admission.0,
+                lease_epoch: admission.1,
+                at: AT,
+            },
+            || Ok(()),
+        )
+        .unwrap();
+        db.bind_latest_cloudflare_zone(DOMAIN, true, true, AT, || Ok(()))
+            .unwrap();
+
+        let target = db.sellerhub_dns_target(&parent, DOMAIN).unwrap();
+        let preview = db
+            .preview_sellerhub_dns(
+                &target,
+                &[SellerHubDnsRecord {
+                    owner: format!("_proof.{DOMAIN}"),
+                    digest: "f".repeat(64),
+                }],
+                &context,
+                || Ok(()),
+            )
+            .unwrap();
+        db.approve_sellerhub_dns(
+            &SellerHubDnsApproveRequest {
+                schema_version: 1,
+                plan_id: preview.plan_id,
+                plan_hash: preview.plan_hash,
+            },
+            &context,
+            &mut signer,
+            |_| Ok(()),
+        )
+        .unwrap();
+
+        let active_cf = db.cloudflare_registrar_account(&cf_conn_id).unwrap();
+        db.revoke_cloudflare_registrar_account(&active_cf, AT, || Ok(()))
+            .unwrap();
+        assert!(
+            db.close_stale_sellerhub_dns_scope(&context, || Ok(()))
+                .unwrap()
+        );
+        assert!(
+            db.next_sellerhub_dns_work(&context, true)
+                .unwrap()
+                .is_none()
+        );
     }
 }

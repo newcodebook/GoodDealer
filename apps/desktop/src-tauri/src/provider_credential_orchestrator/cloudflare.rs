@@ -120,8 +120,16 @@ pub(crate) async fn activate(
         _ = power.wait_for_epoch_change(epoch) => Err(CloudflareProviderError::AuthorityStale),
         result = provider.observe_candidate_guarded(&candidate, &admission, None, &mut provider_guard) => result,
     }
-    .map_err(provider_error)?;
-    let checked = checked_observation(&host, &candidate.zone_binding_digest(), observation)?;
+    .map_err(|error| {
+        #[cfg(debug_assertions)]
+        eprintln!("[gooddealer::cloudflare] activate observe error={error:?}");
+        provider_error(error)
+    })?;
+    let checked = checked_observation(&host, &candidate.zone_binding_digest(), observation).map_err(|error| {
+        #[cfg(debug_assertions)]
+        eprintln!("[gooddealer::cloudflare] activate checked_observation error={error:?}");
+        error
+    })?;
 
     let prepared_host = Arc::clone(&host);
     let prepare_power = power.clone();
@@ -176,7 +184,13 @@ pub(crate) async fn activate(
     .await
     .map_err(|_| ProviderCredentialError::Unavailable)?
     .map(|resolution| resolution == DesktopCloudflareResolution::Confirmed)
-    .map_err(|_| ProviderCredentialError::Keychain)
+    .map_err(|error| {
+        #[cfg(debug_assertions)]
+        eprintln!("[gooddealer::cloudflare] activate keychain publish error={error:?}");
+        #[cfg(not(debug_assertions))]
+        let _ = error;
+        ProviderCredentialError::Keychain
+    })
 }
 
 async fn capture_activation_candidate(
@@ -219,7 +233,13 @@ async fn capture_activation_candidate(
     })
     .await
     .map_err(|_| ProviderCredentialError::Unavailable)?
-    .map_err(|_| ProviderCredentialError::Capture)
+    .map_err(|error| {
+        #[cfg(debug_assertions)]
+        eprintln!("[gooddealer::cloudflare] capture failed error={error}");
+        #[cfg(not(debug_assertions))]
+        let _ = error;
+        ProviderCredentialError::Capture
+    })
 }
 
 fn activation_commit<T>(

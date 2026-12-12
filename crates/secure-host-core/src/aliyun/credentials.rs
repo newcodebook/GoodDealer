@@ -246,12 +246,14 @@ impl AliyunCapture {
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows", test))]
 fn parse_capture(bytes: &[u8]) -> Result<AliyunCredential, AliyunError> {
     let invalid = AliyunError::InputRejected;
-    if bytes.len() > 2 * MAX_FIELD + 2 {
+    if bytes.len() > 2 * MAX_FIELD + 32 {
         return Err(invalid);
     }
     let text = std::str::from_utf8(bytes).map_err(|_| invalid)?;
     let text = text.strip_suffix('\n').unwrap_or(text);
     let (key, secret) = text.split_once('\n').ok_or(invalid)?;
+    let key = key.trim_matches([' ', '\t']);
+    let secret = secret.trim_matches([' ', '\t']);
     if !valid_access_key_id(key) || !valid_field(secret) {
         return Err(invalid);
     }
@@ -268,6 +270,9 @@ mod tests {
     #[test]
     fn capture_refuses_access_key_delimiters_control_bytes_and_extra_fields() {
         assert!(parse_capture(b"SyntheticAccessKey\nSyntheticSecret\n").is_ok());
+        let padded = parse_capture(b"  SyntheticAccessKey\t\n  SyntheticSecret  \n").unwrap();
+        assert_eq!(padded.key.as_str(), "SyntheticAccessKey");
+        assert_eq!(padded.secret.as_str(), "SyntheticSecret");
         for invalid in [
             b"key,Signature=spoof\nSyntheticSecret".as_slice(),
             b"id\nsecret\nextra",

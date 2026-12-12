@@ -420,6 +420,7 @@ pub(crate) async fn recover(
             controlled_connection,
             &connection.connection_id,
             &connection.state,
+            connection.last_scan.is_some(),
         ) {
             // Every slot shares the epoch captured before the initial await. A wake cannot
             // silently continue this recovery pass under new execution authority.
@@ -464,10 +465,11 @@ fn should_recover_connection(
     controlled_connection: Option<&str>,
     connection_id: &str,
     state: &str,
+    has_completed_scan: bool,
 ) -> bool {
     entitled
         && (qualified || controlled_connection == Some(connection_id))
-        && matches!(state, "prepared" | "active")
+        && (state == "prepared" || (state == "active" && !has_completed_scan))
 }
 
 pub(super) fn observation(listing: AfternicListing) -> DesktopAfternicListingObservation {
@@ -535,47 +537,69 @@ mod tests {
                 false,
                 Some("bound"),
                 "bound",
-                state
+                state,
+                false,
             ));
             assert!(!should_recover_connection(
                 true,
                 false,
                 Some("bound"),
                 "other",
-                state
+                state,
+                false,
             ));
             assert!(!should_recover_connection(
-                true, false, None, "bound", state
+                true, false, None, "bound", state, false,
             ));
             assert!(!should_recover_connection(
                 false,
                 false,
                 Some("bound"),
                 "bound",
-                state
+                state,
+                false,
             ));
             assert!(!should_recover_connection(
                 false,
                 true,
                 Some("bound"),
                 "bound",
-                state
+                state,
+                false,
             ));
             assert!(should_recover_connection(
                 true,
                 true,
                 None,
                 "production",
-                state
+                state,
+                false,
             ));
         }
+        assert!(should_recover_connection(
+            true,
+            true,
+            None,
+            "production",
+            "prepared",
+            true,
+        ));
+        assert!(!should_recover_connection(
+            true,
+            true,
+            None,
+            "production",
+            "active",
+            true,
+        ));
         for state in ["revoked", "remediation_required", "", "unknown"] {
             assert!(!should_recover_connection(
                 true,
                 true,
                 Some("bound"),
                 "bound",
-                state
+                state,
+                false,
             ));
         }
     }

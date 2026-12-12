@@ -252,6 +252,52 @@ describe("Desktop refresh token rotation", () => {
     expect(first.credentials.rotationGeneration).toBe(3);
     expect(recoverRefresh).toHaveBeenCalledTimes(2);
   });
+
+  it.each([
+    ["earlier active lease onlineExpiresAt", "2026-09-01T00:10:32Z", "2026-09-01T00:10:32Z"],
+    ["later active lease onlineExpiresAt", "2026-09-01T00:25:00Z", "2026-09-01T00:15:00Z"],
+    ["expired clock-skew lease onlineExpiresAt", "2026-08-31T23:59:55Z", "2026-09-01T00:00:01Z"],
+  ] as const)(
+    "bounds accessExpiresAt for %s",
+    async (_name, onlineExpiresAt, expectedIso) => {
+      const presented = issueDesktopBearerToken("refresh", "account-a");
+      let committed: { readonly accessExpiresAt: Date } | undefined;
+      const service = new DesktopTokenRefreshService({
+        identifyRefreshCredential: async (accountId, digest) => ({
+          accountId,
+          sessionId: "session-a",
+          familyId: "family-a",
+          presentedRefreshJti: digest,
+          accountSecurityEpoch: 4,
+          deviceId: "device-a",
+          rememberDevice: true,
+        }),
+        prepareRefresh: async (snapshot) => ({
+          status: "ready" as const,
+          preparation: { ...snapshot, requestId: "refresh-request-a", expectedGeneration: 2 },
+        }),
+        commitRefresh: async (_preparation, next) => {
+          committed = { accessExpiresAt: next.accessExpiresAt };
+          return { status: "rotated" as const, generation: 3 };
+        },
+        recoverRefresh: async () => null,
+      }, {
+        ensureCurrentLease: async () => ({
+          outcome: "active" as const,
+          lease: { payload: { onlineExpiresAt } } as never,
+        }),
+      });
+      const result = await service.rotate({
+        refreshToken: presented.token,
+        deviceId: "device-a",
+        requestId: "refresh-request-a",
+        evaluatedAt,
+      });
+      if (!result.rotated) throw new Error("rotation unexpectedly denied");
+      expect(committed?.accessExpiresAt.toISOString().replace(/\.000Z$/u, "Z")).toBe(expectedIso);
+      expect(result.credentials.accessTokenExpiresAt).toBe(expectedIso);
+    },
+  );
 });
 
 function acceptingLease() {

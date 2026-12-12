@@ -388,6 +388,7 @@ fn upsert_zone_binding(
           local_commit_sequence,validation_status,verified_at,last_observed_at,created_at,updated_at)
          VALUES (?1,?2,?3,?4,'zone',?5,?6,?7,?8,?9,'verified',?10,?11,?10,?10)
          ON CONFLICT(workspace_id,entity_id,resource_kind,connection_id,resource_binding_digest)
+         WHERE resource_kind='zone'
          DO UPDATE SET
            observation_digest=excluded.observation_digest,
            resource_label=excluded.resource_label,
@@ -411,6 +412,164 @@ fn upsert_zone_binding(
             input.committed_at,
             input.observed_at,
         ],
+    )
+    .map_err(|_| BusinessDatabaseError::StorageRejected)?;
+    Ok(())
+}
+
+pub(super) fn upsert_initial_or_refresh_cloudflare_zone_binding(
+    tx: &rusqlite::Transaction<'_>,
+    workspace_id: &str,
+    entity_id: &str,
+    connection_id: &str,
+    zone_digest: &str,
+    observation_digest: &str,
+    at: &str,
+) -> Result<(), BusinessDatabaseError> {
+    if let Some(live) = load_live_zone_binding(tx, workspace_id, entity_id)? {
+        if live.connection_id == connection_id
+            && live.provider_kind == "cloudflare"
+            && live.resource_binding_digest == zone_digest
+        {
+            let sequence = next_local_commit_sequence(tx, at)?;
+            tx.execute(
+                "UPDATE domain_asset_provider_bindings
+                    SET observation_digest=?1,
+                        local_commit_sequence=?2,
+                        last_observed_at=?3,
+                        updated_at=CASE WHEN ?3 >= created_at THEN ?3 ELSE created_at END
+                  WHERE workspace_id=?4 AND entity_id=?5 AND resource_kind='zone'
+                    AND connection_id=?6 AND resource_binding_digest=?7",
+                params![
+                    observation_digest,
+                    sequence,
+                    at,
+                    workspace_id,
+                    entity_id,
+                    connection_id,
+                    zone_digest,
+                ],
+            )
+            .map_err(|_| BusinessDatabaseError::StorageRejected)?;
+        }
+    } else {
+        let any_zone_binding: bool = tx
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM domain_asset_provider_bindings
+                                 WHERE workspace_id=?1 AND entity_id=?2 AND resource_kind='zone')",
+                params![workspace_id, entity_id],
+                |row| row.get(0),
+            )
+            .map_err(|_| BusinessDatabaseError::StorageRejected)?;
+        if !any_zone_binding {
+            let sequence = next_local_commit_sequence(tx, at)?;
+            tx.execute(
+                "INSERT INTO domain_asset_provider_bindings
+                 (workspace_id,entity_id,connection_id,provider_kind,resource_kind,
+                  resource_binding_digest,observation_digest,resource_label,binding_generation,
+                  local_commit_sequence,validation_status,last_observed_at,created_at,updated_at)
+                 VALUES (?1,?2,?3,'cloudflare','zone',?4,?5,?2,1,?6,'unverified',?7,?7,?7)",
+                params![
+                    workspace_id,
+                    entity_id,
+                    connection_id,
+                    zone_digest,
+                    observation_digest,
+                    sequence,
+                    at,
+                ],
+            )
+            .map_err(|_| BusinessDatabaseError::StorageRejected)?;
+        }
+    }
+    reconcile_live_zone_binding_with_latest_delegation(tx, workspace_id, entity_id, at)
+}
+
+pub(super) struct CloudflareDnsProjectionEntry<'a> {
+    pub workspace_id: &'a str,
+    pub entity_id: &'a str,
+    pub observation_id: &'a str,
+    pub epoch: i64,
+    pub observed_at: &'a str,
+    pub zone_status: &'a str,
+    pub counts: &'a serde_json::Value,
+}
+
+pub(super) fn append_cloudflare_dns_projection_outbox_and_head(
+    tx: &rusqlite::Transaction<'_>,
+    entry: &CloudflareDnsProjectionEntry<'_>,
+) -> Result<(), BusinessDatabaseError> {
+    let prior: Option<(i64, i64)> = tx
+        .query_row(
+            "SELECT lease_epoch, source_sequence FROM cloudflare_dns_source_heads WHERE workspace_id=?1 AND entity_id=?2",
+            params![entry.workspace_id, entry.entity_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()
+        .map_err(|_| BusinessDatabaseError::StorageRejected)?;
+    let source = prior.map_or(1, |(prior_epoch, prior_source)| {
+        match entry.epoch.cmp(&prior_epoch) {
+            std::cmp::Ordering::Greater => 1,
+            std::cmp::Ordering::Equal => prior_source.saturating_add(1),
+            std::cmp::Ordering::Less => 0,
+        }
+    });
+    if !(1..=9_007_199_254_740_991).contains(&source) {
+        return Err(BusinessDatabaseError::InvalidInput);
+    }
+    let projection = serde_json::json!({
+        "schemaVersion": 1,
+        "providerKind": "cloudflare",
+        "observationCapability": "dns",
+        "observationId": entry.observation_id,
+        "entityId": entry.entity_id,
+        "leaseEpoch": u64::try_from(entry.epoch).map_err(|_| BusinessDatabaseError::InvalidInput)?,
+        "sourceSequence": source,
+        "observedAt": entry.observed_at,
+        "availability": "available",
+        "zoneStatus": entry.zone_status,
+        "counts": entry.counts,
+    });
+    let projection_json =
+        serde_json::to_string(&projection).map_err(|_| BusinessDatabaseError::InvalidInput)?;
+    if projection_json.len() > 65_536 {
+        return Err(BusinessDatabaseError::InvalidInput);
+    }
+    tx.execute(
+        "INSERT INTO cloudflare_dns_source_heads (workspace_id,entity_id,lease_epoch,source_sequence,updated_at)
+         VALUES (?1,?2,?3,?4,?5)
+         ON CONFLICT(workspace_id,entity_id) DO UPDATE SET
+           lease_epoch=excluded.lease_epoch,source_sequence=excluded.source_sequence,updated_at=excluded.updated_at",
+        params![entry.workspace_id, entry.entity_id, entry.epoch, source, entry.observed_at],
+    )
+    .map_err(|_| BusinessDatabaseError::StorageRejected)?;
+    let digest = canonical_cloudflare_projection_digest(&projection)?;
+    tx.execute(
+        "INSERT INTO cloudflare_dns_projection_outbox
+         (workspace_id,observation_id,entity_id,lease_epoch,source_sequence,observed_at,
+          projection_json,canonical_request_digest,state)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,'pending')",
+        params![
+            entry.workspace_id,
+            entry.observation_id,
+            entry.entity_id,
+            entry.epoch,
+            source,
+            entry.observed_at,
+            projection_json,
+            digest,
+        ],
+    )
+    .map_err(|_| BusinessDatabaseError::StorageRejected)?;
+    tx.execute(
+        "INSERT INTO cloudflare_dns_projection_heads
+         (workspace_id,entity_id,lease_epoch,source_sequence,observation_id,observed_at,projection_digest,updated_at)
+         VALUES (?1,?2,?3,?4,?5,?6,?7,?6)
+         ON CONFLICT(workspace_id,entity_id) DO UPDATE SET
+           lease_epoch=excluded.lease_epoch,source_sequence=excluded.source_sequence,
+           observation_id=excluded.observation_id,observed_at=excluded.observed_at,
+           projection_digest=excluded.projection_digest,updated_at=excluded.updated_at",
+        params![entry.workspace_id, entry.entity_id, entry.epoch, source, entry.observation_id, entry.observed_at, digest],
     )
     .map_err(|_| BusinessDatabaseError::StorageRejected)?;
     Ok(())
