@@ -61,6 +61,14 @@ struct CapturedRequest {
     body: String,
 }
 
+#[expect(
+    deprecated,
+    reason = "the loopback mock needs no post-quantum key exchange, and `ring` is already built"
+)]
+fn loopback_crypto_provider() -> tokio_rustls::rustls::crypto::CryptoProvider {
+    tokio_rustls::rustls::crypto::ring::default_provider()
+}
+
 async fn spawn_tls_mock(
     responses: Vec<ScriptedResponse>,
 ) -> (
@@ -70,7 +78,9 @@ async fn spawn_tls_mock(
 ) {
     let certified = rcgen::generate_simple_self_signed(vec!["127.0.0.1".to_owned()]).unwrap();
     let root = reqwest::Certificate::from_der(certified.cert.der().as_ref()).unwrap();
-    let cfg = ServerConfig::builder()
+    let cfg = ServerConfig::builder_with_provider(Arc::new(loopback_crypto_provider()))
+        .with_safe_default_protocol_versions()
+        .unwrap()
         .with_no_client_auth()
         .with_single_cert(
             vec![certified.cert.der().clone()],

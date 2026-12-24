@@ -107,6 +107,7 @@ fn inhibitor(
             Some(cancel),
         )
         .ok()?;
+    let handles = handles?;
     let (index,) = exact::<(glib::variant::Handle,)>(&reply)?;
     // Only the documented single inhibitor handle is admitted. Retaining this owning object
     // retains the descriptor; dropping it releases the inhibitor after commit drainage.
@@ -168,6 +169,32 @@ impl SleepAdmission {
     }
 }
 
+/// Fails closed as soon as logind is replaced; dropping the subscription stops the watch.
+fn watch_owner(
+    connection: &gio::DBusConnection,
+    owner: &str,
+    state: &Arc<State>,
+    event_loop: &glib::MainLoop,
+) -> gio::SignalSubscription {
+    let watched_state = Arc::clone(state);
+    let watched_loop = event_loop.clone();
+    let expected = owner.to_owned();
+    connection.subscribe_to_signal(
+        Some("org.freedesktop.DBus"),
+        Some("org.freedesktop.DBus"),
+        Some("NameOwnerChanged"),
+        Some("/org/freedesktop/DBus"),
+        Some(SERVICE),
+        gio::DBusSignalFlags::NONE,
+        move |signal| {
+            if !unchanged_owner(signal.parameters, &expected) {
+                watched_state.close();
+                watched_loop.quit();
+            }
+        },
+    )
+}
+
 fn run(context: &glib::MainContext, state: &Arc<State>, cancel: &gio::Cancellable) -> Option<()> {
     let connection = gio::bus_get_sync(gio::BusType::System, Some(cancel)).ok()?;
     connection.set_exit_on_close(false);
@@ -183,42 +210,30 @@ fn run(context: &glib::MainContext, state: &Arc<State>, cancel: &gio::Cancellabl
         closed_state.close();
         closed_loop.quit();
     });
-    let watched_state = Arc::clone(state);
-    let watched_loop = event_loop.clone();
-    let expected = owner.clone();
-    let owner_watch = connection.signal_subscribe(
-        Some("org.freedesktop.DBus"),
-        Some("org.freedesktop.DBus"),
-        Some("NameOwnerChanged"),
-        Some("/org/freedesktop/DBus"),
-        Some(SERVICE),
-        gio::DBusSignalFlags::NONE,
-        move |_, _, _, _, _, parameters| {
-            if !unchanged_owner(parameters, &expected) {
-                watched_state.close();
-                watched_loop.quit();
-            }
-        },
-    );
+    let owner_watch = watch_owner(&connection, &owner, state, &event_loop);
     let sleeping = Rc::clone(&admission);
     let signal_loop = event_loop.clone();
     let signal_cancel = cancel.clone();
     let expected = owner.clone();
-    let sleep_watch = connection.signal_subscribe(
+    let sleep_watch = connection.subscribe_to_signal(
         Some(&owner),
         Some(MANAGER),
         Some("PrepareForSleep"),
         Some(PATH),
         None,
         gio::DBusSignalFlags::NONE,
-        move |connection, sender, _, _, _, parameters| {
+        move |signal| {
             let mut admission = sleeping.borrow_mut();
-            let Some(paused) = sleep_signal(parameters).filter(|_| sender == expected) else {
+            let Some(paused) =
+                sleep_signal(signal.parameters).filter(|_| signal.sender_name == expected)
+            else {
                 admission.state.close();
                 signal_loop.quit();
                 return;
             };
-            if !admission.event(paused, || inhibitor(connection, &expected, &signal_cancel)) {
+            if !admission.event(paused, || {
+                inhibitor(signal.connection, &expected, &signal_cancel)
+            }) {
                 signal_loop.quit();
             }
         },
@@ -265,8 +280,9 @@ fn run(context: &glib::MainContext, state: &Arc<State>, cancel: &gio::Cancellabl
         stop.destroy();
     }
     state.registration_failed();
-    connection.signal_unsubscribe(sleep_watch);
-    connection.signal_unsubscribe(owner_watch);
+    // Each subscription unsubscribes when dropped.
+    drop(sleep_watch);
+    drop(owner_watch);
     connection.disconnect(closed);
     admission.borrow_mut().inhibitor.take();
     initialized

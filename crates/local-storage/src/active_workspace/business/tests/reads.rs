@@ -599,21 +599,36 @@ fn scale_reads_at_100k_assets_on_8_markets() {
 #[test]
 #[ignore = "plans need a seeded workspace; run with the scale benchmarks"]
 fn paged_reads_never_scan_a_base_table() {
-    let database = scale_database(10_000, 8);
-    let connection = database.store.raw_connection();
-    connection.execute_batch("ANALYZE").unwrap();
+    let mut database = scale_database(10_000, 8);
+    database
+        .store
+        .raw_connection()
+        .execute_batch("ANALYZE")
+        .unwrap();
     TRACED_STATEMENTS.lock().unwrap().clear();
-    connection.trace_v2(
-        rusqlite::trace::TraceEventCodes::SQLITE_TRACE_STMT,
-        Some(trace_read_statements),
-    );
+    database
+        .store
+        .fixture_connection()
+        .trace_v2(
+            rusqlite::trace::TraceEventCodes::SQLITE_TRACE_STMT,
+            Some(trace_read_statements),
+        )
+        .unwrap();
     database.read_asset_library(5_000, 50, "").unwrap();
     database.read_asset_library(0, 50, "d00012").unwrap();
     database.read_domain_detail("d0005000.test").unwrap();
     database.read_renewals(2_000, 50).unwrap();
     database.read_dns_health(5_000, 50, "d0001").unwrap();
     database.read_sales(1_000, 50).unwrap();
-    connection.trace_v2(rusqlite::trace::TraceEventCodes::empty(), None);
+    database
+        .store
+        .fixture_connection()
+        .trace_v2(
+            rusqlite::trace::TraceEventCodes::empty(),
+            None::<fn(rusqlite::trace::TraceEvent<'_>)>,
+        )
+        .unwrap();
+    let connection = database.store.raw_connection();
     let tables: std::collections::BTreeSet<String> = connection
         .prepare("SELECT name FROM sqlite_schema WHERE type = 'table'")
         .unwrap()
@@ -2412,19 +2427,29 @@ fn settings_skips_the_listing_scan_only_while_a_sales_desk_vouches_for_this_gene
         Some("10"),
         TIMESTAMP,
     )]);
-    let listing_scans = |database: &BusinessDatabase| {
-        let connection = database.store.raw_connection();
+    let listing_scans = |database: &mut BusinessDatabase| {
         TRACED_STATEMENTS.lock().unwrap().clear();
-        connection.trace_v2(
-            rusqlite::trace::TraceEventCodes::SQLITE_TRACE_STMT,
-            Some(trace_read_statements),
-        );
+        database
+            .store
+            .fixture_connection()
+            .trace_v2(
+                rusqlite::trace::TraceEventCodes::SQLITE_TRACE_STMT,
+                Some(trace_read_statements),
+            )
+            .unwrap();
         let rejected = database
             .read_settings()
             .unwrap()
             .storage_integrity
             .rejected_listings;
-        connection.trace_v2(rusqlite::trace::TraceEventCodes::empty(), None);
+        database
+            .store
+            .fixture_connection()
+            .trace_v2(
+                rusqlite::trace::TraceEventCodes::empty(),
+                None::<fn(rusqlite::trace::TraceEvent<'_>)>,
+            )
+            .unwrap();
         let scans = TRACED_STATEMENTS
             .lock()
             .unwrap()
@@ -2434,10 +2459,10 @@ fn settings_skips_the_listing_scan_only_while_a_sales_desk_vouches_for_this_gene
         (rejected, scans)
     };
     // Without a merged desk the listings are scanned.
-    assert_eq!(listing_scans(&database), (0, 1));
+    assert_eq!(listing_scans(&mut database), (0, 1));
     // A desk merged at this generation vouches for them.
     database.read_sales(0, 10).unwrap();
-    assert_eq!(listing_scans(&database), (0, 0));
+    assert_eq!(listing_scans(&mut database), (0, 0));
     // A write the merge does not read keeps the desk and what it vouches for.
     database
         .store
@@ -2448,7 +2473,7 @@ fn settings_skips_the_listing_scan_only_while_a_sales_desk_vouches_for_this_gene
             [],
         )
         .unwrap();
-    assert_eq!(listing_scans(&database), (0, 0));
+    assert_eq!(listing_scans(&mut database), (0, 0));
     // A listing write moves the generation, so a listing written since is counted, not
     // vouched for.
     {
@@ -2458,7 +2483,7 @@ fn settings_skips_the_listing_scan_only_while_a_sales_desk_vouches_for_this_gene
         connection.execute("INSERT INTO marketplace_listing_observations (workspace_id,listing_observation_id,observation_run_id,entity_id,marketplace_kind,listing_status,asking_price_currency,asking_price_amount,observed_at,provider_version_token,observation_availability,evidence_status) VALUES ('workspace-local','listing-late','run-late','bravo.test','atom','active','usd','10',?1,'version','available','confirmed')", [TIMESTAMP]).unwrap();
         complete_observation_run(connection, "run-late", "bravo.test");
     }
-    assert_eq!(listing_scans(&database), (1, 1));
+    assert_eq!(listing_scans(&mut database), (1, 1));
 }
 
 #[test]
