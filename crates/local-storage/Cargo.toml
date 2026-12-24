@@ -14,18 +14,18 @@ development-qualification = []
 provider-admission-test-support = []
 
 [dependencies]
-base64 = "=0.22.1"
+base64 = "=0.23.1"
 chacha20poly1305.workspace = true
 fs2 = "=0.4.3"
-getrandom = "=0.4.3"
+getrandom = "=0.4.4"
 ring = "=0.17.14"
-rustix = { version = "=1.1.4", default-features = false, features = ["fs", "process", "std"] }
+rustix = { version = "=1.1.7", default-features = false, features = ["fs", "process", "std"] }
 rusqlite.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-sha2 = "=0.11.0"
+sha2 = "=0.11.3"
 tempfile = "=3.27.0"
-zeroize = "=1.9.0"
+zeroize = "=1.9.2"
 
 [dev-dependencies]
 chacha20poly1305.workspace = true
@@ -33,14 +33,14 @@ chacha20poly1305.workspace = true
 rusqlite = { workspace = true, features = ["trace"] }
 serde.workspace = true
 serde_json.workspace = true
-sha2 = "=0.11.0"
+sha2 = "=0.11.3"
 tempfile = "=3.27.0"
 
 [lints]
 workspace = true
 
 [target.'cfg(unix)'.dependencies]
-libc = "=0.2.189"
+libc = "=0.2.192"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework = { version = "=3.7.0", default-features = false, features = ["OSX_10_15"] }
@@ -50,12 +50,12 @@ name = "backup_evidence"
 path = "examples/backup_evidence.rs"
 
 [target.'cfg(target_os = "linux")'.dependencies]
-gtk = "=0.18.2"
-secret-service = { version = "=5.2.0", default-features = false, features = ["rt-async-io-crypto-rust"] }
+gtk = "=0.19.0"
+secret-service = { version = "=6.0.0", default-features = false, features = ["crypto-rust", "rt-default"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows-native-keyring-store = { version = "=1.1.0", default-features = false }
-keyring-core = "=1.0.1"
+keyring-core = "=1.1.0"
 windows-permissions = "=0.2.4"
 winapi-util = "=0.1.11"
 winapi = { version = "=0.3.9", features = ["processthreadsapi"] }

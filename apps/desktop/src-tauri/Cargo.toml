@@ -14,18 +14,18 @@ development-qualification = ["gooddealer-local-storage/development-qualification
 tauri-build.workspace = true
 
 [dependencies]
-base64 = "=0.22.1"
+base64 = "=0.23.1"
 gooddealer-local-storage = { path = "../../../crates/local-storage" }
 gooddealer-secure-host-core = { path = "../../../crates/secure-host-core" }
 serde.workspace = true
 serde_json.workspace = true
 tauri.workspace = true
 reqwest = { version = "=0.13.5", default-features = false, features = ["form", "native-tls"] }
-tauri-plugin-opener = "=2.5.5"
-tauri-plugin-single-instance = "=2.4.4"
-tokio = { version = "=1.54.1", default-features = false, features = ["io-util", "macros", "net", "sync", "time"] }
+tauri-plugin-opener = "=2.7.3"
+tauri-plugin-single-instance = "=2.5.5"
+tokio = { version = "=1.55.0", default-features = false, features = ["io-util", "macros", "net", "sync", "time"] }
 url.workspace = true
-zeroize = "=1.9.0"
+zeroize = "=1.9.2"
 
 [lints]
 workspace = true

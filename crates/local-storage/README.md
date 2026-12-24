@@ -85,7 +85,7 @@ is owned by one private process-policy module: callers cannot select or disable 
 never issues a memory-security OFF operation. Integration tests link the non-test library, so any
 integration test that opens storage intentionally uses the production ON policy in its own process.
 
-Library unit-test builds leave SQLCipher 4.17's process-global default OFF. This keeps ordinary,
+Library unit-test builds leave SQLCipher 4.21's process-global default OFF. This keeps ordinary,
 fixture, and descriptor-bound read-only unit paths from irreversibly enabling the allocator's
 lock/wipe/unlock work for the rest of the unit-test process. The SQLCipher fixture retains its
 distinct deferred wrong-key validation; ordinary opens continue to validate the schema eagerly.

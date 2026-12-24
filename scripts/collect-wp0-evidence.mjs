@@ -586,8 +586,8 @@ function sliceEvidenceValid(sliceEvidence) {
   return Boolean(
     sliceEvidence.present &&
       report?.schemaVersion === 1 &&
-      report.sqlcipherVersion === "4.17.0 community" &&
-      report.sqliteVersion === "3.53.3" &&
+      report.sqlcipherVersion === "4.21.0 community" &&
+      report.sqliteVersion === "3.54.1" &&
       sqlcipherRequiredChecks.every((check) => report[check] === true) &&
       Array.isArray(report.scans) &&
       report.scans.length >= 7 &&

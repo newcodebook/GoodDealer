@@ -34,7 +34,7 @@ jobs:
         env:
           WP0_GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/collect-wp0-evidence.mjs --profile quality --prepare
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           package-manager-cache: false
@@ -56,10 +56,10 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cargo/bin/cargo-audit
-          key: cargo-audit-${{ runner.os }}-${{ runner.arch }}-0.22.2-rust-1.99.1
+          key: cargo-audit-${{ runner.os }}-${{ runner.arch }}-0.23.0-rust-1.99.1
       - name: Install pinned Rust dependency auditor
         if: steps.cargo-audit-cache.outputs.cache-hit != 'true'
-        run: cargo install cargo-audit --version 0.22.2 --locked
+        run: cargo install cargo-audit --version 0.23.0 --locked
       - name: Run quality gates and collect WP-0 evidence
         env:
           WP0_GITHUB_TOKEN: ${{ github.token }}
