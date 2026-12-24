@@ -44,6 +44,7 @@ pub(super) fn purge_exact(service: Service, account: &str) -> Result<(), Custody
 }
 
 #[cfg(target_os = "macos")]
+#[cfg_attr(test, allow(dead_code))]
 pub(super) fn purge_exact(service: Service, account: &str) -> Result<(), CustodyUnavailable> {
     use security_framework::item::{CloudSync, ItemClass, ItemSearchOptions};
     delete(service, account)?;
@@ -64,6 +65,7 @@ pub(super) fn purge_exact(service: Service, account: &str) -> Result<(), Custody
 }
 
 #[cfg(target_os = "windows")]
+#[cfg_attr(test, allow(dead_code))]
 pub(super) fn purge_exact(service: Service, account: &str) -> Result<(), CustodyUnavailable> {
     delete(service, account)?;
     match crate::windows_custody::exists(service.name(), account) {
@@ -101,6 +103,7 @@ pub(super) fn delete(service: Service, account: &str) -> Result<(), CustodyUnava
     crate::secret_service_custody::delete(service.name(), account).map_err(|_| CustodyUnavailable)
 }
 #[cfg(target_os = "macos")]
+#[cfg_attr(test, allow(dead_code))]
 fn keychain_options(
     service: Service,
     account: &str,
@@ -125,6 +128,7 @@ fn keychain_options(
     Ok(options)
 }
 #[cfg(target_os = "macos")]
+#[cfg_attr(test, allow(dead_code))]
 pub(super) fn load(
     service: Service,
     account: &str,
@@ -138,6 +142,7 @@ pub(super) fn load(
     }
 }
 #[cfg(target_os = "macos")]
+#[cfg_attr(test, allow(dead_code))]
 pub(super) fn store(
     service: Service,
     account: &str,
@@ -150,6 +155,7 @@ pub(super) fn store(
     .map_err(|_| CustodyUnavailable)
 }
 #[cfg(target_os = "macos")]
+#[cfg_attr(test, allow(dead_code))]
 pub(super) fn delete(service: Service, account: &str) -> Result<(), CustodyUnavailable> {
     match security_framework::passwords::delete_generic_password_options(keychain_options(
         service, account, false,
@@ -173,6 +179,7 @@ pub(super) fn delete(_: Service, _: &str) -> Result<(), CustodyUnavailable> {
 }
 
 #[cfg(windows)]
+#[cfg_attr(test, allow(dead_code))]
 pub(super) fn load(
     service: Service,
     account: &str,
@@ -182,6 +189,7 @@ pub(super) fn load(
         .map_err(|_| CustodyUnavailable)
 }
 #[cfg(windows)]
+#[cfg_attr(test, allow(dead_code))]
 pub(super) fn store(
     service: Service,
     account: &str,
@@ -190,6 +198,7 @@ pub(super) fn store(
     crate::windows_custody::store(service.name(), account, bytes).map_err(|_| CustodyUnavailable)
 }
 #[cfg(windows)]
+#[cfg_attr(test, allow(dead_code))]
 pub(super) fn delete(service: Service, account: &str) -> Result<(), CustodyUnavailable> {
     crate::windows_custody::delete(service.name(), account).map_err(|_| CustodyUnavailable)
 }

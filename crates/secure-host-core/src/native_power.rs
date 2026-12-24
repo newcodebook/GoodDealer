@@ -6,6 +6,8 @@ mod macos;
 #[cfg(target_os = "windows")]
 mod windows;
 
+#[cfg(any(target_os = "linux", test))]
+use std::time::{Duration, Instant};
 use std::{
     marker::PhantomData,
     rc::Rc,
@@ -13,7 +15,6 @@ use std::{
         Arc, Condvar, Mutex, MutexGuard,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
-    time::{Duration, Instant},
 };
 use tokio::sync::Notify;
 
