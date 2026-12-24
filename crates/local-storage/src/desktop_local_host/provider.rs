@@ -2,863 +2,1003 @@ use super::{
     BusinessDatabaseError, ConnectionGenerationAdvance, DesktopLocalHost, DesktopLocalHostError,
     DesktopSyncError, DesktopSyncRunAdmission, current_unix_seconds, format_timestamp,
 };
-use crate::{ProviderAdmission, ProviderExecution, ProviderPlatform, ProviderRole};
+use crate::DesktopNativeCloudAdmission;
+use crate::active_workspace::business::{
+    AuditEmissionReceipt, ConnectProviderInput, DelegationObservationInput, DnsZoneScanItem,
+    EvidenceReadFence, ImmediateListingAnchorUpdate, OpenManualTaskRecord,
+    ProviderConnectionRecord, RoleScanCommitInput, RoleScanPayload, RoleScanReceipt,
+    RotateProviderInput, VerifiedTxtDigestUpdate, WorkflowApprovalReceipt, WorkflowClaimOutcome,
+    WorkflowDispatchOutcome, WorkflowIntentSpec, WorkflowPlanPreview, WorkflowPlanStatus,
+    WorkflowReconcileOutcome, WorkflowWorkItem, ZoneSuccessionOutcome,
+};
+use crate::{
+    ProviderAdmission, ProviderExecution, ProviderPlatform, ProviderRole,
+    ProviderStoredCredentialBinding,
+};
 
-fn recovery_observation(
-    plan: &crate::DesktopCloudflareKeychainPlanData,
-    comparison: crate::DesktopCloudflareCustodyComparison,
-) -> crate::CloudflareCredentialRecoveryObservation {
-    match comparison {
-        crate::DesktopCloudflareCustodyComparison::ExactTarget => {
-            crate::CloudflareCredentialRecoveryObservation::Canonical(plan.target.clone())
-        }
-        crate::DesktopCloudflareCustodyComparison::ExactBase => {
-            if plan.expected_base.kind == crate::CloudflareCredentialEnvelopeKind::Absent {
-                crate::CloudflareCredentialRecoveryObservation::Missing
-            } else {
-                crate::CloudflareCredentialRecoveryObservation::Canonical(
-                    plan.expected_base.clone(),
-                )
-            }
-        }
-        crate::DesktopCloudflareCustodyComparison::MissingOther => {
-            crate::CloudflareCredentialRecoveryObservation::Missing
-        }
-        crate::DesktopCloudflareCustodyComparison::OtherCanonical
-        | crate::DesktopCloudflareCustodyComparison::Malformed => {
-            crate::CloudflareCredentialRecoveryObservation::Malformed
-        }
-        crate::DesktopCloudflareCustodyComparison::Unavailable => {
-            crate::CloudflareCredentialRecoveryObservation::Unreadable
-        }
+const MAX_PLAN_EXPIRY_SECONDS: u64 = 7 * 24 * 60 * 60;
+const MAX_RETRY_DELAY_SECONDS: u64 = 24 * 60 * 60;
+
+/// Host-boundary parameters for registering an active Provider connection without caller-supplied clocks.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DesktopProviderConnectRequest {
+    pub connection_id: Option<String>,
+    pub connection_incarnation_id: Option<String>,
+    pub platform: String,
+    pub display_label: String,
+    pub roles: Vec<String>,
+    pub granted_capabilities: Vec<String>,
+    pub account_fingerprint: String,
+    pub credential_proof: Option<String>,
+    pub validation_status: String,
+}
+
+/// Host-boundary parameters for rotating credentials in place on an active Provider connection.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DesktopProviderRotateRequest {
+    pub connection_id: String,
+    pub display_label: Option<String>,
+    pub roles: Vec<String>,
+    pub granted_capabilities: Vec<String>,
+    pub account_fingerprint: String,
+    pub credential_proof: Option<String>,
+    pub validation_status: String,
+}
+
+/// Host-boundary parameters for committing one role observation scan without exposing authority fields.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DesktopProviderRoleScanRequest {
+    pub connection_id: String,
+    pub account_scope_digest: Option<String>,
+    pub payload: RoleScanPayload,
+}
+
+/// Host-boundary parameters for committing a registrar nameserver delegation observation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DesktopDelegationObservationRequest {
+    pub entity_id: String,
+    pub connection_id: String,
+    pub nameservers: Vec<String>,
+}
+
+const fn map_business_sync_error(error: BusinessDatabaseError) -> DesktopSyncError {
+    match error {
+        BusinessDatabaseError::MutationConflict => DesktopSyncError::AcknowledgementMismatch,
+        BusinessDatabaseError::MutationStale => DesktopSyncError::StaleAuthority,
+        BusinessDatabaseError::StorageRejected => DesktopSyncError::StorageRejected,
+        _ => DesktopSyncError::InvalidInput,
     }
 }
 
-const fn prewrite_failure_reason(
-    reason: crate::DesktopCloudflarePrewriteFailure,
-) -> crate::CloudflarePrewriteFailureReason {
-    match reason {
-        crate::DesktopCloudflarePrewriteFailure::BaseMismatch => {
-            crate::CloudflarePrewriteFailureReason::BaseMismatch
-        }
-        crate::DesktopCloudflarePrewriteFailure::MissingOther => {
-            crate::CloudflarePrewriteFailureReason::MissingOther
-        }
-        crate::DesktopCloudflarePrewriteFailure::Malformed => {
-            crate::CloudflarePrewriteFailureReason::Malformed
-        }
-        crate::DesktopCloudflarePrewriteFailure::Unreadable => {
-            crate::CloudflarePrewriteFailureReason::Unreadable
-        }
-    }
+fn host_now_seconds() -> Result<i64, DesktopSyncError> {
+    current_unix_seconds().map_err(|_| DesktopSyncError::StorageRejected)
 }
 
-const fn desktop_cloudflare_resolution(
-    resolution: crate::CloudflareCredentialResolution,
-) -> crate::DesktopCloudflareResolution {
-    match resolution {
-        crate::CloudflareCredentialResolution::Confirmed => {
-            crate::DesktopCloudflareResolution::Confirmed
-        }
-        crate::CloudflareCredentialResolution::TargetNotObservedBurned => {
-            crate::DesktopCloudflareResolution::TargetNotObservedBurned
-        }
-        crate::CloudflareCredentialResolution::TargetPresentAuthorityStaleBurned => {
-            crate::DesktopCloudflareResolution::TargetPresentAuthorityStaleBurned
-        }
-        crate::CloudflareCredentialResolution::RecoveryRequired => {
-            crate::DesktopCloudflareResolution::RecoveryRequired
-        }
+fn host_now_timestamp() -> Result<String, DesktopSyncError> {
+    Ok(format_timestamp(host_now_seconds()?))
+}
+
+fn host_future_timestamp(
+    offset_seconds: u64,
+    max_seconds: u64,
+) -> Result<String, DesktopSyncError> {
+    if offset_seconds == 0 || offset_seconds > max_seconds {
+        return Err(DesktopSyncError::InvalidInput);
     }
+    let delta = i64::try_from(offset_seconds).map_err(|_| DesktopSyncError::InvalidInput)?;
+    let target = host_now_seconds()?
+        .checked_add(delta)
+        .ok_or(DesktopSyncError::InvalidInput)?;
+    Ok(format_timestamp(target))
 }
 
 impl DesktopLocalHost {
-    /// Admits Cloudflare activation before native secret capture or Provider I/O.
+    /// Formats the current RFC3339 UTC timestamp from the Host clock.
     ///
     /// # Errors
     ///
-    /// Rejects stale authority, a non-Cloudflare/non-DNS relation, or any live denied credential
-    /// transition for the connection.
-    pub fn begin_cloudflare_activation(
+    /// Rejects unavailable system time.
+    pub fn format_utc_now() -> Result<String, DesktopLocalHostError> {
+        host_now_timestamp().map_err(|_| DesktopLocalHostError::StorageRejected)
+    }
+
+    /// Formats a bounded future RFC3339 UTC timestamp from the Host clock for retry scheduling.
+    ///
+    /// # Errors
+    ///
+    /// Rejects out-of-range offsets or unavailable system time.
+    pub fn format_utc_after_seconds(offset_seconds: u64) -> Result<String, DesktopLocalHostError> {
+        host_future_timestamp(offset_seconds, MAX_PLAN_EXPIRY_SECONDS)
+            .map_err(|_| DesktopLocalHostError::StorageRejected)
+    }
+
+    /// Issues an authority-bound, generation-fenced admission handle for one Provider execution.
+    ///
+    /// # Errors
+    ///
+    /// Rejects stale authority, unqualified capabilities, missing signed grants, or role drift.
+    pub fn admit_provider_execution(
         &self,
-        admission: crate::DesktopNativeCloudAdmission,
-        connection_hint: &str,
-    ) -> Result<crate::DesktopCloudflareActivationAdmission, DesktopLocalHostError> {
-        self.with_sync_runtime(Some(&admission.inner), |sync, database, admitted| {
-            sync.admit_cloudflare_activation(
+        admission: &DesktopNativeCloudAdmission,
+        platform: ProviderPlatform,
+        execution: ProviderExecution,
+        declared_roles: &[ProviderRole],
+        credential_binding: Option<ProviderStoredCredentialBinding>,
+    ) -> Result<ProviderAdmission, DesktopLocalHostError> {
+        self.with_sync_runtime(Some(&admission.inner), |sync, database, _| {
+            admission.admit_provider_execution(
+                sync,
                 database,
-                admitted.ok_or(crate::desktop_sync_runtime::DesktopSyncError::StaleAuthority)?,
-                connection_hint,
+                platform,
+                execution,
+                declared_roles,
+                credential_binding,
             )
-        })?;
-        Ok(crate::DesktopCloudflareActivationAdmission {
-            admission,
-            connection_hint: connection_hint.to_owned(),
         })
     }
 
-    /// Rechecks the purpose-specific activation admission across a native await boundary.
+    /// Lists all non-secret local Provider connection metadata records under Host read admission.
     ///
     /// # Errors
     ///
-    /// Rejects authority, relation, capability, or credential-state drift.
-    pub fn recheck_cloudflare_activation(
+    /// Returns a closed authority or storage error when local reads are not admitted.
+    pub fn list_provider_connections(
         &self,
-        activation: &crate::DesktopCloudflareActivationAdmission,
-    ) -> Result<ProviderAdmission, DesktopLocalHostError> {
-        self.with_sync_runtime(
-            Some(&activation.admission.inner),
-            |sync, database, admitted| {
-                sync.admit_cloudflare_activation(
-                    database,
-                    admitted
-                        .ok_or(crate::desktop_sync_runtime::DesktopSyncError::StaleAuthority)?,
-                    &activation.connection_hint,
-                )?;
-                activation.admission.admit_provider_execution(
-                    sync,
-                    database,
-                    ProviderPlatform::Cloudflare,
-                    ProviderExecution::DnsObserve,
-                    &[ProviderRole::Dns],
-                    None,
-                    false,
-                )
-            },
-        )
-    }
-
-    /// Starts one authority-bound, one-at-a-time post-marker credential recovery scan.
-    ///
-    /// # Errors
-    ///
-    /// Rejects stale authority or unavailable randomness before any recovery item is exposed.
-    pub fn begin_cloudflare_recovery_scan(
-        &self,
-        admission: crate::DesktopNativeCloudAdmission,
-    ) -> Result<crate::DesktopCloudflareRecoveryScan, DesktopLocalHostError> {
-        self.recheck_native_cloud(&admission)?;
-        let mut scan_nonce = [0_u8; 16];
-        getrandom::fill(&mut scan_nonce).map_err(|_| DesktopLocalHostError::StorageRejected)?;
-        Ok(crate::DesktopCloudflareRecoveryScan {
-            admission,
-            cursor: None,
-            scan_nonce,
+    ) -> Result<Vec<ProviderConnectionRecord>, DesktopLocalHostError> {
+        self.with_authorized_business(false, |runtime, _, _, _| {
+            runtime.database().list_provider_connections()
         })
     }
 
-    /// Yields at most one live post-marker credential intent and advances the private cursor.
+    /// Loads one non-secret Provider connection metadata record by identifier.
     ///
     /// # Errors
     ///
-    /// Rejects stale authority, persistence drift, or malformed durable recovery state.
-    pub fn next_cloudflare_recovery(
+    /// Returns an authority, not-found, or storage error when unavailable.
+    pub fn load_provider_connection(
         &self,
-        scan: &mut crate::DesktopCloudflareRecoveryScan,
-    ) -> Result<Option<crate::DesktopCloudflareRecoveryHandle>, DesktopLocalHostError> {
-        let after = scan
-            .cursor
-            .as_ref()
-            .map(|(incarnation, intent)| (incarnation.as_str(), intent.as_str()));
-        let recovered =
-            self.with_sync_runtime(Some(&scan.admission.inner), |sync, database, admitted| {
-                sync.next_cloudflare_recovery(
-                    database,
-                    admitted
-                        .ok_or(crate::desktop_sync_runtime::DesktopSyncError::StaleAuthority)?,
-                    after,
-                )
-            })?;
-        let Some(recovered) = recovered else {
-            return Ok(None);
-        };
-        scan.cursor = Some((
-            recovered.connection_incarnation_id.clone(),
-            recovered.intent_id.clone(),
-        ));
-        Ok(Some(crate::DesktopCloudflareRecoveryHandle {
-            scan_nonce: scan.scan_nonce,
-            connection_incarnation_id: recovered.connection_incarnation_id.clone(),
-            intent_id: recovered.intent_id,
-            plan: crate::DesktopCloudflareKeychainPlanData {
-                connection_incarnation_id: recovered.connection_incarnation_id,
-                connection_digest: recovered.connection_digest,
-                expected_base: recovered.expected_base,
-                target: recovered.target,
-            },
-        }))
-    }
-
-    /// Resolves one yielded post-marker intent while Secure Host retains its Keychain lock.
-    ///
-    /// # Errors
-    ///
-    /// Rejects a substituted scan/handle, stale authority, or failed durable resolution.
-    pub fn resolve_cloudflare_recovery(
-        &self,
-        scan: &crate::DesktopCloudflareRecoveryScan,
-        handle: crate::DesktopCloudflareRecoveryHandle,
-        comparison: crate::DesktopCloudflareCustodyComparison,
-    ) -> Result<crate::DesktopCloudflareResolution, DesktopLocalHostError> {
-        let crate::DesktopCloudflareRecoveryHandle {
-            scan_nonce,
-            connection_incarnation_id,
-            intent_id,
-            plan,
-        } = handle;
-        let cursor_matches = scan.cursor.as_ref().is_some_and(|(incarnation, intent)| {
-            incarnation == &connection_incarnation_id && intent == &intent_id
-        });
-        if scan_nonce != scan.scan_nonce || !cursor_matches {
-            return Err(DesktopLocalHostError::AuthorityRejected);
-        }
-        let observation = recovery_observation(&plan, comparison);
-        let resolution = self.resolve_cloudflare_credential_operation(
-            &scan.admission,
-            &connection_incarnation_id,
-            &intent_id,
-            &observation,
-        )?;
-        Ok(desktop_cloudflare_resolution(resolution))
-    }
-
-    /// Imports the activated Zone under the activation's own admission; see
-    /// `DesktopSyncRuntime::import_cloudflare_zone_asset`. It runs after the Provider observed the
-    /// Zone and before the credential is prepared. If a later step fails, the domain stays added:
-    /// the person connected that Zone, and the asset is an ordinary one they can delete.
-    fn import_cloudflare_zone_asset(
-        &self,
-        admission: &crate::DesktopNativeCloudAdmission,
-        entity_id: &str,
-    ) -> Result<(), DesktopLocalHostError> {
-        self.with_sync_business_write(&admission.inner, |sync, business, admitted, guard| {
-            sync.import_cloudflare_zone_asset(business, admitted, entity_id, guard)
-        })
-    }
-
-    /// Derives and durably prepares one Cloudflare provision from Host-owned state.
-    ///
-    /// # Errors
-    ///
-    /// Rejects an invalid lookup hint, observation, authority, generation, or storage state.
-    pub fn prepare_cloudflare_provision(
-        &self,
-        activation: crate::DesktopCloudflareActivationAdmission,
-        observation: &crate::DesktopCloudflareCheckedObservation,
-    ) -> Result<crate::PreparedCloudflareProvision, DesktopLocalHostError> {
-        let crate::DesktopCloudflareActivationAdmission {
-            admission,
-            connection_hint,
-        } = activation;
-        self.import_cloudflare_zone_asset(&admission, &observation.entity_id)?;
-        let prepared =
-            self.with_sync_write(&admission.inner, |sync, database, admitted, guard| {
-                sync.prepare_cloudflare_provision(
-                    database,
-                    admitted,
-                    &connection_hint,
-                    observation,
-                    guard,
-                )
-            })?;
-        let target = crate::CloudflareCredentialWitness {
-            kind: crate::CloudflareCredentialEnvelopeKind::Active,
-            generation: Some(prepared.preparation.target_generation),
-            scope_digest: Some(prepared.preparation.scope_digest.clone()),
-            zone_digest: Some(prepared.preparation.zone_digest.clone()),
-            public_proof: Some(prepared.preparation.target_public_proof.clone()),
-        };
-        Ok(crate::PreparedCloudflareProvision {
-            admission,
-            plan: crate::DesktopCloudflareKeychainPlanData {
-                connection_incarnation_id: prepared.preparation.connection_incarnation_id.clone(),
-                connection_digest: prepared.connection_digest,
-                expected_base: prepared.expected_base,
-                target,
-            },
-            preparation: prepared.preparation,
-        })
-    }
-
-    /// Durably enters prewrite inspection after the final cancellation/authority fence.
-    ///
-    /// # Errors
-    ///
-    /// Rejects a stale handle, authority, or persisted intent before Keychain is entered.
-    pub fn begin_cloudflare_provision_prewrite_inspection(
-        &self,
-        prepared: crate::PreparedCloudflareProvision,
-    ) -> Result<crate::InspectingCloudflareProvision, DesktopLocalHostError> {
-        self.begin_cloudflare_prewrite_inspection(
-            &prepared.admission,
-            &prepared.preparation.connection_incarnation_id,
-            &prepared.preparation.intent_id,
-        )?;
-        Ok(crate::InspectingCloudflareProvision {
-            admission: prepared.admission,
-            preparation: prepared.preparation,
-            plan: prepared.plan,
-        })
-    }
-
-    /// Records the Host-owned exact base after Secure Host proved it under the Keychain lock.
-    ///
-    /// # Errors
-    ///
-    /// Rejects a stale handle, authority, persisted intent, or root/publication drift.
-    pub fn mark_cloudflare_provision_write_started(
-        &self,
-        inspecting: crate::InspectingCloudflareProvision,
-    ) -> Result<crate::MarkedCloudflareProvision, DesktopLocalHostError> {
-        self.mark_cloudflare_keychain_write_started(
-            &inspecting.admission,
-            &inspecting.preparation.connection_incarnation_id,
-            &inspecting.preparation.intent_id,
-        )?;
-        Ok(crate::MarkedCloudflareProvision {
-            admission: inspecting.admission,
-            preparation: inspecting.preparation,
-            plan: inspecting.plan,
-        })
-    }
-
-    /// Converts a prewrite custody contradiction into terminal, sticky remediation.
-    ///
-    /// # Errors
-    ///
-    /// Rejects a stale admission, non-prewrite intent, invalid transition, or failed storage commit.
-    pub fn remediate_cloudflare_provision_prewrite(
-        &self,
-        inspecting: crate::InspectingCloudflareProvision,
-        reason: crate::DesktopCloudflarePrewriteFailure,
-    ) -> Result<crate::DesktopCloudflareResolution, DesktopLocalHostError> {
-        let crate::InspectingCloudflareProvision {
-            admission,
-            preparation,
-            plan: _,
-        } = inspecting;
-        self.cancel_cloudflare_prewrite_for_remediation(
-            &admission,
-            &preparation.connection_incarnation_id,
-            &preparation.intent_id,
-            prewrite_failure_reason(reason),
-        )?;
-        Ok(crate::DesktopCloudflareResolution::PrewriteRemediated)
-    }
-
-    /// Resolves an active stored credential into an opaque Provider-observation handle.
-    ///
-    /// # Errors
-    ///
-    /// Rejects stale authority, an unknown entity/connection hint, or inconsistent publication.
-    pub fn prepare_cloudflare_observation(
-        &self,
-        admission: crate::DesktopNativeCloudAdmission,
-        connection_hint: &str,
-        entity_hint: &str,
-    ) -> Result<crate::PreparedCloudflareObservation, DesktopLocalHostError> {
-        crate::portfolio_projection::validate_domain_asset_id(entity_hint)
-            .map_err(|_| DesktopLocalHostError::StorageRejected)?;
-        let prepared =
-            self.with_sync_runtime(Some(&admission.inner), |sync, database, admitted| {
-                sync.prepare_cloudflare_observation(
-                    database,
-                    admitted
-                        .ok_or(crate::desktop_sync_runtime::DesktopSyncError::StaleAuthority)?,
-                    connection_hint,
-                    entity_hint,
-                )
-            })?;
-        Ok(crate::PreparedCloudflareObservation {
-            admission,
-            connection_id: connection_hint.to_owned(),
-            entity_id: entity_hint.to_owned(),
-            connection_incarnation_id: prepared.connection_incarnation_id,
-            connection_digest: prepared.connection_digest,
-            generation: prepared.generation,
-            scope_digest: prepared.scope_digest,
-            zone_digest: prepared.zone_digest,
-            public_proof: prepared.public_proof,
-        })
-    }
-
-    /// Rechecks a stored-credential observation before each Secure Host await.
-    ///
-    /// # Errors
-    ///
-    /// Rejects an expired or superseded Host admission.
-    pub fn recheck_cloudflare_observation(
-        &self,
-        prepared: &crate::PreparedCloudflareObservation,
-    ) -> Result<ProviderAdmission, DesktopLocalHostError> {
-        self.with_sync_runtime(
-            Some(&prepared.admission.inner),
-            |sync, database, admitted| {
-                let current = sync.prepare_cloudflare_observation(
-                    database,
-                    admitted.ok_or(DesktopSyncError::StaleAuthority)?,
-                    &prepared.connection_id,
-                    &prepared.entity_id,
-                )?;
-                if current.connection_incarnation_id != prepared.connection_incarnation_id
-                    || current.connection_digest != prepared.connection_digest
-                    || current.generation != prepared.generation
-                    || current.scope_digest != prepared.scope_digest
-                    || current.zone_digest != prepared.zone_digest
-                    || current.public_proof != prepared.public_proof
-                {
-                    return Err(DesktopSyncError::StaleAuthority);
-                }
-                let binding = prepared
-                    .stored_credential_binding()
-                    .map_err(|_| DesktopSyncError::StaleAuthority)?;
-                prepared.admission.admit_provider_execution(
-                    sync,
-                    database,
-                    ProviderPlatform::Cloudflare,
-                    ProviderExecution::DnsObserve,
-                    &[ProviderRole::Dns],
-                    Some(binding),
-                    false,
-                )
-            },
-        )
-    }
-
-    /// Reads the latest receipt and pending inventory for an exact existing Cloudflare credential. Registrar access
-    /// requires its own current signed entitlement and qualification.
-    ///
-    /// # Errors
-    /// Rejects stale authority or an unavailable or mismatched credential.
-    pub fn prepare_cloudflare_registrar_inventory(
-        &self,
-        admission: crate::DesktopNativeCloudAdmission,
         connection_id: &str,
-    ) -> Result<crate::PreparedCloudflareRegistrarInventory, DesktopLocalHostError> {
-        let data = self.with_sync_runtime(Some(&admission.inner), |sync, database, admitted| {
-            sync.prepare_cloudflare_registrar_inventory(
-                database,
-                admitted.ok_or(DesktopSyncError::StaleAuthority)?,
-                connection_id,
-            )
-        })?;
-        Ok(crate::PreparedCloudflareRegistrarInventory { admission, data })
-    }
-
-    /// Durably accepts a refresh for the same device, lease and credential generation.
-    ///
-    /// # Errors
-    /// Rejects stale authority, credentials or a refused final commit fence.
-    pub fn queue_cloudflare_registrar_inventory(
-        &self,
-        admission: &crate::DesktopNativeCloudAdmission,
-        connection_id: &str,
-    ) -> Result<(), DesktopLocalHostError> {
-        self.with_sync_business_write(&admission.inner, |sync, business, admitted, guard| {
-            sync.queue_cloudflare_registrar_inventory(
-                business.database_for_backup_mut(),
-                admitted,
-                connection_id,
-                guard,
-            )
+    ) -> Result<ProviderConnectionRecord, DesktopLocalHostError> {
+        self.with_authorized_business(false, |runtime, _, _, _| {
+            runtime.database().load_provider_connection(connection_id)
         })
     }
 
-    /// Revalidates the exact inventory admission across Native awaits.
+    /// Lists distinct non-detached domain bindings owned by a Provider connection under Host read admission.
     ///
     /// # Errors
-    /// Rejects authority, credential, or previously published scan changes.
-    pub fn recheck_cloudflare_registrar_inventory(
+    ///
+    /// Returns a closed authority, invalid-input, not-found, or storage error when unavailable.
+    pub fn list_connection_bound_domains(
         &self,
-        prepared: &crate::PreparedCloudflareRegistrarInventory,
-    ) -> Result<ProviderAdmission, DesktopLocalHostError> {
-        self.with_sync_runtime(
-            Some(&prepared.admission.inner),
-            |sync, database, admitted| {
-                sync.recheck_cloudflare_registrar_inventory(
-                    database,
-                    admitted.ok_or(DesktopSyncError::StaleAuthority)?,
-                    &prepared.data,
-                )?;
-                let binding = prepared
-                    .stored_credential_binding()
-                    .map_err(|_| DesktopSyncError::StaleAuthority)?;
-                prepared.admission.admit_provider_execution(
-                    sync,
-                    database,
-                    ProviderPlatform::Cloudflare,
-                    ProviderExecution::RegistrarObserve,
-                    &[ProviderRole::Registrar],
-                    Some(binding),
-                    false,
-                )
-            },
-        )
+        connection_id: &str,
+    ) -> Result<Vec<String>, DesktopLocalHostError> {
+        self.with_authorized_business(false, |runtime, _, _, _| {
+            runtime
+                .database()
+                .list_connection_bound_domains(connection_id)
+        })
     }
 
-    /// Publishes checked inventory and ordinary asset creations in the same fenced transaction.
+    /// Registers a validated active Provider connection while advancing connection liveness generation.
     ///
     /// # Errors
-    /// Rejects a stale or replayed admission, changed account scope or invalid observations.
-    pub fn commit_cloudflare_registrar_inventory(
+    ///
+    /// Rejects stale authority, invalid metadata, duplicate active connections, or commit-fence failures.
+    pub fn connect_provider_connection(
         &self,
-        prepared: crate::PreparedCloudflareRegistrarInventory,
-        account_scope_digest: &str,
-        registrations: &[crate::DesktopCloudflareRegistrationFact],
-    ) -> Result<crate::DesktopCloudflareRegistrarScanReceipt, DesktopLocalHostError> {
-        let crate::PreparedCloudflareRegistrarInventory { admission, data } = prepared;
+        admission: &DesktopNativeCloudAdmission,
+        request: &DesktopProviderConnectRequest,
+    ) -> Result<ProviderConnectionRecord, DesktopLocalHostError> {
+        let _generation = ConnectionGenerationAdvance::new(&self.provider_connection_generation);
+        let allocated_id;
+        let connection_id = if let Some(id) = request.connection_id.as_deref() {
+            id
+        } else {
+            allocated_id = crate::desktop_sync_runtime::random_uuid_v4()
+                .map_err(|_| DesktopLocalHostError::StorageRejected)?;
+            &allocated_id
+        };
         self.with_sync_business_write(&admission.inner, |sync, business, admitted, guard| {
-            if !business.has_read_generation_capacity() {
-                return Err(DesktopSyncError::StorageRejected);
-            }
-            let receipt = sync.commit_cloudflare_registrar_inventory(
-                business.database_for_backup_mut(),
-                admitted,
-                &data,
-                account_scope_digest,
-                registrations,
-                guard,
-            )?;
+            sync.recheck_sync_run(business.database(), admitted)?;
+            let at = host_now_timestamp()?;
+            let has_generation_capacity = business.has_read_generation_capacity();
+            let input = ConnectProviderInput {
+                connection_id,
+                connection_incarnation_id: request.connection_incarnation_id.as_deref(),
+                platform: &request.platform,
+                display_label: &request.display_label,
+                roles: &request.roles,
+                granted_capabilities: &request.granted_capabilities,
+                account_fingerprint: &request.account_fingerprint,
+                credential_proof: request.credential_proof.as_deref(),
+                validation_status: &request.validation_status,
+                at: &at,
+            };
+            let record = business
+                .database_for_backup_mut()
+                .connect_provider_connection_guarded(&input, || {
+                    if !has_generation_capacity {
+                        return Err(BusinessDatabaseError::SequenceExhausted);
+                    }
+                    guard
+                        .verify(sync, admitted)
+                        .map_err(|_| BusinessDatabaseError::MutationStale)
+                })
+                .map_err(map_business_sync_error)?;
+            business.advance_read_generation_after_sync_commit();
+            Ok(record)
+        })
+    }
+
+    /// Rotates credentials in place on an active connection while preserving account fingerprint continuity.
+    ///
+    /// # Errors
+    ///
+    /// Rejects cross-account replacement, revoked connections, stale authority, or commit-fence drift.
+    pub fn rotate_provider_connection(
+        &self,
+        admission: &DesktopNativeCloudAdmission,
+        request: &DesktopProviderRotateRequest,
+    ) -> Result<ProviderConnectionRecord, DesktopLocalHostError> {
+        let _generation = ConnectionGenerationAdvance::new(&self.provider_connection_generation);
+        self.with_sync_business_write(&admission.inner, |sync, business, admitted, guard| {
+            sync.recheck_sync_run(business.database(), admitted)?;
+            let at = host_now_timestamp()?;
+            let has_generation_capacity = business.has_read_generation_capacity();
+            let input = RotateProviderInput {
+                connection_id: &request.connection_id,
+                display_label: request.display_label.as_deref(),
+                roles: &request.roles,
+                granted_capabilities: &request.granted_capabilities,
+                account_fingerprint: &request.account_fingerprint,
+                credential_proof: request.credential_proof.as_deref(),
+                validation_status: &request.validation_status,
+                at: &at,
+            };
+            let record = business
+                .database_for_backup_mut()
+                .rotate_provider_connection_guarded(&input, || {
+                    if !has_generation_capacity {
+                        return Err(BusinessDatabaseError::SequenceExhausted);
+                    }
+                    guard
+                        .verify(sync, admitted)
+                        .map_err(|_| BusinessDatabaseError::MutationStale)
+                })
+                .map_err(map_business_sync_error)?;
+            business.advance_read_generation_after_sync_commit();
+            Ok(record)
+        })
+    }
+
+    /// Marks a Provider connection revoking or revoked after credential purge.
+    ///
+    /// # Errors
+    ///
+    /// Rejects stale authority, unknown connections, or commit-fence drift.
+    pub fn revoke_provider_connection(
+        &self,
+        admission: &DesktopNativeCloudAdmission,
+        connection_id: &str,
+        purged: bool,
+    ) -> Result<ProviderConnectionRecord, DesktopLocalHostError> {
+        let _generation = ConnectionGenerationAdvance::new(&self.provider_connection_generation);
+        self.with_sync_business_write(&admission.inner, |sync, business, admitted, guard| {
+            sync.recheck_sync_run(business.database(), admitted)?;
+            let at = host_now_timestamp()?;
+            let has_generation_capacity = business.has_read_generation_capacity();
+            let record = business
+                .database_for_backup_mut()
+                .revoke_provider_connection_guarded(connection_id, &at, purged, || {
+                    if !has_generation_capacity {
+                        return Err(BusinessDatabaseError::SequenceExhausted);
+                    }
+                    guard
+                        .verify(sync, admitted)
+                        .map_err(|_| BusinessDatabaseError::MutationStale)
+                })
+                .map_err(map_business_sync_error)?;
+            business.advance_read_generation_after_sync_commit();
+            Ok(record)
+        })
+    }
+
+    /// Atomically commits one normalized registrar, DNS, or marketplace observation scan.
+    ///
+    /// # Errors
+    ///
+    /// Rejects stale authority, mismatched connection state, or invalid domain items.
+    pub fn record_provider_role_scan(
+        &self,
+        admission: &DesktopNativeCloudAdmission,
+        request: DesktopProviderRoleScanRequest,
+    ) -> Result<RoleScanReceipt, DesktopLocalHostError> {
+        self.with_sync_business_write(&admission.inner, |sync, business, admitted, guard| {
+            sync.recheck_sync_run(business.database(), admitted)?;
+            let observed_at = host_now_timestamp()?;
+            let has_generation_capacity = business.has_read_generation_capacity();
+            let input = RoleScanCommitInput {
+                connection_id: &request.connection_id,
+                device_id: admitted.device_id(),
+                lease_epoch: admitted.lease_epoch(),
+                observed_at: &observed_at,
+                account_scope_digest: request.account_scope_digest.as_deref(),
+                payload: request.payload,
+            };
+            let receipt = business
+                .database_for_backup_mut()
+                .record_provider_role_scan_guarded(&input, || {
+                    if !has_generation_capacity {
+                        return Err(BusinessDatabaseError::SequenceExhausted);
+                    }
+                    guard
+                        .verify(sync, admitted)
+                        .map_err(|_| BusinessDatabaseError::MutationStale)
+                })
+                .map_err(map_business_sync_error)?;
             business.advance_read_generation_after_sync_commit();
             Ok(receipt)
         })
     }
 
-    /// Commits checked Provider facts under the exact credential identity in the opaque handle.
+    /// Records one single-domain DNS zone observation (`scan_scope = 'single_entity'`) without
+    /// replacing account-wide DNS zone visibility for other domains on the same connection.
     ///
     /// # Errors
     ///
-    /// Rejects stale authority, entity/zone substitution, malformed evidence, or storage failure.
-    pub fn commit_checked_cloudflare_observation(
+    /// Rejects stale authority, mismatched connection state, tombstoned domains, or commit-fence failures.
+    pub fn record_single_dns_zone_observation(
         &self,
-        prepared: crate::PreparedCloudflareObservation,
-        observation: &crate::DesktopCloudflareCheckedObservation,
-    ) -> Result<crate::PendingCloudflareDnsProjection, DesktopLocalHostError> {
-        let credential = crate::desktop_sync_runtime::PreparedCloudflareObservationData {
-            connection_id: prepared.connection_id,
-            entity_id: prepared.entity_id,
-            connection_incarnation_id: prepared.connection_incarnation_id,
-            connection_digest: prepared.connection_digest,
-            generation: prepared.generation,
-            scope_digest: prepared.scope_digest,
-            zone_digest: prepared.zone_digest,
-            public_proof: prepared.public_proof,
-        };
-        self.with_sync_write(
-            &prepared.admission.inner,
-            |sync, database, admission, guard| {
-                sync.commit_checked_cloudflare_observation(
-                    database,
-                    admission,
-                    &credential,
-                    observation,
-                    guard,
+        admission: &DesktopNativeCloudAdmission,
+        connection_id: &str,
+        zone: &DnsZoneScanItem,
+    ) -> Result<Vec<String>, DesktopLocalHostError> {
+        self.with_sync_business_write(&admission.inner, |sync, business, admitted, guard| {
+            sync.recheck_sync_run(business.database(), admitted)?;
+            let observed_at = host_now_timestamp()?;
+            let has_generation_capacity = business.has_read_generation_capacity();
+            let ns = business
+                .database_for_backup_mut()
+                .record_single_dns_zone_observation_guarded(
+                    connection_id,
+                    admitted.device_id(),
+                    admitted.lease_epoch(),
+                    &observed_at,
+                    zone,
+                    || {
+                        if !has_generation_capacity {
+                            return Err(BusinessDatabaseError::SequenceExhausted);
+                        }
+                        guard
+                            .verify(sync, admitted)
+                            .map_err(|_| BusinessDatabaseError::MutationStale)
+                    },
                 )
-            },
-        )
-    }
-
-    /// Resolves a marked operation from a closed Secure Host custody comparison.
-    ///
-    /// # Errors
-    ///
-    /// Rejects stale authority, invalid persisted state, or storage failure.
-    #[expect(
-        clippy::needless_pass_by_value,
-        reason = "consuming the opaque marked handle prevents replay after resolution"
-    )]
-    pub fn resolve_cloudflare_provision(
-        &self,
-        marked: crate::MarkedCloudflareProvision,
-        comparison: crate::DesktopCloudflareCustodyComparison,
-    ) -> Result<crate::DesktopCloudflareResolution, DesktopLocalHostError> {
-        let observation = recovery_observation(&marked.plan, comparison);
-        let resolution = self.resolve_cloudflare_credential_operation(
-            &marked.admission,
-            &marked.preparation.connection_incarnation_id,
-            &marked.preparation.intent_id,
-            &observation,
-        )?;
-        Ok(desktop_cloudflare_resolution(resolution))
-    }
-
-    /// Durably prepares the revocation of a connection's Active credential. Credential use is
-    /// denied in the same commit, so revocation takes effect in the Host before custody changes;
-    /// the tombstone publication that follows only removes the token from custody.
-    ///
-    /// Returns `None` when the connection holds no credential, which leaves nothing to revoke.
-    ///
-    /// # Errors
-    ///
-    /// Rejects stale authority, an unknown connection, a live credential operation, or a
-    /// credential that is not Active.
-    pub fn prepare_cloudflare_revocation(
-        &self,
-        admission: crate::DesktopNativeCloudAdmission,
-        connection_hint: &str,
-    ) -> Result<Option<crate::PreparedCloudflareRevocation>, DesktopLocalHostError> {
-        let prepared =
-            self.with_sync_write(&admission.inner, |sync, database, admitted, guard| {
-                sync.prepare_cloudflare_revocation(database, admitted, connection_hint, guard)
-            })?;
-        let Some(prepared) = prepared else {
-            return Ok(None);
-        };
-        let target = crate::CloudflareCredentialWitness {
-            kind: crate::CloudflareCredentialEnvelopeKind::Tombstone,
-            generation: Some(prepared.preparation.target_generation),
-            scope_digest: Some(prepared.preparation.scope_digest.clone()),
-            zone_digest: Some(prepared.preparation.zone_digest.clone()),
-            public_proof: Some(prepared.preparation.target_public_proof.clone()),
-        };
-        Ok(Some(crate::PreparedCloudflareRevocation {
-            admission,
-            plan: crate::DesktopCloudflareKeychainPlanData {
-                connection_incarnation_id: prepared.preparation.connection_incarnation_id.clone(),
-                connection_digest: prepared.connection_digest,
-                expected_base: prepared.expected_base,
-                target,
-            },
-            preparation: prepared.preparation,
-        }))
-    }
-
-    /// Reads actionable refused slots under the current writable workspace admission.
-    ///
-    /// # Errors
-    ///
-    /// Rejects stale authority or malformed/oversized stored action targets.
-    pub fn read_cloudflare_retirement_candidates(
-        &self,
-    ) -> Result<Vec<crate::DesktopCloudflareRetirementCandidate>, DesktopLocalHostError> {
-        let admission = self.begin_native_cloud_run()?;
-        self.with_sync_runtime(Some(&admission.inner), |sync, database, admitted| {
-            sync.read_cloudflare_retirement_candidates(
-                database,
-                admitted.ok_or(DesktopSyncError::Blocked)?,
-            )
+                .map_err(map_business_sync_error)?;
+            business.advance_read_generation_after_sync_commit();
+            Ok(ns)
         })
     }
 
-    /// Claims each request pending at writable opening at most once for automatic retry.
-    /// Later wakes do not retry failed deletions or include newly confirmed requests.
+    /// Records observed registrar authoritative nameservers for one domain under Host authority.
     ///
     /// # Errors
     ///
-    /// Rejects stale authority or invalid stored requests.
-    pub fn claim_cloudflare_retirement_retry(
+    /// Rejects stale authority, invalid domains, malformed nameservers, or commit-fence failures.
+    pub fn record_registrar_delegation_observation(
         &self,
-    ) -> Result<Option<crate::DesktopCloudflareRetirement>, DesktopLocalHostError> {
-        let admission = self.begin_native_cloud_run()?;
-        let claimed =
-            self.with_sync_runtime(Some(&admission.inner), |sync, database, admitted| {
-                sync.claim_cloudflare_retirement_retry(
-                    database,
-                    admitted.ok_or(DesktopSyncError::Blocked)?,
-                )
-            })?;
-        Ok(claimed.map(
-            |(seed, connection_digest)| crate::DesktopCloudflareRetirement {
-                admission,
-                seed,
-                connection_digest,
-            },
-        ))
-    }
-
-    /// Permanently denies a refused credential and issues its opaque local-only purge plan.
-    /// The native caller must obtain the user's first-cleanup confirmation before this call.
-    ///
-    /// # Errors
-    ///
-    /// Rejects stale authority, a usable credential, or a possible in-flight Keychain writer.
-    pub fn request_cloudflare_retirement(
-        &self,
-        admission: crate::DesktopNativeCloudAdmission,
-        connection_hint: &str,
-    ) -> Result<crate::DesktopCloudflareRetirement, DesktopLocalHostError> {
-        let (seed, connection_digest) =
-            self.with_sync_write(&admission.inner, |sync, database, admitted, guard| {
-                sync.request_cloudflare_retirement(database, admitted, connection_hint, guard)
-            })?;
-        Ok(crate::DesktopCloudflareRetirement {
-            admission,
-            seed,
-            connection_digest,
+        admission: &DesktopNativeCloudAdmission,
+        request: &DesktopDelegationObservationRequest,
+    ) -> Result<Vec<String>, DesktopLocalHostError> {
+        self.with_sync_business_write(&admission.inner, |sync, business, admitted, guard| {
+            sync.recheck_sync_run(business.database(), admitted)?;
+            let observed_at = host_now_timestamp()?;
+            let has_generation_capacity = business.has_read_generation_capacity();
+            let input = DelegationObservationInput {
+                entity_id: &request.entity_id,
+                connection_id: &request.connection_id,
+                nameservers: &request.nameservers,
+                observed_at: &observed_at,
+            };
+            let result = business
+                .database_for_backup_mut()
+                .record_registrar_delegation_observation_guarded(&input, || {
+                    if !has_generation_capacity {
+                        return Err(BusinessDatabaseError::SequenceExhausted);
+                    }
+                    guard
+                        .verify(sync, admitted)
+                        .map_err(|_| BusinessDatabaseError::MutationStale)
+                })
+                .map_err(map_business_sync_error)?;
+            business.advance_read_generation_after_sync_commit();
+            Ok(result)
         })
     }
 
-    /// Resumes an already committed request, without repeating user confirmation.
+    /// Resolves and persists one unapproved attribute-driven workflow preview plan.
     ///
     /// # Errors
     ///
-    /// Rejects stale authority, an unknown connection, or a request that is not pending.
-    pub fn resume_cloudflare_retirement(
+    /// Rejects stale authority, invalid terms or targets, or expiry bounds.
+    pub fn preview_workflow_plan(
         &self,
-        admission: crate::DesktopNativeCloudAdmission,
-        connection_hint: &str,
-    ) -> Result<crate::DesktopCloudflareRetirement, DesktopLocalHostError> {
-        let (seed, connection_digest) =
-            self.with_sync_runtime(Some(&admission.inner), |sync, database, admitted| {
-                sync.resume_cloudflare_retirement(
-                    database,
-                    admitted.ok_or(DesktopSyncError::Blocked)?,
-                    connection_hint,
-                )
-            })?;
-        Ok(crate::DesktopCloudflareRetirement {
-            admission,
-            seed,
-            connection_digest,
+        admission: &DesktopNativeCloudAdmission,
+        intent: &WorkflowIntentSpec,
+        expires_in_seconds: u64,
+    ) -> Result<WorkflowPlanPreview, DesktopLocalHostError> {
+        self.with_sync_business_write(&admission.inner, |sync, business, admitted, guard| {
+            sync.recheck_sync_run(business.database(), admitted)?;
+            let at = host_now_timestamp()?;
+            let expires_at = host_future_timestamp(expires_in_seconds, MAX_PLAN_EXPIRY_SECONDS)?;
+            let has_generation_capacity = business.has_read_generation_capacity();
+            let preview = business
+                .database_for_backup_mut()
+                .preview_workflow_plan_guarded(intent, &at, &expires_at, || {
+                    if !has_generation_capacity {
+                        return Err(BusinessDatabaseError::SequenceExhausted);
+                    }
+                    guard
+                        .verify(sync, admitted)
+                        .map_err(|_| BusinessDatabaseError::MutationStale)
+                })
+                .map_err(map_business_sync_error)?;
+            business.advance_read_generation_after_sync_commit();
+            Ok(preview)
         })
     }
 
-    /// Resolves a purge under the same slot lock. Unknown leaves the durable request retryable.
+    /// Approves one exact previewed workflow plan and emits signed v2 execution evidence.
     ///
     /// # Errors
     ///
-    /// Rejects a stale handle, authority, or failed transaction. Completion is atomic with hiding
-    /// the retired connection; no Keychain deletion result is fabricated on commit failure.
-    #[expect(
-        clippy::needless_pass_by_value,
-        reason = "the one-use retirement handle is consumed so it cannot resolve twice"
-    )]
-    pub fn resolve_cloudflare_retirement(
+    /// Rejects plan hash mismatch, unacknowledged high-risk workflows, stale execution context, or commit-fence failures.
+    pub fn approve_workflow_plan(
         &self,
-        retirement: crate::DesktopCloudflareRetirement,
-        outcome: crate::DesktopCloudflarePurgeOutcome,
-    ) -> Result<bool, DesktopLocalHostError> {
-        self.with_sync_write(
-            &retirement.admission.inner,
-            |sync, database, admitted, guard| {
-                sync.resolve_cloudflare_retirement(
-                    database,
-                    admitted,
-                    &retirement.seed,
-                    outcome != crate::DesktopCloudflarePurgeOutcome::Unknown,
-                    guard,
+        admission: &DesktopNativeCloudAdmission,
+        plan_id: &str,
+        expected_plan_hash: &str,
+        high_risk_acknowledged: bool,
+    ) -> Result<WorkflowApprovalReceipt, DesktopLocalHostError> {
+        self.with_sync_business_write(&admission.inner, |sync, business, admitted, guard| {
+            sync.recheck_sync_run(business.database(), admitted)?;
+            let context = self.execution_evidence_context(admitted)?;
+            let has_generation_capacity = business.has_read_generation_capacity();
+            let receipt = business
+                .database_for_backup_mut()
+                .approve_workflow_plan_guarded(
+                    plan_id,
+                    expected_plan_hash,
+                    high_risk_acknowledged,
+                    &context,
+                    &mut |purpose, transcript| self.sign_execution_evidence(purpose, transcript),
+                    || {
+                        if !has_generation_capacity {
+                            return Err(BusinessDatabaseError::SequenceExhausted);
+                        }
+                        self.require_execution_context(admitted)
+                            .map_err(|_| BusinessDatabaseError::MutationStale)?;
+                        guard
+                            .verify(sync, admitted)
+                            .map_err(|_| BusinessDatabaseError::MutationStale)
+                    },
                 )
-            },
-        )
+                .map_err(map_business_sync_error)?;
+            business.advance_read_generation_after_sync_commit();
+            Ok(receipt)
+        })
     }
 
-    /// Rechecks the committed request and current authority after acquiring the custody slot lock.
+    /// Selects the next ready DAG work item (write dispatch, remote reconciliation, or zone succession).
     ///
     /// # Errors
     ///
-    /// Rejects a request or authority that is no longer admitted; this does not touch custody.
-    pub fn check_cloudflare_retirement(
+    /// Rejects stale authority, missing execution context, or storage corruption.
+    pub fn next_workflow_work(
         &self,
-        retirement: &crate::DesktopCloudflareRetirement,
+        admission: &DesktopNativeCloudAdmission,
+        operation_id: Option<&str>,
+        allow_write: bool,
+    ) -> Result<Option<WorkflowWorkItem>, DesktopLocalHostError> {
+        self.with_sync_business_write(&admission.inner, |sync, business, admitted, guard| {
+            sync.recheck_sync_run(business.database(), admitted)?;
+            let now = host_now_timestamp()?;
+            let context = self.execution_evidence_context(admitted)?;
+            let has_generation_capacity = business.has_read_generation_capacity();
+            let work = business
+                .database_for_backup_mut()
+                .next_workflow_work_guarded(
+                    operation_id,
+                    &now,
+                    allow_write,
+                    &context,
+                    &mut |purpose, transcript| self.sign_execution_evidence(purpose, transcript),
+                    || {
+                        if !has_generation_capacity {
+                            return Err(BusinessDatabaseError::SequenceExhausted);
+                        }
+                        self.require_execution_context(admitted)
+                            .map_err(|_| BusinessDatabaseError::MutationStale)?;
+                        guard
+                            .verify(sync, admitted)
+                            .map_err(|_| BusinessDatabaseError::MutationStale)
+                    },
+                )
+                .map_err(map_business_sync_error)?;
+            business.advance_read_generation_after_sync_commit();
+            Ok(work)
+        })
+    }
+
+    /// Atomically claims remote write dispatch for a workflow step after verifying connection generation.
+    ///
+    /// # Errors
+    ///
+    /// Rejects stale authority, active handoff barriers, non-queued steps, or commit-fence failures.
+    pub fn claim_workflow_step_dispatch(
+        &self,
+        admission: &DesktopNativeCloudAdmission,
+        operation_id: &str,
+        item_id: &str,
+        workflow_node_id: &str,
+        preflight_observation: Option<&serde_json::Value>,
+    ) -> Result<WorkflowClaimOutcome, DesktopLocalHostError> {
+        self.with_sync_business_write(&admission.inner, |sync, business, admitted, guard| {
+            sync.recheck_sync_run(business.database(), admitted)?;
+            let context = self.execution_evidence_context(admitted)?;
+            let has_generation_capacity = business.has_read_generation_capacity();
+            let outcome = business
+                .database_for_backup_mut()
+                .claim_workflow_step_dispatch_guarded(
+                    operation_id,
+                    item_id,
+                    workflow_node_id,
+                    preflight_observation,
+                    &context,
+                    &mut |purpose, transcript| self.sign_execution_evidence(purpose, transcript),
+                    || {
+                        if !has_generation_capacity {
+                            return Err(BusinessDatabaseError::SequenceExhausted);
+                        }
+                        self.require_execution_context(admitted)
+                            .map_err(|_| BusinessDatabaseError::MutationStale)?;
+                        guard
+                            .verify(sync, admitted)
+                            .map_err(|_| BusinessDatabaseError::MutationStale)
+                    },
+                )
+                .map_err(map_business_sync_error)?;
+            business.advance_read_generation_after_sync_commit();
+            Ok(outcome)
+        })
+    }
+
+    /// Defers a queued step's retry deadline after a transient preflight observation error.
+    ///
+    /// # Errors
+    ///
+    /// Rejects stale authority, invalid bounds, or commit-fence failures.
+    pub fn defer_workflow_step_preflight(
+        &self,
+        admission: &DesktopNativeCloudAdmission,
+        operation_id: &str,
+        item_id: &str,
+        retry_after_seconds: u64,
+        error_code: &str,
     ) -> Result<(), DesktopLocalHostError> {
-        self.with_sync_write(
-            &retirement.admission.inner,
-            |sync, database, admitted, guard| {
-                sync.resolve_cloudflare_retirement(
-                    database,
-                    admitted,
-                    &retirement.seed,
-                    false,
-                    guard,
+        self.with_sync_business_write(&admission.inner, |sync, business, admitted, guard| {
+            sync.recheck_sync_run(business.database(), admitted)?;
+            let next_retry_at =
+                host_future_timestamp(retry_after_seconds, MAX_RETRY_DELAY_SECONDS)?;
+            let has_generation_capacity = business.has_read_generation_capacity();
+            business
+                .database_for_backup_mut()
+                .defer_workflow_step_preflight_guarded(
+                    operation_id,
+                    item_id,
+                    &next_retry_at,
+                    error_code,
+                    || {
+                        if !has_generation_capacity {
+                            return Err(BusinessDatabaseError::SequenceExhausted);
+                        }
+                        guard
+                            .verify(sync, admitted)
+                            .map_err(|_| BusinessDatabaseError::MutationStale)
+                    },
                 )
-                .map(|_| ())
-            },
-        )
-    }
-
-    /// Durably enters revocation prewrite inspection after the final cancellation fence.
-    ///
-    /// # Errors
-    ///
-    /// Rejects a stale handle, authority, or persisted intent before Keychain is entered.
-    pub fn begin_cloudflare_revocation_prewrite_inspection(
-        &self,
-        prepared: crate::PreparedCloudflareRevocation,
-    ) -> Result<crate::InspectingCloudflareRevocation, DesktopLocalHostError> {
-        self.begin_cloudflare_prewrite_inspection(
-            &prepared.admission,
-            &prepared.preparation.connection_incarnation_id,
-            &prepared.preparation.intent_id,
-        )?;
-        Ok(crate::InspectingCloudflareRevocation {
-            admission: prepared.admission,
-            preparation: prepared.preparation,
-            plan: prepared.plan,
+                .map_err(map_business_sync_error)?;
+            business.advance_read_generation_after_sync_commit();
+            Ok(())
         })
     }
 
-    /// Records the exact Active base after Secure Host proved it under the Keychain lock.
+    /// Records signed preflight refusal for a queued step without dispatching an external write.
     ///
     /// # Errors
     ///
-    /// Rejects a stale handle, authority, persisted intent, or root/publication drift.
-    pub fn mark_cloudflare_revocation_write_started(
+    /// Rejects stale authority, invalid refusal reason, missing execution context, or commit-fence failures.
+    pub fn refuse_workflow_step_preflight(
         &self,
-        inspecting: crate::InspectingCloudflareRevocation,
-    ) -> Result<crate::MarkedCloudflareRevocation, DesktopLocalHostError> {
-        self.mark_cloudflare_keychain_write_started(
-            &inspecting.admission,
-            &inspecting.preparation.connection_incarnation_id,
-            &inspecting.preparation.intent_id,
-        )?;
-        Ok(crate::MarkedCloudflareRevocation {
-            admission: inspecting.admission,
-            preparation: inspecting.preparation,
-            plan: inspecting.plan,
+        admission: &DesktopNativeCloudAdmission,
+        operation_id: &str,
+        item_id: &str,
+        reason: &str,
+    ) -> Result<AuditEmissionReceipt, DesktopLocalHostError> {
+        self.with_sync_business_write(&admission.inner, |sync, business, admitted, guard| {
+            sync.recheck_sync_run(business.database(), admitted)?;
+            let context = self.execution_evidence_context(admitted)?;
+            let has_generation_capacity = business.has_read_generation_capacity();
+            let receipt = business
+                .database_for_backup_mut()
+                .refuse_workflow_step_preflight_guarded(
+                    operation_id,
+                    item_id,
+                    reason,
+                    &context,
+                    &mut |purpose, transcript| self.sign_execution_evidence(purpose, transcript),
+                    || {
+                        if !has_generation_capacity {
+                            return Err(BusinessDatabaseError::SequenceExhausted);
+                        }
+                        self.require_execution_context(admitted)
+                            .map_err(|_| BusinessDatabaseError::MutationStale)?;
+                        guard
+                            .verify(sync, admitted)
+                            .map_err(|_| BusinessDatabaseError::MutationStale)
+                    },
+                )
+                .map_err(map_business_sync_error)?;
+            business.advance_read_generation_after_sync_commit();
+            Ok(receipt)
         })
     }
 
-    /// Converts a revocation prewrite custody contradiction into terminal, sticky remediation.
-    /// Credential use stays denied: a revocation never restores a credential it could not prove.
+    /// Marks a queued step already satisfied during preflight and commits any local anchor/output.
     ///
     /// # Errors
     ///
-    /// Rejects a stale admission, non-prewrite intent, invalid transition, or failed storage commit.
-    pub fn remediate_cloudflare_revocation_prewrite(
+    /// Rejects stale authority, missing execution context, or commit-fence failures.
+    pub fn satisfy_workflow_step_preflight(
         &self,
-        inspecting: crate::InspectingCloudflareRevocation,
-        reason: crate::DesktopCloudflarePrewriteFailure,
-    ) -> Result<crate::DesktopCloudflareResolution, DesktopLocalHostError> {
-        // Consuming the opaque handle prevents a remediation from being replayed.
-        let crate::InspectingCloudflareRevocation {
-            admission,
-            preparation,
-            plan: _,
-        } = inspecting;
-        self.cancel_cloudflare_prewrite_for_remediation(
-            &admission,
-            &preparation.connection_incarnation_id,
-            &preparation.intent_id,
-            prewrite_failure_reason(reason),
-        )?;
-        Ok(crate::DesktopCloudflareResolution::PrewriteRemediated)
+        admission: &DesktopNativeCloudAdmission,
+        operation_id: &str,
+        item_id: &str,
+        runtime_output: Option<&serde_json::Value>,
+        immediate_anchor: Option<&ImmediateListingAnchorUpdate<'_>>,
+        verified_txt: Option<&VerifiedTxtDigestUpdate<'_>>,
+    ) -> Result<AuditEmissionReceipt, DesktopLocalHostError> {
+        self.with_sync_business_write(&admission.inner, |sync, business, admitted, guard| {
+            sync.recheck_sync_run(business.database(), admitted)?;
+            let context = self.execution_evidence_context(admitted)?;
+            let has_generation_capacity = business.has_read_generation_capacity();
+            let receipt = business
+                .database_for_backup_mut()
+                .satisfy_workflow_step_preflight_guarded(
+                    operation_id,
+                    item_id,
+                    runtime_output,
+                    immediate_anchor,
+                    verified_txt,
+                    &context,
+                    &mut |purpose, transcript| self.sign_execution_evidence(purpose, transcript),
+                    || {
+                        if !has_generation_capacity {
+                            return Err(BusinessDatabaseError::SequenceExhausted);
+                        }
+                        self.require_execution_context(admitted)
+                            .map_err(|_| BusinessDatabaseError::MutationStale)?;
+                        guard
+                            .verify(sync, admitted)
+                            .map_err(|_| BusinessDatabaseError::MutationStale)
+                    },
+                )
+                .map_err(map_business_sync_error)?;
+            business.advance_read_generation_after_sync_commit();
+            Ok(receipt)
+        })
     }
 
-    /// Resolves a marked revocation from a closed Secure Host custody comparison.
+    /// Records the immediate outcome of a claimed remote workflow step dispatch.
     ///
     /// # Errors
     ///
-    /// Rejects stale authority, invalid persisted state, or storage failure.
-    #[expect(
-        clippy::needless_pass_by_value,
-        reason = "consuming the opaque marked handle prevents replay after resolution"
-    )]
-    pub fn resolve_cloudflare_revocation(
+    /// Rejects stale authority, missing execution context, state mismatch, or commit-fence failures.
+    pub fn record_workflow_step_dispatch_result(
         &self,
-        marked: crate::MarkedCloudflareRevocation,
-        comparison: crate::DesktopCloudflareCustodyComparison,
-    ) -> Result<crate::DesktopCloudflareResolution, DesktopLocalHostError> {
-        let observation = recovery_observation(&marked.plan, comparison);
-        let resolution = self.resolve_cloudflare_credential_operation(
-            &marked.admission,
-            &marked.preparation.connection_incarnation_id,
-            &marked.preparation.intent_id,
-            &observation,
-        )?;
-        Ok(desktop_cloudflare_resolution(resolution))
+        admission: &DesktopNativeCloudAdmission,
+        operation_id: &str,
+        item_id: &str,
+        outcome: WorkflowDispatchOutcome<'_>,
+    ) -> Result<(), DesktopLocalHostError> {
+        self.with_sync_business_write(&admission.inner, |sync, business, admitted, guard| {
+            sync.recheck_sync_run(business.database(), admitted)?;
+            let context = self.execution_evidence_context(admitted)?;
+            let has_generation_capacity = business.has_read_generation_capacity();
+            business
+                .database_for_backup_mut()
+                .record_workflow_step_dispatch_result_guarded(
+                    operation_id,
+                    item_id,
+                    outcome,
+                    &context,
+                    &mut |purpose, transcript| self.sign_execution_evidence(purpose, transcript),
+                    || {
+                        if !has_generation_capacity {
+                            return Err(BusinessDatabaseError::SequenceExhausted);
+                        }
+                        self.require_execution_context(admitted)
+                            .map_err(|_| BusinessDatabaseError::MutationStale)?;
+                        guard
+                            .verify(sync, admitted)
+                            .map_err(|_| BusinessDatabaseError::MutationStale)
+                    },
+                )
+                .map_err(map_business_sync_error)?;
+            business.advance_read_generation_after_sync_commit();
+            Ok(())
+        })
     }
 
-    /// Reads the sole bounded, non-secret Cloudflare connection marker under Host authority.
+    /// Opens an opaque reconciliation read fence before performing a remote read-only verification check.
+    ///
+    /// # Errors
+    ///
+    /// Rejects stale authority or missing execution context.
+    pub fn open_reconciliation_read_fence(
+        &self,
+        admission: &DesktopNativeCloudAdmission,
+    ) -> Result<EvidenceReadFence, DesktopLocalHostError> {
+        self.with_sync_runtime(Some(&admission.inner), |sync, database, admitted| {
+            let admitted = admitted.ok_or(DesktopSyncError::StaleAuthority)?;
+            sync.recheck_sync_run(database, admitted)?;
+            let context = self.execution_evidence_context(admitted)?;
+            database
+                .open_reconciliation_read_fence(&context)
+                .map_err(map_business_sync_error)
+        })
+    }
+
+    /// Reconciles an `outcome_unknown` or `waiting_remote` workflow step into append-only history.
+    ///
+    /// # Errors
+    ///
+    /// Rejects fence drift, stale authority, invalid outcomes, or commit-fence failures.
+    pub fn reconcile_workflow_step(
+        &self,
+        admission: &DesktopNativeCloudAdmission,
+        operation_id: &str,
+        item_id: &str,
+        fence: Option<&EvidenceReadFence>,
+        outcome: WorkflowReconcileOutcome<'_>,
+    ) -> Result<AuditEmissionReceipt, DesktopLocalHostError> {
+        self.with_sync_business_write(&admission.inner, |sync, business, admitted, guard| {
+            sync.recheck_sync_run(business.database(), admitted)?;
+            let context = self.execution_evidence_context(admitted)?;
+            let has_generation_capacity = business.has_read_generation_capacity();
+            let receipt = business
+                .database_for_backup_mut()
+                .reconcile_workflow_step_guarded(
+                    operation_id,
+                    item_id,
+                    fence,
+                    outcome,
+                    &context,
+                    &mut |purpose, transcript| self.sign_execution_evidence(purpose, transcript),
+                    || {
+                        if !has_generation_capacity {
+                            return Err(BusinessDatabaseError::SequenceExhausted);
+                        }
+                        self.require_execution_context(admitted)
+                            .map_err(|_| BusinessDatabaseError::MutationStale)?;
+                        guard
+                            .verify(sync, admitted)
+                            .map_err(|_| BusinessDatabaseError::MutationStale)
+                    },
+                )
+                .map_err(map_business_sync_error)?;
+            business.advance_read_generation_after_sync_commit();
+            Ok(receipt)
+        })
+    }
+
+    /// Completes the ADR-0033 atomic DNS zone succession verification step once delegation and zone activation match.
+    ///
+    /// # Errors
+    ///
+    /// Rejects stale authority, invalid delay bounds, or commit-fence failures.
+    pub fn complete_dns_zone_succession_step(
+        &self,
+        admission: &DesktopNativeCloudAdmission,
+        operation_id: &str,
+        item_id: &str,
+        observed_zone: Option<&DnsZoneScanItem>,
+        observed_delegation_nameservers: Option<&[String]>,
+        retry_after_seconds: u64,
+    ) -> Result<ZoneSuccessionOutcome, DesktopLocalHostError> {
+        self.with_sync_business_write(&admission.inner, |sync, business, admitted, guard| {
+            sync.recheck_sync_run(business.database(), admitted)?;
+            let at = host_now_timestamp()?;
+            let next_retry_at =
+                host_future_timestamp(retry_after_seconds, MAX_RETRY_DELAY_SECONDS)?;
+            let has_generation_capacity = business.has_read_generation_capacity();
+            let outcome = business
+                .database_for_backup_mut()
+                .complete_dns_zone_succession_step_guarded(
+                    operation_id,
+                    item_id,
+                    admitted.device_id(),
+                    admitted.lease_epoch(),
+                    observed_zone,
+                    observed_delegation_nameservers,
+                    &next_retry_at,
+                    &at,
+                    || {
+                        if !has_generation_capacity {
+                            return Err(BusinessDatabaseError::SequenceExhausted);
+                        }
+                        guard
+                            .verify(sync, admitted)
+                            .map_err(|_| BusinessDatabaseError::MutationStale)
+                    },
+                )
+                .map_err(map_business_sync_error)?;
+            business.advance_read_generation_after_sync_commit();
+            Ok(outcome)
+        })
+    }
+
+    /// Resolves or dismisses a manual workflow task and resumes downstream DAG verification steps.
+    ///
+    /// # Errors
+    ///
+    /// Rejects unknown/closed tasks, stale authority, missing execution context, or commit-fence failures.
+    pub fn resolve_manual_task(
+        &self,
+        admission: &DesktopNativeCloudAdmission,
+        task_id: &str,
+        mark_resolved: bool,
+    ) -> Result<(), DesktopLocalHostError> {
+        self.with_sync_business_write(&admission.inner, |sync, business, admitted, guard| {
+            sync.recheck_sync_run(business.database(), admitted)?;
+            let at = host_now_timestamp()?;
+            let context = self.execution_evidence_context(admitted)?;
+            let has_generation_capacity = business.has_read_generation_capacity();
+            business
+                .database_for_backup_mut()
+                .resolve_manual_task_guarded(
+                    task_id,
+                    mark_resolved,
+                    &at,
+                    &context,
+                    &mut |purpose, transcript| self.sign_execution_evidence(purpose, transcript),
+                    || {
+                        if !has_generation_capacity {
+                            return Err(BusinessDatabaseError::SequenceExhausted);
+                        }
+                        self.require_execution_context(admitted)
+                            .map_err(|_| BusinessDatabaseError::MutationStale)?;
+                        guard
+                            .verify(sync, admitted)
+                            .map_err(|_| BusinessDatabaseError::MutationStale)
+                    },
+                )
+                .map_err(map_business_sync_error)?;
+            business.advance_read_generation_after_sync_commit();
+            Ok(())
+        })
+    }
+
+    /// Cancels queued or unstarted steps in a workflow plan while letting in-flight remote claims reconcile.
+    ///
+    /// # Errors
+    ///
+    /// Rejects stale authority, unknown plans, missing execution context, or commit-fence failures.
+    pub fn cancel_workflow_plan(
+        &self,
+        admission: &DesktopNativeCloudAdmission,
+        plan_id: &str,
+    ) -> Result<(), DesktopLocalHostError> {
+        self.with_sync_business_write(&admission.inner, |sync, business, admitted, guard| {
+            sync.recheck_sync_run(business.database(), admitted)?;
+            let context = self.execution_evidence_context(admitted)?;
+            let has_generation_capacity = business.has_read_generation_capacity();
+            business
+                .database_for_backup_mut()
+                .cancel_workflow_plan_guarded(
+                    plan_id,
+                    &context,
+                    &mut |purpose, transcript| self.sign_execution_evidence(purpose, transcript),
+                    || {
+                        if !has_generation_capacity {
+                            return Err(BusinessDatabaseError::SequenceExhausted);
+                        }
+                        self.require_execution_context(admitted)
+                            .map_err(|_| BusinessDatabaseError::MutationStale)?;
+                        guard
+                            .verify(sync, admitted)
+                            .map_err(|_| BusinessDatabaseError::MutationStale)
+                    },
+                )
+                .map_err(map_business_sync_error)?;
+            business.advance_read_generation_after_sync_commit();
+            Ok(())
+        })
+    }
+
+    /// Recovers interrupted in-flight workflow steps after process restart under fresh Active authority.
+    ///
+    /// # Errors
+    ///
+    /// Rejects stale authority or storage failures.
+    pub fn recover_interrupted_workflows_on_cold_start(
+        &self,
+        admission: &DesktopNativeCloudAdmission,
+    ) -> Result<usize, DesktopLocalHostError> {
+        self.with_sync_business_write(&admission.inner, |sync, business, admitted, guard| {
+            sync.recheck_sync_run(business.database(), admitted)?;
+            let at = host_now_timestamp()?;
+            let has_generation_capacity = business.has_read_generation_capacity();
+            let recovered = business
+                .database_for_backup_mut()
+                .recover_interrupted_workflows_on_cold_start_guarded(&at, || {
+                    if !has_generation_capacity {
+                        return Err(BusinessDatabaseError::SequenceExhausted);
+                    }
+                    guard
+                        .verify(sync, admitted)
+                        .map_err(|_| BusinessDatabaseError::MutationStale)
+                })
+                .map_err(map_business_sync_error)?;
+            business.advance_read_generation_after_sync_commit();
+            Ok(recovered)
+        })
+    }
+
+    /// Reads the effective step statuses of one workflow plan under Host read admission.
+    ///
+    /// # Errors
+    ///
+    /// Returns a closed authority or storage error when local reads are not admitted.
+    pub fn read_workflow_plan_status(
+        &self,
+        plan_id: &str,
+    ) -> Result<Option<WorkflowPlanStatus>, DesktopLocalHostError> {
+        self.with_authorized_business(false, |runtime, _, _, _| {
+            runtime.database().read_workflow_plan_status(plan_id)
+        })
+    }
+
+    /// Lists recent workflow plan statuses under Host read admission (newest first, limit clamped to `1..=50`).
+    ///
+    /// # Errors
+    ///
+    /// Returns a closed authority or storage error when local reads are not admitted.
+    pub fn list_workflow_plan_statuses(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<WorkflowPlanStatus>, DesktopLocalHostError> {
+        self.with_authorized_business(false, |runtime, _, _, _| {
+            runtime.database().list_workflow_plan_statuses(limit)
+        })
+    }
+
+    /// Lists open manual workflow tasks under Host read admission.
+    ///
+    /// # Errors
+    ///
+    /// Returns a closed authority or storage error when local reads are not admitted.
+    pub fn list_open_manual_tasks(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<OpenManualTaskRecord>, DesktopLocalHostError> {
+        self.with_authorized_business(false, |runtime, _, _, _| {
+            runtime.database().list_open_manual_tasks(limit)
+        })
+    }
+
+    /// Reads the bounded, non-secret Cloudflare connection marker under Host authority.
     ///
     /// # Errors
     ///
@@ -889,50 +1029,6 @@ impl DesktopLocalHost {
         }
         self.with_authorized_business(false, |runtime, _, _, _| {
             runtime.read_cloudflare_observation(&request.entity_id)
-        })
-    }
-
-    /// Creates the workspace's Cloudflare connection, holding no credential, so activation has a
-    /// row to provision into. Refused before any authority or storage work while the Cloudflare
-    /// capability is unqualified (ADR-0027): a connection is only useful to run that capability.
-    ///
-    /// # Errors
-    ///
-    /// Returns `CapabilityUnqualified`, or a closed authority or storage error when mutation
-    /// admission, validation, or the final durable commit fence fails.
-    pub fn create_cloudflare_connection(
-        &self,
-        request: &crate::DesktopCloudflareConnectionCreateRequest,
-    ) -> Result<crate::DesktopCloudflareConnectionCreated, DesktopLocalHostError> {
-        if !crate::active_workspace::capability_qualification::capability_qualified(
-            crate::active_workspace::capability_qualification::CLOUDFLARE_DNS_OBSERVE,
-        ) {
-            return Err(DesktopLocalHostError::CapabilityUnqualified);
-        }
-        let _generation = ConnectionGenerationAdvance::new(&self.provider_connection_generation);
-        let connection_id = crate::desktop_sync_runtime::random_uuid_v4()
-            .map_err(|_| DesktopLocalHostError::StorageRejected)?;
-        let incarnation_id = crate::desktop_sync_runtime::random_uuid_v4()
-            .map_err(|_| DesktopLocalHostError::StorageRejected)?;
-        self.with_authorized_business(true, |runtime, authority, captured_epoch, _| {
-            if authority.kind != super::WorkspaceAuthorityKind::Active
-                || !authority
-                    .capabilities
-                    .iter()
-                    .any(|capability| capability == "cloudflare:dns:observe")
-            {
-                return Err(BusinessDatabaseError::MutationStale);
-            }
-            let created_at = format_timestamp(
-                current_unix_seconds().map_err(|_| BusinessDatabaseError::WorkspaceRejected)?,
-            );
-            runtime.create_cloudflare_connection_guarded(
-                request,
-                &connection_id,
-                &incarnation_id,
-                &created_at,
-                || self.require_business_commit_fence(captured_epoch, authority),
-            )
         })
     }
 
@@ -994,100 +1090,20 @@ impl DesktopLocalHost {
             sync.defer_cloudflare_projection(database, admission, delivery_owner, projection, guard)
         })
     }
+}
 
-    /// Records the exact credential base before the caller begins the OS Keychain mutation.
-    ///
-    /// # Errors
-    ///
-    /// Returns a validation, stale-authority, or storage error when the marker cannot commit.
-    pub(crate) fn begin_cloudflare_prewrite_inspection(
-        &self,
-        admission: &crate::DesktopNativeCloudAdmission,
-        connection_incarnation_id: &str,
-        intent_id: &str,
-    ) -> Result<(), DesktopLocalHostError> {
-        self.with_sync_write(&admission.inner, |sync, database, admission, guard| {
-            sync.begin_cloudflare_prewrite_inspection(
-                database,
-                admission,
-                connection_incarnation_id,
-                intent_id,
-                guard,
-            )
-        })
-    }
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-    pub(crate) fn mark_cloudflare_keychain_write_started(
-        &self,
-        admission: &crate::DesktopNativeCloudAdmission,
-        connection_incarnation_id: &str,
-        intent_id: &str,
-    ) -> Result<(), DesktopLocalHostError> {
-        self.with_sync_write(&admission.inner, |sync, database, admission, guard| {
-            sync.mark_cloudflare_keychain_write_started(
-                database,
-                admission,
-                connection_incarnation_id,
-                intent_id,
-                guard,
-            )
-        })
-    }
-
-    pub(crate) fn cancel_cloudflare_prewrite_for_remediation(
-        &self,
-        admission: &crate::DesktopNativeCloudAdmission,
-        connection_incarnation_id: &str,
-        intent_id: &str,
-        reason: crate::CloudflarePrewriteFailureReason,
-    ) -> Result<(), DesktopLocalHostError> {
-        self.with_sync_write(&admission.inner, |sync, database, admission, guard| {
-            sync.cancel_cloudflare_prewrite_for_remediation(
-                database,
-                admission,
-                connection_incarnation_id,
-                intent_id,
-                reason,
-                guard,
-            )
-        })
-    }
-
-    /// Cancels never-entered preparations and remediates prewrite orphans under fresh authority.
-    ///
-    /// # Errors
-    ///
-    /// Rejects stale authority or an atomic storage transition failure.
-    pub fn recover_cloudflare_credential_orphans(
-        &self,
-        admission: &crate::DesktopNativeCloudAdmission,
-    ) -> Result<usize, DesktopLocalHostError> {
-        self.with_sync_write(&admission.inner, |sync, database, admission, guard| {
-            sync.recover_cloudflare_credential_orphans(database, admission, guard)
-        })
-    }
-
-    /// Resolves a prepared credential transition from the post-write Keychain observation.
-    ///
-    /// # Errors
-    ///
-    /// Returns a validation, stale-authority, or storage error when resolution cannot commit.
-    pub(crate) fn resolve_cloudflare_credential_operation(
-        &self,
-        admission: &crate::DesktopNativeCloudAdmission,
-        connection_incarnation_id: &str,
-        intent_id: &str,
-        observation: &crate::CloudflareCredentialRecoveryObservation,
-    ) -> Result<crate::CloudflareCredentialResolution, DesktopLocalHostError> {
-        self.with_sync_write(&admission.inner, |sync, database, admission, guard| {
-            sync.resolve_cloudflare_credential_operation(
-                database,
-                admission,
-                connection_incarnation_id,
-                intent_id,
-                observation,
-                guard,
-            )
-        })
+    #[test]
+    fn format_utc_now_returns_zulu_timestamp_while_future_helper_keeps_zero_rejected() {
+        let now = DesktopLocalHost::format_utc_now().expect("host clock should format now");
+        assert!(now.ends_with('Z'));
+        assert_eq!(now.len(), 20);
+        assert!(matches!(
+            DesktopLocalHost::format_utc_after_seconds(0),
+            Err(DesktopLocalHostError::StorageRejected)
+        ));
     }
 }

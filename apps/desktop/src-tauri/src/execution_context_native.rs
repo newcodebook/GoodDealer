@@ -95,124 +95,14 @@ impl DesktopExecutionContextNativePort for ExecutionContextNative {
         )
     }
 
-    fn sign_afternic_delist_approval(
+    fn sign_provider_action_approval(
         &self,
         transcript: &[u8],
     ) -> Result<[u8; 64], DesktopExecutionContextError> {
         self.identity
             .as_ref()
             .ok_or(DesktopExecutionContextError::Unavailable)?
-            .sign_afternic_delist_approval_transcript(transcript)
-            .map_err(|_| DesktopExecutionContextError::Rejected)
-    }
-
-    fn sign_afternic_listing_write_approval(
-        &self,
-        transcript: &[u8],
-    ) -> Result<[u8; 64], DesktopExecutionContextError> {
-        self.identity
-            .as_ref()
-            .ok_or(DesktopExecutionContextError::Unavailable)?
-            .sign_afternic_listing_write_approval_transcript(transcript)
-            .map_err(|_| DesktopExecutionContextError::Rejected)
-    }
-
-    fn sign_afternic_listing_plan_approval(
-        &self,
-        transcript: &[u8],
-    ) -> Result<[u8; 64], DesktopExecutionContextError> {
-        self.identity
-            .as_ref()
-            .ok_or(DesktopExecutionContextError::Unavailable)?
-            .sign_afternic_listing_plan_approval_transcript(transcript)
-            .map_err(|_| DesktopExecutionContextError::Rejected)
-    }
-
-    fn sign_afternic_ownership_review_approval(
-        &self,
-        transcript: &[u8],
-    ) -> Result<[u8; 64], DesktopExecutionContextError> {
-        self.identity
-            .as_ref()
-            .ok_or(DesktopExecutionContextError::Unavailable)?
-            .sign_afternic_ownership_review_approval_transcript(transcript)
-            .map_err(|_| DesktopExecutionContextError::Rejected)
-    }
-
-    fn sign_sellerhub_bin_price_approval(
-        &self,
-        transcript: &[u8],
-    ) -> Result<[u8; 64], DesktopExecutionContextError> {
-        self.identity
-            .as_ref()
-            .ok_or(DesktopExecutionContextError::Unavailable)?
-            .sign_sellerhub_bin_price_approval_transcript(transcript)
-            .map_err(|_| DesktopExecutionContextError::Rejected)
-    }
-
-    fn sign_sellerhub_create_listing_approval(
-        &self,
-        transcript: &[u8],
-    ) -> Result<[u8; 64], DesktopExecutionContextError> {
-        self.identity
-            .as_ref()
-            .ok_or(DesktopExecutionContextError::Unavailable)?
-            .sign_sellerhub_create_listing_approval_transcript(transcript)
-            .map_err(|_| DesktopExecutionContextError::Rejected)
-    }
-
-    fn sign_sellerhub_dns_verification_approval(
-        &self,
-        transcript: &[u8],
-    ) -> Result<[u8; 64], DesktopExecutionContextError> {
-        self.identity
-            .as_ref()
-            .ok_or(DesktopExecutionContextError::Unavailable)?
-            .sign_sellerhub_dns_verification_approval_transcript(transcript)
-            .map_err(|_| DesktopExecutionContextError::Rejected)
-    }
-
-    fn sign_sellerhub_delist_approval(
-        &self,
-        transcript: &[u8],
-    ) -> Result<[u8; 64], DesktopExecutionContextError> {
-        self.identity
-            .as_ref()
-            .ok_or(DesktopExecutionContextError::Unavailable)?
-            .sign_sellerhub_delist_approval_transcript(transcript)
-            .map_err(|_| DesktopExecutionContextError::Rejected)
-    }
-
-    fn sign_atom_standard_delist_approval(
-        &self,
-        transcript: &[u8],
-    ) -> Result<[u8; 64], DesktopExecutionContextError> {
-        self.identity
-            .as_ref()
-            .ok_or(DesktopExecutionContextError::Unavailable)?
-            .sign_atom_standard_delist_approval_transcript(transcript)
-            .map_err(|_| DesktopExecutionContextError::Rejected)
-    }
-
-    fn sign_atom_standard_listing_approval(
-        &self,
-        transcript: &[u8],
-    ) -> Result<[u8; 64], DesktopExecutionContextError> {
-        self.identity
-            .as_ref()
-            .ok_or(DesktopExecutionContextError::Unavailable)?
-            .sign_atom_standard_listing_approval_transcript(transcript)
-            .map_err(|_| DesktopExecutionContextError::Rejected)
-    }
-
-    fn sign_sedo_listing_write_approval(
-        &self,
-        transcript: &[u8],
-    ) -> Result<[u8; 64], DesktopExecutionContextError> {
-        self.identity
-            .as_ref()
-            .ok_or(DesktopExecutionContextError::Unavailable)?
-            .sign_sedo_listing_write_approval_transcript(transcript)
+            .sign_provider_action_approval_transcript(transcript)
             .map_err(|_| DesktopExecutionContextError::Rejected)
     }
 

@@ -84,6 +84,19 @@ export class AccountBillingRecoveryController {
     await this.store.save({ state: "deterministically_rejected", requestId: stored.request.requestId });
   }
 
+  /** Seals whichever pending checkout identity is held in browser custody after recovery rejection. */
+  async markPendingDeterministicallyRejected(rejectionValue: unknown): Promise<boolean> {
+    const rejection = accountRejectionSchema.parse(rejectionValue);
+    if (rejection.code !== "COMMERCIAL_CHECKOUT_REJECTED" || rejection.retryable) {
+      throw new TypeError("billing rejection is not deterministic");
+    }
+    const stored = parseRecoveryRecord(await this.store.load());
+    if (stored?.state !== "pending") return false;
+    await this.assertCurrent();
+    await this.store.save({ state: "deterministically_rejected", requestId: stored.request.requestId });
+    return true;
+  }
+
   async recover(): Promise<BillingRecoveryResult> {
     const stored = parseRecoveryRecord(await this.store.load());
     const status = await this.billing.readStatus();

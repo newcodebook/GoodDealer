@@ -1,9 +1,8 @@
-import type { PorkbunRegistrarPort } from "@gooddealer/client-core";
 import { defaultLocale, getPresentationCopy } from "@gooddealer/i18n";
 import { Banner } from "@gooddealer/ui";
 import { useEffect, useState } from "react";
 
-import { DnsVerification, PorkbunDnsTools } from "../../src/features/dns";
+import { DnsVerification } from "../../src/features/dns";
 import { ConflictCenter } from "../../src/features/sync/conflict-center";
 import {
   initialMockConflicts,
@@ -19,26 +18,6 @@ import {
 } from "../mock/dns-conflict-fixtures";
 import { MockShell, mockShellStatus } from "../mock/mock-shell";
 import type { DesignWindowPlatform } from "../screen-registry";
-
-const mockPorkbunPort: PorkbunRegistrarPort = {
-  status: async () => ({
-    schemaVersion: 1,
-    observeQualified: true,
-    observeEntitled: true,
-    dnsObserve: { qualified: true, entitled: true },
-    capturable: true,
-    laneState: "ready",
-    lastOperation: null,
-    connections: [{
-      connectionId: "33333333-3333-4333-8333-333333333333",
-      displayLabel: "工作 Porkbun",
-      state: "active",
-      scanPending: false,
-      lastScan: { observed: 14, imported: 14, skipped: 0, completedAt: "2026-11-26T08:10:00Z" },
-    }],
-  }),
-  submit: async () => undefined,
-};
 
 export const dnsVariants = [{ id: "active", label: "Active · 可修复" }, { id: "standby", label: "Standby · 只读" }, { id: "host", label: "Host 观察 · 所有权未接入" }] as const;
 export const conflictVariants = [{ id: "active", label: "Active · 可裁决" }, { id: "continuation", label: "本地延续 · 不可裁决" }] as const;
@@ -79,7 +58,6 @@ export function DnsScreen({ variant, platform, onNavigateScreen }: ScreenProps) 
       {...(standby ? { banner: <Banner tone="sync" title={shellCopy.standby}>{shellCopy.standbyNotice}</Banner> } : {})}
     >
       <div className="dns-route">
-        {!standby ? <PorkbunDnsTools locale={locale} port={mockPorkbunPort} writable defaultCollapsed onObserved={() => undefined} /> : null}
         {variant === "host" ? (
           <DnsVerification
             locale={locale}

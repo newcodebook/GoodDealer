@@ -17,21 +17,69 @@ impl PlatformService for PorkbunService {
     ];
     const DEFAULT_REASON: Reason = Reason::OfficialApiAbsent;
     const CHECKED_FACTS: &'static [(ProviderCapability, Reason)] = &[
-        (ProviderCapability::RegistrarRegister, Reason::ImplementationPending),
-        (ProviderCapability::RegistrarRenew, Reason::ImplementationPending),
-        (ProviderCapability::RegistrarTransferIn, Reason::ImplementationPending),
-        (ProviderCapability::RegistrarAutoRenewManage, Reason::ImplementationPending),
-        (ProviderCapability::RegistrarContactManage, Reason::ImplementationPending),
-        (ProviderCapability::NameserversManage, Reason::ImplementationPending),
-        (ProviderCapability::RegistrarGlueManage, Reason::ImplementationPending),
-        (ProviderCapability::RegistrarMonitor, Reason::ImplementationPending),
-        (ProviderCapability::ZoneObserve, Reason::ImplementationPending),
-        (ProviderCapability::DnsRecordsManage, Reason::ImplementationPending),
-        (ProviderCapability::DnssecManage, Reason::ImplementationPending),
-        (ProviderCapability::DnsMonitor, Reason::ImplementationPending),
-        (ProviderCapability::AcquisitionSearch, Reason::ImplementationPending),
-        (ProviderCapability::AcquisitionOfferObserve, Reason::ImplementationPending),
-        (ProviderCapability::AcquisitionPurchase, Reason::ImplementationPending),
-        (ProviderCapability::AcquisitionArrivalReconcile, Reason::ImplementationPending),
+        (
+            ProviderCapability::RegistrarRegister,
+            Reason::ImplementationPending,
+        ),
+        (
+            ProviderCapability::RegistrarRenew,
+            Reason::ImplementationPending,
+        ),
+        (
+            ProviderCapability::RegistrarTransferIn,
+            Reason::ImplementationPending,
+        ),
+        (
+            ProviderCapability::RegistrarAutoRenewManage,
+            Reason::ImplementationPending,
+        ),
+        (
+            ProviderCapability::RegistrarContactManage,
+            Reason::ImplementationPending,
+        ),
+        (
+            ProviderCapability::NameserversManage,
+            Reason::ImplementationPending,
+        ),
+        (
+            ProviderCapability::RegistrarGlueManage,
+            Reason::ImplementationPending,
+        ),
+        (
+            ProviderCapability::RegistrarMonitor,
+            Reason::ImplementationPending,
+        ),
+        (
+            ProviderCapability::ZoneObserve,
+            Reason::ImplementationPending,
+        ),
+        (
+            ProviderCapability::DnsRecordsManage,
+            Reason::ImplementationPending,
+        ),
+        (
+            ProviderCapability::DnssecManage,
+            Reason::ImplementationPending,
+        ),
+        (
+            ProviderCapability::DnsMonitor,
+            Reason::ImplementationPending,
+        ),
+        (
+            ProviderCapability::AcquisitionSearch,
+            Reason::ImplementationPending,
+        ),
+        (
+            ProviderCapability::AcquisitionOfferObserve,
+            Reason::ImplementationPending,
+        ),
+        (
+            ProviderCapability::AcquisitionPurchase,
+            Reason::ImplementationPending,
+        ),
+        (
+            ProviderCapability::AcquisitionArrivalReconcile,
+            Reason::ImplementationPending,
+        ),
     ];
 }

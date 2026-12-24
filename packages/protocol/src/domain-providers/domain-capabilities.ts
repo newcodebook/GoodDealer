@@ -38,6 +38,7 @@ export const domainProviderCapabilityCatalog = deepFreeze([
   { id: "registrar.glue.manage", role: "registrar", resource: "nameservers", effect: "write" },
   { id: "registrar.monitor", role: "registrar", resource: "registration", effect: "read" },
   { id: "zone.observe", role: "dns", resource: "zone", effect: "read" },
+  { id: "dns.zone.provision", role: "dns", resource: "zone", effect: "write" },
   { id: "dns.records.observe", role: "dns", resource: "dns_record", effect: "read" },
   { id: "dns.records.manage", role: "dns", resource: "dns_record", effect: "write" },
   { id: "dnssec.manage", role: "dns", resource: "dnssec", effect: "write" },

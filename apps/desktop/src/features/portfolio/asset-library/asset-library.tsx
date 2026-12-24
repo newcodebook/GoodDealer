@@ -60,6 +60,7 @@ export interface AssetLibraryProps {
   readonly onOpenConflicts?: () => void;
   readonly onOpenPlatforms?: () => void;
   readonly onCreatePlan?: (ids: readonly string[]) => void;
+  readonly onSwitchDns?: (ids: readonly string[]) => void;
   /**
    * Adds one domain by hand; omitted where the workspace is not writable. An empty workspace has no
    * freshness to consult, so writability is the caller's to decide.
@@ -121,6 +122,7 @@ export function AssetLibrary({
   onOpenConflicts,
   onOpenPlatforms,
   onCreatePlan,
+  onSwitchDns,
   onAddDomain,
   onBatchAction,
   onTargetPriceCommit,
@@ -436,11 +438,16 @@ export function AssetLibrary({
                 {copy.createBatchPlan}{selectedCount > 0 ? ` · ${selectedCount}` : ""}
               </Button>
             )}
+            {onSwitchDns === undefined ? null : (
+              <Button size="sm" disabled={!canEdit || selectedCount === 0} onClick={() => onSwitchDns(selectedIds)}>
+                {copy.batchSwitchDns}{selectedCount > 0 ? ` · ${selectedCount}` : ""}
+              </Button>
+            )}
           </>
         )}
       />
       {!canEdit && data !== null ? <p className="asset-library-readonly gd-t-meta">{copy.readOnlyNotice}</p> : null}
-      <div className={selectedIds.length > 0 && canEdit && (onBatchAction !== undefined || onCreatePlan !== undefined) ? "asset-library-body asset-library-body--batch" : "asset-library-body"}>
+      <div className={selectedIds.length > 0 && canEdit && (onBatchAction !== undefined || onCreatePlan !== undefined || onSwitchDns !== undefined) ? "asset-library-body asset-library-body--batch" : "asset-library-body"}>
         {presentation.state === "loading" ? (
           <div className="asset-library-skeleton" role="status" aria-busy="true">
             <Skeleton lines={4} />
@@ -472,7 +479,7 @@ export function AssetLibrary({
             rows={data?.window.rows ?? []}
             rowKey="id"
             density="regular"
-            selectable={canEdit && onSelectionChange !== undefined && (onBatchAction !== undefined || onCreatePlan !== undefined)}
+            selectable={canEdit && onSelectionChange !== undefined && (onBatchAction !== undefined || onCreatePlan !== undefined || onSwitchDns !== undefined)}
             selected={selectedIds}
             activeRowKey={showInspector ? inspectedRow?.id ?? null : null}
             {...(onSelectionChange === undefined ? {} : { onSelectionChange: (keys: Key[]) => onSelectionChange(keys.map(String)) })}

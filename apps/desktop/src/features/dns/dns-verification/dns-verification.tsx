@@ -63,6 +63,8 @@ export interface DnsVerificationProps {
   ) => void;
   /** The row whose binding is in flight; every bind action is disabled meanwhile. */
   readonly bindingId?: string | null;
+  /** Requests a DNS provider switch workflow modal for this domain row. */
+  readonly onSwitchDns?: (row: DnsVerificationRowViewModel) => void;
   readonly onOpenAsset?: (domainAssetId: string) => void;
   readonly onOpenPlatforms?: () => void;
 }
@@ -80,7 +82,7 @@ function isNameserverHost(value: string): boolean {
  * DNS & verification: delegation, record health, and TXT ownership per domain, each fixed at its own
  * platform. Until ownership is composed, the page shows only the Zone facts the Host observed.
  */
-export function DnsVerification({ locale, view, query: hostQuery, queryError, onQueryChange, onPageChange, busy = false, verifyingIds = new Set(), onReverify, onRequestTxtPlan, onRequestNameserverPlan, onBindZone, bindingId = null, onOpenAsset, onOpenPlatforms }: DnsVerificationProps) {
+export function DnsVerification({ locale, view, query: hostQuery, queryError, onQueryChange, onPageChange, busy = false, verifyingIds = new Set(), onReverify, onRequestTxtPlan, onRequestNameserverPlan, onBindZone, bindingId = null, onSwitchDns, onOpenAsset, onOpenPlatforms }: DnsVerificationProps) {
   const copy = getPresentationCopy(locale, "dnsVerification");
   const [localQuery, setLocalQuery] = useState("");
   // A paged view is searched by the Host; only an unpaged view filters its own rows.
@@ -170,34 +172,48 @@ export function DnsVerification({ locale, view, query: hostQuery, queryError, on
       </span>
     );
     const can = (action: DnsVerificationRowViewModel["availableActions"][number]) => !readOnly && row.availableActions.includes(action);
-    if (row.ownershipStatus !== "verified" && can("reverify_ownership") && onReverify !== undefined) {
-      return <Button size="sm" onClick={() => onReverify([row])}>{copy.reverify}</Button>;
-    }
-    if (row.delegationStatus !== "healthy" && can("plan_nameserver_change") && onRequestNameserverPlan !== undefined) {
-      return <Button size="sm" onClick={() => openNameserver(row)}>{copy.changeNameserver}</Button>;
-    }
-    if (row.recordHealth !== "healthy" && can("plan_txt_append") && onRequestTxtPlan !== undefined) {
-      return <Button size="sm" onClick={() => setDialog({ kind: "txt", row })}>{copy.addTxt}</Button>;
-    }
-    if (row.challenge !== null) {
-      return <Button size="sm" variant="ghost" onClick={() => setDialog({ kind: "challenge", row })}>{copy.viewTxt}</Button>;
-    }
-    const candidates = row.zoneCandidates ?? [];
-    if (!readOnly && onBindZone !== undefined && candidates.length > 0) {
-      if (candidates.length === 1 && candidates[0]!.action === "bind" && !candidates[0]!.requiresConfirmation) {
+    const primaryAction = (() => {
+      if (row.ownershipStatus !== "verified" && can("reverify_ownership") && onReverify !== undefined) {
+        return <Button size="sm" onClick={() => onReverify([row])}>{copy.reverify}</Button>;
+      }
+      if (row.delegationStatus !== "healthy" && can("plan_nameserver_change") && onRequestNameserverPlan !== undefined) {
+        return <Button size="sm" onClick={() => openNameserver(row)}>{copy.changeNameserver}</Button>;
+      }
+      if (row.recordHealth !== "healthy" && can("plan_txt_append") && onRequestTxtPlan !== undefined) {
+        return <Button size="sm" onClick={() => setDialog({ kind: "txt", row })}>{copy.addTxt}</Button>;
+      }
+      if (row.challenge !== null) {
+        return <Button size="sm" variant="ghost" onClick={() => setDialog({ kind: "challenge", row })}>{copy.viewTxt}</Button>;
+      }
+      const candidates = row.zoneCandidates ?? [];
+      if (!readOnly && onBindZone !== undefined && candidates.length > 0) {
+        if (candidates.length === 1 && candidates[0]!.action === "bind" && !candidates[0]!.requiresConfirmation) {
+          return withBindSpinner(<Button size="sm" disabled={bindingId !== null} onClick={() => onBindZone(row)}>{copy.bindZone}</Button>);
+        }
+        const hasSuccession = candidates.some((candidate) => candidate.action === "succeed");
+        return withBindSpinner(
+          <Button size="sm" disabled={bindingId !== null} onClick={() => openZoneConfirm(row)}>
+            {hasSuccession ? copy.succeedZone : copy.confirmZone}
+          </Button>,
+        );
+      }
+      if (can("bind_zone") && onBindZone !== undefined) {
         return withBindSpinner(<Button size="sm" disabled={bindingId !== null} onClick={() => onBindZone(row)}>{copy.bindZone}</Button>);
       }
-      const hasSuccession = candidates.some((candidate) => candidate.action === "succeed");
-      return withBindSpinner(
-        <Button size="sm" disabled={bindingId !== null} onClick={() => openZoneConfirm(row)}>
-          {hasSuccession ? copy.succeedZone : copy.confirmZone}
-        </Button>,
-      );
-    }
-    if (can("bind_zone") && onBindZone !== undefined) {
-      return withBindSpinner(<Button size="sm" disabled={bindingId !== null} onClick={() => onBindZone(row)}>{copy.bindZone}</Button>);
-    }
-    return null;
+      return null;
+    })();
+    const switchAction = !readOnly && onSwitchDns !== undefined
+      ? <Button size="sm" variant="ghost" onClick={() => onSwitchDns(row)}>{copy.switchDnsAction}</Button>
+      : null;
+    if (primaryAction === null && switchAction === null) return null;
+    if (switchAction === null) return primaryAction;
+    if (primaryAction === null) return switchAction;
+    return (
+      <span className="dns-row-actions">
+        {primaryAction}
+        {switchAction}
+      </span>
+    );
   };
 
   const columns: TableColumn<DnsVerificationRowViewModel>[] = [
@@ -246,7 +262,7 @@ export function DnsVerification({ locale, view, query: hostQuery, queryError, on
     },
     { key: "propagationStatus", label: copy.status, width: 112, render: statusCell },
     { key: "lastCheckedAt", label: copy.lastChecked, numeric: true, muted: true, width: 104, render: (row) => checkedAt(row.lastCheckedAt) },
-    { key: "action", label: "", width: 132, align: "right", render: actionCell },
+    { key: "action", label: "", width: 196, align: "right", render: actionCell },
   ];
 
   const filters: readonly { readonly value: OwnershipFilter; readonly label: string }[] = [

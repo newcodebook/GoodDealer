@@ -70,13 +70,6 @@ impl DesktopLocalHost {
     }
 }
 
-#[cfg(all(test, unix))]
-impl DesktopExecutionEvidenceUpload {
-    pub(crate) fn test_accepted_response(&self, at: &str) -> Vec<u8> {
-        self.seed.test_accepted_response(at)
-    }
-}
-
 impl DesktopLocalHost {
     /// Counts unresolved Provider claims explicitly retained on this source device by the drain freeze.
     /// # Errors

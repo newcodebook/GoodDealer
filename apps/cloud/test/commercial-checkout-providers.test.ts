@@ -440,6 +440,36 @@ describe("commercial provider command gateways", () => {
     expect(refundCapturedPayment).toHaveBeenCalledWith({ captureId: "CAPTURE-1",
       paypalRequestId: "stable-idempotency", prefer: "return=representation", body: {} });
   });
+
+  it("emits a redacted provider error event without secrets when Stripe rejects creation", async () => {
+    const events: unknown[] = [];
+    const secretLikeToken = "sk_test_DO_NOT_LEAK_123456";
+    const create = vi.fn(async () => {
+      const error = Object.assign(new Error(`Invalid API Key provided: ${secretLikeToken}`), {
+        type: "StripeAuthenticationError",
+        code: "api_key_expired",
+        statusCode: 401,
+      });
+      throw error;
+    });
+    const stripe = new StripeCommercialCheckoutGateway(
+      { checkout: { sessions: { create } }, subscriptions: {} } as never,
+      urls,
+      (event) => events.push(event),
+    );
+    await expect(dispatchExecutor(stripe, "stripe", "subscription_create")
+      .create(operationWork("stripe", "subscription_create"), "checkout-1", subscription("stripe")))
+      .resolves.toMatchObject({ outcome: "rejected" });
+    expect(events).toEqual([{
+      provider: "stripe",
+      operationKind: "subscription_create",
+      httpStatus: 401,
+      providerErrorType: "StripeAuthenticationError",
+      providerErrorCode: "api_key_expired",
+      disposition: "rejected",
+    }]);
+    expect(JSON.stringify(events)).not.toContain(secretLikeToken);
+  });
 });
 
 function dispatchExecutor(gateway: CommercialProviderMutationGateway, provider: "stripe" | "paypal",

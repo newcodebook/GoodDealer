@@ -130,13 +130,13 @@ impl<'a> ActiveSettingsReader<'a> {
         let mut statement = transaction
             .prepare(
                 "SELECT provider_kind, display_label, lifecycle_status, validation_status,
-                        credential_use_state, last_validated_at, capabilities_json
-                 FROM local_provider_connections
-                 WHERE workspace_id = ?1 AND deleted_at IS NULL AND lifecycle_status <> 'deleted'
-                   AND credential_use_state <> 'retired'
-                 ORDER BY provider_kind COLLATE BINARY, display_label COLLATE BINARY,
-                          connection_id COLLATE BINARY
-                 LIMIT ?2",
+                         credential_use_state, last_validated_at, capabilities_json
+                  FROM local_provider_connections
+                  WHERE workspace_id = ?1 AND deleted_at IS NULL AND lifecycle_status <> 'deleted'
+                    AND credential_use_state <> 'revoked'
+                  ORDER BY provider_kind COLLATE BINARY, display_label COLLATE BINARY,
+                           connection_id COLLATE BINARY
+                  LIMIT ?2",
             )
             .map_err(|_| PortfolioReadError::SchemaRejected)?;
         let raw = statement
@@ -274,12 +274,7 @@ fn project_connection(raw: RawConnection) -> Result<SettingsConnection, Portfoli
         credential_use_state: closed(
             use_state,
             &[
-                "inactive",
-                "active",
-                "transition_pending",
-                "revocation_pending",
-                "remediation_required",
-                "revoked",
+                "inactive", "pending", "active", "rotating", "revoking", "revoked",
             ],
         )?,
         last_validated_at: validate_timestamp(validated_at)?,

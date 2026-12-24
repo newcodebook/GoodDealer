@@ -259,27 +259,10 @@ const expectedCatalog = [
   { id: "202611190027-forced-takeover-workflow", owner: "devices", checksum: "7bd536425de39dca30f963645239dd09f243ce28f331fad93d3248afe560524f" },
   { id: "202611190028-forced-intent-cancellation", owner: "devices", checksum: "e9bae6407af605e7a49a4870aa1f237ea43e3b81ecfcfc2e977c1839d43d66bc" },
   { id: "202611190029-forced-intent-capability-policy", owner: "devices", checksum: "04340680166f2536332e5a51779c4f9a5897cb6c355ea919d3d3a267f79adee8" },
-  { id: "202611190030-audit-listing-write-evidence", owner: "audit", checksum: "af132ccc8a6274f641c5bb447b434674cee6fa1b3e01388167375e1a1be19987" },
-  { id: "202611190031-execution-listing-write-evidence", owner: "execution-ledger", checksum: "f0dd578a49275a3fa4b9fa291093e4c7796b4778d97c7d69370a3189d3a0b2b9" },
-  { id: "202611190032-audit-listing-plan-evidence", owner: "audit", checksum: "f6e36b03b01830dac4d245e7da2464c1f9cd6c1630bace77705bec29b02b3fa6" },
-  { id: "202611190033-execution-listing-plan-evidence", owner: "execution-ledger", checksum: "c11317d23c580e6406dfb7e0b6b7fb6ddfaeac675f9195f452f7d93dbea532e5" },
-  { id: "202611200001-audit-sellerhub-bin-price-evidence", owner: "audit", checksum: "546d0281b34aa089705c69c6ea678cc2ee5bcbab916d75978abcf7a77d9ab662" },
-  { id: "202611200002-execution-sellerhub-bin-price-evidence", owner: "execution-ledger", checksum: "4f894d46336bb1d5eb5183c247fc34287a46189da96b14a485e8947422018830" },
-  { id: "202611200003-audit-atom-standard-delist-evidence", owner: "audit", checksum: "1ea2be3107c3b9eea865ea5d3fd80ff5df7ccb808690f19532452f6a052f63d4" },
-  { id: "202611200004-execution-atom-standard-delist-evidence", owner: "execution-ledger", checksum: "78375ad7ad8edd9afcb7c938bfba96a603d680eac882ae70b09432c0819aab04" },
-  { id: "202611200005-audit-sellerhub-create-listing-evidence", owner: "audit", checksum: "d80869922712b6abafe7070d6aeb3e8f350b37c67d20578ff6320562b6c4e691" },
-  { id: "202611200006-execution-sellerhub-create-listing-evidence", owner: "execution-ledger", checksum: "4ec0681abef9590db2db00d22713167fd9336c80a7c91dc07c1b93f33681afd9" },
-  { id: "202611200007-audit-sellerhub-dns-verification-evidence", owner: "audit", checksum: "701c3e785266b34492ce3da168272f63f1214f53f5d260511486771703c0bfbd" },
-  { id: "202611200008-execution-sellerhub-dns-verification-evidence", owner: "execution-ledger", checksum: "a9b752b55e3a116ce3c0e2fee0cedea2561e7088f3fe32e1ee844059bffb18d3" },
-  { id: "202611240001-audit-sellerhub-delist-evidence", owner: "audit", checksum: "277fff422a4fdf6776bafd0becd82e1e1862a5962a49972fd2610c0b75d8590c" },
-  { id: "202611240002-execution-sellerhub-delist-evidence", owner: "execution-ledger", checksum: "62dacbc988cb53e79d93557398fb741e4e23630a4b46410558e28006ae90419a" },
-  { id: "202611250001-audit-atom-standard-listing-evidence", owner: "audit", checksum: "2a170254c3e4989b64b588ac9176398e64722ece8a40ebef5e471f1317d66f03" },
-  { id: "202611250002-execution-atom-standard-listing-evidence", owner: "execution-ledger", checksum: "acaeec1c4fa5c8f9e7c20a39257e4dc05c6d11763030e88bb68fc2742e3d2b0d" },
   { id: "202611260001-grant-commercial-revision", owner: "devices", checksum: "60d7b786d6c55c3c2c46f90e09b23641a022e20cd9fedaf4874b0952891f0f9a" },
   { id: "202612060001-recovery-activation-workflow", owner: "devices", checksum: "a9f20769fb335a295018e320d5882879daf5232c186afff167c81b6c209780fb" },
-  { id: "202612060002-audit-sedo-listing-write-evidence", owner: "audit", checksum: "dbcca1d6d08e5e01671e60d7b65bba272e7b33e24181305d1366bb9b71ba7f0f" },
-  { id: "202612060003-execution-sedo-listing-write-evidence", owner: "execution-ledger", checksum: "bcdb3b3603ca9efdd14ed2daef6c04e4450b4d09125fc87043998bdf2bd6d617" },
-  { id: "202612070001-audit-sedo-listing-write-rejection", owner: "audit", checksum: "1cdb6ee76dda0a921d425a67e54116c44fb456e79af843297d4feb3f02407f65" },
+  { id: "202612120001-audit-provider-execution-evidence-v2", owner: "audit", checksum: "3afbef0c58b21dbe634106204624b6a078d6d1b54628a864ac0259bd9f420bc8" },
+  { id: "202612120002-execution-provider-action-evidence-v2", owner: "execution-ledger", checksum: "5cf1b25c05ad769e3e2fd18823f7c317fe044b8793d090359ad634e534910d23" },
 ] as const;
 
 const expectedMigrationFiles = expectedCatalog.map(
@@ -309,7 +292,7 @@ describe("Cloud migration catalog", () => {
       + "  desktopCodeLoopbackRedirectMigration,\n  drainProofSchemaVersionMigration,\n"
       + "  mutationDrainResultChainMigration,\n  mutationResultLedgerMigration,\n"
       + "  mutationDrainDeviceChainMigration,\n  mutationWireV3Migration,\n  replicaDomainAssetDeletionMigration,\n  replicaEntityGenerationMigration,\n  mutationGenerationMismatchReceiptMigration,\n  workspaceCheckpointStateV3Migration,\n"
-      + "  mutationLogGenerationMigration,\n  replicaDomainAssetReAddMigration,\n  drainHandoffTargetKeyMigration,\n  drainProofAdmissionMigration,\n  deviceSelfReportMigration,\n  loginLeaseAllocationGuardMigration,\n  executionContextMigration,\n  executionContextCapabilityMigration,\n  executionContextDeviceMigration,\n  executionContextEnvelopeBindingMigration,\n  executionContextDeviceColumnMigration,\n  securityEpochEndBoundariesMigration,\n  executionContextKeyEvidenceMigration,\n  executionContextKeyReadPolicyMigration,\n  auditExecutionEvidenceMigration,\n  executionFactEvidenceMigration,\n  auditEvidenceEventIdentityMigration,\n  factEvidenceEventIdentityMigration,\n  auditEvidenceClosedShapeMigration,\n  factEvidenceClosedShapeMigration,\n  auditEvidencePayloadProjectionMigration,\n  factEvidencePayloadProjectionMigration,\n  factEvidenceReplayAndSealMigration,\n  auditEvidenceSealRollbackMigration,\n  switchRequestSourceEpochMigration,\n  switchSourceEpochPurposeMigration,\n  mutationDrainLoginAllocationMigration,\n  targetBootstrapInstallationMigration,\n  bootstrapCheckpointCapabilityMigration,\n  bootstrapCheckpointPolicyMigration,\n  desktopForcedReauthenticationMigration,\n  leaseIssuedOfflineHighWaterMigration,\n  forcedTakeoverWorkflowMigration,\n  forcedIntentCancellationMigration,\n  forcedIntentCapabilityPolicyMigration,\n  auditListingWriteEvidenceMigration,\n  executionListingWriteEvidenceMigration,\n  auditListingPlanEvidenceMigration,\n  executionListingPlanEvidenceMigration,\n  auditSellerHubBinPriceEvidenceMigration,\n  executionSellerHubBinPriceEvidenceMigration,\n  auditAtomStandardDelistEvidenceMigration,\n  executionAtomStandardDelistEvidenceMigration,\n  auditSellerHubCreateListingEvidenceMigration,\n  executionSellerHubCreateListingEvidenceMigration,\n  auditSellerHubDnsVerificationEvidenceMigration,\n  executionSellerHubDnsVerificationEvidenceMigration,\n  auditSellerHubDelistEvidenceMigration,\n  executionSellerHubDelistEvidenceMigration,\n  auditAtomStandardListingEvidenceMigration,\n  executionAtomStandardListingEvidenceMigration,\n  grantCommercialRevisionMigration,\n  recoveryActivationWorkflowMigration,\n  auditSedoListingWriteEvidenceMigration,\n  executionSedoListingWriteEvidenceMigration,\n  auditSedoListingWriteRejectionMigration,\n];",
+      + "  mutationLogGenerationMigration,\n  replicaDomainAssetReAddMigration,\n  drainHandoffTargetKeyMigration,\n  drainProofAdmissionMigration,\n  deviceSelfReportMigration,\n  loginLeaseAllocationGuardMigration,\n  executionContextMigration,\n  executionContextCapabilityMigration,\n  executionContextDeviceMigration,\n  executionContextEnvelopeBindingMigration,\n  executionContextDeviceColumnMigration,\n  securityEpochEndBoundariesMigration,\n  executionContextKeyEvidenceMigration,\n  executionContextKeyReadPolicyMigration,\n  auditExecutionEvidenceMigration,\n  executionFactEvidenceMigration,\n  auditEvidenceEventIdentityMigration,\n  factEvidenceEventIdentityMigration,\n  auditEvidenceClosedShapeMigration,\n  factEvidenceClosedShapeMigration,\n  auditEvidencePayloadProjectionMigration,\n  factEvidencePayloadProjectionMigration,\n  factEvidenceReplayAndSealMigration,\n  auditEvidenceSealRollbackMigration,\n  switchRequestSourceEpochMigration,\n  switchSourceEpochPurposeMigration,\n  mutationDrainLoginAllocationMigration,\n  targetBootstrapInstallationMigration,\n  bootstrapCheckpointCapabilityMigration,\n  bootstrapCheckpointPolicyMigration,\n  desktopForcedReauthenticationMigration,\n  leaseIssuedOfflineHighWaterMigration,\n  forcedTakeoverWorkflowMigration,\n  forcedIntentCancellationMigration,\n  forcedIntentCapabilityPolicyMigration,\n  grantCommercialRevisionMigration,\n  recoveryActivationWorkflowMigration,\n  auditProviderExecutionEvidenceV2Migration,\n  executionProviderActionEvidenceV2Migration,\n];",
     );
     expect(source).toContain('import { cloudflareDnsObservationMigration } from "../modules/workspace/sync/migrations/202609150002-cloudflare-dns-observation";');
     expect(source).toContain('import { accountRecoveryMigration } from "../modules/identity/migrations/202609210001-account-recovery";');
@@ -322,7 +305,7 @@ describe("Cloud migration catalog", () => {
     if (expectedM019 === undefined) throw new Error("M019 fixture is unexpectedly absent");
 
     expect(projection).toEqual(expectedCatalog);
-    expect(checkedCloudMigrationCatalog).toHaveLength(92);
+    expect(checkedCloudMigrationCatalog).toHaveLength(75);
     expect(new Set(projection.map(({ id }) => id)).size).toBe(expectedCatalog.length);
     for (const [index, migration] of projection.entries()) {
       if (index > 0) expect(migration.id > projection[index - 1]!.id).toBe(true);

@@ -70,12 +70,12 @@ const implementedPlatforms: ReadonlySet<LaunchPlatformKind> = new Set([
 ]);
 
 const minimalScopesByPlatform: Readonly<Record<LaunchPlatformKind, readonly string[]>> = {
-  spaceship: ["domains:read", "sellerhub:read", "sellerhub:write"],
-  cloudflare: ["Zone:Read", "DNS:Read", "DNS:Edit", "Registrar Domains:Read"],
+  spaceship: ["domains:read", "domains:write", "sellerhub:read", "sellerhub:write"],
+  cloudflare: ["Zone:Read", "Zone:Edit", "DNS:Read", "DNS:Edit", "Registrar Domains:Read"],
   afternic: ["Portfolio API Key", "Portfolio API Secret"],
-  porkbun: ["Read-only", "API Key", "Secret API Key"],
-  godaddy: ["domains.domain:read"],
-  aliyun: ["domain:QueryCommonInfo"],
+  porkbun: ["API Key", "Secret API Key", "Domain API Access"],
+  godaddy: ["domains.domain:read", "domains.domain:update"],
+  aliyun: ["domain:QueryCommonInfo", "domain:ModifyDomainDNS"],
   atom: ["Seller User ID", "Seller API Token"],
   sedo: ["Partner ID", "Username", "Sign Key", "API Password"],
   namecheap: [],

@@ -1,29 +1,12 @@
-import { auditSellerHubDnsVerificationEvidenceMigration } from "../modules/audit/migrations/202611200007-audit-sellerhub-dns-verification-evidence";
-import { executionSellerHubDnsVerificationEvidenceMigration } from "../modules/execution-ledger/migrations/202611200008-execution-sellerhub-dns-verification-evidence";
-import { auditSellerHubDelistEvidenceMigration } from "../modules/audit/migrations/202611240001-audit-sellerhub-delist-evidence";
-import { executionSellerHubDelistEvidenceMigration } from "../modules/execution-ledger/migrations/202611240002-execution-sellerhub-delist-evidence";
-import { auditAtomStandardListingEvidenceMigration } from "../modules/audit/migrations/202611250001-audit-atom-standard-listing-evidence";
-import { executionAtomStandardListingEvidenceMigration } from "../modules/execution-ledger/migrations/202611250002-execution-atom-standard-listing-evidence";
 import { grantCommercialRevisionMigration } from "../modules/devices/migrations/202611260001-grant-commercial-revision";
 import { recoveryActivationWorkflowMigration } from "../modules/devices/migrations/202612060001-recovery-activation-workflow";
-import { auditSedoListingWriteEvidenceMigration } from "../modules/audit/migrations/202612060002-audit-sedo-listing-write-evidence";
-import { auditSedoListingWriteRejectionMigration } from "../modules/audit/migrations/202612070001-audit-sedo-listing-write-rejection";
-import { executionSedoListingWriteEvidenceMigration } from "../modules/execution-ledger/migrations/202612060003-execution-sedo-listing-write-evidence";
-import { executionSellerHubCreateListingEvidenceMigration } from "../modules/execution-ledger/migrations/202611200006-execution-sellerhub-create-listing-evidence";
-import { auditSellerHubCreateListingEvidenceMigration } from "../modules/audit/migrations/202611200005-audit-sellerhub-create-listing-evidence";
-import { auditAtomStandardDelistEvidenceMigration } from "../modules/audit/migrations/202611200003-audit-atom-standard-delist-evidence";
-import { executionAtomStandardDelistEvidenceMigration } from "../modules/execution-ledger/migrations/202611200004-execution-atom-standard-delist-evidence";
-import { auditSellerHubBinPriceEvidenceMigration } from "../modules/audit/migrations/202611200001-audit-sellerhub-bin-price-evidence";
-import { executionSellerHubBinPriceEvidenceMigration } from "../modules/execution-ledger/migrations/202611200002-execution-sellerhub-bin-price-evidence";
-import { auditListingPlanEvidenceMigration } from "../modules/audit/migrations/202611190032-audit-listing-plan-evidence";
-import { executionListingPlanEvidenceMigration } from "../modules/execution-ledger/migrations/202611190033-execution-listing-plan-evidence";
+import { auditProviderExecutionEvidenceV2Migration } from "../modules/audit/migrations/202612120001-audit-provider-execution-evidence-v2";
+import { executionProviderActionEvidenceV2Migration } from "../modules/execution-ledger/migrations/202612120002-execution-provider-action-evidence-v2";
 import { forcedIntentCapabilityPolicyMigration } from "../modules/devices/migrations/202611190029-forced-intent-capability-policy";
 import { forcedIntentCancellationMigration } from "../modules/devices/migrations/202611190028-forced-intent-cancellation";
 import { desktopForcedReauthenticationMigration } from "../modules/identity/migrations/202611190025-desktop-forced-reauth";
 import { leaseIssuedOfflineHighWaterMigration } from "../modules/devices/migrations/202611190026-lease-issued-offline-high-water";
 import { forcedTakeoverWorkflowMigration } from "../modules/devices/migrations/202611190027-forced-takeover-workflow";
-import { auditListingWriteEvidenceMigration } from "../modules/audit/migrations/202611190030-audit-listing-write-evidence";
-import { executionListingWriteEvidenceMigration } from "../modules/execution-ledger/migrations/202611190031-execution-listing-write-evidence";
 import { bootstrapCheckpointPolicyMigration } from "../modules/workspace/checkpoints/migrations/202611190024-bootstrap-checkpoint-policy";
 import { bootstrapCheckpointCapabilityMigration } from "../modules/workspace/checkpoints/migrations/202611190023-bootstrap-checkpoint-capability";
 import { targetBootstrapInstallationMigration } from "../modules/devices/migrations/202611190022-target-bootstrap-installation";
@@ -165,27 +148,10 @@ export const cloudMigrations: readonly CloudMigration[] = [
   forcedTakeoverWorkflowMigration,
   forcedIntentCancellationMigration,
   forcedIntentCapabilityPolicyMigration,
-  auditListingWriteEvidenceMigration,
-  executionListingWriteEvidenceMigration,
-  auditListingPlanEvidenceMigration,
-  executionListingPlanEvidenceMigration,
-  auditSellerHubBinPriceEvidenceMigration,
-  executionSellerHubBinPriceEvidenceMigration,
-  auditAtomStandardDelistEvidenceMigration,
-  executionAtomStandardDelistEvidenceMigration,
-  auditSellerHubCreateListingEvidenceMigration,
-  executionSellerHubCreateListingEvidenceMigration,
-  auditSellerHubDnsVerificationEvidenceMigration,
-  executionSellerHubDnsVerificationEvidenceMigration,
-  auditSellerHubDelistEvidenceMigration,
-  executionSellerHubDelistEvidenceMigration,
-  auditAtomStandardListingEvidenceMigration,
-  executionAtomStandardListingEvidenceMigration,
   grantCommercialRevisionMigration,
   recoveryActivationWorkflowMigration,
-  auditSedoListingWriteEvidenceMigration,
-  executionSedoListingWriteEvidenceMigration,
-  auditSedoListingWriteRejectionMigration,
+  auditProviderExecutionEvidenceV2Migration,
+  executionProviderActionEvidenceV2Migration,
 ];
 
 // Validate ordering and checksums when the catalog is imported, before any database access.

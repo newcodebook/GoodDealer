@@ -44,7 +44,7 @@ const STREAM_CONFIRMED_LISTINGS: &str = "SELECT m.entity_id, m.marketplace_kind,
         m.asking_price_currency, m.asking_price_amount, m.observation_availability,
         m.evidence_status, m.listing_observation_id, m.observation_run_id, m.observed_at,
         m.binding_connection_id, m.binding_resource_digest, m.binding_generation,
-        m.sellerhub_asset_generation, m.sedo_asset_generation
+        m.observed_asset_generation
      FROM marketplace_listing_observations m
      WHERE m.workspace_id = ?1 AND m.confirmed = 1
      ORDER BY m.entity_id, m.marketplace_kind, m.observed_at DESC, m.listing_observation_id DESC";
@@ -358,17 +358,8 @@ fn ingest_stream_row(
     let Some(run) = context.meta.runs.get(run_id) else {
         return Ok(());
     };
-    let complex = (10..=14).any(|index| !matches!(row.get_ref(index), Ok(ValueRef::Null)))
-        || matches!(
-            run.connector_version.as_deref(),
-            Some(
-                "spaceship-sellerhub-v1"
-                    | "spaceship-sellerhub-bin-v1"
-                    | "spaceship-sellerhub-create-v1"
-                    | "spaceship-sellerhub-delist-v1"
-                    | "sedo-marketplace-v1"
-            )
-        );
+    let complex = (10..=13).any(|index| !matches!(row.get_ref(index), Ok(ValueRef::Null)));
+    let _ = &run.connector_version;
     if complex {
         state.needs_view = true;
         return Ok(());
@@ -1269,6 +1260,11 @@ const LISTING_WRITES: &[(&str, &str, &[&str])] = &[
         &["delist_listing"],
     ),
     (
+        "sedo",
+        super::capability_qualification::SEDO_MARKETPLACE_WRITE,
+        &["change_price", "delist_listing"],
+    ),
+    (
         "spaceship",
         super::capability_qualification::SPACESHIP_MARKETPLACE_WRITE,
         &["change_price", "delist_listing"],
@@ -1343,6 +1339,8 @@ mod tests {
             pairs(&active),
             [
                 ("atom".into(), "delist_listing".into()),
+                ("sedo".into(), "change_price".into()),
+                ("sedo".into(), "delist_listing".into()),
                 ("spaceship".into(), "change_price".into()),
                 ("spaceship".into(), "delist_listing".into()),
             ]
@@ -1390,7 +1388,10 @@ mod tests {
         assert!(unknown.actions.is_empty());
         let mut sedo = view("sedo", "active");
         super::admit_market_actions(&mut sedo, |_| true);
-        assert!(sedo.actions.is_empty());
+        assert_eq!(sedo.actions, ["change_price", "delist_listing"]);
+        let mut porkbun = view("porkbun", "active");
+        super::admit_market_actions(&mut porkbun, |_| true);
+        assert!(porkbun.actions.is_empty());
     }
 
     fn market(kind: &str, status: &str, price: Option<(&str, &str)>) -> MarketListing {

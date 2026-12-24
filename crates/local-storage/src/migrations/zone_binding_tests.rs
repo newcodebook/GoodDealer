@@ -60,7 +60,16 @@ fn before_zone_succession_migration() -> Connection {
             )
             .unwrap();
     }
-    bind(&connection, "ws", "example.com", "cf-1", "cloudflare", "zone", 'a').unwrap();
+    bind(
+        &connection,
+        "ws",
+        "example.com",
+        "cf-1",
+        "cloudflare",
+        "zone",
+        'a',
+    )
+    .unwrap();
     connection
 }
 
@@ -113,15 +122,36 @@ fn bindings(c: &Connection) -> Vec<Vec<rusqlite::types::Value>> {
 #[test]
 fn forward_migration_preserves_bindings_checksums_and_registration_singleton() {
     let mut c = before_zone_succession_migration();
-    bind(&c, "ws", "other.com", "cf-1", "cloudflare", "registration", 'd').unwrap();
+    bind(
+        &c,
+        "ws",
+        "other.com",
+        "cf-1",
+        "cloudflare",
+        "registration",
+        'd',
+    )
+    .unwrap();
     let original = bindings(&c);
     let ledger = read_applied(&c).unwrap();
     run_active_migrations(&mut c).unwrap();
     assert_eq!(bindings(&c), original);
     assert_eq!(&read_applied(&c).unwrap()[..ledger.len()], &ledger);
 
-    // Registrar binding retains strict singleton uniqueness even after detachment.
-    assert!(bind(&c, "ws", "other.com", "pb-1", "porkbun", "registration", 'e').is_err());
+    // Two live registration bindings on the same asset are forbidden, whereas detaching an old
+    // transferred registrar allows the new registrar binding (ADR-0036).
+    assert!(
+        bind(
+            &c,
+            "ws",
+            "other.com",
+            "pb-1",
+            "porkbun",
+            "registration",
+            'e'
+        )
+        .is_err()
+    );
     c.execute(
         "UPDATE domain_asset_provider_bindings
             SET validation_status='detached',updated_at=?1
@@ -129,7 +159,16 @@ fn forward_migration_preserves_bindings_checksums_and_registration_singleton() {
         [LATER],
     )
     .unwrap();
-    assert!(bind(&c, "ws", "other.com", "pb-1", "porkbun", "registration", 'e').is_err());
+    bind(
+        &c,
+        "ws",
+        "other.com",
+        "pb-1",
+        "porkbun",
+        "registration",
+        'e',
+    )
+    .unwrap();
 
     let migrated = bindings(&c);
     run_active_migrations(&mut c).unwrap();

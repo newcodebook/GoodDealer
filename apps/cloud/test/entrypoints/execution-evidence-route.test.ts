@@ -11,7 +11,7 @@ import {
 import { denyingPublicApplicationPorts, StaticPublicSessionVerifier } from "../support/public-session";
 
 const vectors = JSON.parse(readFileSync(new URL(
-  "../../../../packages/protocol/test-vectors/afternic-execution-evidence/valid.json", import.meta.url,
+  "../../../../packages/protocol/test-vectors/provider-action-evidence/valid.json", import.meta.url,
 ), "utf8"));
 const principal = { accountId: "account-evidence", sessionId: "session-evidence", clientKind: "desktop" as const };
 const query = {

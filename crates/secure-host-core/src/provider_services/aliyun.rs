@@ -13,13 +13,37 @@ impl PlatformService for AliyunService {
         &[ProviderCapability::RegistrarDomainObserve];
     const DEFAULT_REASON: Reason = Reason::ImplementationPending;
     const CHECKED_FACTS: &'static [(ProviderCapability, Reason)] = &[
-        (ProviderCapability::MarketplaceListingObserve, Reason::OfficialApiAbsent),
-        (ProviderCapability::MarketplaceListingManage, Reason::OfficialApiAbsent),
-        (ProviderCapability::MarketplacePriceManage, Reason::OfficialApiAbsent),
-        (ProviderCapability::MarketplaceSalesObserve, Reason::OfficialApiAbsent),
-        (ProviderCapability::MarketplaceSaleAuthCodeDeliver, Reason::OfficialApiAbsent),
-        (ProviderCapability::MarketplaceOwnershipVerify, Reason::OfficialApiAbsent),
-        (ProviderCapability::MarketplaceMonitor, Reason::OfficialApiAbsent),
-        (ProviderCapability::AcquisitionBid, Reason::OfficialApiAbsent),
+        (
+            ProviderCapability::MarketplaceListingObserve,
+            Reason::OfficialApiAbsent,
+        ),
+        (
+            ProviderCapability::MarketplaceListingManage,
+            Reason::OfficialApiAbsent,
+        ),
+        (
+            ProviderCapability::MarketplacePriceManage,
+            Reason::OfficialApiAbsent,
+        ),
+        (
+            ProviderCapability::MarketplaceSalesObserve,
+            Reason::OfficialApiAbsent,
+        ),
+        (
+            ProviderCapability::MarketplaceSaleAuthCodeDeliver,
+            Reason::OfficialApiAbsent,
+        ),
+        (
+            ProviderCapability::MarketplaceOwnershipVerify,
+            Reason::OfficialApiAbsent,
+        ),
+        (
+            ProviderCapability::MarketplaceMonitor,
+            Reason::OfficialApiAbsent,
+        ),
+        (
+            ProviderCapability::AcquisitionBid,
+            Reason::OfficialApiAbsent,
+        ),
     ];
 }

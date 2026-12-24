@@ -1,13 +1,13 @@
-import { historyEntryLimit, launchPlatformNames, localHistoryDay, parseAssetLibraryQuery, projectManualTaskInbox, type ManualTasksRead, projectBatchOperationList, projectOperationHistory, type HistoryRead, projectDnsHealthViewModel, projectRenewalDeskViewModel, projectSalesDeskViewModel, type RenewalsRead, type AssetLibraryRow, type AssetLibraryViewModel, type SettingsStorageIntegrity, type StorageRepairKind, type CanonicalDomainName, type ConflictResolutionChoice, type DomainDetailViewModel, type ListingRowActionView, type ListingView } from "@gooddealer/client-core";
+import { historyEntryLimit, launchPlatformNames, localHistoryDay, parseAssetLibraryQuery, projectManualTaskInbox, type ImplementedProviderPlatform, type ManualTasksRead, type OpenManualTaskRecord, projectBatchOperationList, projectOperationHistory, type HistoryRead, projectDnsHealthViewModel, projectRenewalDeskViewModel, projectSalesDeskViewModel, type RenewalsRead, type AssetLibraryRow, type AssetLibraryViewModel, type SettingsStorageIntegrity, type StorageRepairKind, type CanonicalDomainName, type ConflictResolutionChoice, type DomainDetailViewModel, type ListingRowActionView, type ListingView } from "@gooddealer/client-core";
 import { defaultLocale, formatDate, getCapabilityCopy, getPresentationCopy, supportedLocales, type Locale } from "@gooddealer/i18n";
 import { AlertTriangleIcon, Banner, Button, CoinsIcon, GlobeIcon, HistoryIcon, InboxIcon, KeyRoundIcon, ListChecksIcon, Panel, ReceiptIcon, RefreshCwIcon, SettingsIcon, ShieldIcon, Skeleton, type ToastItem } from "@gooddealer/ui";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { DesktopShell, type DesktopShellStatus, type ShellNavigationSection, type ShellWindowFrame } from "../app-shell";
-import { AssetLibrary, DomainDetail, ListingRepriceDialog, type AssetLibraryPresentation, type DomainDetailPresentation, type DomainDetailSections, type DomainHistoryEntry, type RepriceScope } from "../features/portfolio";
-import { DnsVerification, PorkbunDnsTools } from "../features/dns";
+import { AssetLibrary, DomainDetail, ListingRepriceDialog, SwitchDnsModal, type AssetLibraryPresentation, type DomainDetailPresentation, type DomainDetailSections, type DomainHistoryEntry, type RepriceScope } from "../features/portfolio";
+import { DnsVerification } from "../features/dns";
 import { SalesDesk } from "../features/marketplace";
-import { AfternicDelistPanel, AfternicListingWritePanel, AtomStandardDelistPanel, AtomStandardListingPanel, BatchList, BatchWorkbench, listingActionPrefill, SedoListingWritePanel, SellerHubBinPricePanel, SellerHubCreatePanel, SellerHubDelistPanel, type ListingActionPrefill } from "../features/operations/batch-operations";
+import { BatchList, listingActionPrefill, WorkflowProgressDrawer, WorkflowWorkbench, type ListingActionPrefill } from "../features/operations/batch-operations";
 import { ManualTaskInbox } from "../features/operations/manual-tasks";
 import { OperationHistory } from "../features/operations/operation-history";
 import { RenewalDesk, type RenewalListView } from "../features/registration";
@@ -86,16 +86,42 @@ export function WorkspaceView({ locale, presentation, ports, windowFrame, onPubl
   const [actionFailed, setActionFailed] = useState(false);
   // Set only by a sales-desk row action; rail navigation opens the batch page without one.
   const [prefill, setPrefill] = useState<ListingActionPrefill | null>(null);
-  const [batchSeed, setBatchSeed] = useState<{ readonly domains: readonly string[]; readonly intent?: "create" | "update"; readonly seq: number } | null>(null);
+  const [batchSeed, setBatchSeed] = useState<{ readonly domains: readonly string[]; readonly intent?: "create" | "update" | "switch_dns"; readonly seq: number } | null>(null);
   // A sales row's price change opens that domain's detail with the price editor on its market.
   const [detailReprice, setDetailReprice] = useState<{ readonly domainId: string; readonly marketplace: string } | null>(null);
   const [commandQuery, setCommandQuery] = useState("");
   const [searchedDomains, setSearchedDomains] = useState<readonly AssetLibraryRow[]>([]);
   const [toasts, setToasts] = useState<readonly ToastItem[]>([]);
+  const [workspaceRevision, setWorkspaceRevision] = useState(0);
+  const prevReadGenRef = useRef(publication.status.readGeneration);
   const toastTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
   const pendingConflicts = publication.conflicts.conflicts.filter(
     (item) => item.status === "pending" || item.status === "review_stale",
   ).length;
+
+  useEffect(() => {
+    if (prevReadGenRef.current !== publication.status.readGeneration) {
+      prevReadGenRef.current = publication.status.readGeneration;
+      setWorkspaceRevision((value) => value + 1);
+    }
+  }, [publication.status.readGeneration]);
+
+  useEffect(() => {
+    const listen = ports.business?.onWorkspaceUpdated;
+    if (listen === undefined) return undefined;
+    let active = true;
+    let unlisten: (() => void) | undefined;
+    void listen(() => {
+      if (active) setWorkspaceRevision((value) => value + 1);
+    }).then((dispose) => {
+      if (active) unlisten = dispose;
+      else dispose();
+    }).catch(() => undefined);
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, [ports.business]);
 
   useEffect(() => () => {
     for (const timer of toastTimersRef.current) clearTimeout(timer);
@@ -376,6 +402,12 @@ export function WorkspaceView({ locale, presentation, ports, windowFrame, onPubl
                 setBatchSeed((prev) => ({ domains: [...ids], seq: (prev?.seq ?? 0) + 1 }));
                 setRoute(createAppRoute("operations.batch"));
               } : undefined}
+              onSwitchDns={readOnly === null && surface.availableRouteIds.includes("operations.batch") ? (ids) => {
+                setActionFailed(false);
+                setPrefill(null);
+                setBatchSeed((prev) => ({ domains: [...ids], intent: "switch_dns", seq: (prev?.seq ?? 0) + 1 }));
+                setRoute(createAppRoute("operations.batch"));
+              } : undefined}
               onPublication={onPublication}
               onNotify={pushToast}
               onFailure={reportFailure}
@@ -388,6 +420,7 @@ export function WorkspaceView({ locale, presentation, ports, windowFrame, onPubl
               ports={ports}
               entityId={current.domainId}
               readGeneration={publication.status.readGeneration}
+              revision={workspaceRevision}
               onStale={backgroundSync}
               writable={readOnly === null}
               backLabel={getAppRouteLabel(locale, detailReturnRoute)}
@@ -453,6 +486,7 @@ export function WorkspaceView({ locale, presentation, ports, windowFrame, onPubl
               locale={locale}
               ports={ports}
               readGeneration={publication.status.readGeneration}
+              revision={workspaceRevision}
               writable={readOnly === null}
               onStale={backgroundSync}
               onPublication={onPublication}
@@ -467,6 +501,7 @@ export function WorkspaceView({ locale, presentation, ports, windowFrame, onPubl
               locale={locale}
               ports={ports}
               writable={readOnly === null}
+              revision={workspaceRevision}
               onChanged={backgroundSync}
               {...(readOnly === null && onRunOnboarding !== undefined ? { onRunOnboarding } : {})}
             />
@@ -476,6 +511,7 @@ export function WorkspaceView({ locale, presentation, ports, windowFrame, onPubl
               locale={locale}
               ports={ports}
               readGeneration={publication.status.readGeneration}
+              revision={workspaceRevision}
               onStale={backgroundSync}
               readOnly={readOnly !== null}
               prefill={prefill}
@@ -487,6 +523,8 @@ export function WorkspaceView({ locale, presentation, ports, windowFrame, onPubl
               locale={locale}
               ports={ports}
               readGeneration={publication.status.readGeneration}
+              revision={workspaceRevision}
+              writable={readOnly === null}
               onStale={backgroundSync}
               onOpenAsset={(domain) => openAssetDetail(domain, "operations.manualTasks")}
             />
@@ -530,10 +568,11 @@ export function WorkspaceView({ locale, presentation, ports, windowFrame, onPubl
   );
 }
 
-function PlatformsRoute({ locale, ports, writable, onChanged, onRunOnboarding }: {
+function PlatformsRoute({ locale, ports, writable, revision, onChanged, onRunOnboarding }: {
   readonly locale: Locale;
   readonly ports: AuthoritativeWorkspacePorts;
   readonly writable: boolean;
+  readonly revision: number;
   readonly onChanged: () => void;
   readonly onRunOnboarding?: () => void;
 }) {
@@ -541,18 +580,8 @@ function PlatformsRoute({ locale, ports, writable, onChanged, onRunOnboarding }:
     <ConnectionsHub
       locale={locale}
       writable={writable}
-      ports={{
-        cloudflare: ports.cloudflare,
-        afternic: ports.afternic,
-        ...(ports.cloudflareRegistrarAccount === undefined ? {} : { cloudflareRegistrarAccount: ports.cloudflareRegistrarAccount }),
-        ...(ports.spaceship === undefined ? {} : { spaceship: ports.spaceship }),
-        ...(ports.sellerhub === undefined ? {} : { sellerhub: ports.sellerhub }),
-        ...(ports.aliyun === undefined ? {} : { aliyun: ports.aliyun }),
-        ...(ports.godaddy === undefined ? {} : { godaddy: ports.godaddy }),
-        ...(ports.porkbun === undefined ? {} : { porkbun: ports.porkbun }),
-        ...(ports.atom === undefined ? {} : { atom: ports.atom }),
-        ...(ports.sedo === undefined ? {} : { sedo: ports.sedo }),
-      }}
+      providerConnections={ports.providerConnections}
+      revision={revision}
       onChanged={onChanged}
       {...(onRunOnboarding === undefined ? {} : { onRunOnboarding })}
     />
@@ -651,177 +680,99 @@ const hostWindowSize = 200;
  * General history remains a Host-generation projection. Afternic's concrete removal journey uses
  * its persisted opaque plan references; synthetic presentation row IDs never authorize an action.
  */
-function BatchRoute({ locale, ports, readGeneration, onStale, readOnly, prefill, batchSeed }: {
+function BatchRoute({ locale, ports, readGeneration, revision, onStale, readOnly, prefill, batchSeed }: {
   readonly locale: Locale;
   readonly ports: AuthoritativeWorkspacePorts;
   readonly readGeneration: number;
+  readonly revision: number;
   readonly onStale: () => void;
   readonly readOnly: boolean;
   /** The sales-desk row action that opened this route; its panel comes first, prefilled. */
   readonly prefill: ListingActionPrefill | null;
   /** Domains selected in Domains before jumping to Batch operations. */
-  readonly batchSeed: { readonly domains: readonly string[]; readonly intent?: "create" | "update"; readonly seq: number } | null;
+  readonly batchSeed: { readonly domains: readonly string[]; readonly intent?: "create" | "update" | "switch_dns"; readonly seq: number } | null;
 }) {
-  // Each new row action or Domain selection seed remounts only its panel with fresh initial text.
-  const seedDomains = batchSeed === null ? null : batchSeed.domains;
-  const seedSuffix = prefill !== null ? `prefill:${prefill.panel}:${prefill.seq}` : batchSeed !== null ? `seed:${batchSeed.seq}` : "plain";
-  const seeded = (panel: ListingActionPrefill["panel"]) => prefill?.panel === panel ? prefill : null;
-  const textOf = (panel: "sellerhub_create" | "sellerhub_price" | "sellerhub_delist" | "afternic_delist" | "atom_create" | "atom_delist" | "sedo_write") => {
-    const entry = panel === "sellerhub_create" || panel === "atom_create" || panel === "sedo_write" ? null : seeded(panel);
-    if (entry !== null && "text" in entry) return entry.text;
-    if (seedDomains === null) return undefined;
-    return panel === "sellerhub_create" || panel === "sellerhub_price" || panel === "atom_create" || panel === "sedo_write"
-      ? seedDomains.map((domain) => `${domain},`).join("\n")
-      : seedDomains.join("\n");
-  };
-  const keyOf = (panel: string) => `${panel}:${seedSuffix}`;
-  const afternicUpdate = seeded("afternic_update");
-  const afternicInitial = afternicUpdate !== null && "domains" in afternicUpdate
-    ? { action: "update" as const, domains: afternicUpdate.domains }
-    : seedDomains !== null
-      ? { action: batchSeed?.intent ?? ("update" as const), domains: seedDomains.join("\n") }
-      : undefined;
   const copy = getPresentationCopy(locale, "batchOperation");
   const { state, retry } = useHostRouteRead(
     ports.batches, (port, request) => port.loadBatchOperations(request), readGeneration, onStale,
     projectBatchOperationList, { windowSize: hostWindowSize },
   );
+  const initialIntentKind = batchSeed?.intent === "create"
+    ? ("publish_listings" as const)
+    : batchSeed?.intent === "update"
+      ? ("reprice_listings" as const)
+      : batchSeed?.intent === "switch_dns"
+        ? ("switch_dns_provider" as const)
+        : undefined;
   return (
-    <BatchWorkbench
-      locale={locale}
-      prefill={prefill}
-      panels={{
-        afternic_update: (
-          <AfternicListingWritePanel
-            key={keyOf("afternic_update")}
-            locale={locale}
-            port={ports.afternicListingWrite}
-            planPort={ports.afternicListingPlan}
-            connectionsPort={ports.afternic}
-            readOnly={readOnly}
-            onChanged={onStale}
-            initial={afternicInitial}
-            {...(ports.business.onWorkspaceUpdated === undefined ? {} : { onWorkspaceUpdated: ports.business.onWorkspaceUpdated })}
-          />
-        ),
-        afternic_delist: (
-          <AfternicDelistPanel
-            key={keyOf("afternic_delist")}
-            locale={locale}
-            port={ports.afternicDelist}
-            connectionsPort={ports.afternic}
-            readOnly={readOnly}
-            onChanged={onStale}
-            initialText={textOf("afternic_delist")}
-          />
-        ),
-        atom_create: ports.atomStandardListing && ports.atom
-          ? (
-            <AtomStandardListingPanel
-              key={keyOf("atom_create")}
-              locale={locale}
-              port={ports.atomStandardListing}
-              connectionsPort={ports.atom}
-              readOnly={readOnly}
-              onChanged={onStale}
-              initialText={textOf("atom_create")}
-            />
-          )
-          : null,
-        atom_delist: ports.atomStandardDelist && ports.atom
-          ? (
-            <AtomStandardDelistPanel
-              key={keyOf("atom_delist")}
-              locale={locale}
-              port={ports.atomStandardDelist}
-              connectionsPort={ports.atom}
-              readOnly={readOnly}
-              onChanged={onStale}
-              initialText={textOf("atom_delist")}
-            />
-          )
-          : null,
-        sedo_write: ports.sedoListingWrite && ports.sedo
-          ? (
-            <SedoListingWritePanel
-              key={keyOf("sedo_write")}
-              locale={locale}
-              port={ports.sedoListingWrite}
-              connectionsPort={ports.sedo}
-              readOnly={readOnly}
-              onChanged={onStale}
-              initialText={textOf("sedo_write")}
-            />
-          )
-          : null,
-        sellerhub_create: ports.sellerhubCreate && ports.sellerhub
-          ? (
-            <SellerHubCreatePanel
-              key={keyOf("sellerhub_create")}
-              locale={locale}
-              port={ports.sellerhubCreate}
-              dnsPort={ports.sellerhubDns}
-              connectionsPort={ports.sellerhub}
-              readOnly={readOnly}
-              onChanged={onStale}
-              initialText={textOf("sellerhub_create")}
-            />
-          )
-          : null,
-        sellerhub_price: ports.sellerhubBinPrice && ports.sellerhub
-          ? (
-            <SellerHubBinPricePanel
-              key={keyOf("sellerhub_price")}
-              locale={locale}
-              port={ports.sellerhubBinPrice}
-              connectionsPort={ports.sellerhub}
-              readOnly={readOnly}
-              onChanged={onStale}
-              initialText={textOf("sellerhub_price")}
-              {...(ports.business.onWorkspaceUpdated === undefined ? {} : { onWorkspaceUpdated: ports.business.onWorkspaceUpdated })}
-            />
-          )
-          : null,
-        sellerhub_delist: ports.sellerhubDelist && ports.sellerhub
-          ? (
-            <SellerHubDelistPanel
-              key={keyOf("sellerhub_delist")}
-              locale={locale}
-              port={ports.sellerhubDelist}
-              connectionsPort={ports.sellerhub}
-              readOnly={readOnly}
-              onChanged={onStale}
-              initialText={textOf("sellerhub_delist")}
-            />
-          )
-          : null,
-      }}
-      history={state.kind === "ready" ? <BatchList locale={locale} jobs={state.value.items} creationAvailability={state.value.creationAvailability} /> : <HostRouteStatus state={state} copy={copy} onRetry={retry} />}
-      {...(state.kind === "ready" ? { historyCount: state.value.items.length } : {})}
-    />
+    <>
+      <WorkflowWorkbench
+        locale={locale}
+        writable={!readOnly}
+        workflows={ports.workflows}
+        prefill={prefill}
+        {...(batchSeed === null ? {} : { initialDomains: batchSeed.domains, initialSeq: batchSeed.seq })}
+        {...(initialIntentKind === undefined ? {} : { initialIntentKind })}
+        revision={revision}
+        onChanged={onStale}
+      />
+      {state.kind === "ready"
+        ? <BatchList locale={locale} jobs={state.value.items} creationAvailability={state.value.creationAvailability} />
+        : <HostRouteStatus state={state} copy={copy} onRetry={retry} />}
+    </>
   );
 }
 
 const keepWindows = <T,>(windows: readonly T[]): readonly T[] => windows;
 
 /**
- * Reads every manual task window for one Host generation. The inbox gets no action or risk
- * callback: opening the platform, reporting completion and re-checking need qualified Host
- * capabilities, and the person completes the step in the platform's own console.
+ * Reads every manual task window for one Host generation and merges open V2 workflow manual tasks.
+ * Live rechecks ask the Host to re-observe the external platform before completing workflow steps.
  */
-function ManualTasksRoute({ locale, ports, readGeneration, onStale, onOpenAsset }: {
+function ManualTasksRoute({ locale, ports, readGeneration, revision, writable, onStale, onOpenAsset }: {
   readonly locale: Locale;
   readonly ports: AuthoritativeWorkspacePorts;
   readonly readGeneration: number;
+  readonly revision: number;
+  readonly writable: boolean;
   readonly onStale: () => void;
   readonly onOpenAsset: (domain: string) => void;
 }) {
   const copy = getPresentationCopy(locale, "manualTaskInbox");
   const [selected, setSelected] = useState<string | null>(null);
+  const [openWorkflowTasks, setOpenWorkflowTasks] = useState<readonly OpenManualTaskRecord[]>([]);
   const { state, retry } = useHostRouteRead(
     ports.manualTasks, (port, request) => port.loadManualTasks(request), readGeneration, onStale,
     keepWindows<ManualTasksRead>, { windowSize: hostWindowSize },
   );
+
+  useEffect(() => {
+    const workflows = ports.workflows;
+    if (workflows === undefined) {
+      setOpenWorkflowTasks([]);
+      return undefined;
+    }
+    let active = true;
+    void workflows.readStatus({ limit: 50 }).then(
+      (res) => { if (active) setOpenWorkflowTasks(res.openManualTasks); },
+      () => { if (active) setOpenWorkflowTasks([]); },
+    );
+    return () => { active = false; };
+  }, [ports.workflows, readGeneration, revision]);
+
+  const recheckWorkflowTask = writable && ports.workflows !== undefined
+    ? async (taskId: string): Promise<boolean> => {
+      const resolved = await ports.workflows.recheckManualTask(taskId);
+      try {
+        const next = await ports.workflows.readStatus({ limit: 50 });
+        setOpenWorkflowTasks(next.openManualTasks);
+      } catch {
+        // Next revision or sync will refresh open workflow tasks.
+      }
+      onStale();
+      return resolved;
+    }
+    : undefined;
 
   const view = useMemo(() => {
     if (state.kind !== "ready") return null;
@@ -837,7 +788,18 @@ function ManualTasksRoute({ locale, ports, readGeneration, onStale, onOpenAsset 
     }
   }, [state, copy, selected]);
 
-  if (view !== null) return <ManualTaskInbox locale={locale} view={view} onSelect={setSelected} onOpenAsset={onOpenAsset} />;
+  if (view !== null) {
+    return (
+      <ManualTaskInbox
+        locale={locale}
+        view={view}
+        openWorkflowTasks={openWorkflowTasks}
+        {...(recheckWorkflowTask === undefined ? {} : { onRecheckWorkflowTask: recheckWorkflowTask })}
+        onSelect={setSelected}
+        onOpenAsset={onOpenAsset}
+      />
+    );
+  }
   return <HostRouteStatus state={state.kind === "loading" ? state : { kind: "failed" }} copy={copy} onRetry={retry} />;
 }
 
@@ -997,10 +959,11 @@ const dnsPageSize = 50;
  * workspace-wide counts, so the page never reads every window. A window from a newer generation
  * means the workspace publication is stale, so the root republishes instead of stitching reads.
  */
-function DnsHealthRoute({ locale, ports, readGeneration, writable, onStale, onPublication, onNotify, onFailure, onOpenAsset, onOpenPlatforms }: {
+function DnsHealthRoute({ locale, ports, readGeneration, revision, writable, onStale, onPublication, onNotify, onFailure, onOpenAsset, onOpenPlatforms }: {
   readonly locale: Locale;
   readonly ports: AuthoritativeWorkspacePorts;
   readonly readGeneration: number;
+  readonly revision: number;
   readonly writable: boolean;
   readonly onStale: () => void;
   readonly onPublication: (publication: AuthoritativeWorkspacePublication) => void;
@@ -1012,6 +975,8 @@ function DnsHealthRoute({ locale, ports, readGeneration, writable, onStale, onPu
   const copy = getPresentationCopy(locale, "dnsVerification");
   const shellCopy = getPresentationCopy(locale, "shell");
   const [bindingId, setBindingId] = useState<string | null>(null);
+  const [switchDnsDomain, setSwitchDnsDomain] = useState<CanonicalDomainName | null>(null);
+  const [activeWorkflowPlanId, setActiveWorkflowPlanId] = useState<string | null>(null);
   // Binding is a local write from Host-verified Zone evidence; the Host re-checks that evidence
   // and the read generation, and a committed bind republishes the workspace at its receipt. A
   // read-only surface is never handed the write.
@@ -1062,9 +1027,6 @@ function DnsHealthRoute({ locale, ports, readGeneration, writable, onStale, onPu
     const view = query === null ? { ...shown, rows: [], page: { startIndex: 0, size: page.size, totalItems: 0 } } : shown;
     return withReadFailure(state, copy, retry, (
       <div className="dns-route">
-        {ports.porkbun !== undefined && writable ? (
-          <PorkbunDnsTools locale={locale} port={ports.porkbun} writable={writable} onObserved={onStale} defaultCollapsed />
-        ) : null}
         <DnsVerification
           locale={locale}
           view={view}
@@ -1077,14 +1039,38 @@ function DnsHealthRoute({ locale, ports, readGeneration, writable, onStale, onPu
           onOpenAsset={onOpenAsset}
           {...(onOpenPlatforms === undefined ? {} : { onOpenPlatforms })}
           {...(bindZone === undefined ? {} : { onBindZone: bindZone })}
+          {...(writable ? { onSwitchDns: (row) => setSwitchDnsDomain(row.domainAssetId as CanonicalDomainName) } : {})}
         />
+        {switchDnsDomain !== null && writable ? (
+          <SwitchDnsModal
+            locale={locale}
+            domain={switchDnsDomain}
+            workflows={ports.workflows}
+            onClose={() => setSwitchDnsDomain(null)}
+            onApproved={(planId) => {
+              setSwitchDnsDomain(null);
+              setActiveWorkflowPlanId(planId);
+              onStale();
+            }}
+          />
+        ) : null}
+        {activeWorkflowPlanId !== null ? (
+          <WorkflowProgressDrawer
+            locale={locale}
+            writable={writable}
+            workflows={ports.workflows}
+            activePlanId={activeWorkflowPlanId}
+            revision={revision}
+            onChanged={onStale}
+          />
+        ) : null}
       </div>
     ));
   }
   return <HostRouteStatus state={state} copy={copy} onRetry={retry} />;
 }
 
-function AssetLibraryRoute({ locale, ports, initial, readGeneration, writable, onStale, onOpenAsset, onRenew, onOpenSales, onOpenConflicts, onOpenPlatforms, onCreatePlan, onPublication, onNotify, onFailure }: {
+function AssetLibraryRoute({ locale, ports, initial, readGeneration, writable, onStale, onOpenAsset, onRenew, onOpenSales, onOpenConflicts, onOpenPlatforms, onCreatePlan, onSwitchDns, onPublication, onNotify, onFailure }: {
   readonly locale: Locale;
   readonly ports: AuthoritativeWorkspacePorts;
   readonly initial: AssetLibraryViewModel;
@@ -1097,6 +1083,7 @@ function AssetLibraryRoute({ locale, ports, initial, readGeneration, writable, o
   readonly onOpenConflicts?: (() => void) | undefined;
   readonly onOpenPlatforms?: (() => void) | undefined;
   readonly onCreatePlan?: ((ids: readonly string[]) => void) | undefined;
+  readonly onSwitchDns?: ((ids: readonly string[]) => void) | undefined;
   readonly onPublication: (publication: AuthoritativeWorkspacePublication) => void;
   readonly onNotify: (toast: Omit<ToastItem, "id">) => void;
   readonly onFailure: () => void;
@@ -1164,12 +1151,13 @@ function AssetLibraryRoute({ locale, ports, initial, readGeneration, writable, o
       {...(onOpenConflicts === undefined ? {} : { onOpenConflicts })}
       {...(onOpenPlatforms === undefined ? {} : { onOpenPlatforms })}
       {...(onCreatePlan === undefined ? {} : { onCreatePlan: (ids: readonly string[]) => { setSelectedIds([]); onCreatePlan(ids); } })}
+      {...(onSwitchDns === undefined ? {} : { onSwitchDns: (ids: readonly string[]) => { setSelectedIds([]); onSwitchDns(ids); } })}
       {...(writable ? { onAddDomain: addDomain } : {})}
     />
   );
 }
 
-function DomainDetailRoute({ locale, ports, entityId, readGeneration, writable, onStale, backLabel, onBack, onOpenConflicts, repriceMarketplace, onRepriceOpened, onJumpBatch, onPublication, onNotify, onFailure }: {
+function DomainDetailRoute({ locale, ports, entityId, readGeneration, revision, writable, onStale, backLabel, onBack, onOpenConflicts, repriceMarketplace, onRepriceOpened, onJumpBatch, onPublication, onNotify, onFailure }: {
   readonly locale: Locale;
   /** A market whose price editor opens once the detail has loaded; null opens none. */
   readonly repriceMarketplace: string | null;
@@ -1178,6 +1166,7 @@ function DomainDetailRoute({ locale, ports, entityId, readGeneration, writable, 
   readonly ports: AuthoritativeWorkspacePorts;
   readonly entityId: string;
   readonly readGeneration: number;
+  readonly revision: number;
   readonly writable: boolean;
   readonly onStale?: () => void;
   readonly backLabel: string;
@@ -1196,6 +1185,9 @@ function DomainDetailRoute({ locale, ports, entityId, readGeneration, writable, 
   const [presentation, setPresentation] = useState<DomainDetailPresentation>({ state: "loading" });
   const [sections, setSections] = useState<DomainDetailSections>({});
   const [reprice, setReprice] = useState<RepriceScope | null>(null);
+  const [switchDnsOpen, setSwitchDnsOpen] = useState(false);
+  const [observingDomain, setObservingDomain] = useState(false);
+  const [activeWorkflowPlanId, setActiveWorkflowPlanId] = useState<string | null>(null);
   const repriceSettledRef = useRef(false);
   const openReprice = (next: RepriceScope) => {
     repriceSettledRef.current = false;
@@ -1409,17 +1401,31 @@ function DomainDetailRoute({ locale, ports, entityId, readGeneration, writable, 
     }
     : undefined;
 
-  const delistMarket = detail?.marketListings.find(
-    (row) => row.actions.includes("delist_listing")
-      && (row.marketplace === "spaceship" || row.marketplace === "afternic" || row.marketplace === "atom"),
-  );
-  const delistPanel = delistMarket === undefined
+  const observeDomain = writable && detail !== null
+    ? async () => {
+      if (observingDomain) return;
+      setObservingDomain(true);
+      try {
+        await ports.providerConnections.observeDomain({ entityId: detail.asset.id });
+        if (onStaleRef.current !== undefined) onStaleRef.current();
+        setReloads((value) => value + 1);
+      } catch {
+        onFailure();
+      } finally {
+        setObservingDomain(false);
+      }
+    }
+    : undefined;
+
+  const delistMarket = detail?.marketListings.find((row) => row.actions.includes("delist_listing"));
+  const delistPrefill: ListingActionPrefill | null = delistMarket === undefined || detail === null
     ? null
-    : delistMarket.marketplace === "spaceship"
-      ? "sellerhub_delist" as const
-      : delistMarket.marketplace === "afternic"
-        ? "afternic_delist" as const
-        : "atom_delist" as const;
+    : {
+      intentKind: "delist_listings",
+      domainsText: detail.asset.domain,
+      platform: delistMarket.marketplace as ImplementedProviderPlatform,
+      seq: 0,
+    };
 
   return (
     <>
@@ -1430,9 +1436,7 @@ function DomainDetailRoute({ locale, ports, entityId, readGeneration, writable, 
         markets={detail.marketListings}
         scope={reprice}
         ports={{
-          sellerhub: ports.sellerhub,
-          sellerhubBinPrice: ports.sellerhubBinPrice,
-          afternicListingWrite: ports.afternicListingWrite,
+          workflows: ports.workflows,
           ...(ports.business.onWorkspaceUpdated === undefined ? {} : { onWorkspaceUpdated: ports.business.onWorkspaceUpdated }),
         }}
         onClose={() => {
@@ -1452,6 +1456,20 @@ function DomainDetailRoute({ locale, ports, entityId, readGeneration, writable, 
         }}
       />
     ) : null}
+    {switchDnsOpen && detail !== null && writable ? (
+      <SwitchDnsModal
+        locale={locale}
+        domain={detail.asset.domain}
+        workflows={ports.workflows}
+        onClose={() => setSwitchDnsOpen(false)}
+        onApproved={(planId) => {
+          setSwitchDnsOpen(false);
+          setActiveWorkflowPlanId(planId);
+          if (onStaleRef.current !== undefined) onStaleRef.current();
+          else setReloads((value) => value + 1);
+        }}
+      />
+    ) : null}
     <DomainDetail
       locale={locale}
       presentation={presentation}
@@ -1462,14 +1480,29 @@ function DomainDetailRoute({ locale, ports, entityId, readGeneration, writable, 
       {...(commitDetails === undefined ? {} : { onDetailsCommit: commitDetails })}
       {...(deleteAsset === undefined ? {} : { onDeleteAsset: deleteAsset })}
       {...(onOpenConflicts === undefined ? {} : { onOpenConflicts })}
+      {...(observeDomain === undefined ? {} : { onObserveDomain: observeDomain, observingDomain })}
+      {...(writable && detail !== null ? { onSwitchDns: () => setSwitchDnsOpen(true) } : {})}
       {...(writable ? { onRepriceListing: openReprice } : {})}
       {...(writable && onJumpBatch !== undefined && detail !== null ? {
         onList: () => onJumpBatch({ batchSeed: [detail.asset.domain], intent: "create" }),
-        ...(delistPanel === null ? {} : {
-          onDelist: () => onJumpBatch({ prefill: { panel: delistPanel, text: detail.asset.domain, seq: 0 } }),
+        ...(delistPrefill === null ? {} : {
+          onDelist: () => onJumpBatch({ prefill: delistPrefill }),
         }),
       } : {})}
     />
+    {activeWorkflowPlanId !== null ? (
+      <WorkflowProgressDrawer
+        locale={locale}
+        writable={writable}
+        workflows={ports.workflows}
+        activePlanId={activeWorkflowPlanId}
+        revision={revision}
+        onChanged={() => {
+          if (onStaleRef.current !== undefined) onStaleRef.current();
+          setReloads((value) => value + 1);
+        }}
+      />
+    ) : null}
     </>
   );
 }

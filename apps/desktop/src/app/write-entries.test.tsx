@@ -4,16 +4,23 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  dnsProviderCapabilityDescriptors,
+  marketplaceCapabilityDescriptors,
   parseConflictCenterViewModel,
   parseBatchOperationsRead,
   parseDnsHealthRead,
   parseDomainDetailViewModel,
   parseSettingsRead,
+  registrarNameserverCapabilityDescriptors,
   type AssetLibraryViewModel,
+  type ProviderConnectionRecord,
+  type ProviderConnectionStatusResponse,
   type SyncSnapshotViewModel,
+  type WorkflowCapabilitiesCatalog,
+  type WorkflowPlanPreview,
+  type WorkflowPlanStatusResponse,
 } from "@gooddealer/client-core";
 
-import type { CloudflareConnectionStatus } from "../adapters/tauri";
 import { adjudicateDesktopPresentation } from "./desktop-presentation";
 import { Onboarding } from "./onboarding";
 import type { AuthoritativeWorkspacePorts, AuthoritativeWorkspacePublication } from "./workspace-publication";
@@ -54,14 +61,38 @@ const sync: SyncSnapshotViewModel = {
   appliedThroughServerRevision: 8, lastReplicationActivityAt: null, transportObservedAt: "2026-09-20T00:00:00Z",
 };
 
-const cloudflareStatus: CloudflareConnectionStatus = { schemaVersion: 1, state: "ready", connectionRef: "opaque", displayLabel: "Cloudflare", qualified: false, capturable: true, lastOperation: null, registrar: null, readGeneration: generation };
+const defaultProviderStatus: ProviderConnectionStatusResponse = {
+  schemaVersion: 2,
+  laneState: "ready",
+  connections: [],
+  lastOperation: null,
+  captureSupported: true,
+  readGeneration: generation,
+};
+
+const defaultWorkflowCapabilities: WorkflowCapabilitiesCatalog = {
+  schemaVersion: 2,
+  marketplaces: [...marketplaceCapabilityDescriptors],
+  dnsProviders: [...dnsProviderCapabilityDescriptors],
+  registrarNameservers: [...registrarNameserverCapabilityDescriptors],
+};
+
+const defaultWorkflowStatus: WorkflowPlanStatusResponse = {
+  schemaVersion: 2,
+  plans: [],
+  openManualTasks: [],
+  readGeneration: generation,
+};
+
 const settingsRead = parseSettingsRead({
   schemaVersion: 2, kind: "settings", readGeneration: generation, freshness,
   connections: [{ providerKind: "cloudflare", connectionLabel: "Cloudflare", lifecycleStatus: "active", validationStatus: "valid", credentialUseState: "active", lastValidatedAt: null, roles: [{ role: "dns", availability: "unavailable", unavailableReason: "qualification_pending" }] }],
   storageIntegrity: { malformedExpiries: 0, invalidRegistrarObservations: 0, rejectedDnsRows: 0, rejectedListings: 0, malformedOutboxRows: 0 },
 });
 
-function ports(cloudflare: () => Promise<CloudflareConnectionStatus> = async () => cloudflareStatus): AuthoritativeWorkspacePorts {
+function ports(
+  readProviderStatus: () => Promise<ProviderConnectionStatusResponse> = async () => defaultProviderStatus,
+): AuthoritativeWorkspacePorts {
   const detail = parseDomainDetailViewModel({
     schemaVersion: 3, kind: "domain_detail", readGeneration: generation, freshness, state: "conflict",
     asset: {
@@ -86,10 +117,22 @@ function ports(cloudflare: () => Promise<CloudflareConnectionStatus> = async () 
       schemaVersion: 1, kind: "batch_operations", readGeneration: generation, freshness,
       totalRows: 0, window: { startIndex: 0, size: 200, rows: [] },
     })) },
-    afternicDelist: { status: vi.fn(async () => ({ schemaVersion: 1 as const, controlledAcceptance: null, writeQualified: false, writeEntitled: false, executionAvailable: false, plans: [], detail: null })), preview: vi.fn(), approve: vi.fn() },
-    afternicListingWrite: { status: vi.fn(async () => ({ schemaVersion: 1 as const, controlledAcceptance: null, writeQualified: false, writeEntitled: false, executionAvailable: false, plans: [], detail: null })), preview: vi.fn(), approve: vi.fn() },
-    afternic: { status: vi.fn(async () => ({ schemaVersion: 1 as const, connections: [], controlledAcceptance: null, observeQualified: false, observeEntitled: false, capturable: false, laneState: "ready" as const, lastOperation: null })), connect: vi.fn(), refresh: vi.fn(), revoke: vi.fn() },
-    cloudflare: { status: vi.fn(cloudflare), create: vi.fn(), activate: vi.fn(), refreshRegistrar: vi.fn(), retirementCandidates: vi.fn(async () => []), purge: vi.fn(), revoke: vi.fn() },
+    providerConnections: {
+      status: vi.fn(readProviderStatus),
+      connect: vi.fn(),
+      rotate: vi.fn(),
+      refresh: vi.fn(),
+      revoke: vi.fn(),
+      observeDomain: vi.fn(),
+    },
+    workflows: {
+      readCapabilities: vi.fn(async () => defaultWorkflowCapabilities),
+      previewPlan: vi.fn(),
+      approvePlan: vi.fn(),
+      readStatus: vi.fn(async () => defaultWorkflowStatus),
+      cancelPlan: vi.fn(),
+      recheckManualTask: vi.fn(),
+    },
   } as unknown as AuthoritativeWorkspacePorts;
 }
 
@@ -143,30 +186,17 @@ describe("write entries follow the presentation gate", () => {
     ["active", ["local:read"], false],
     ["standby_read_only", ["local:read"], false],
     ["commercial_read_only", ["local:read"], false],
-  ] as const)("composes the Afternic batch journey with the %s %j write gate", async (state, capabilities, writable) => {
+  ] as const)("composes the V2 batch workflow workbench with the %s %j write gate", async (state, capabilities, writable) => {
     const workspacePorts = ports();
-    vi.mocked(workspacePorts.afternicDelist.status).mockResolvedValue({
-      schemaVersion: 1, controlledAcceptance: null, writeQualified: true, writeEntitled: true, executionAvailable: true, plans: [], detail: null,
-    });
-    vi.mocked(workspacePorts.afternicListingWrite.status).mockResolvedValue({
-      schemaVersion: 1, controlledAcceptance: null, writeQualified: true, writeEntitled: true, executionAvailable: true, plans: [], detail: null,
-    });
     await render(state, [...capabilities], workspacePorts);
     await clickButton("Batch operations");
-    expect(workspacePorts.afternicListingWrite.status).toHaveBeenCalledWith({ schemaVersion: 1, planRef: null });
-    expect(workspacePorts.afternic.status).toHaveBeenCalled();
-    expect(container.textContent).toContain("Afternic");
-    expect(container.querySelector('.afternic-listing-write textarea') !== null).toBe(writable);
-    expect(container.querySelector('.afternic-delist textarea')).toBeNull();
-    await clickButton("Delist");
     for (let index = 0; index < 3; index += 1) await act(async () => { await Promise.resolve(); });
-    expect(workspacePorts.afternicDelist.status).toHaveBeenCalledWith({ schemaVersion: 1, planRef: null });
-    expect(container.querySelector('.afternic-delist textarea') !== null).toBe(writable);
-    expect(container.querySelector('.afternic-listing-write textarea')).toBeNull();
-    expect(workspacePorts.afternicDelist.preview).not.toHaveBeenCalled();
-    expect(workspacePorts.afternicDelist.approve).not.toHaveBeenCalled();
-    expect(workspacePorts.afternicListingWrite.preview).not.toHaveBeenCalled();
-    expect(workspacePorts.afternicListingWrite.approve).not.toHaveBeenCalled();
+    expect(workspacePorts.workflows.readCapabilities).toHaveBeenCalled();
+    expect(container.querySelector(".wf-workbench textarea") !== null).toBe(true);
+    const previewBtn = [...container.querySelectorAll("button")].find((b) => b.textContent?.includes("Preview workflow DAG"));
+    expect(previewBtn?.disabled).toBe(!writable);
+    expect(workspacePorts.workflows.previewPlan).not.toHaveBeenCalled();
+    expect(workspacePorts.workflows.approvePlan).not.toHaveBeenCalled();
   });
 
   it("removes self naming immediately when Host demotes Active while settings reads remain stale", async () => {
@@ -221,31 +251,31 @@ describe("write entries follow the presentation gate", () => {
     ["active", ["local:read"], false],
     ["standby_read_only", ["local:read"], false],
     ["commercial_read_only", ["local:read"], false],
-  ] as const)("offers Bind Zone for %s %j only when writable", async (state, capabilities, writable) => {
+  ] as const)("offers Bind Zone and Switch DNS for %s %j only when writable", async (state, capabilities, writable) => {
     await render(state, [...capabilities]);
+    expect(buttons().some((label) => label.startsWith("Switch DNS"))).toBe(writable);
+    if (writable) {
+      const rowCheckbox = container.querySelector<HTMLInputElement>('tbody input[type="checkbox"]')!;
+      await act(async () => { rowCheckbox.click(); });
+      const switchToolbarBtn = [...container.querySelectorAll("button")].find((b) =>
+        b.textContent?.includes("Switch DNS"),
+      )!;
+      expect(switchToolbarBtn.disabled).toBe(false);
+      await act(async () => { switchToolbarBtn.click(); });
+      for (let index = 0; index < 3; index += 1) await act(async () => { await Promise.resolve(); });
+      expect(container.querySelector<HTMLSelectElement>(".wf-workbench select")?.value).toBe("switch_dns_provider");
+      expect(container.querySelector<HTMLTextAreaElement>(".wf-workbench textarea")?.value).toContain("vault.io");
+    }
+
     await clickButton("DNS Verification");
     for (let index = 0; index < 3; index += 1) await act(async () => { await Promise.resolve(); });
     expect(container.textContent).toContain("vault.io");
     expect(buttons().includes("Bind Zone")).toBe(writable);
-  });
-
-  it.each([
-    ["active", ["local:read", "workspace:mutate"], true],
-    ["active", ["local:read"], false],
-    ["standby_read_only", ["local:read"], false],
-    ["commercial_read_only", ["local:read"], false],
-  ] as const)("platforms shows the Host's Cloudflare reason, no row action, and setup again only when writable for %s %j", async (state, capabilities, writable) => {
-    const onRunOnboarding = vi.fn();
-    await render(state, [...capabilities], ports(), onRunOnboarding);
-    await clickButton("Platforms");
-    for (let index = 0; index < 3; index += 1) await act(async () => { await Promise.resolve(); });
-    expect(container.textContent).toContain("Cloudflare DNS is not qualified yet; connecting, observing, and revoking are unavailable.");
-    for (const action of ["Connect", "Reauthorize", "Manage"]) expect(buttons().includes(action)).toBe(false);
-    // Connecting and revoking go through setup, which applies its own Host gates on the card.
-    expect(buttons().includes("Run setup again")).toBe(writable);
+    expect(buttons().includes("Switch DNS")).toBe(writable);
     if (writable) {
-      await clickButton("Run setup again");
-      expect(onRunOnboarding).toHaveBeenCalledOnce();
+      await clickButton("Switch DNS");
+      for (let index = 0; index < 3; index += 1) await act(async () => { await Promise.resolve(); });
+      expect(document.body.textContent).toContain("Switch DNS provider · vault.io");
     }
   });
 
@@ -254,28 +284,54 @@ describe("write entries follow the presentation gate", () => {
     ["active", ["local:read"], false],
     ["standby_read_only", ["local:read"], false],
     ["commercial_read_only", ["local:read"], false],
-  ] as const)("only writable platforms reads cleanup targets for %s %j", async (state, capabilities, writable) => {
-    const native = ports(async () => ({ ...cloudflareStatus, capturable: true }));
-    vi.mocked(native.cloudflare.retirementCandidates).mockResolvedValue([{ connectionRef: "refused", displayLabel: "Refused Cloudflare", action: "retry_retirement" as const }]);
-    await render(state, [...capabilities], native);
+  ] as const)("platforms shows unified provider connections, account controls, and setup again only when writable for %s %j", async (state, capabilities, writable) => {
+    const activeConnection: ProviderConnectionRecord = {
+      connectionId: "11111111-1111-4111-8111-111111111111",
+      connectionIncarnationId: "22222222-2222-4222-8222-222222222222",
+      platform: "cloudflare",
+      displayLabel: "Main Cloudflare",
+      roles: ["dns", "registrar"],
+      grantedCapabilities: ["dns.zone.read", "dns.record.write"],
+      credentialGeneration: 2,
+      credentialUseState: "active",
+      lifecycleStatus: "active",
+      validationStatus: "valid",
+      accountFingerprint: "a".repeat(64),
+      credentialProof: "A".repeat(32),
+      lastValidatedAt: "2026-12-01T00:00:00Z",
+      activeCredentialChangedAt: "2026-12-01T00:00:00Z",
+      purgedAt: null,
+    };
+    const onRunOnboarding = vi.fn();
+    await render(
+      state,
+      [...capabilities],
+      ports(async () => ({ ...defaultProviderStatus, connections: [activeConnection] })),
+      onRunOnboarding,
+    );
     await clickButton("Platforms");
     for (let index = 0; index < 3; index += 1) await act(async () => { await Promise.resolve(); });
-    expect(buttons().includes("Retry cleanup")).toBe(writable);
-    expect(vi.mocked(native.cloudflare.retirementCandidates).mock.calls.length).toBe(writable ? 1 : 0);
-    expect(native.cloudflare.purge).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("Main Cloudflare");
+    expect(container.textContent).toContain("v2");
+    expect(buttons().includes("Connect")).toBe(writable);
+    expect(buttons().includes("Rotate / Upgrade Credential")).toBe(writable);
+    expect(buttons().includes("Refresh scans")).toBe(writable);
+    expect(buttons().includes("Run setup again")).toBe(writable);
+    if (writable) {
+      await clickButton("Run setup again");
+      expect(onRunOnboarding).toHaveBeenCalledOnce();
+    }
   });
 
-  it("platforms keeps the revoke hint and reports an unreadable status as only that", async () => {
-    await render("active", ["local:read", "workspace:mutate"], ports(async () => ({ ...cloudflareStatus, lastOperation: { kind: "revoke", outcome: "confirmed" } })));
+  it("platforms reports an unreadable V2 provider status cleanly without inventing accounts", async () => {
+    await render(
+      "active",
+      ["local:read", "workspace:mutate"],
+      ports(async () => { throw new TypeError("invalid provider status"); }),
+    );
     await clickButton("Platforms");
     for (let index = 0; index < 3; index += 1) await act(async () => { await Promise.resolve(); });
-    expect(container.textContent).toContain("Also delete or roll the API token in Cloudflare.");
-
-    await render("active", ["local:read", "workspace:mutate"], ports(async () => { throw new TypeError("invalid Cloudflare status"); }));
-    await clickButton("Platforms");
-    for (let index = 0; index < 3; index += 1) await act(async () => { await Promise.resolve(); });
-    expect(container.textContent).toContain("Unable to read Cloudflare status.");
-    expect(container.textContent).not.toContain("not qualified yet");
+    expect(container.textContent).toContain("Platform operation did not complete.");
   });
 
   it("settings omits unused tabs and opens on General with Interface & preferences", async () => {
@@ -299,27 +355,12 @@ describe("write entries follow the presentation gate", () => {
     ["active", ["local:read"], false],
     ["standby_read_only", ["local:read"], false],
     ["commercial_read_only", ["local:read"], false],
-  ] as const)("offers the onboarding Cloudflare connect for %s %j only when writable and qualified", async (state, capabilities, writable) => {
-    for (const qualified of [true, false]) {
-      const cfSubmit = vi.fn(async () => undefined);
-      const workspacePorts: AuthoritativeWorkspacePorts = {
-        ...ports(),
-        cloudflareRegistrarAccount: {
-          status: vi.fn(async () => ({
-            schemaVersion: 1 as const,
-            observeQualified: qualified,
-            observeEntitled: true,
-            dnsObserveQualified: qualified,
-            dnsObserveEntitled: true,
-            connectAvailable: qualified,
-            capturable: true,
-            laneState: "ready" as const,
-            connections: [],
-            lastOperation: null,
-          })),
-          submit: cfSubmit,
-        },
-      };
+  ] as const)("offers the onboarding Cloudflare connect for %s %j only when writable and captureSupported", async (state, capabilities, writable) => {
+    for (const captureSupported of [true, false]) {
+      const workspacePorts = ports(async () => ({
+        ...defaultProviderStatus,
+        captureSupported,
+      }));
       const publication: AuthoritativeWorkspacePublication = {
         status: { schemaVersion: 2, state, capabilities: [...capabilities], readGeneration: generation } as BusinessStatus,
         portfolio: { ...portfolio, totalRows: 0, window: { ...portfolio.window, rows: [] } }, conflicts, sync,
@@ -336,44 +377,24 @@ describe("write entries follow the presentation gate", () => {
       const cards = [...container.querySelectorAll("button")].filter((candidate) => candidate.textContent?.includes("Cloudflare"));
       expect(cards).toHaveLength(1);
       const card = cards[0];
-      expect(card?.disabled).toBe(!(writable && qualified));
+      expect(card?.disabled).toBe(!(writable && captureSupported));
       await act(async () => { card?.click(); });
-      if (writable && qualified) {
+      if (writable && captureSupported) {
         expect(document.body.textContent).toContain("Prepare to connect Cloudflare");
         const submitBtn = [...document.body.querySelectorAll("button")].find((candidate) => candidate.textContent?.trim() === "Open secure credential prompt");
         await act(async () => { submitBtn?.click(); });
         for (let index = 0; index < 3; index += 1) await act(async () => { await Promise.resolve(); });
-        expect(cfSubmit).toHaveBeenCalledWith({ schemaVersion: 1, action: "connect", displayLabel: "Cloudflare" });
+        expect(workspacePorts.providerConnections.connect).toHaveBeenCalledWith({ platform: "cloudflare", displayLabel: "Cloudflare" });
       } else {
-        expect(cfSubmit).not.toHaveBeenCalled();
+        expect(workspacePorts.providerConnections.connect).not.toHaveBeenCalled();
       }
       act(() => root.render(<></>));
     }
   });
 
-  it("places portable backup under Settings -> About and Porkbun DNS tools under DNS & verification when writable", async () => {
+  it("places portable backup under Settings and keeps DNS Verification clean when writable", async () => {
     const onOpenBackup = vi.fn();
-    const cid = "11111111-1111-4111-8111-111111111111";
-    const porkbun = {
-      status: vi.fn(async () => ({
-        schemaVersion: 1 as const,
-        observeQualified: true,
-        observeEntitled: true,
-        dnsObserve: { qualified: true, entitled: true },
-        capturable: true,
-        laneState: "ready" as const,
-        connections: [{
-          connectionId: cid,
-          displayLabel: "Work Porkbun",
-          state: "active" as const,
-          scanPending: false,
-          lastScan: { observed: 1, imported: 1, skipped: 0, completedAt: "2026-11-26T00:00:00Z" },
-        }],
-        lastOperation: null,
-      })),
-      submit: vi.fn(async () => undefined),
-    };
-    const workspacePorts = { ...ports(), porkbun };
+    const workspacePorts = ports();
     const pub: AuthoritativeWorkspacePublication = {
       status: { schemaVersion: 2, state: "active", capabilities: ["local:read", "workspace:mutate"], readGeneration: generation } as BusinessStatus,
       portfolio, conflicts, sync,
@@ -395,12 +416,8 @@ describe("write entries follow the presentation gate", () => {
 
     await clickButton("DNS Verification");
     for (let i = 0; i < 3; i += 1) await act(async () => { await Promise.resolve(); });
-    expect(container.textContent).toContain("Porkbun per-domain DNS & delegation");
-    expect(buttons().includes("Read DNS records")).toBe(false);
-    const route = container.querySelector(".dns-route")!;
-    expect(route.firstElementChild?.classList.contains("dns-porkbun-tools")).toBe(true);
-    await clickButton("Open tool");
-    expect(buttons().includes("Read DNS records")).toBe(true);
+    expect(container.textContent).toContain("vault.io");
+    expect(container.querySelector(".dns-porkbun-tools")).toBeNull();
   });
 
   it("opens the WorkspaceView command menu with live routes and switches routes on selection", async () => {
@@ -473,6 +490,9 @@ describe("write entries follow the presentation gate", () => {
     try {
       const spaceshipId = "aa000000-0000-4000-8000-000000000011";
       const planId = "aa000000-0000-4000-8000-000000000012";
+      const opId = "aa000000-0000-4000-8000-000000000013";
+      const itemId = "aa000000-0000-4000-8000-000000000014";
+      const stepId = "aa000000-0000-4000-8000-000000000015";
       const planHash = "d".repeat(64);
       let settledPrice = false;
       let currentGen = generation;
@@ -502,30 +522,96 @@ describe("write entries follow the presentation gate", () => {
           actions: ["change_price"],
         }],
       }));
-      const plan = (state: "awaiting_approval" | "completed", itemState: "preview" | "changed") => ({
-        schemaVersion: 1 as const, planId, connectionId: spaceshipId, connectionLabel: "Spaceship",
-        state, planHash, expiresAt: "2026-12-30T00:00:00Z",
-        items: [{ domain: "vault.io", priceCents: 125_000, previousPriceCents: 120_000, state: itemState, reason: null, retryAt: null }],
-      });
-      const workspacePorts: AuthoritativeWorkspacePorts = {
-        ...basePorts,
-        sellerhub: {
-          status: vi.fn(async () => ({
-            schemaVersion: 1 as const, observeQualified: true, observeEntitled: true, capturable: true,
-            laneState: "ready" as const, lastOperation: null,
-            connections: [{ connectionId: spaceshipId, displayLabel: "Spaceship", state: "active" as const, scanPending: false, lastScan: null }],
-          })),
-          submit: vi.fn(),
-        },
-        sellerhubBinPrice: {
-          preview: vi.fn(async () => plan("awaiting_approval", "preview")),
-          approve: vi.fn(async () => ({ schemaVersion: 1 as const, operationId: planId })),
-          status: vi.fn(async () => {
-            settledPrice = true;
-            return { schemaVersion: 1 as const, writeQualified: true, writeEntitled: true, executionAvailable: true, recent: [], plan: plan("completed", "changed") };
-          }),
-        },
+      const previewResponse: WorkflowPlanPreview = {
+        planId,
+        planHash,
+        intentKind: "reprice_listings",
+        operationKind: "reprice_listings",
+        primaryPlatform: "spaceship",
+        workflowRiskLevel: "low",
+        riskLevel: "standard",
+        title: "Reprice vault.io",
+        expiresAt: "2026-12-30T00:00:00Z",
+        requiredCapabilities: ["spaceship:marketplace:write"],
+        steps: [{
+          stepId,
+          itemId,
+          dependsOnStepId: null,
+          ordinal: 0,
+          entityId: "vault.io",
+          connectionId: spaceshipId,
+          credentialGeneration: 1,
+          platform: "spaceship",
+          capability: "marketplace.listings.write",
+          actionKind: "reprice_listing",
+          stepKind: "marketplace_listing_reprice",
+          mode: "automatic",
+          blockedReason: null,
+          manualInstructionSummary: null,
+          oldNameservers: [],
+          newNameservers: [],
+          migratedRecordCount: 0,
+          unmigratedRecordCount: 0,
+          sourceObservationMissing: false,
+          unmigratedRecordWarning: null,
+        }],
       };
+      vi.mocked(basePorts.workflows.previewPlan).mockResolvedValue(previewResponse);
+      vi.mocked(basePorts.workflows.approvePlan).mockResolvedValue({
+        planId,
+        operationId: opId,
+        approvedOperationId: opId,
+        phase: "running",
+        manualTasksOpened: 0,
+      });
+      vi.mocked(basePorts.workflows.readStatus).mockImplementation(async () => {
+        settledPrice = true;
+        return {
+          schemaVersion: 2 as const,
+          readGeneration: currentGen,
+          openManualTasks: [],
+          plans: [{
+            planId,
+            operationId: opId,
+            intentKind: "reprice_listings",
+            operationKind: "reprice_listings",
+            primaryPlatform: "spaceship",
+            workflowRiskLevel: "low",
+            planPhase: "completed",
+            operationPhase: "completed",
+            highRiskAcknowledged: false,
+            title: "Reprice vault.io",
+            expiresAt: "2026-12-30T00:00:00Z",
+            createdAt: "2026-12-12T00:00:00Z",
+            approvedAt: "2026-12-12T00:00:01Z",
+            completedAt: "2026-12-12T00:00:02Z",
+            steps: [{
+              stepId,
+              itemId,
+              dependsOnStepId: null,
+              ordinal: 0,
+              entityId: "vault.io",
+              connectionId: spaceshipId,
+              platform: "spaceship",
+              capability: "marketplace.listings.write",
+              stepKind: "marketplace_listing_reprice",
+              mode: "automatic",
+              effectiveStatus: "succeeded",
+              reconcileOutcome: "matched",
+              reconcileReason: null,
+              blockedReason: null,
+              manualInstructionSummary: null,
+              oldNameservers: [],
+              newNameservers: [],
+              migratedRecordCount: 0,
+              unmigratedRecordCount: 0,
+              sourceObservationMissing: false,
+              unmigratedRecordWarning: null,
+            }],
+          }],
+        };
+      });
+      const workspacePorts = basePorts;
 
       const renderAtGen = async (gen: number) => {
         const publication: AuthoritativeWorkspacePublication = {

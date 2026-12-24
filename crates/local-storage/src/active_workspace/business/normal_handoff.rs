@@ -113,8 +113,8 @@ impl BusinessDatabase {
         {
             pending
         } else {
-            super::execution_evidence::require_no_barrier(&tx, &self.workspace_id)?;
-            let key = super::afternic::random_id()?;
+            super::provider_action_evidence::require_no_barrier(&tx, &self.workspace_id)?;
+            let key = super::provider_action_evidence::random_id()?;
             let request = NormalHandoffRequest {
                 source_device_id: source.into(),
                 source_lease_epoch: epoch,

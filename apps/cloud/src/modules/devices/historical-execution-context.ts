@@ -1,5 +1,6 @@
 import { createHash, createPublicKey, verify, type KeyObject } from "node:crypto";
 import {
+  DESKTOP_COMMERCIAL_CAPABILITIES,
   desktopExecutionContextSchema,
   desktopAuthorizationGrantSchema,
   encodeDesktopExecutionContextEnvelope,
@@ -7,6 +8,7 @@ import {
   encodeDesktopExecutionContextSignatureTranscript,
   encodeDesktopAuthorizationGrantSignatureTranscript,
   encodeActiveDeviceLeaseSignatureTranscript,
+  type DesktopCommercialCapability,
   type DesktopExecutionContext,
 } from "@gooddealer/protocol/devices";
 import {
@@ -17,18 +19,6 @@ import {
 } from "@gooddealer/protocol/wire";
 import type { AccountTransaction } from "../../db/index";
 
-const executionEvidenceCapabilities = [
-  "afternic:marketplace:write",
-  "cloudflare:dns:observe",
-  "cloudflare:dns:write",
-  "atom:marketplace:write",
-  "atom:marketplace:observe",
-  "sedo:marketplace:write",
-  "sedo:marketplace:observe",
-  "spaceship:marketplace:write",
-  "spaceship:marketplace:observe",
-] as const;
-
 export interface HistoricalExecutionContextReference {
   readonly workspaceId: string;
   readonly sourceDeviceId: string;
@@ -38,7 +28,7 @@ export interface HistoricalExecutionContextReference {
   readonly signingKeyVersion: number;
   readonly trustedTimeAnchorId: string;
   readonly authorizationHash: string;
-  readonly requiredCapability: (typeof executionEvidenceCapabilities)[number];
+  readonly requiredCapability: DesktopCommercialCapability;
   readonly monotonicDeltaMs: number;
   readonly occurredAt: string;
 }
@@ -69,7 +59,7 @@ function parseReference(value: HistoricalExecutionContextReference): HistoricalE
   for (const key of ["trustedTimeAnchorId", "authorizationHash"] as const)
     if (!/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/u.test(value[key]))
       throw new TypeError("invalid execution digest");
-  if (!executionEvidenceCapabilities.includes(value.requiredCapability))
+  if (!DESKTOP_COMMERCIAL_CAPABILITIES.includes(value.requiredCapability))
     throw new TypeError("invalid execution evidence capability");
   safeUnsignedInteger.parse(value.monotonicDeltaMs);
   canonicalUtcTimestamp.parse(value.occurredAt);

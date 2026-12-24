@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 import type {
   AssetLibraryViewModel,
-  CloudflareRegistrarAccountStatus,
   LocalDomainAssetMutationReceipt,
-  SpaceshipRegistrarStatus,
+  ProviderConnectionRecord,
+  ProviderConnectionStatusResponse,
   SyncSnapshotViewModel,
 } from "@gooddealer/client-core";
 import { act } from "react";
@@ -87,21 +87,17 @@ function receipt(entityId: string, readGeneration: number): LocalDomainAssetMuta
   } as LocalDomainAssetMutationReceipt;
 }
 
-const unqualifiedCloudflare: CloudflareRegistrarAccountStatus = {
-  schemaVersion: 1,
-  observeQualified: false,
-  observeEntitled: false,
-  dnsObserveQualified: false,
-  dnsObserveEntitled: false,
-  connectAvailable: false,
-  capturable: true,
+const defaultProviderStatus: ProviderConnectionStatusResponse = {
+  schemaVersion: 2,
   laneState: "ready",
   connections: [],
   lastOperation: null,
+  captureSupported: false,
+  readGeneration: 1,
 };
 
 /** A Host with one generation counter: each committed add advances it and adds a row. */
-function host(cloudflareAccount: CloudflareRegistrarAccountStatus = unqualifiedCloudflare) {
+function host(providerStatus: ProviderConnectionStatusResponse = defaultProviderStatus) {
   let generation = 1;
   let rows = 0;
   const held = new Set<string>();
@@ -112,6 +108,27 @@ function host(cloudflareAccount: CloudflareRegistrarAccountStatus = unqualifiedC
     rows += 1;
     return receipt(asset.entityId, generation);
   });
+  const providerConnections = {
+    status: vi.fn(async () => providerStatus),
+    connect: vi.fn(),
+    rotate: vi.fn(),
+    refresh: vi.fn(),
+    revoke: vi.fn(),
+    observeDomain: vi.fn(),
+  };
+  const workflows = {
+    readCapabilities: vi.fn(),
+    previewPlan: vi.fn(),
+    approvePlan: vi.fn(),
+    readStatus: vi.fn(async () => ({
+      schemaVersion: 2 as const,
+      plans: [],
+      openManualTasks: [],
+      readGeneration: generation,
+    })),
+    cancelPlan: vi.fn(),
+    recheckManualTask: vi.fn(),
+  };
   const ports = {
     business: { status: vi.fn(async () => status(generation)), createDomainAsset, editDomainAsset: vi.fn(), deleteDomainAsset: vi.fn() },
     portfolio: { loadAssetLibrary: vi.fn(async () => portfolio(generation, rows)), loadDomainDetail: vi.fn() },
@@ -124,21 +141,10 @@ function host(cloudflareAccount: CloudflareRegistrarAccountStatus = unqualifiedC
     batches: { loadBatchOperations: vi.fn() },
     history: { loadHistory: vi.fn() },
     manualTasks: { loadManualTasks: vi.fn() },
-    cloudflare: {
-      status: vi.fn(),
-      create: vi.fn(),
-      activate: vi.fn(),
-      revoke: vi.fn(),
-      refreshRegistrar: vi.fn(),
-      retirementCandidates: vi.fn(async () => []),
-      purge: vi.fn(),
-    },
-    cloudflareRegistrarAccount: {
-      status: vi.fn(async () => cloudflareAccount),
-      submit: vi.fn(async () => undefined),
-    },
+    providerConnections,
+    workflows,
   } as unknown as AuthoritativeWorkspacePorts;
-  return { ports, createDomainAsset };
+  return { ports, createDomainAsset, providerConnections, workflows };
 }
 
 let container: HTMLElement;
@@ -206,7 +212,7 @@ describe("first-run onboarding", () => {
   });
 
   it("walks to completion, adds a domain through the create path once, and leaves on enter", async () => {
-    const { ports, createDomainAsset } = host();
+    const { ports, createDomainAsset, providerConnections } = host();
     const onFinish = vi.fn();
     let current = publication(1);
     const onPublication = vi.fn((next: AuthoritativeWorkspacePublication) => { current = next; rerender(); });
@@ -227,7 +233,8 @@ describe("first-run onboarding", () => {
     await settle();
     expect(document.body.textContent).toContain("当前没有已开放连接的平台");
     expect(cloudflare?.disabled).toBe(true);
-    expect(ports.cloudflare.status).not.toHaveBeenCalled();
+    expect(providerConnections.status).toHaveBeenCalled();
+    expect(providerConnections.connect).not.toHaveBeenCalled();
     await click("继续");
     expect(document.body.textContent).toContain("从观察结果导入不可用");
 
@@ -257,26 +264,30 @@ describe("first-run onboarding", () => {
     expect(onFinish).toHaveBeenCalledOnce();
   });
 
-  const activeCloudflareRow = {
+  const activeCloudflareRow: ProviderConnectionRecord = {
     connectionId: "22222222-2222-4222-8222-222222222222",
+    connectionIncarnationId: "33333333-3333-4333-8333-333333333333",
+    platform: "cloudflare",
     displayLabel: "Cloudflare",
-    state: "active" as const,
-    hasRegistrar: true,
-    hasDns: true,
-    scanPending: false,
-    lastScan: { observed: 2, imported: 2, skipped: 0, completedAt: "2026-12-09T00:00:00Z" },
-    dnsScanPending: false,
-    lastDnsScan: { observed: 2, imported: 2, skipped: 0, completedAt: "2026-12-09T00:00:00Z" },
+    roles: ["registrar", "dns"],
+    grantedCapabilities: ["dns.zone.read", "dns.record.write", "registrar.domains.read"],
+    credentialGeneration: 1,
+    credentialUseState: "active",
+    lifecycleStatus: "active",
+    validationStatus: "valid",
+    accountFingerprint: "a".repeat(64),
+    credentialProof: "A".repeat(32),
+    lastValidatedAt: "2026-12-09T00:00:00Z",
+    activeCredentialChangedAt: "2026-12-09T00:00:00Z",
+    purgedAt: null,
   };
 
   it.each([
-    [{ ...unqualifiedCloudflare, observeQualified: true, observeEntitled: true, connectAvailable: true }, true],
-    [{ ...unqualifiedCloudflare, dnsObserveQualified: true, dnsObserveEntitled: true, connectAvailable: true }, true],
-    [{ ...unqualifiedCloudflare, connectAvailable: true, connections: [activeCloudflareRow] }, false],
-    [{ ...unqualifiedCloudflare, connectAvailable: true, lastOperation: { kind: "cloudflare_registrar_account_connect" as const, outcome: "credential_rejected" as const } }, true],
-    [{ ...unqualifiedCloudflare, connectAvailable: true, laneState: "busy" as const }, false],
-    [{ ...unqualifiedCloudflare, connectAvailable: true, capturable: false }, false],
-    [{ ...unqualifiedCloudflare, connectAvailable: false }, false],
+    [{ ...defaultProviderStatus, captureSupported: true, laneState: "ready" as const }, true],
+    [{ ...defaultProviderStatus, captureSupported: true, laneState: "ready" as const, connections: [activeCloudflareRow] }, false],
+    [{ ...defaultProviderStatus, captureSupported: true, laneState: "busy" as const }, false],
+    [{ ...defaultProviderStatus, captureSupported: true, laneState: "recovering" as const }, false],
+    [{ ...defaultProviderStatus, captureSupported: false, laneState: "ready" as const }, false],
   ] as const)("renders a single unified Cloudflare card gated strictly by Host account readiness (%#)", async (cfStatus, offered) => {
     const { ports } = host({ ...cfStatus, connections: [...cfStatus.connections] });
     act(() => root.render(
@@ -325,21 +336,17 @@ describe("first-run onboarding", () => {
   });
 
   it("connects unified Cloudflare through ConnectPrepareDialog and refreshes workspace publication", async () => {
-    const ready: CloudflareRegistrarAccountStatus = {
-      ...unqualifiedCloudflare,
-      observeQualified: true,
-      observeEntitled: true,
-      dnsObserveQualified: true,
-      dnsObserveEntitled: true,
-      connectAvailable: true,
+    const ready: ProviderConnectionStatusResponse = {
+      ...defaultProviderStatus,
+      captureSupported: true,
     };
-    const connected: CloudflareRegistrarAccountStatus = {
+    const connected: ProviderConnectionStatusResponse = {
       ...ready,
       connections: [activeCloudflareRow],
-      lastOperation: { kind: "cloudflare_registrar_account_connect", outcome: "confirmed" },
+      lastOperation: { kind: "connect", outcome: "confirmed" },
     };
-    const { ports } = host(ready);
-    const cfPort = ports.cloudflareRegistrarAccount!;
+    const { ports, providerConnections } = host(ready);
+    providerConnections.connect.mockResolvedValue(activeCloudflareRow);
     vi.mocked(ports.portfolio.loadAssetLibrary).mockResolvedValue(portfolio(1, 2));
     let current = publication(1);
     const onPublication = vi.fn((next: AuthoritativeWorkspacePublication) => { current = next; rerender(); });
@@ -351,7 +358,7 @@ describe("first-run onboarding", () => {
     await click("继续");
     await settle();
 
-    vi.mocked(cfPort.status).mockResolvedValue(connected);
+    providerConnections.status.mockResolvedValue(connected);
     const card = [...document.body.querySelectorAll("button")].find((candidate) => candidate.textContent?.includes("Cloudflare"))!;
     await act(async () => { card.click(); await Promise.resolve(); });
     expect(document.body.textContent).toContain("准备连接 Cloudflare");
@@ -361,8 +368,7 @@ describe("first-run onboarding", () => {
     await click("打开安全录入窗口");
     await settle();
 
-    expect(cfPort.submit).toHaveBeenCalledWith({ schemaVersion: 1, action: "connect", displayLabel: "Cloudflare" });
-    expect(ports.cloudflare.create).not.toHaveBeenCalled();
+    expect(providerConnections.connect).toHaveBeenCalledWith({ platform: "cloudflare", displayLabel: "Cloudflare" });
     expect(document.body.textContent).toContain("连接已完成");
     await click("完成");
     await settle();
@@ -372,18 +378,17 @@ describe("first-run onboarding", () => {
   });
 
   it("reports failed connect in ConnectPrepareDialog when unified Cloudflare capture or provider check fails", async () => {
-    const ready: CloudflareRegistrarAccountStatus = {
-      ...unqualifiedCloudflare,
-      connectAvailable: true,
+    const ready: ProviderConnectionStatusResponse = {
+      ...defaultProviderStatus,
+      captureSupported: true,
     };
-    const failed: CloudflareRegistrarAccountStatus = {
+    const failed: ProviderConnectionStatusResponse = {
       ...ready,
-      lastOperation: { kind: "cloudflare_registrar_account_connect", outcome: "credential_rejected" },
+      lastOperation: { kind: "connect", outcome: "credential_rejected" },
     };
-    const { ports } = host(ready);
-    const cfPort = ports.cloudflareRegistrarAccount!;
-    vi.mocked(cfPort.submit).mockRejectedValue(new Error("CREDENTIAL_REJECTED"));
-    vi.mocked(cfPort.status).mockResolvedValueOnce(ready).mockResolvedValue(failed);
+    const { ports, providerConnections } = host(ready);
+    providerConnections.connect.mockRejectedValue(new Error("credential_rejected"));
+    providerConnections.status.mockResolvedValueOnce(ready).mockResolvedValue(failed);
 
     act(() => root.render(
       <Onboarding locale="zh-CN" windowFrame={frame} lease={lease} publication={publication(1)} ports={ports} onPublication={vi.fn()} onFinish={vi.fn()} />,
@@ -400,8 +405,8 @@ describe("first-run onboarding", () => {
   });
 
   it("keeps Cloudflare unavailable when the Host read fails", async () => {
-    const { ports } = host();
-    vi.mocked(ports.cloudflareRegistrarAccount!.status).mockRejectedValue(new TypeError("invalid Cloudflare status"));
+    const { ports, providerConnections } = host();
+    providerConnections.status.mockRejectedValue(new TypeError("invalid provider status"));
     act(() => root.render(
       <Onboarding locale="zh-CN" windowFrame={frame} lease={lease} publication={publication(1)} ports={ports} onPublication={vi.fn()} onFinish={vi.fn()} />,
     ));
@@ -425,56 +430,40 @@ describe("first-run onboarding", () => {
   });
 
   it("shows additional qualified providers grouped by role, opens ConnectPrepareDialog, and refreshes publication", async () => {
-    const { ports } = host();
-    const spaceshipReady: SpaceshipRegistrarStatus = {
-      schemaVersion: 1,
-      observeQualified: true,
-      observeEntitled: true,
-      connectAvailable: true,
-      capturable: true,
-      laneState: "ready",
-      connections: [],
-      lastOperation: null,
+    const ready: ProviderConnectionStatusResponse = {
+      ...defaultProviderStatus,
+      captureSupported: true,
     };
-    const spaceshipConnected: SpaceshipRegistrarStatus = {
-      ...spaceshipReady,
-      connections: [{
-        connectionId: "11111111-1111-4111-8111-111111111111",
-        displayLabel: "Main Spaceship",
-        state: "active",
-        scanPending: false,
-        lastScan: { observed: 3, imported: 3, skipped: 0, completedAt: "2026-11-26T00:00:00Z" },
-      }],
-      lastOperation: { kind: "spaceship_connect", outcome: "confirmed" },
+    const spaceshipRow: ProviderConnectionRecord = {
+      connectionId: "11111111-1111-4111-8111-111111111111",
+      connectionIncarnationId: "44444444-4444-4444-8444-444444444444",
+      platform: "spaceship",
+      displayLabel: "Main Spaceship",
+      roles: ["registrar", "marketplace"],
+      grantedCapabilities: ["registrar.domains.read", "marketplace.listings.write"],
+      credentialGeneration: 1,
+      credentialUseState: "active",
+      lifecycleStatus: "active",
+      validationStatus: "valid",
+      accountFingerprint: "b".repeat(64),
+      credentialProof: "B".repeat(32),
+      lastValidatedAt: "2026-11-26T00:00:00Z",
+      activeCredentialChangedAt: "2026-11-26T00:00:00Z",
+      purgedAt: null,
     };
-    const spStatus = vi.fn<() => Promise<SpaceshipRegistrarStatus>>(async () => spaceshipReady);
-    const spSubmit = vi.fn(async () => undefined);
-    const loadAssetLibrary = vi.mocked(ports.portfolio.loadAssetLibrary);
-    loadAssetLibrary.mockResolvedValue(portfolio(1, 3));
+    const spaceshipConnected: ProviderConnectionStatusResponse = {
+      ...ready,
+      connections: [spaceshipRow],
+      lastOperation: { kind: "connect", outcome: "confirmed" },
+    };
+    const { ports, providerConnections } = host(ready);
+    providerConnections.connect.mockResolvedValue(spaceshipRow);
+    vi.mocked(ports.portfolio.loadAssetLibrary).mockResolvedValue(portfolio(1, 3));
 
-    const multiPorts: AuthoritativeWorkspacePorts = {
-      ...ports,
-      spaceship: { status: spStatus, submit: spSubmit },
-      afternic: {
-        status: vi.fn(async () => ({
-          schemaVersion: 1 as const,
-          connections: [],
-          observeQualified: false,
-          controlledAcceptance: null,
-          capturable: true,
-          observeEntitled: false,
-          laneState: "ready" as const,
-          lastOperation: null,
-        })),
-        connect: vi.fn(),
-        refresh: vi.fn(),
-        revoke: vi.fn(),
-      },
-    };
     let current = publication(1);
     const onPublication = vi.fn((next: AuthoritativeWorkspacePublication) => { current = next; rerender(); });
     const rerender = () => act(() => root.render(
-      <Onboarding locale="zh-CN" windowFrame={frame} lease={lease} publication={current} ports={multiPorts} onPublication={onPublication} onFinish={vi.fn()} />,
+      <Onboarding locale="zh-CN" windowFrame={frame} lease={lease} publication={current} ports={ports} onPublication={onPublication} onFinish={vi.fn()} />,
     ));
     rerender();
 
@@ -487,9 +476,9 @@ describe("first-run onboarding", () => {
     const spCard = [...document.body.querySelectorAll("button")].find((b) => b.textContent?.includes("Spaceship"));
     const afCard = [...document.body.querySelectorAll("button")].find((b) => b.textContent?.includes("Afternic"));
     expect(spCard?.disabled).toBe(false);
-    expect(afCard?.disabled).toBe(true);
+    expect(afCard?.disabled).toBe(false);
 
-    spStatus.mockResolvedValue(spaceshipConnected);
+    providerConnections.status.mockResolvedValue(spaceshipConnected);
     await act(async () => { spCard!.click(); await Promise.resolve(); });
     expect(document.body.textContent).toContain("准备连接 Spaceship");
     expect(document.body.textContent).toContain("domains:read");
@@ -497,7 +486,7 @@ describe("first-run onboarding", () => {
     await click("打开安全录入窗口");
     await settle();
 
-    expect(spSubmit).toHaveBeenCalledWith({ schemaVersion: 1, action: "connect", displayLabel: "Spaceship" });
+    expect(providerConnections.connect).toHaveBeenCalledWith({ platform: "spaceship", displayLabel: "Spaceship" });
     expect(document.body.textContent).toContain("连接已完成");
     await click("完成");
     await settle();

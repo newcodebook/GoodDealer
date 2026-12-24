@@ -1,6 +1,6 @@
-import { parseManualTaskInboxViewModel, projectManualTaskInbox, type ManualTaskInboxViewModel, type ManualTasksRead } from "@gooddealer/client-core";
+import { parseManualTaskInboxViewModel, projectManualTaskInbox, type ManualTaskInboxViewModel, type ManualTasksRead, type OpenManualTaskRecord } from "@gooddealer/client-core";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { ManualTaskInbox } from "./index";
 
@@ -82,5 +82,44 @@ describe("Manual task inbox", () => {
     }
     const unbound = renderToStaticMarkup(<ManualTaskInbox locale="zh-CN" view={{ ...projected, selectedTaskId: "task-1" }} />);
     expect(unbound).toContain("未绑定平台 · —");
+  });
+
+  it("renders open V2 workflow manual tasks with verification details and live recheck action", () => {
+    const read: ManualTasksRead = {
+      schemaVersion: 1, kind: "manual_tasks", readGeneration: 1,
+      freshness: { source: "active_local", readOnlyReason: null, serverRevision: 1, lastReplicationActivityAt: null, lastSuccessfulProviderObservationAt: null, canEdit: true },
+      totalRows: 0,
+      window: { startIndex: 0, size: 200, rows: [] },
+    };
+    const projected = projectManualTaskInbox([read], { reason: (p, c) => `${p ?? "none"}:${c}`, completionCondition: "done", noPlatform: "none", noAccount: "—" }, null);
+    const workflowTasks: readonly OpenManualTaskRecord[] = [{
+      taskId: "11111111-1111-4111-8111-111111111111",
+      planId: "22222222-2222-4222-8222-222222222222",
+      operationId: "33333333-3333-4333-8333-333333333333",
+      itemId: "44444444-4444-4444-8444-444444444444",
+      stepId: "55555555-5555-4555-8555-555555555555",
+      entityId: "aie.cc",
+      platform: "spaceship",
+      connectionId: null,
+      taskKind: "nameserver_switch",
+      status: "open",
+      instructionSummary: "Update registrar nameservers to Cloudflare",
+      targetNameservers: ["alice.ns.cloudflare.com", "bob.ns.cloudflare.com"],
+      verificationRecord: { name: "_verify", value: "token-123" },
+      createdAt: "2026-12-12T00:00:00Z",
+    }];
+    const onRecheck = vi.fn(async () => true);
+    const activeHtml = renderToStaticMarkup(
+      <ManualTaskInbox locale="zh-CN" view={projected} openWorkflowTasks={workflowTasks} onRecheckWorkflowTask={onRecheck} />,
+    );
+    expect(activeHtml).toContain("aie.cc · spaceship (nameserver_switch)");
+    expect(activeHtml).toContain("alice.ns.cloudflare.com, bob.ns.cloudflare.com");
+    expect(activeHtml).toContain("_verify = token-123");
+    expect(activeHtml).toContain("重新检查");
+
+    const standbyHtml = renderToStaticMarkup(
+      <ManualTaskInbox locale="zh-CN" view={view("awaiting_user", true)} openWorkflowTasks={workflowTasks} onRecheckWorkflowTask={onRecheck} />,
+    );
+    expect(standbyHtml).not.toMatch(/重新检查[^<]*<\/button>/u);
   });
 });

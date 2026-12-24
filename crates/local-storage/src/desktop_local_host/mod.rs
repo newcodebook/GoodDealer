@@ -4,40 +4,26 @@
 //! and recovery against this same state. They never own a second writer or choose another lock
 //! order. Backup cryptography and plaintext remain inside this private module tree.
 
-pub(crate) mod afternic;
-mod afternic_controlled_acceptance;
-pub(crate) mod afternic_delist;
-pub(crate) mod aliyun_registrar;
-pub(crate) mod atom_marketplace;
 mod authority;
 mod authorization;
 mod backup_workflow;
 mod business;
-pub(crate) mod cloudflare_registrar_account;
 mod container;
 pub(crate) mod continuity;
 pub(crate) mod execution_context;
 pub(crate) mod execution_evidence_delivery;
 pub(crate) mod forced_takeover;
-pub(crate) mod godaddy_registrar;
 mod native_backup;
 mod normal_handoff;
-pub(crate) mod porkbun_delegation;
-pub(crate) mod porkbun_dns;
-pub(crate) mod porkbun_registrar;
 mod portable_backup;
-mod provider;
+pub(crate) mod provider;
 mod recovery;
 mod restore;
-pub(crate) mod sedo_marketplace;
 #[allow(
     dead_code,
     reason = "backup projection accessors await production native composition"
 )]
 mod source;
-pub(crate) mod spaceship_account;
-pub(crate) mod spaceship_registrar;
-pub(crate) mod spaceship_sellerhub;
 #[cfg(all(test, unix))]
 mod standby_tests;
 mod sync;
@@ -1019,7 +1005,6 @@ fn map_sync_error(error: DesktopSyncError) -> DesktopLocalHostError {
         | DesktopSyncError::AcknowledgementMismatch => DesktopLocalHostError::AuthorityRejected,
         DesktopSyncError::StorageRejected => DesktopLocalHostError::StorageRejected,
         DesktopSyncError::CapabilityUnqualified => DesktopLocalHostError::CapabilityUnqualified,
-        DesktopSyncError::ZoneUnimportable => DesktopLocalHostError::ZoneUnimportable,
     }
 }
 
@@ -1093,6 +1078,3 @@ fn valid_opaque_identifier(value: &str) -> bool {
             .iter()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
 }
-
-pub(crate) mod afternic_listing_plan;
-pub(crate) mod afternic_listing_write;

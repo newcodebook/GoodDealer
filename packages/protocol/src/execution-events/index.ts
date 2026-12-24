@@ -69,126 +69,41 @@ export type { DrainSequenceDomain, DrainStream, MutationDrainOutcome } from "./s
 
 export { DEVICE_AUDIT_CHAIN_GENESIS_INPUT, DEVICE_AUDIT_CHAIN_GENESIS_DIGEST, encodeDeviceAuditEventHashInput } from "./device-audit";
 export {
-  afternicDelistItemApprovalSchema, afternicDelistApprovalAuditPayloadSchema, afternicDelistClaimAuditPayloadSchema,
-  afternicDelistClaimPayloadSchema, afternicDelistTargetSetSchema, afternicLocalDispatchKeySchema,
-  encodeAfternicDelistItemApprovalSignatureTranscript, encodeAfternicDelistItemApprovalEnvelope,
-  encodeAfternicDelistTargetSetDigestInput, encodeAfternicLocalDispatchKeyDigestInput,
-  encodeAfternicDelistItemApprovalJson, decodeAfternicDelistItemApprovalJson,
-} from "./afternic-delist-evidence";
-export type { AfternicDelistItemApproval, AfternicDelistApprovalAuditPayload, AfternicDelistClaimAuditPayload, AfternicDelistClaimPayload } from "./afternic-delist-evidence";
-export { afternicDelistReconciledAuditPayloadSchema, afternicDelistPreflightRefusedAuditPayloadSchema } from "./afternic-delist-evidence";
-export type { AfternicDelistReconciledAuditPayload, AfternicDelistPreflightRefusedAuditPayload } from "./afternic-delist-evidence";
+  expectedRoleForProviderAction,
+  providerActionKindSchema,
+  providerActionTargetItemSchema,
+  providerActionTargetSetSchema,
+  providerActionItemApprovalSchema,
+  providerActionLocalDispatchKeySchema,
+  providerActionPreflightRefusalReasonSchema,
+  providerActionReconciledOutcomeSchema,
+  providerActionReconciledReasonSchema,
+  providerActionApprovalAuditPayloadSchema,
+  providerActionClaimAuditPayloadSchema,
+  providerActionPreflightRefusedAuditPayloadSchema,
+  providerActionPreflightSatisfiedAuditPayloadSchema,
+  providerActionReconciledAuditPayloadSchema,
+  providerActionAuditPayloadSchema,
+  providerActionClaimPayloadSchema,
+  encodeProviderActionItemApprovalSignatureTranscript,
+  encodeProviderActionItemApprovalEnvelope,
+  encodeProviderActionTargetSetDigestInput,
+  encodeProviderActionLocalDispatchKeyDigestInput,
+  encodeProviderActionItemApprovalJson,
+  decodeProviderActionItemApprovalJson,
+} from "./provider-action-evidence";
+export type {
+  ProviderActionKind,
+  ProviderActionTargetSet,
+  ProviderActionItemApproval,
+  ProviderActionApprovalAuditPayload,
+  ProviderActionClaimAuditPayload,
+  ProviderActionPreflightRefusedAuditPayload,
+  ProviderActionPreflightSatisfiedAuditPayload,
+  ProviderActionReconciledAuditPayload,
+  ProviderActionAuditPayload,
+  ProviderActionClaimPayload,
+} from "./provider-action-evidence";
+export type { LaunchPlatformKind } from "../domain-providers/launch-platforms";
 export { executionEvidenceReceiptQuerySchema, executionEvidenceAcceptedReceiptSchema, executionEvidenceQuarantinedReceiptSchema, executionEvidenceReceiptSchema, executionEvidenceQuarantineReasonSchema, executionEvidenceIngestResponseSchema, executionFactIngestRequestSchema, deviceAuditIngestRequestSchema, executionEvidenceReceiptsRequestSchema, executionEvidenceReceiptsResponseSchema } from "./ingest";
 export type { ExecutionEvidenceReceipt, ExecutionEvidenceAcceptedReceipt, ExecutionEvidenceQuarantineReason, ExecutionEvidenceIngestResponse, ExecutionEvidenceReceiptsRequest, ExecutionEvidenceReceiptsResponse } from "./ingest";
-export * from "./afternic-listing-write-evidence";
-export * from "./afternic-listing-plan-approval";
-export * from "./afternic-listing-plan-evidence";
-export {
-  sellerHubBinPriceItemApprovalSchema,
-  sellerHubBinPriceAuditPayloadSchema,
-  decodeSellerHubBinPriceItemApprovalJson,
-  encodeSellerHubBinPriceLocalDispatchKeyDigestInput,
-  sellerHubBinPriceApprovalAuditPayloadSchema,
-  sellerHubBinPriceClaimAuditPayloadSchema,
-  sellerHubBinPriceClaimPayloadSchema,
-  sellerHubBinPricePreflightRefusedAuditPayloadSchema,
-  sellerHubBinPriceReconciledAuditPayloadSchema,
-  encodeSellerHubBinPriceItemApprovalSignatureTranscript,
-  encodeSellerHubBinPriceItemApprovalEnvelope,
-  encodeSellerHubBinPriceTargetSetDigestInput,
-} from "./sellerhub-bin-price-evidence";
-export type { SellerHubBinPriceItemApproval } from "./sellerhub-bin-price-evidence";
-export {
-  sellerHubCreateListingItemApprovalSchema,
-  sellerHubCreateListingAuditPayloadSchema,
-  decodeSellerHubCreateListingItemApprovalJson,
-  encodeSellerHubCreateListingLocalDispatchKeyDigestInput,
-  sellerHubCreateListingApprovalAuditPayloadSchema,
-  sellerHubCreateListingClaimAuditPayloadSchema,
-  sellerHubCreateListingClaimPayloadSchema,
-  sellerHubCreateListingPreflightRefusedAuditPayloadSchema,
-  sellerHubCreateListingReconciledAuditPayloadSchema,
-  encodeSellerHubCreateListingItemApprovalSignatureTranscript,
-  encodeSellerHubCreateListingItemApprovalEnvelope,
-  encodeSellerHubCreateListingTargetSetDigestInput,
-} from "./sellerhub-create-listing-evidence";
-export type { SellerHubCreateListingItemApproval } from "./sellerhub-create-listing-evidence";
-export {
-  atomStandardDelistItemApprovalSchema,
-  atomStandardDelistAuditPayloadSchema,
-  decodeAtomStandardDelistItemApprovalJson,
-  encodeAtomStandardDelistLocalDispatchKeyDigestInput,
-  atomStandardDelistApprovalAuditPayloadSchema,
-  atomStandardDelistClaimAuditPayloadSchema,
-  atomStandardDelistClaimPayloadSchema,
-  atomStandardDelistPreflightRefusedAuditPayloadSchema,
-  atomStandardDelistReconciledAuditPayloadSchema,
-  encodeAtomStandardDelistItemApprovalSignatureTranscript,
-  encodeAtomStandardDelistItemApprovalEnvelope,
-  encodeAtomStandardDelistTargetSetDigestInput,
-} from "./atom-standard-delist-evidence";
-export type { AtomStandardDelistItemApproval } from "./atom-standard-delist-evidence";
-
-export {
-  sellerHubDelistItemApprovalSchema,
-  sellerHubDelistAuditPayloadSchema,
-  decodeSellerHubDelistItemApprovalJson,
-  encodeSellerHubDelistLocalDispatchKeyDigestInput,
-  sellerHubDelistApprovalAuditPayloadSchema,
-  sellerHubDelistClaimAuditPayloadSchema,
-  sellerHubDelistClaimPayloadSchema,
-  sellerHubDelistPreflightRefusedAuditPayloadSchema,
-  sellerHubDelistReconciledAuditPayloadSchema,
-  encodeSellerHubDelistItemApprovalSignatureTranscript,
-  encodeSellerHubDelistItemApprovalEnvelope,
-  encodeSellerHubDelistTargetSetDigestInput,
-} from "./sellerhub-delist-evidence";
-export type { SellerHubDelistItemApproval } from "./sellerhub-delist-evidence";
-
-export {
-  sellerHubDnsVerificationItemApprovalSchema,
-  sellerHubDnsVerificationAuditPayloadSchema,
-  decodeSellerHubDnsVerificationItemApprovalJson,
-  encodeSellerHubDnsVerificationLocalDispatchKeyDigestInput,
-  sellerHubDnsVerificationApprovalAuditPayloadSchema,
-  sellerHubDnsVerificationClaimAuditPayloadSchema,
-  sellerHubDnsVerificationClaimPayloadSchema,
-  sellerHubDnsVerificationPreflightRefusedAuditPayloadSchema,
-  sellerHubDnsVerificationReconciledAuditPayloadSchema,
-  encodeSellerHubDnsVerificationItemApprovalSignatureTranscript,
-  encodeSellerHubDnsVerificationItemApprovalEnvelope,
-  encodeSellerHubDnsVerificationTargetSetDigestInput,
-} from "./sellerhub-dns-verification-evidence";
-export type { SellerHubDnsVerificationItemApproval } from "./sellerhub-dns-verification-evidence";
-
-export {
-  atomStandardListingItemApprovalSchema,
-  atomStandardListingAuditPayloadSchema,
-  decodeAtomStandardListingItemApprovalJson,
-  encodeAtomStandardListingLocalDispatchKeyDigestInput,
-  atomStandardListingApprovalAuditPayloadSchema,
-  atomStandardListingClaimAuditPayloadSchema,
-  atomStandardListingClaimPayloadSchema,
-  atomStandardListingPreflightRefusedAuditPayloadSchema,
-  atomStandardListingReconciledAuditPayloadSchema,
-  encodeAtomStandardListingItemApprovalSignatureTranscript,
-  encodeAtomStandardListingItemApprovalEnvelope,
-  encodeAtomStandardListingTargetSetDigestInput,
-} from "./atom-standard-listing-evidence";
-export type { AtomStandardListingItemApproval } from "./atom-standard-listing-evidence";
-
-export {
-  sedoListingWriteItemApprovalSchema,
-  sedoListingWriteAuditPayloadSchema,
-  decodeSedoListingWriteItemApprovalJson,
-  encodeSedoListingWriteLocalDispatchKeyDigestInput,
-  sedoListingWriteApprovalAuditPayloadSchema,
-  sedoListingWriteClaimAuditPayloadSchema,
-  sedoListingWriteClaimPayloadSchema,
-  sedoListingWritePreflightRefusedAuditPayloadSchema,
-  sedoListingWriteReconciledAuditPayloadSchema,
-  encodeSedoListingWriteItemApprovalSignatureTranscript,
-  encodeSedoListingWriteItemApprovalEnvelope,
-  encodeSedoListingWriteTargetSetDigestInput,
-} from "./sedo-listing-write-evidence";
-export type { SedoListingWriteItemApproval } from "./sedo-listing-write-evidence";

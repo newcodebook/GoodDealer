@@ -16,10 +16,26 @@ impl PlatformService for SpaceshipService {
     ];
     const DEFAULT_REASON: Reason = Reason::ImplementationPending;
     const CHECKED_FACTS: &'static [(ProviderCapability, Reason)] = &[
+        (
+            ProviderCapability::DnsZoneProvision,
+            Reason::OfficialApiAbsent,
+        ),
         (ProviderCapability::DnssecManage, Reason::OfficialApiAbsent),
-        (ProviderCapability::MarketplaceSaleAuthCodeDeliver, Reason::OfficialApiAbsent),
-        (ProviderCapability::AcquisitionBid, Reason::OfficialApiAbsent),
-        (ProviderCapability::AcquisitionBackorder, Reason::OfficialApiAbsent),
-        (ProviderCapability::AcquisitionMonitor, Reason::OfficialApiAbsent),
+        (
+            ProviderCapability::MarketplaceSaleAuthCodeDeliver,
+            Reason::OfficialApiAbsent,
+        ),
+        (
+            ProviderCapability::AcquisitionBid,
+            Reason::OfficialApiAbsent,
+        ),
+        (
+            ProviderCapability::AcquisitionBackorder,
+            Reason::OfficialApiAbsent,
+        ),
+        (
+            ProviderCapability::AcquisitionMonitor,
+            Reason::OfficialApiAbsent,
+        ),
     ];
 }

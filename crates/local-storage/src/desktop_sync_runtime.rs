@@ -5,23 +5,13 @@
 //! generation used to perform the operation.  `DesktopLocalHost` can embed this runtime and
 //! expose the methods as its native boundary without widening the IPC contract.
 
-use std::collections::VecDeque;
-use std::fmt::{self, Write as _};
-use std::sync::Mutex;
+use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use sha2::{Digest, Sha256};
-
 use crate::active_workspace::business::{
-    CloudMutationReceipt, CloudflareRetirementSeed, DrainMutationProgress, DrainProofSchemaVersion,
-    HandoffDrainProofClaims, SyncProjectionEffect, SyncRejectionKind,
-};
-use crate::active_workspace::business::{
-    CloudflareRegistrarInventoryCommit, CloudflareRegistrarScanHead, CloudflareRegistrarScanScope,
-};
-use crate::active_workspace::capability_qualification::{
-    CLOUDFLARE_DNS_OBSERVE, CLOUDFLARE_REGISTRAR_OBSERVE,
+    CloudMutationReceipt, DrainMutationProgress, DrainProofSchemaVersion, HandoffDrainProofClaims,
+    SyncProjectionEffect, SyncRejectionKind,
 };
 use crate::provider_admission::{
     ProviderAdmission, ProviderExecution, ProviderLiveness, ProviderPlatform, ProviderRole,
@@ -29,13 +19,8 @@ use crate::provider_admission::{
 };
 use crate::{
     BusinessDatabase, BusinessDatabaseError, ClaimedCloudflareDnsProjection, ClaimedSyncMutation,
-    CloudflareCredentialEnvelopeKind, CloudflareCredentialOperationKind,
-    CloudflareCredentialPreparation, CloudflareCredentialPreparationDisposition,
-    CloudflareCredentialRecoveryObservation, CloudflareCredentialResolution,
-    CloudflareCredentialStagedObservation, CloudflareCredentialWitness,
-    CloudflareDnsObservationWrite, CloudflareDnsProjectionAcknowledgement,
-    NativeCheckpointDescriptor, PendingCloudflareDnsProjection, SyncMutationAcknowledgement,
-    SyncPullRequestV2,
+    CloudflareDnsProjectionAcknowledgement, NativeCheckpointDescriptor,
+    PendingCloudflareDnsProjection, SyncMutationAcknowledgement, SyncPullRequestV2,
 };
 
 const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
@@ -52,9 +37,6 @@ pub(crate) enum DesktopSyncError {
     AcknowledgementMismatch,
     /// The capability has not passed ADR-0027 qualification, so the Host refuses to run it.
     CapabilityUnqualified,
-    /// The activated Zone's name cannot become a domain asset: the create path rejects it, or
-    /// the domain was deleted and keeps its tombstone. Nothing was written.
-    ZoneUnimportable,
 }
 
 impl fmt::Display for DesktopSyncError {
@@ -66,7 +48,6 @@ impl fmt::Display for DesktopSyncError {
             Self::InvalidInput => "SYNC_INPUT_REJECTED",
             Self::AcknowledgementMismatch => "SYNC_ACKNOWLEDGEMENT_MISMATCH",
             Self::CapabilityUnqualified => "SYNC_CAPABILITY_UNQUALIFIED",
-            Self::ZoneUnimportable => "SYNC_ZONE_UNIMPORTABLE",
         })
     }
 }
@@ -96,63 +77,6 @@ pub(crate) struct CloudflareProjectionClaimSchedule {
 pub(crate) struct SyncPushClaimSchedule {
     pub(crate) claimed: Vec<ClaimedSyncMutation>,
     pub(crate) retry_after: Option<Duration>,
-}
-
-pub(crate) struct PreparedCloudflareProvisionData {
-    pub(crate) preparation: CloudflareCredentialPreparation,
-    pub(crate) expected_base: CloudflareCredentialWitness,
-    pub(crate) connection_digest: String,
-}
-
-pub(crate) struct PreparedCloudflareObservationData {
-    pub(crate) connection_id: String,
-    pub(crate) entity_id: String,
-    pub(crate) connection_incarnation_id: String,
-    pub(crate) connection_digest: String,
-    pub(crate) generation: u64,
-    pub(crate) scope_digest: String,
-    pub(crate) zone_digest: String,
-    pub(crate) public_proof: String,
-}
-
-#[derive(PartialEq, Eq)]
-pub(crate) struct PreparedCloudflareRegistrarData {
-    pub(crate) connection_id: String,
-    pub(crate) connection_incarnation_id: String,
-    pub(crate) connection_digest: String,
-    pub(crate) generation: u64,
-    pub(crate) scope_digest: String,
-    pub(crate) zone_digest: String,
-    pub(crate) public_proof: String,
-    pub(crate) prior: Option<CloudflareRegistrarScanHead>,
-    pub(crate) request_id: Option<String>,
-}
-
-impl PreparedCloudflareRegistrarData {
-    fn scan_scope<'a>(
-        &'a self,
-        admission: &'a DesktopSyncRunAdmission,
-    ) -> Result<CloudflareRegistrarScanScope<'a>, DesktopSyncError> {
-        let credential_generation =
-            i64::try_from(self.generation).map_err(|_| DesktopSyncError::StorageRejected)?;
-        let lease_epoch =
-            i64::try_from(admission.lease_epoch()).map_err(|_| DesktopSyncError::StaleAuthority)?;
-        Ok(CloudflareRegistrarScanScope {
-            connection_id: &self.connection_id,
-            connection_incarnation_id: &self.connection_incarnation_id,
-            credential_generation,
-            device_id: admission.device_id(),
-            lease_epoch,
-        })
-    }
-}
-
-pub(crate) struct PreparedCloudflareRecoveryData {
-    pub(crate) connection_incarnation_id: String,
-    pub(crate) intent_id: String,
-    pub(crate) connection_digest: String,
-    pub(crate) expected_base: CloudflareCredentialWitness,
-    pub(crate) target: CloudflareCredentialWitness,
 }
 
 /// Opaque proof that one Host-owned sync run was admitted.
@@ -207,10 +131,6 @@ impl DesktopNativeCloudAdmission {
         &self.inner.workspace_id
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "internal Host admission bridge forwards exact execution authority parameters"
-    )]
     pub(crate) fn admit_provider_execution(
         &self,
         sync: &DesktopSyncRuntime,
@@ -219,7 +139,6 @@ impl DesktopNativeCloudAdmission {
         execution: ProviderExecution,
         declared_roles: &[ProviderRole],
         credential_binding: Option<ProviderStoredCredentialBinding>,
-        afternic_controlled_acceptance: bool,
     ) -> Result<ProviderAdmission, DesktopSyncError> {
         sync.admit_provider_execution(
             database,
@@ -228,7 +147,6 @@ impl DesktopNativeCloudAdmission {
             execution,
             declared_roles,
             credential_binding,
-            afternic_controlled_acceptance,
             &self.provider_liveness,
         )
     }
@@ -397,7 +315,6 @@ pub(crate) struct DesktopSyncRuntime {
     authority_epoch: u64,
     provider_capabilities: Vec<String>,
     next_run_sequence: AtomicU64,
-    retirement_open_retries: Mutex<Option<VecDeque<CloudflareRetirementSeed>>>,
 }
 
 impl fmt::Debug for DesktopSyncRuntime {
@@ -437,7 +354,6 @@ impl DesktopSyncRuntime {
         execution: ProviderExecution,
         declared_roles: &[ProviderRole],
         credential_binding: Option<ProviderStoredCredentialBinding>,
-        afternic_controlled_acceptance: bool,
         liveness: &ProviderLiveness,
     ) -> Result<ProviderAdmission, DesktopSyncError> {
         self.recheck_sync_run(database, admission)?;
@@ -456,16 +372,8 @@ impl DesktopSyncRuntime {
         let Some(signed_capabilities) = execution.signed_capabilities(platform) else {
             return Err(DesktopSyncError::CapabilityUnqualified);
         };
-        if afternic_controlled_acceptance {
-            if platform != ProviderPlatform::Afternic
-                || !execution.permits_afternic_controlled_acceptance()
-            {
-                return Err(DesktopSyncError::Blocked);
-            }
-        } else {
-            for qualification in qualifications {
-                require_qualified(qualification)?;
-            }
+        for qualification in qualifications {
+            require_qualified(qualification)?;
         }
         for capability in signed_capabilities {
             self.require_provider_capability(admission, capability)?;
@@ -482,523 +390,6 @@ impl DesktopSyncRuntime {
             liveness.clone(),
             credential_binding,
         ))
-    }
-
-    pub(crate) fn read_cloudflare_retirement_candidates(
-        &self,
-        database: &BusinessDatabase,
-        admission: &DesktopSyncRunAdmission,
-    ) -> Result<Vec<crate::DesktopCloudflareRetirementCandidate>, DesktopSyncError> {
-        self.recheck_sync_run(database, admission)?;
-        database
-            .cloudflare_retirement_candidates()
-            .map_err(map_database_error)
-    }
-
-    pub(crate) fn claim_cloudflare_retirement_retry(
-        &self,
-        database: &BusinessDatabase,
-        admission: &DesktopSyncRunAdmission,
-    ) -> Result<Option<(CloudflareRetirementSeed, String)>, DesktopSyncError> {
-        self.recheck_sync_run(database, admission)?;
-        self.initialize_cloudflare_retirement_retries(database)?;
-        let mut retries = self
-            .retirement_open_retries
-            .lock()
-            .map_err(|_| DesktopSyncError::StorageRejected)?;
-        Ok(retries.as_mut().and_then(VecDeque::pop_front).map(|seed| {
-            let digest = cloudflare_connection_digest(
-                &admission.workspace_id,
-                &seed.connection_incarnation_id,
-            );
-            (seed, digest)
-        }))
-    }
-
-    fn initialize_cloudflare_retirement_retries(
-        &self,
-        database: &BusinessDatabase,
-    ) -> Result<(), DesktopSyncError> {
-        let mut retries = self
-            .retirement_open_retries
-            .lock()
-            .map_err(|_| DesktopSyncError::StorageRejected)?;
-        if retries.is_none() {
-            // Snapshot only requests present on this writable opening. Later wakes must not
-            // become a background retry loop, nor pick up a newly confirmed request.
-            let seeds = database
-                .cloudflare_retirement_candidates()
-                .map_err(map_database_error)?
-                .into_iter()
-                .filter(|candidate| {
-                    candidate.action == crate::DesktopCloudflareMaintenanceAction::RetryRetirement
-                })
-                .map(|candidate| database.cloudflare_retirement_seed(&candidate.connection_ref))
-                .collect::<Result<VecDeque<_>, _>>()
-                .map_err(map_database_error)?;
-            *retries = Some(seeds);
-        }
-        Ok(())
-    }
-
-    pub(crate) fn request_cloudflare_retirement(
-        &self,
-        database: &mut BusinessDatabase,
-        admission: &DesktopSyncRunAdmission,
-        connection_hint: &str,
-        commit_guard: DesktopSyncCommitGuard<'_>,
-    ) -> Result<(CloudflareRetirementSeed, String), DesktopSyncError> {
-        self.recheck_sync_run(database, admission)?;
-        // Freeze the opening's retry set before introducing this new request, even if no
-        // recovery wake has successfully obtained writable admission yet.
-        self.initialize_cloudflare_retirement_retries(database)?;
-        let seed = database
-            .request_cloudflare_retirement_guarded(
-                connection_hint,
-                &timestamp(trusted_now()?)?,
-                || commit_guard.verify(self, admission),
-            )
-            .map_err(map_database_error)?;
-        let digest =
-            cloudflare_connection_digest(&admission.workspace_id, &seed.connection_incarnation_id);
-        Ok((seed, digest))
-    }
-
-    pub(crate) fn resume_cloudflare_retirement(
-        &self,
-        database: &BusinessDatabase,
-        admission: &DesktopSyncRunAdmission,
-        connection_hint: &str,
-    ) -> Result<(CloudflareRetirementSeed, String), DesktopSyncError> {
-        self.recheck_sync_run(database, admission)?;
-        let seed = database
-            .cloudflare_retirement_seed(connection_hint)
-            .map_err(map_database_error)?;
-        let digest =
-            cloudflare_connection_digest(&admission.workspace_id, &seed.connection_incarnation_id);
-        Ok((seed, digest))
-    }
-
-    pub(crate) fn resolve_cloudflare_retirement(
-        &self,
-        database: &mut BusinessDatabase,
-        admission: &DesktopSyncRunAdmission,
-        seed: &CloudflareRetirementSeed,
-        verified_absent: bool,
-        commit_guard: DesktopSyncCommitGuard<'_>,
-    ) -> Result<bool, DesktopSyncError> {
-        self.recheck_sync_run(database, admission)?;
-        database
-            .resolve_cloudflare_retirement_guarded(
-                seed,
-                verified_absent,
-                &timestamp(trusted_now()?)?,
-                || commit_guard.verify(self, admission),
-            )
-            .map_err(map_database_error)
-    }
-
-    pub(crate) fn admit_cloudflare_activation(
-        &self,
-        database: &BusinessDatabase,
-        admission: &DesktopSyncRunAdmission,
-        connection_hint: &str,
-    ) -> Result<(), DesktopSyncError> {
-        self.recheck_sync_run(database, admission)?;
-        self.require_provider_capability(admission, CLOUDFLARE_DNS_OBSERVE)?;
-        require_qualified(CLOUDFLARE_DNS_OBSERVE)?;
-        database
-            .cloudflare_provision_seed(connection_hint)
-            .map(|_| ())
-            .map_err(map_database_error)
-    }
-
-    pub(crate) fn next_cloudflare_recovery(
-        &self,
-        database: &BusinessDatabase,
-        admission: &DesktopSyncRunAdmission,
-        after: Option<(&str, &str)>,
-    ) -> Result<Option<PreparedCloudflareRecoveryData>, DesktopSyncError> {
-        self.recheck_sync_run(database, admission)?;
-        let Some(seed) = database
-            .next_cloudflare_credential_recovery(after)
-            .map_err(map_database_error)?
-        else {
-            return Ok(None);
-        };
-        let connection_digest =
-            cloudflare_connection_digest(&admission.workspace_id, &seed.connection_incarnation_id);
-        Ok(Some(PreparedCloudflareRecoveryData {
-            connection_incarnation_id: seed.connection_incarnation_id,
-            intent_id: seed.intent_id,
-            connection_digest,
-            expected_base: seed.expected_base,
-            target: seed.target,
-        }))
-    }
-
-    pub(crate) fn prepare_cloudflare_observation(
-        &self,
-        database: &BusinessDatabase,
-        admission: &DesktopSyncRunAdmission,
-        connection_hint: &str,
-        entity_hint: &str,
-    ) -> Result<PreparedCloudflareObservationData, DesktopSyncError> {
-        self.recheck_sync_run(database, admission)?;
-        self.require_provider_capability(admission, CLOUDFLARE_DNS_OBSERVE)?;
-        require_qualified(CLOUDFLARE_DNS_OBSERVE)?;
-        let (incarnation, credential) = cloudflare_stored_credential(database, connection_hint)?;
-        Ok(PreparedCloudflareObservationData {
-            connection_id: connection_hint.to_owned(),
-            entity_id: entity_hint.to_owned(),
-            connection_digest: cloudflare_connection_digest(&admission.workspace_id, &incarnation),
-            connection_incarnation_id: incarnation,
-            generation: credential.generation,
-            scope_digest: credential.scope_digest,
-            zone_digest: credential.zone_digest,
-            public_proof: credential.public_proof,
-        })
-    }
-
-    pub(crate) fn prepare_cloudflare_registrar_inventory(
-        &self,
-        database: &BusinessDatabase,
-        admission: &DesktopSyncRunAdmission,
-        connection_id: &str,
-    ) -> Result<PreparedCloudflareRegistrarData, DesktopSyncError> {
-        self.recheck_sync_run(database, admission)?;
-        self.require_provider_capability(admission, CLOUDFLARE_REGISTRAR_OBSERVE)?;
-        require_qualified(CLOUDFLARE_REGISTRAR_OBSERVE)?;
-        let (incarnation, credential) = cloudflare_stored_credential(database, connection_id)?;
-        let prior = database
-            .cloudflare_registrar_scan_head(&incarnation, credential.generation)
-            .map_err(map_database_error)?;
-        let mut prepared = PreparedCloudflareRegistrarData {
-            connection_id: connection_id.to_owned(),
-            connection_digest: cloudflare_connection_digest(&admission.workspace_id, &incarnation),
-            connection_incarnation_id: incarnation,
-            generation: credential.generation,
-            scope_digest: credential.scope_digest,
-            zone_digest: credential.zone_digest,
-            public_proof: credential.public_proof,
-            prior,
-            request_id: None,
-        };
-        prepared.request_id = database
-            .cloudflare_registrar_pending_request(&prepared.scan_scope(admission)?)
-            .map_err(map_database_error)?;
-        Ok(prepared)
-    }
-
-    pub(crate) fn queue_cloudflare_registrar_inventory(
-        &self,
-        database: &mut BusinessDatabase,
-        admission: &DesktopSyncRunAdmission,
-        connection_id: &str,
-        guard: DesktopSyncCommitGuard<'_>,
-    ) -> Result<(), DesktopSyncError> {
-        require_provider_dispatch(database)?;
-        let prepared =
-            self.prepare_cloudflare_registrar_inventory(database, admission, connection_id)?;
-        database
-            .queue_cloudflare_registrar_scan(&prepared.scan_scope(admission)?, || {
-                guard.verify(self, admission)
-            })
-            .map_err(map_database_error)
-    }
-
-    pub(crate) fn recheck_cloudflare_registrar_inventory(
-        &self,
-        database: &BusinessDatabase,
-        admission: &DesktopSyncRunAdmission,
-        prepared: &PreparedCloudflareRegistrarData,
-    ) -> Result<(), DesktopSyncError> {
-        require_provider_dispatch(database)?;
-        let current = self.prepare_cloudflare_registrar_inventory(
-            database,
-            admission,
-            &prepared.connection_id,
-        )?;
-        if current.request_id.is_none() || current != *prepared {
-            return Err(DesktopSyncError::StaleAuthority);
-        }
-        Ok(())
-    }
-
-    pub(crate) fn commit_cloudflare_registrar_inventory(
-        &self,
-        database: &mut BusinessDatabase,
-        admission: &DesktopSyncRunAdmission,
-        prepared: &PreparedCloudflareRegistrarData,
-        account_scope_digest: &str,
-        registrations: &[crate::DesktopCloudflareRegistrationFact],
-        guard: DesktopSyncCommitGuard<'_>,
-    ) -> Result<crate::DesktopCloudflareRegistrarScanReceipt, DesktopSyncError> {
-        self.recheck_cloudflare_registrar_inventory(database, admission, prepared)?;
-        database
-            .import_cloudflare_registrar_inventory(
-                &CloudflareRegistrarInventoryCommit {
-                    request_id: prepared
-                        .request_id
-                        .as_deref()
-                        .ok_or(DesktopSyncError::StaleAuthority)?,
-                    connection_id: &prepared.connection_id,
-                    connection_incarnation_id: &prepared.connection_incarnation_id,
-                    credential_generation: prepared.generation,
-                    prior: prepared.prior.as_ref(),
-                    account_scope_digest,
-                    registrations,
-                    device_id: &admission.device_id,
-                    lease_epoch: admission.lease_epoch,
-                    at: &timestamp(trusted_now()?)?,
-                },
-                || guard.verify(self, admission),
-            )
-            .map_err(map_database_error)
-    }
-
-    pub(crate) fn commit_checked_cloudflare_observation(
-        &self,
-        database: &mut BusinessDatabase,
-        admission: &DesktopSyncRunAdmission,
-        credential: &PreparedCloudflareObservationData,
-        observation: &crate::desktop_native_cloud::DesktopCloudflareCheckedObservation,
-        commit_guard: DesktopSyncCommitGuard<'_>,
-    ) -> Result<PendingCloudflareDnsProjection, DesktopSyncError> {
-        self.recheck_sync_run(database, admission)?;
-        self.require_provider_capability(admission, CLOUDFLARE_DNS_OBSERVE)?;
-        let current = self.prepare_cloudflare_observation(
-            database,
-            admission,
-            &credential.connection_id,
-            &credential.entity_id,
-        )?;
-        if current.connection_incarnation_id != credential.connection_incarnation_id
-            || current.connection_digest != credential.connection_digest
-            || current.generation != credential.generation
-            || current.scope_digest != credential.scope_digest
-            || current.zone_digest != credential.zone_digest
-            || current.public_proof != credential.public_proof
-            || observation.entity_id != credential.entity_id
-            || observation.zone_binding_digest != credential.zone_digest
-        {
-            return Err(DesktopSyncError::InvalidInput);
-        }
-        let write = CloudflareDnsObservationWrite {
-            observation_id: random_uuid_v4()?,
-            observation_run_id: random_uuid_v4()?,
-            entity_id: credential.entity_id.clone(),
-            connection_id: credential.connection_id.clone(),
-            lease_epoch: admission.lease_epoch,
-            observed_at: timestamp(trusted_now()?)?,
-            zone_name_ascii: observation.zone_name_ascii.clone(),
-            authoritative_nameservers: observation.authoritative_nameservers.clone(),
-            dnssec_status: observation.dnssec_status.clone(),
-            availability: observation.availability.clone(),
-            zone_status: observation.zone_status.clone(),
-            records: observation.records.clone(),
-            provider_version_token: observation.provider_version_token.clone(),
-            credential_generation: credential.generation,
-            credential_scope_digest: credential.scope_digest.clone(),
-            credential_zone_digest: credential.zone_digest.clone(),
-            credential_public_proof: credential.public_proof.clone(),
-        };
-        database
-            .commit_cloudflare_dns_observation_guarded(&write, || {
-                commit_guard.verify(self, admission)
-            })
-            .map_err(map_database_error)
-    }
-
-    /// Imports the activated Zone as a domain asset under this activation's own admission, through
-    /// the same Host create path as `local_domain_asset_create`
-    /// (`DesktopBusinessRuntime::create_domain_asset_guarded`), so deduplication, the deletion
-    /// tombstone rule and the sync Outbox apply unchanged. The admission recheck and the commit
-    /// guard bind the write to the workspace, device, lease and authority the Provider was observed
-    /// under: a change of authority during the Provider call writes nothing. A domain the
-    /// workspace already holds is left as it is.
-    ///
-    /// The read generation is the runtime's own: this create is decided by the Host, not by a
-    /// Renderer view, and it only adds a bare asset keyed by name, so no update can be lost.
-    pub(crate) fn import_cloudflare_zone_asset(
-        &self,
-        business: &mut crate::desktop_business_runtime::DesktopBusinessRuntime,
-        admission: &DesktopSyncRunAdmission,
-        entity_id: &str,
-        commit_guard: DesktopSyncCommitGuard<'_>,
-    ) -> Result<(), DesktopSyncError> {
-        self.recheck_sync_run(business.database_for_backup_mut(), admission)?;
-        self.require_provider_capability(admission, CLOUDFLARE_DNS_OBSERVE)?;
-        require_qualified(CLOUDFLARE_DNS_OBSERVE)?;
-        let context = crate::desktop_business_runtime::BusinessMutationContext::new(
-            admission.device_id.clone(),
-            admission.lease_epoch,
-            timestamp(trusted_now()?)?,
-        )
-        .map_err(map_database_error)?;
-        let request = crate::DesktopDomainAssetCreateRequest {
-            mutation_id: random_uuid_v4()?,
-            expected_read_generation: business.read_generation(),
-            asset: crate::DesktopDomainAssetWrite::bare(entity_id),
-        };
-        match business
-            .create_domain_asset_guarded(request, &context, || commit_guard.verify(self, admission))
-        {
-            Ok(_) | Err(BusinessDatabaseError::AssetExists) => Ok(()),
-            // Every other input of this create is Host generated (a fresh mutation id, the
-            // admission's device, a trusted timestamp, the runtime's own read generation), so an
-            // invalid input can only be the Zone name itself.
-            Err(
-                BusinessDatabaseError::InvalidInput
-                | BusinessDatabaseError::AssetDeleted
-                | BusinessDatabaseError::AssetReAddPending
-                | BusinessDatabaseError::AssetReAddBlocked,
-            ) => Err(DesktopSyncError::ZoneUnimportable),
-            Err(error) => Err(map_database_error(error)),
-        }
-    }
-
-    pub(crate) fn prepare_cloudflare_provision(
-        &self,
-        database: &mut BusinessDatabase,
-        admission: &DesktopSyncRunAdmission,
-        connection_hint: &str,
-        observation: &crate::desktop_native_cloud::DesktopCloudflareCheckedObservation,
-        commit_guard: DesktopSyncCommitGuard<'_>,
-    ) -> Result<PreparedCloudflareProvisionData, DesktopSyncError> {
-        self.recheck_sync_run(database, admission)?;
-        self.require_provider_capability(admission, CLOUDFLARE_DNS_OBSERVE)?;
-        require_qualified(CLOUDFLARE_DNS_OBSERVE)?;
-        let seed = database
-            .cloudflare_provision_seed(connection_hint)
-            .map_err(map_database_error)?;
-        let target_generation = seed
-            .expected_head_generation
-            .checked_add(1)
-            .filter(|generation| *generation <= MAX_SAFE_INTEGER)
-            .ok_or(DesktopSyncError::StorageRejected)?;
-        let prepared_at = timestamp(trusted_now()?)?;
-        let intent_id = random_uuid_v4()?;
-        let mut staged = CloudflareCredentialStagedObservation {
-            staged_batch_id: random_uuid_v4()?,
-            observation_digest: String::new(),
-            observation_id: random_uuid_v4()?,
-            observation_run_id: random_uuid_v4()?,
-            entity_id: observation.entity_id.clone(),
-            lease_epoch: admission.lease_epoch,
-            observed_at: prepared_at.clone(),
-            zone_name_ascii: observation.zone_name_ascii.clone(),
-            authoritative_nameservers: observation.authoritative_nameservers.clone(),
-            dnssec_status: observation.dnssec_status.clone(),
-            availability: observation.availability.clone(),
-            zone_status: observation.zone_status.clone(),
-            records: observation.records.clone(),
-            provider_version_token: observation.provider_version_token.clone(),
-        };
-        staged.observation_digest =
-            crate::active_workspace::business::staged_observation_digest(&staged)
-                .map_err(map_database_error)?;
-        let scope_digest = domain_digest(
-            b"gooddealer/cloudflare-credential-scope/v1\0",
-            &[
-                admission.workspace_id.as_bytes(),
-                admission.device_id.as_bytes(),
-                seed.connection_incarnation_id.as_bytes(),
-                observation.zone_binding_digest.as_bytes(),
-            ],
-        );
-        let connection_digest =
-            cloudflare_connection_digest(&admission.workspace_id, &seed.connection_incarnation_id);
-        let preparation = CloudflareCredentialPreparation {
-            logical_connection_id: seed.logical_connection_id,
-            connection_incarnation_id: seed.connection_incarnation_id,
-            display_label: seed.display_label,
-            intent_id,
-            operation_kind: CloudflareCredentialOperationKind::Provision,
-            expected_head_generation: seed.expected_head_generation,
-            target_generation,
-            scope_digest,
-            zone_digest: observation.zone_binding_digest.clone(),
-            target_public_proof: random_hex_32()?,
-            prepared_authority_snapshot_digest: admission.authority_snapshot_digest.clone(),
-            staged_observation: Some(staged),
-            prepared_at,
-        };
-        let disposition = database
-            .prepare_cloudflare_credential_operation_guarded(&preparation, || {
-                commit_guard.verify(self, admission)
-            })
-            .map_err(map_database_error)?;
-        if disposition != CloudflareCredentialPreparationDisposition::Prepared {
-            return Err(DesktopSyncError::StorageRejected);
-        }
-        Ok(PreparedCloudflareProvisionData {
-            preparation,
-            expected_base: seed.expected_base,
-            connection_digest,
-        })
-    }
-
-    /// Durably prepares the revocation of the connection's Active credential and denies its use
-    /// in the same transaction, so the Host stops using it before custody is touched.
-    ///
-    /// Returns `None` when the connection holds no credential: there is nothing to revoke.
-    pub(crate) fn prepare_cloudflare_revocation(
-        &self,
-        database: &mut BusinessDatabase,
-        admission: &DesktopSyncRunAdmission,
-        connection_hint: &str,
-        commit_guard: DesktopSyncCommitGuard<'_>,
-    ) -> Result<Option<PreparedCloudflareProvisionData>, DesktopSyncError> {
-        self.recheck_sync_run(database, admission)?;
-        let seed = database
-            .cloudflare_revocation_seed(connection_hint)
-            .map_err(map_database_error)?;
-        let (scope_digest, zone_digest) = match &seed.expected_base {
-            base if base.kind == CloudflareCredentialEnvelopeKind::Absent => return Ok(None),
-            CloudflareCredentialWitness {
-                kind: CloudflareCredentialEnvelopeKind::Active,
-                scope_digest: Some(scope),
-                zone_digest: Some(zone),
-                ..
-            } => (scope.clone(), zone.clone()),
-            _ => return Err(DesktopSyncError::StorageRejected),
-        };
-        let target_generation = seed
-            .expected_head_generation
-            .checked_add(1)
-            .filter(|generation| *generation <= MAX_SAFE_INTEGER)
-            .ok_or(DesktopSyncError::StorageRejected)?;
-        let connection_digest =
-            cloudflare_connection_digest(&admission.workspace_id, &seed.connection_incarnation_id);
-        let preparation = CloudflareCredentialPreparation {
-            logical_connection_id: seed.logical_connection_id,
-            connection_incarnation_id: seed.connection_incarnation_id,
-            display_label: seed.display_label,
-            intent_id: random_uuid_v4()?,
-            operation_kind: CloudflareCredentialOperationKind::Revoke,
-            expected_head_generation: seed.expected_head_generation,
-            target_generation,
-            scope_digest,
-            zone_digest,
-            target_public_proof: random_hex_32()?,
-            prepared_authority_snapshot_digest: admission.authority_snapshot_digest.clone(),
-            staged_observation: None,
-            prepared_at: timestamp(trusted_now()?)?,
-        };
-        let disposition = database
-            .prepare_cloudflare_credential_operation_guarded(&preparation, || {
-                commit_guard.verify(self, admission)
-            })
-            .map_err(map_database_error)?;
-        if disposition != CloudflareCredentialPreparationDisposition::Prepared {
-            return Ok(None);
-        }
-        Ok(Some(PreparedCloudflareProvisionData {
-            preparation,
-            expected_base: seed.expected_base,
-            connection_digest,
-        }))
     }
 
     /// Creates a runtime from Host-owned authority material.
@@ -1038,7 +429,6 @@ impl DesktopSyncRuntime {
             authority_epoch,
             provider_capabilities,
             next_run_sequence: AtomicU64::new(0),
-            retirement_open_retries: Mutex::new(None),
         })
     }
 
@@ -1621,103 +1011,6 @@ impl DesktopSyncRuntime {
             .ok_or(DesktopSyncError::StorageRejected)?;
         Ok(Duration::from_secs(seconds))
     }
-
-    pub(crate) fn begin_cloudflare_prewrite_inspection(
-        &self,
-        database: &mut BusinessDatabase,
-        admission: &DesktopSyncRunAdmission,
-        connection_incarnation_id: &str,
-        intent_id: &str,
-        commit_guard: DesktopSyncCommitGuard<'_>,
-    ) -> Result<(), DesktopSyncError> {
-        self.recheck_sync_run(database, admission)?;
-        database
-            .begin_cloudflare_prewrite_inspection_guarded(
-                connection_incarnation_id,
-                intent_id,
-                &admission.authority_snapshot_digest,
-                &timestamp(trusted_now()?)?,
-                || commit_guard.verify(self, admission),
-            )
-            .map_err(map_database_error)
-    }
-
-    pub(crate) fn mark_cloudflare_keychain_write_started(
-        &self,
-        database: &mut BusinessDatabase,
-        admission: &DesktopSyncRunAdmission,
-        connection_incarnation_id: &str,
-        intent_id: &str,
-        commit_guard: DesktopSyncCommitGuard<'_>,
-    ) -> Result<(), DesktopSyncError> {
-        self.recheck_sync_run(database, admission)?;
-        database
-            .mark_cloudflare_keychain_write_started_guarded(
-                connection_incarnation_id,
-                intent_id,
-                &admission.authority_snapshot_digest,
-                &timestamp(trusted_now()?)?,
-                || commit_guard.verify(self, admission),
-            )
-            .map_err(map_database_error)
-    }
-
-    pub(crate) fn cancel_cloudflare_prewrite_for_remediation(
-        &self,
-        database: &mut BusinessDatabase,
-        admission: &DesktopSyncRunAdmission,
-        connection_incarnation_id: &str,
-        intent_id: &str,
-        reason: crate::CloudflarePrewriteFailureReason,
-        commit_guard: DesktopSyncCommitGuard<'_>,
-    ) -> Result<(), DesktopSyncError> {
-        self.recheck_sync_run(database, admission)?;
-        database
-            .cancel_cloudflare_prewrite_for_remediation_guarded(
-                connection_incarnation_id,
-                intent_id,
-                reason,
-                &timestamp(trusted_now()?)?,
-                || commit_guard.verify(self, admission),
-            )
-            .map_err(map_database_error)
-    }
-
-    pub(crate) fn recover_cloudflare_credential_orphans(
-        &self,
-        database: &mut BusinessDatabase,
-        admission: &DesktopSyncRunAdmission,
-        commit_guard: DesktopSyncCommitGuard<'_>,
-    ) -> Result<usize, DesktopSyncError> {
-        self.recheck_sync_run(database, admission)?;
-        database
-            .recover_cloudflare_credential_orphans_guarded(&timestamp(trusted_now()?)?, || {
-                commit_guard.verify(self, admission)
-            })
-            .map_err(map_database_error)
-    }
-
-    pub(crate) fn resolve_cloudflare_credential_operation(
-        &self,
-        database: &mut BusinessDatabase,
-        admission: &DesktopSyncRunAdmission,
-        connection_incarnation_id: &str,
-        intent_id: &str,
-        observation: &CloudflareCredentialRecoveryObservation,
-        commit_guard: DesktopSyncCommitGuard<'_>,
-    ) -> Result<CloudflareCredentialResolution, DesktopSyncError> {
-        self.recheck_sync_run(database, admission)?;
-        database
-            .resolve_cloudflare_credential_operation_guarded(
-                connection_incarnation_id,
-                intent_id,
-                observation,
-                &admission.authority_snapshot_digest,
-                &timestamp(trusted_now()?)?,
-                || commit_guard.verify(self, admission),
-            )
-            .map_err(map_database_error)
-    }
 }
 
 /// Refuses a capability the Host's ADR-0027 register has not qualified. Checked at every
@@ -1728,17 +1021,6 @@ fn require_qualified(capability: &str) -> Result<(), DesktopSyncError> {
     } else {
         Err(DesktopSyncError::CapabilityUnqualified)
     }
-}
-
-/// The Keychain account digest of one connection incarnation; every credential path must agree.
-fn cloudflare_connection_digest(workspace_id: &str, connection_incarnation_id: &str) -> String {
-    domain_digest(
-        b"gooddealer/cloudflare-connection/v1\0",
-        &[
-            workspace_id.as_bytes(),
-            connection_incarnation_id.as_bytes(),
-        ],
-    )
 }
 
 pub(crate) fn delivery_owner(
@@ -1859,71 +1141,6 @@ pub(crate) fn random_uuid_v4() -> Result<String, DesktopSyncError> {
     ))
 }
 
-fn random_hex_32() -> Result<String, DesktopSyncError> {
-    let mut bytes = [0_u8; 32];
-    getrandom::fill(&mut bytes).map_err(|_| DesktopSyncError::StorageRejected)?;
-    Ok(encode_hex(bytes))
-}
-
-fn domain_digest(domain: &[u8], fields: &[&[u8]]) -> String {
-    let mut digest = Sha256::new();
-    digest.update(domain);
-    for field in fields {
-        digest.update((field.len() as u64).to_be_bytes());
-        digest.update(field);
-    }
-    encode_hex(digest.finalize())
-}
-
-fn encode_hex(bytes: impl AsRef<[u8]>) -> String {
-    let bytes = bytes.as_ref();
-    let mut encoded = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        write!(&mut encoded, "{byte:02x}").expect("writing to a String cannot fail");
-    }
-    encoded
-}
-
-fn cloudflare_stored_credential(
-    database: &BusinessDatabase,
-    connection_id: &str,
-) -> Result<
-    (
-        String,
-        crate::active_workspace::business::CloudflareConnectionObservationAdmission,
-    ),
-    DesktopSyncError,
-> {
-    let credential = database
-        .cloudflare_connection_observation_admission(connection_id)
-        .map_err(map_database_error)?;
-    let seed = database
-        .cloudflare_provision_seed(connection_id)
-        .map_err(map_database_error)?;
-    if seed.expected_base.kind != CloudflareCredentialEnvelopeKind::Active
-        || seed.expected_base.generation != Some(credential.generation)
-        || seed.expected_base.scope_digest.as_deref() != Some(&credential.scope_digest)
-        || seed.expected_base.zone_digest.as_deref() != Some(&credential.zone_digest)
-        || seed.expected_base.public_proof.as_deref() != Some(&credential.public_proof)
-    {
-        return Err(DesktopSyncError::StorageRejected);
-    }
-    Ok((seed.connection_incarnation_id, credential))
-}
-
-pub(crate) fn require_provider_dispatch(
-    database: &BusinessDatabase,
-) -> Result<(), DesktopSyncError> {
-    if database
-        .device_handoff_barrier()
-        .map_err(map_database_error)?
-        .is_some()
-    {
-        return Err(DesktopSyncError::Blocked);
-    }
-    Ok(())
-}
-
 fn map_database_error(error: BusinessDatabaseError) -> DesktopSyncError {
     match error {
         BusinessDatabaseError::MutationConflict => DesktopSyncError::AcknowledgementMismatch,
@@ -1950,23 +1167,38 @@ fn map_database_error(error: BusinessDatabaseError) -> DesktopSyncError {
 
 /// The signed commercial contract is a canonical closed set, including a valid empty set.
 pub(crate) fn valid_provider_capabilities(values: &[String]) -> bool {
+    use crate::active_workspace::capability_qualification::{
+        AFTERNIC_MARKETPLACE_OBSERVE, AFTERNIC_MARKETPLACE_WRITE, ALIYUN_REGISTRAR_OBSERVE,
+        ALIYUN_REGISTRAR_WRITE, ATOM_MARKETPLACE_OBSERVE, ATOM_MARKETPLACE_WRITE,
+        CLOUDFLARE_DNS_OBSERVE, CLOUDFLARE_DNS_WRITE, CLOUDFLARE_REGISTRAR_OBSERVE,
+        GODADDY_REGISTRAR_OBSERVE, GODADDY_REGISTRAR_WRITE, PORKBUN_DNS_OBSERVE, PORKBUN_DNS_WRITE,
+        PORKBUN_REGISTRAR_OBSERVE, PORKBUN_REGISTRAR_WRITE, SEDO_MARKETPLACE_OBSERVE,
+        SEDO_MARKETPLACE_WRITE, SPACESHIP_MARKETPLACE_OBSERVE, SPACESHIP_MARKETPLACE_WRITE,
+        SPACESHIP_REGISTRAR_OBSERVE, SPACESHIP_REGISTRAR_WRITE,
+    };
+
     const CAPABILITIES: &[&str] = &[
-        "afternic:marketplace:observe",
-        "afternic:marketplace:write",
-        "aliyun:registrar:observe",
-        crate::active_workspace::capability_qualification::ATOM_MARKETPLACE_OBSERVE,
-        crate::active_workspace::capability_qualification::ATOM_MARKETPLACE_WRITE,
-        "cloudflare:dns:observe",
-        "cloudflare:dns:write",
-        "cloudflare:registrar:observe",
-        "godaddy:registrar:observe",
-        crate::active_workspace::capability_qualification::PORKBUN_DNS_OBSERVE,
-        crate::active_workspace::capability_qualification::PORKBUN_REGISTRAR_OBSERVE,
-        crate::active_workspace::capability_qualification::SEDO_MARKETPLACE_OBSERVE,
-        crate::active_workspace::capability_qualification::SEDO_MARKETPLACE_WRITE,
-        crate::active_workspace::capability_qualification::SPACESHIP_MARKETPLACE_OBSERVE,
-        crate::active_workspace::capability_qualification::SPACESHIP_MARKETPLACE_WRITE,
-        "spaceship:registrar:observe",
+        AFTERNIC_MARKETPLACE_OBSERVE,
+        AFTERNIC_MARKETPLACE_WRITE,
+        ALIYUN_REGISTRAR_OBSERVE,
+        ALIYUN_REGISTRAR_WRITE,
+        ATOM_MARKETPLACE_OBSERVE,
+        ATOM_MARKETPLACE_WRITE,
+        CLOUDFLARE_DNS_OBSERVE,
+        CLOUDFLARE_DNS_WRITE,
+        CLOUDFLARE_REGISTRAR_OBSERVE,
+        GODADDY_REGISTRAR_OBSERVE,
+        GODADDY_REGISTRAR_WRITE,
+        PORKBUN_DNS_OBSERVE,
+        PORKBUN_DNS_WRITE,
+        PORKBUN_REGISTRAR_OBSERVE,
+        PORKBUN_REGISTRAR_WRITE,
+        SEDO_MARKETPLACE_OBSERVE,
+        SEDO_MARKETPLACE_WRITE,
+        SPACESHIP_MARKETPLACE_OBSERVE,
+        SPACESHIP_MARKETPLACE_WRITE,
+        SPACESHIP_REGISTRAR_OBSERVE,
+        SPACESHIP_REGISTRAR_WRITE,
     ];
     values.len() <= CAPABILITIES.len()
         && values
@@ -1974,20 +1206,16 @@ pub(crate) fn valid_provider_capabilities(values: &[String]) -> bool {
             .all(|value| CAPABILITIES.contains(&value.as_str()))
         && values.windows(2).all(|pair| pair[0] < pair[1])
         && [
-            ("afternic:marketplace:write", "afternic:marketplace:observe"),
-            ("cloudflare:dns:write", "cloudflare:dns:observe"),
-            (
-                crate::active_workspace::capability_qualification::ATOM_MARKETPLACE_WRITE,
-                crate::active_workspace::capability_qualification::ATOM_MARKETPLACE_OBSERVE,
-            ),
-            (
-                crate::active_workspace::capability_qualification::SEDO_MARKETPLACE_WRITE,
-                crate::active_workspace::capability_qualification::SEDO_MARKETPLACE_OBSERVE,
-            ),
-            (
-                crate::active_workspace::capability_qualification::SPACESHIP_MARKETPLACE_WRITE,
-                crate::active_workspace::capability_qualification::SPACESHIP_MARKETPLACE_OBSERVE,
-            ),
+            (AFTERNIC_MARKETPLACE_WRITE, AFTERNIC_MARKETPLACE_OBSERVE),
+            (ALIYUN_REGISTRAR_WRITE, ALIYUN_REGISTRAR_OBSERVE),
+            (ATOM_MARKETPLACE_WRITE, ATOM_MARKETPLACE_OBSERVE),
+            (CLOUDFLARE_DNS_WRITE, CLOUDFLARE_DNS_OBSERVE),
+            (GODADDY_REGISTRAR_WRITE, GODADDY_REGISTRAR_OBSERVE),
+            (PORKBUN_DNS_WRITE, PORKBUN_DNS_OBSERVE),
+            (PORKBUN_REGISTRAR_WRITE, PORKBUN_REGISTRAR_OBSERVE),
+            (SEDO_MARKETPLACE_WRITE, SEDO_MARKETPLACE_OBSERVE),
+            (SPACESHIP_MARKETPLACE_WRITE, SPACESHIP_MARKETPLACE_OBSERVE),
+            (SPACESHIP_REGISTRAR_WRITE, SPACESHIP_REGISTRAR_OBSERVE),
         ]
         .into_iter()
         .all(|(write, observe)| {
@@ -2000,7 +1228,7 @@ pub(crate) fn valid_provider_capabilities(values: &[String]) -> bool {
 mod tests {
     use super::*;
     use crate::active_workspace::capability_qualification::{
-        SPACESHIP_MARKETPLACE_OBSERVE, SPACESHIP_REGISTRAR_OBSERVE,
+        CLOUDFLARE_DNS_OBSERVE, SPACESHIP_MARKETPLACE_OBSERVE, SPACESHIP_REGISTRAR_OBSERVE,
     };
     use std::sync::{
         Arc, Barrier,
@@ -2239,10 +1467,6 @@ mod tests {
             crate::active_workspace::capability_qualification::test_qualification::qualify(
                 CLOUDFLARE_DNS_OBSERVE,
             );
-        assert_eq!(
-            runtime.admit_cloudflare_activation(&database, &local_only, "any"),
-            Err(DesktopSyncError::Blocked)
-        );
         let standby = DesktopSyncRunAdmission::standby_authority(
             "workspace-local".into(),
             "device-local".into(),
@@ -2311,7 +1535,6 @@ mod tests {
                     ProviderExecution::DnsObserve,
                     &[ProviderRole::Registrar],
                     None,
-                    false,
                     &liveness,
                 )
                 .map(|_| ()),
@@ -2326,7 +1549,6 @@ mod tests {
                     ProviderExecution::DnsObserve,
                     &[ProviderRole::Dns],
                     None,
-                    false,
                     &liveness,
                 )
                 .map(|_| ()),
@@ -2346,7 +1568,6 @@ mod tests {
                     ProviderExecution::DnsObserve,
                     &[ProviderRole::Dns, ProviderRole::Dns],
                     None,
-                    false,
                     &liveness,
                 )
                 .map(|_| ()),
@@ -2360,7 +1581,6 @@ mod tests {
                 ProviderExecution::DnsObserve,
                 &[ProviderRole::Dns],
                 None,
-                false,
                 &liveness,
             )
             .unwrap();
@@ -2412,75 +1632,10 @@ mod tests {
                     ProviderExecution::DnsObserve,
                     &[ProviderRole::Dns],
                     None,
-                    false,
                     &liveness,
                 )
                 .map(|_| ()),
             Err(DesktopSyncError::Blocked)
-        );
-    }
-
-    #[test]
-    fn afternic_controlled_acceptance_cannot_cover_ownership_review() {
-        let (_directory, database) = database("workspace-local");
-        let runtime = DesktopSyncRuntime::new(
-            "workspace-local".to_owned(),
-            "device-local".to_owned(),
-            7,
-            0,
-            i64::MAX,
-            AUTHORITY_DIGEST.to_owned(),
-            1,
-            vec![
-                "afternic:marketplace:observe".to_owned(),
-                "afternic:marketplace:write".to_owned(),
-            ],
-        )
-        .unwrap();
-        let admitted = runtime.begin_sync_run(&database).unwrap();
-        let liveness =
-            ProviderLiveness::new(Arc::new(AtomicU64::new(1)), Arc::new(AtomicU64::new(0)));
-        runtime
-            .admit_provider_execution(
-                &database,
-                &admitted,
-                ProviderPlatform::Afternic,
-                ProviderExecution::MarketplaceListingCreate,
-                &[ProviderRole::Marketplace],
-                None,
-                true,
-                &liveness,
-            )
-            .unwrap();
-        assert_eq!(
-            runtime
-                .admit_provider_execution(
-                    &database,
-                    &admitted,
-                    ProviderPlatform::Afternic,
-                    ProviderExecution::MarketplaceOwnershipReview,
-                    &[ProviderRole::Marketplace],
-                    None,
-                    true,
-                    &liveness,
-                )
-                .map(|_| ()),
-            Err(DesktopSyncError::Blocked)
-        );
-        assert_eq!(
-            runtime
-                .admit_provider_execution(
-                    &database,
-                    &admitted,
-                    ProviderPlatform::Afternic,
-                    ProviderExecution::MarketplaceOwnershipReview,
-                    &[ProviderRole::Marketplace],
-                    None,
-                    false,
-                    &liveness,
-                )
-                .map(|_| ()),
-            Err(DesktopSyncError::CapabilityUnqualified)
         );
     }
 

@@ -47,10 +47,11 @@ impl DesktopLocalHost {
     pub fn begin_native_cloud_run(
         &self,
     ) -> Result<crate::DesktopNativeCloudAdmission, DesktopLocalHostError> {
-        self.begin_sync_run().map(|inner| crate::DesktopNativeCloudAdmission {
-            inner,
-            provider_liveness: self.provider_liveness(),
-        })
+        self.begin_sync_run()
+            .map(|inner| crate::DesktopNativeCloudAdmission {
+                inner,
+                provider_liveness: self.provider_liveness(),
+            })
     }
 
     fn provider_liveness(&self) -> crate::provider_admission::ProviderLiveness {

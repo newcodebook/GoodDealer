@@ -435,29 +435,8 @@ fn provider_binding_commit_replay_conflict_and_fence_are_atomic() {
     database
         .store
         .fixture_connection()
-        .execute_batch("DROP TRIGGER cloudflare_dns_staged_batch_immutable;")
-        .unwrap();
-    database
-        .store
-        .fixture_connection()
         .execute(
-            "UPDATE cloudflare_dns_staged_batches SET zone_digest=?1",
-            ["f".repeat(64)],
-        )
-        .unwrap();
-    database
-        .store
-        .fixture_connection()
-        .execute(
-            "UPDATE cloudflare_credential_roots SET known_zone_digest=?1",
-            ["f".repeat(64)],
-        )
-        .unwrap();
-    database
-        .store
-        .fixture_connection()
-        .execute(
-            "UPDATE local_provider_connections SET active_credential_zone_digest=?1",
+            "UPDATE provider_dns_zones SET zone_digest=?1 WHERE workspace_id='workspace-local' AND entity_id='example.com'",
             ["f".repeat(64)],
         )
         .unwrap();

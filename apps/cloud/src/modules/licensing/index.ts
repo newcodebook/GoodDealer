@@ -123,6 +123,7 @@ export {
   StripeCommercialCheckoutGateway,
 } from "./providers/commercial-checkout";
 export type {
+  CommercialProviderErrorEvent,
   CommercialReturnUrls,
   PayPalCommercialSdk,
 } from "./providers/commercial-checkout";

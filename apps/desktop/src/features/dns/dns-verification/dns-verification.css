@@ -1,10 +1,6 @@
 .dns-verification { display: flex; flex: 1; flex-direction: column; min-height: 0; height: 100%; }
 .dns-route { display: flex; flex: 1; flex-direction: column; min-height: 0; height: 100%; overflow: hidden; }
 .dns-route > .dns-verification { height: auto; }
-.dns-porkbun-tools { flex: none; padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--gd-line); background: var(--gd-panel); }
-.dns-porkbun-tools--collapsed .gd-panel-body { display: none; }
-.dns-porkbun-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-2); margin-top: var(--space-2); }
-.dns-porkbun-row .gd-field { width: 220px; }
 .dns-verification .gd-toolbar .gd-field:first-child { width: 210px; }
 .dns-guide { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--gd-line); background: var(--gd-panel); color: var(--text-2); font-size: var(--text-xs); }
 .dns-guide svg { flex: none; color: var(--text-3); }
@@ -37,3 +33,4 @@
 .dns-provider-cell { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .dns-zone-confirm-box { display: flex; flex-direction: column; gap: 9px; padding: 11px 13px; border: 1px solid var(--gd-warning); border-radius: var(--radius-md); background: var(--gd-warning-tint); font-size: var(--text-xs); line-height: 1.5; }
 .dns-zone-confirm-head { display: flex; align-items: center; gap: var(--space-2); color: var(--gd-warning); font-size: var(--text-sm); }
+.dns-row-actions { display: inline-flex; flex-wrap: nowrap; align-items: center; justify-content: flex-end; gap: 6px; }

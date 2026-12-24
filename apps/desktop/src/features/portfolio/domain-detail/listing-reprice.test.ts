@@ -1,139 +1,295 @@
-import type { AfternicListingWritePort, MarketListing, SellerHubBinPricePort, SellerHubPort } from "@gooddealer/client-core";
+import type { MarketListing, WorkflowPlanPreview, WorkflowPlanStatus, WorkflowsPort } from "@gooddealer/client-core";
 import { describe, expect, it, vi } from "vitest";
 
 import {
-  approveReprice, marketPriceCents, parseRepriceCents, previewReprice, readReprice, repriceSettled, repriceSyncing, repriceTargets,
+  approveReprice,
+  currencyForRepriceTargets,
+  marketPriceCents,
+  parseRepriceCents,
+  previewReprice,
+  readReprice,
+  repriceSettled,
+  repriceTargets,
 } from "./listing-reprice";
 
-const planId = "11111111-1111-4111-8111-111111111111";
-const planRef = "22222222-2222-4222-8222-222222222222";
-const hash = "a".repeat(64);
-const spaceship = "33333333-3333-4333-8333-333333333333";
-const afternic = "44444444-4444-4444-8444-444444444444";
+const PLAN_ID = "11111111-1111-4111-8111-111111111111";
+const STEP_AF = "22222222-2222-4222-8222-222222222222";
+const STEP_SH = "33333333-3333-4333-8333-333333333333";
+const ITEM_AF = "44444444-4444-4444-8444-444444444444";
+const ITEM_SH = "55555555-5555-4555-8555-555555555555";
+const OP_ID = "66666666-6666-4666-8666-666666666666";
+const CONN_AF = "77777777-7777-4777-8777-777777777777";
+const CONN_SH = "88888888-8888-4888-8888-888888888888";
+const HASH = "a".repeat(64);
+const NOW = "2026-12-12T05:00:00Z";
 
-const market = (marketplace: MarketListing["marketplace"], connectionId: string, amount: string | null, actions: MarketListing["actions"]): MarketListing => ({
-  marketplace, connectionId, listingStatus: "active", askingPrice: amount === null ? null : { currency: "USD", amount }, actions,
+const market = (
+  marketplace: MarketListing["marketplace"],
+  connectionId: string,
+  amount: string | null,
+  actions: MarketListing["actions"],
+): MarketListing => ({
+  marketplace,
+  connectionId,
+  listingStatus: "active",
+  askingPrice: amount === null ? null : { currency: "USD", amount },
+  actions,
 });
 
-function sellerHub(state: "preview" | "queued" | "changed") {
-  const plan = {
-    schemaVersion: 1 as const, planId, connectionId: spaceship, connectionLabel: "Spaceship",
-    state: state === "preview" ? "awaiting_approval" as const : state === "queued" ? "executing" as const : "completed" as const,
-    planHash: hash, expiresAt: "2026-11-26T00:00:00Z",
-    items: [{ domain: "alpha.test", priceCents: 120_100, previousPriceCents: 120_000, state, reason: null, retryAt: null }],
-  };
+function samplePreview(): WorkflowPlanPreview {
   return {
-    preview: vi.fn<SellerHubBinPricePort["preview"]>(async () => plan),
-    approve: vi.fn<SellerHubBinPricePort["approve"]>(async () => ({ schemaVersion: 1, operationId: planId })),
-    status: vi.fn<SellerHubBinPricePort["status"]>(async () => ({ schemaVersion: 1, writeQualified: true, writeEntitled: true, executionAvailable: true, recent: [], plan })),
-  } satisfies SellerHubBinPricePort;
+    planId: PLAN_ID,
+    operationKind: "reprice_listings",
+    intentKind: "reprice_listings",
+    primaryPlatform: "afternic",
+    workflowRiskLevel: "medium",
+    riskLevel: "standard",
+    planHash: HASH,
+    title: "Reprice listings",
+    expiresAt: NOW,
+    requiredCapabilities: ["afternic:marketplace:write", "spaceship:marketplace:write"],
+    steps: [
+      {
+        stepId: STEP_AF,
+        itemId: ITEM_AF,
+        dependsOnStepId: null,
+        ordinal: 0,
+        entityId: "alpha.test",
+        connectionId: CONN_AF,
+        credentialGeneration: 1,
+        platform: "afternic",
+        capability: "afternic:marketplace:write",
+        actionKind: "reprice_listing",
+        stepKind: "marketplace_listing_reprice",
+        mode: "automatic",
+        blockedReason: null,
+        manualInstructionSummary: null,
+        oldNameservers: [],
+        newNameservers: [],
+        migratedRecordCount: 0,
+        unmigratedRecordCount: 0,
+        sourceObservationMissing: false,
+        unmigratedRecordWarning: null,
+      },
+      {
+        stepId: STEP_SH,
+        itemId: ITEM_SH,
+        dependsOnStepId: null,
+        ordinal: 1,
+        entityId: "alpha.test",
+        connectionId: CONN_SH,
+        credentialGeneration: 1,
+        platform: "spaceship",
+        capability: "spaceship:marketplace:write",
+        actionKind: "reprice_listing",
+        stepKind: "marketplace_listing_reprice",
+        mode: "automatic",
+        blockedReason: null,
+        manualInstructionSummary: null,
+        oldNameservers: [],
+        newNameservers: [],
+        migratedRecordCount: 0,
+        unmigratedRecordCount: 0,
+        sourceObservationMissing: false,
+        unmigratedRecordWarning: null,
+      },
+    ],
+  };
 }
 
-describe("Domain detail listing reprice", () => {
-  it("targets only markets whose price change the Host admits", () => {
+function makeWorkflows(planStatus?: WorkflowPlanStatus): WorkflowsPort {
+  return {
+    readCapabilities: vi.fn(),
+    previewPlan: vi.fn(async () => samplePreview()),
+    approvePlan: vi.fn(async () => ({
+      planId: PLAN_ID,
+      operationId: OP_ID,
+      approvedOperationId: OP_ID,
+      phase: "running" as const,
+      manualTasksOpened: 0,
+    })),
+    readStatus: vi.fn(async () => ({
+      schemaVersion: 2 as const,
+      plans: planStatus ? [planStatus] : [],
+      openManualTasks: [],
+      readGeneration: 5,
+    })),
+    cancelPlan: vi.fn(async () => true),
+    recheckManualTask: vi.fn(async () => true),
+  };
+}
+
+describe("V2 domain detail listing reprice", () => {
+  it("targets only markets whose descriptor supports reprice_listing and Host admits change_price", () => {
     const markets = [
-      market("afternic", afternic, "1000", ["change_price", "delist_listing"]),
-      market("atom", "atom-1", "1000", ["delist_listing"]),
-      market("spaceship", spaceship, "1200", []),
+      market("afternic", CONN_AF, "1000", ["change_price", "delist_listing"]),
+      market("atom", "atom-1", "1000", ["change_price", "delist_listing"]),
+      market("sedo", "sedo-1", "1100", ["change_price"]),
+      market("spaceship", CONN_SH, "1200", []),
     ];
-    expect(repriceTargets(markets)).toEqual([{ marketplace: "afternic", connectionId: afternic }]);
+    expect(repriceTargets(markets)).toEqual([
+      { marketplace: "afternic", connectionId: CONN_AF },
+      { marketplace: "sedo", connectionId: "sedo-1" },
+    ]);
   });
 
-  it("parses exact cents and refuses cents when Afternic is a target", () => {
-    const spaceshipOnly = [{ marketplace: "spaceship" as const, connectionId: spaceship }];
-    const withAfternic = [...spaceshipOnly, { marketplace: "afternic" as const, connectionId: afternic }];
+  it("enforces descriptor cent vs whole-dollar granularity", () => {
+    const spaceshipOnly = [{ marketplace: "spaceship" as const, connectionId: CONN_SH }];
+    const withAfternic = [...spaceshipOnly, { marketplace: "afternic" as const, connectionId: CONN_AF }];
     expect(parseRepriceCents("1,201.5", spaceshipOnly)).toBe(120_150);
     expect(parseRepriceCents("1201.50", withAfternic)).toBeNull();
     expect(parseRepriceCents("1201", withAfternic)).toBe(120_100);
-    for (const bad of ["", "0", "-5", "1.234", "abc", "1e3"]) expect(parseRepriceCents(bad, spaceshipOnly)).toBeNull();
-    expect(marketPriceCents(market("spaceship", spaceship, "1200.5", []))).toBe(120_050);
-    expect(marketPriceCents({ ...market("spaceship", spaceship, null, []), askingPrice: { currency: "EUR", amount: "5" } })).toBeNull();
+    for (const bad of ["", "0", "-5", "1.234", "abc", "1e3"]) {
+      expect(parseRepriceCents(bad, spaceshipOnly)).toBeNull();
+    }
+    expect(marketPriceCents(market("spaceship", CONN_SH, "1200.5", []))).toBe(120_050);
   });
 
-  it("previews each market on its own connection, approves exactly the preview and reads results back", async () => {
-    const sellerhubBinPrice = sellerHub("preview");
-    const afternicPlan = {
-      schemaVersion: 1 as const, planRef, planHash: hash, action: "update" as const, connectionLabel: "Afternic",
-      createdAt: "2026-11-25T00:00:00Z", expiresAt: "2026-11-26T00:00:00Z", approvedAt: null, state: "awaiting_approval" as const,
-      items: [{
-        domain: "alpha.test", changes: { buynowPriceMicroUsd: 1_201_000_000 }, fieldsMatched: false, state: "preview" as const, reason: null, retryAt: null, latest: null,
-        before: { providerStatus: "ACTIVE" as const, buynowPriceMicroUsd: 1_000_000_000, floorPriceMicroUsd: null, minbidPriceMicroUsd: null, hidden: false, observedAt: "2026-11-24T00:00:00Z" },
-      }],
+  it("previews one composite workflow plan, approves once, and maps step reconciliation states", async () => {
+    const statusPlan: WorkflowPlanStatus = {
+      planId: PLAN_ID,
+      operationId: OP_ID,
+      intentKind: "reprice_listings",
+      operationKind: "reprice_listings",
+      primaryPlatform: "afternic",
+      workflowRiskLevel: "medium",
+      planPhase: "executing",
+      operationPhase: "running",
+      highRiskAcknowledged: false,
+      title: "Reprice listings",
+      expiresAt: NOW,
+      createdAt: NOW,
+      approvedAt: NOW,
+      completedAt: null,
+      steps: [
+        {
+          stepId: STEP_AF,
+          itemId: ITEM_AF,
+          dependsOnStepId: null,
+          ordinal: 0,
+          entityId: "alpha.test",
+          connectionId: CONN_AF,
+          platform: "afternic",
+          capability: "afternic:marketplace:write",
+          stepKind: "marketplace_listing_reprice",
+          mode: "automatic",
+          effectiveStatus: "waiting_remote",
+          reconcileOutcome: null,
+          reconcileReason: null,
+          blockedReason: null,
+          manualInstructionSummary: null,
+          oldNameservers: [],
+          newNameservers: [],
+          migratedRecordCount: 0,
+          unmigratedRecordCount: 0,
+          sourceObservationMissing: false,
+          unmigratedRecordWarning: null,
+        },
+        {
+          stepId: STEP_SH,
+          itemId: ITEM_SH,
+          dependsOnStepId: null,
+          ordinal: 1,
+          entityId: "alpha.test",
+          connectionId: CONN_SH,
+          platform: "spaceship",
+          capability: "spaceship:marketplace:write",
+          stepKind: "marketplace_listing_reprice",
+          mode: "automatic",
+          effectiveStatus: "succeeded",
+          reconcileOutcome: "matched",
+          reconcileReason: null,
+          blockedReason: null,
+          manualInstructionSummary: null,
+          oldNameservers: [],
+          newNameservers: [],
+          migratedRecordCount: 0,
+          unmigratedRecordCount: 0,
+          sourceObservationMissing: false,
+          unmigratedRecordWarning: null,
+        },
+      ],
     };
-    const afternicListingWrite = {
-      preview: vi.fn<AfternicListingWritePort["preview"]>(async () => afternicPlan),
-      approve: vi.fn<AfternicListingWritePort["approve"]>(async () => afternicPlan),
-      status: vi.fn<AfternicListingWritePort["status"]>(async () => ({
-        schemaVersion: 1, controlledAcceptance: null, writeQualified: true, writeEntitled: true, executionAvailable: true, plans: [], detail: null,
-      })),
-    } satisfies AfternicListingWritePort;
-    const ports = { sellerhubBinPrice, afternicListingWrite };
-    const plans = await previewReprice(ports, "alpha.test", [
-      { marketplace: "afternic", connectionId: afternic }, { marketplace: "spaceship", connectionId: spaceship },
-    ], 120_100);
+    const workflows = makeWorkflows(statusPlan);
+    const ports = { workflows };
+    const markets = [
+      market("afternic", CONN_AF, "1000", ["change_price"]),
+      market("spaceship", CONN_SH, "1200", ["change_price"]),
+    ];
 
-    expect(afternicListingWrite.preview).toHaveBeenCalledWith({
-      schemaVersion: 1, connectionId: afternic, action: "update", items: [{ domain: "alpha.test", patch: { buynowPriceMicroUsd: 1_201_000_000 } }],
-    });
-    expect(sellerhubBinPrice.preview).toHaveBeenCalledWith({ schemaVersion: 1, connectionId: spaceship, items: [{ domain: "alpha.test", priceCents: 120_100 }] });
-    expect(plans.map((plan) => [plan.marketplace, plan.previousCents, plan.nextCents, plan.state])).toEqual([
-      ["afternic", 100_000, 120_100, "preview"], ["spaceship", 120_000, 120_100, "preview"],
+    const plans = await previewReprice(
+      ports,
+      "alpha.test",
+      [
+        { marketplace: "afternic", connectionId: CONN_AF },
+        { marketplace: "spaceship", connectionId: CONN_SH },
+      ],
+      120_100,
+      markets,
+    );
+    expect(plans.map((p) => [p.marketplace, p.previousCents, p.nextCents, p.state])).toEqual([
+      ["afternic", 100_000, 120_100, "preview"],
+      ["spaceship", 120_000, 120_100, "preview"],
     ]);
-    expect(sellerhubBinPrice.approve).not.toHaveBeenCalled();
 
     await approveReprice(ports, plans);
-    expect(afternicListingWrite.approve).toHaveBeenCalledExactlyOnceWith({ schemaVersion: 1, planRef, planHash: hash });
-    expect(sellerhubBinPrice.approve).toHaveBeenCalledExactlyOnceWith({ schemaVersion: 1, planId, planHash: hash });
+    expect(workflows.approvePlan).toHaveBeenCalledExactlyOnceWith({
+      planId: PLAN_ID,
+      expectedPlanHash: HASH,
+      highRiskAcknowledged: false,
+    });
 
-    // A status that does not name the plan keeps the last known state; a changed item settles it.
-    sellerhubBinPrice.status.mockImplementation(async () => ({
-      schemaVersion: 1, writeQualified: true, writeEntitled: true, executionAvailable: true, recent: [], plan: (await sellerHub("changed").status({ schemaVersion: 1, planId })).plan,
-    }));
     const read = await readReprice(ports, plans);
-    expect(read.map((plan) => plan.state)).toEqual(["preview", "changed"]);
+    expect(read.map((p) => p.state)).toEqual(["pending", "changed"]);
     expect(repriceSettled(read)).toBe(false);
   });
 
-  it("attempts every approval and reports a failure instead of stopping at the first", async () => {
-    const sellerhubBinPrice = sellerHub("preview");
-    sellerhubBinPrice.approve.mockRejectedValueOnce(new Error("lost reply"));
-    const afternicListingWrite = { preview: vi.fn(), approve: vi.fn(async () => { throw new Error("refused"); }), status: vi.fn() };
-    const plans = [
-      { marketplace: "spaceship" as const, connectionId: spaceship, ref: planId, hash, previousCents: 1, nextCents: 2, state: "preview" as const },
-      { marketplace: "afternic" as const, connectionId: afternic, ref: planRef, hash, previousCents: 100, nextCents: 200, state: "preview" as const },
-    ];
-    await expect(approveReprice({ sellerhubBinPrice, afternicListingWrite }, plans)).rejects.toThrow();
-    expect(sellerhubBinPrice.approve).toHaveBeenCalledOnce();
-    expect(afternicListingWrite.approve).toHaveBeenCalledOnce();
-  });
-
-  it("checks whether a settled SellerHub BIN write still awaits follow-up inventory scan", async () => {
-    const changedPlan = [{
-      marketplace: "spaceship" as const, connectionId: spaceship, ref: planId, hash, previousCents: 100, nextCents: 200, state: "changed" as const,
-    }];
-    const refusedPlan = [{ ...changedPlan[0]!, state: "refused" as const }];
-    const sellerhubPending: SellerHubPort = {
-      status: vi.fn(async () => ({
-        schemaVersion: 1 as const, observeQualified: true, observeEntitled: true, capturable: true,
-        laneState: "ready" as const, lastOperation: null,
-        connections: [{ connectionId: spaceship, displayLabel: "Spaceship", state: "active" as const, scanPending: true, lastScan: null }],
-      })),
-      submit: vi.fn(),
+  it("preserves non-USD currency on single-market Sedo reprice and intersects to USD on multi-market", async () => {
+    const sedoEur: MarketListing = {
+      marketplace: "sedo",
+      connectionId: "sedo-1",
+      listingStatus: "active",
+      askingPrice: { currency: "EUR", amount: "1100.50" },
+      actions: ["change_price"],
     };
-    const sellerhubDone: SellerHubPort = {
-      status: vi.fn(async () => ({
-        schemaVersion: 1 as const, observeQualified: true, observeEntitled: true, capturable: true,
-        laneState: "ready" as const, lastOperation: null,
-        connections: [{ connectionId: spaceship, displayLabel: "Spaceship", state: "active" as const, scanPending: false, lastScan: null }],
-      })),
-      submit: vi.fn(),
-    };
-    const sellerhubFailing: SellerHubPort = { status: vi.fn(async () => { throw new Error("offline"); }), submit: vi.fn() };
+    const afUsd = market("afternic", CONN_AF, "1200", ["change_price"]);
 
-    expect(await repriceSyncing({ sellerhub: sellerhubPending }, changedPlan)).toBe(true);
-    expect(await repriceSyncing({ sellerhub: sellerhubDone }, changedPlan)).toBe(false);
-    expect(await repriceSyncing({ sellerhub: sellerhubPending }, refusedPlan)).toBe(false);
-    expect(await repriceSyncing({}, changedPlan)).toBe(false);
-    expect(await repriceSyncing({ sellerhub: sellerhubFailing }, changedPlan)).toBe(false);
+    expect(marketPriceCents(sedoEur, "EUR")).toBe(110_050);
+    expect(marketPriceCents(sedoEur, "USD")).toBeNull();
+    expect(
+      currencyForRepriceTargets([{ marketplace: "sedo", connectionId: "sedo-1" }], [sedoEur, afUsd]),
+    ).toBe("EUR");
+    expect(
+      currencyForRepriceTargets(
+        [
+          { marketplace: "afternic", connectionId: CONN_AF },
+          { marketplace: "sedo", connectionId: "sedo-1" },
+        ],
+        [sedoEur, afUsd],
+      ),
+    ).toBe("USD");
+
+    const workflows = makeWorkflows();
+    const plans = await previewReprice(
+      { workflows },
+      "alpha.test",
+      [{ marketplace: "sedo", connectionId: "sedo-1" }],
+      125_000,
+      [sedoEur],
+    );
+    expect(plans[0]?.currency).toBe("EUR");
+    expect(plans[0]?.previousCents).toBe(110_050);
+    expect(workflows.previewPlan).toHaveBeenCalledWith({
+      intent: {
+        intentKind: "reprice_listings",
+        targets: [
+          {
+            entityId: "alpha.test",
+            targetPlatforms: ["sedo"],
+            terms: expect.objectContaining({ currency: "EUR", buyNowCents: 125_000 }),
+          },
+        ],
+      },
+    });
   });
 });

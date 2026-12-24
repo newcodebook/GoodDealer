@@ -1,31 +1,22 @@
-import type {
-  AfternicListingWritePlan,
-  AfternicListingWritePort,
-  CanonicalDomainName,
-  MarketListing,
-  SellerHubBinPricePlan,
-  SellerHubBinPricePort,
-  SellerHubPort,
+import {
+  marketplaceCapabilityDescriptors,
+  type CanonicalDomainName,
+  type ImplementedProviderPlatform,
+  type MarketListing,
+  type MarketplaceCapabilityDescriptor,
+  type MarketplaceCurrency,
+  type WorkflowsPort,
+  type WorkflowStepStatus,
 } from "@gooddealer/client-core";
 
-/**
- * Changes one domain's listing price on the markets the person picks, from domain detail. Each
- * market keeps its own plan flow (preview against the observing connection, one approval, Host
- * dispatch, exact read-back); this module only fans one price out to those flows and reads their
- * outcome back, so detail never writes a price the batch flows would refuse.
- */
+/** V2 reprice orchestration over the attribute-driven `WorkflowsPort` (ADR-0036). */
 export interface ListingRepricePorts {
-  readonly sellerhub?: SellerHubPort | undefined;
-  readonly sellerhubBinPrice?: SellerHubBinPricePort | undefined;
-  readonly afternicListingWrite?: AfternicListingWritePort | undefined;
+  readonly workflows: WorkflowsPort;
   readonly onWorkspaceUpdated?: ((listener: () => void) => Promise<() => void>) | undefined;
 }
 
-/** Markets whose price write the Desktop runs; the Host's `change_price` action names the rest out. */
-export type RepriceMarket = "spaceship" | "afternic";
-
 export interface RepriceTarget {
-  readonly marketplace: RepriceMarket;
+  readonly marketplace: ImplementedProviderPlatform;
   readonly connectionId: string;
 }
 
@@ -33,150 +24,254 @@ export interface RepriceTarget {
 export type RepriceScope = "all" | string;
 
 /** One market listing's identity: a domain can be listed on one market through two connections. */
-export const repriceKey = (target: { readonly marketplace: string; readonly connectionId: string }) => `${target.marketplace}:${target.connectionId}`;
+export const repriceKey = (target: { readonly marketplace: string; readonly connectionId: string }) =>
+  `${target.marketplace}:${target.connectionId}`;
 
 export type RepriceItemState = "preview" | "pending" | "changed" | "refused" | "unconfirmed" | "expired";
 
 export interface RepricePlan extends RepriceTarget {
   readonly ref: string;
   readonly hash: string;
-  /** Exact USD cents the market held when the plan was previewed; null when it had no price. */
+  readonly currency: MarketplaceCurrency;
+  /** Exact cents in `currency` the market held when the plan was previewed; null when absent or another currency. */
   readonly previousCents: number | null;
   readonly nextCents: number;
   readonly state: RepriceItemState;
+  readonly highRisk?: boolean;
 }
 
-const repriceMarkets: readonly string[] = ["spaceship", "afternic"] satisfies readonly RepriceMarket[];
+function repriceSupportedPlatforms(
+  descriptors: readonly MarketplaceCapabilityDescriptor[] = marketplaceCapabilityDescriptors,
+): ReadonlySet<string> {
+  return new Set(
+    descriptors
+      .filter((entry) => entry.supportedActions.includes("reprice_listing"))
+      .map((entry) => entry.platform),
+  );
+}
 
-/** The markets of a detail read whose price the Host admits a change on now. */
-export function repriceTargets(markets: readonly MarketListing[]): readonly RepriceTarget[] {
-  return markets.flatMap((market) => market.actions.includes("change_price") && repriceMarkets.includes(market.marketplace)
-    ? [{ marketplace: market.marketplace as RepriceMarket, connectionId: market.connectionId }]
-    : []);
+/** The markets of a detail read whose price the Host admits a change on via V2 descriptors. */
+export function repriceTargets(
+  markets: readonly MarketListing[],
+  descriptors: readonly MarketplaceCapabilityDescriptor[] = marketplaceCapabilityDescriptors,
+): readonly RepriceTarget[] {
+  const supported = repriceSupportedPlatforms(descriptors);
+  return markets.flatMap((market) =>
+    market.actions.includes("change_price") && supported.has(market.marketplace)
+      ? [{ marketplace: market.marketplace as ImplementedProviderPlatform, connectionId: market.connectionId }]
+      : [],
+  );
 }
 
 /**
- * Exact USD cents from the person's input, or null. Afternic takes whole dollars only, so a price
- * with cents is refused whenever an Afternic listing is among the targets rather than rounded.
+ * Exact USD cents from user input, or null. Rejects fractional cents when any targeted marketplace
+ * descriptor requires whole dollars rather than silently rounding.
  */
-export function parseRepriceCents(input: string, targets: readonly RepriceTarget[]): number | null {
+export function parseRepriceCents(
+  input: string,
+  targets: readonly RepriceTarget[],
+  descriptors: readonly MarketplaceCapabilityDescriptor[] = marketplaceCapabilityDescriptors,
+): number | null {
   const match = /^([0-9]{1,12})(?:\.([0-9]{1,2}))?$/u.exec(input.trim().replace(/,/gu, ""));
   if (!match) return null;
   const cents = Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0"));
   if (cents < 1 || !Number.isSafeInteger(cents)) return null;
-  if (cents % 100 !== 0 && targets.some((target) => target.marketplace === "afternic")) return null;
+  if (cents % 100 !== 0) {
+    const wholeDollarRequired = targets.some((target) => {
+      const descriptor = descriptors.find((entry) => entry.platform === target.marketplace);
+      return descriptor !== undefined && !descriptor.supportsDecimalCents;
+    });
+    if (wholeDollarRequired) return null;
+  }
   return cents;
 }
 
-/** Exact cents of a USD market price; null for no price or another currency. */
-export function marketPriceCents(market: MarketListing | undefined): number | null {
+const allMarketplaceCurrencies: readonly MarketplaceCurrency[] = ["USD", "EUR", "GBP"];
+
+function isMarketplaceCurrency(value: string | undefined): value is MarketplaceCurrency {
+  return value === "USD" || value === "EUR" || value === "GBP";
+}
+
+/**
+ * Resolves the currency for a reprice submission:
+ * - Single-target reprice preserves the market's existing currency when admitted by its descriptor.
+ * - Multi-target reprice preserves a uniform admitted currency if all chosen markets share it, else intersects (`USD` preferred).
+ */
+export function currencyForRepriceTargets(
+  targets: readonly RepriceTarget[],
+  markets: readonly MarketListing[],
+  descriptors: readonly MarketplaceCapabilityDescriptor[] = marketplaceCapabilityDescriptors,
+): MarketplaceCurrency {
+  if (targets.length === 0) return "USD";
+  const intersected = allMarketplaceCurrencies.filter((code) =>
+    targets.every((target) => {
+      const desc = descriptors.find((entry) => entry.platform === target.marketplace);
+      return desc !== undefined && desc.supportedCurrencies.includes(code);
+    }),
+  );
+  const allowed: readonly MarketplaceCurrency[] = intersected.length > 0 ? intersected : ["USD"];
+  const marketCurrencies = targets.map(
+    (target) => markets.find((m) => repriceKey(m) === repriceKey(target))?.askingPrice?.currency,
+  );
+  if (targets.length === 1) {
+    const existing = marketCurrencies[0];
+    return isMarketplaceCurrency(existing) && allowed.includes(existing)
+      ? existing
+      : (allowed[0] ?? "USD");
+  }
+  const first = marketCurrencies[0];
+  if (
+    isMarketplaceCurrency(first) &&
+    allowed.includes(first) &&
+    marketCurrencies.every((item) => item === first)
+  ) {
+    return first;
+  }
+  return allowed.includes("USD") ? "USD" : (allowed[0] ?? "USD");
+}
+
+/** Exact cents of a market price in `expectedCurrency`; null for no price or another currency. */
+export function marketPriceCents(
+  market: MarketListing | undefined,
+  expectedCurrency: MarketplaceCurrency = "USD",
+): number | null {
   const price = market?.askingPrice;
-  if (!price || price.currency !== "USD") return null;
+  if (!price || price.currency !== expectedCurrency) return null;
   const [whole = "0", fraction = ""] = price.amount.split(".");
   if (fraction.replace(/0+$/u, "").length > 2) return null;
   return Number(whole) * 100 + Number(fraction.slice(0, 2).padEnd(2, "0"));
 }
 
-const sellerHubState = (plan: SellerHubBinPricePlan): RepriceItemState => {
-  if (plan.state === "expired") return "expired";
-  const item = plan.items[0];
-  if (item === undefined || item.state === "preview") return "preview";
-  if (item.state === "changed") return "changed";
-  if (item.state === "refused") {
-    return item.reason === "reconciliation_expired" ? "unconfirmed" : "refused";
+function stepToItemState(planPhase: string, step: WorkflowStepStatus | undefined): RepriceItemState {
+  if (planPhase === "expired") return "expired";
+  if (!step) return planPhase === "cancelled" ? "refused" : "pending";
+  switch (step.effectiveStatus) {
+    case "succeeded":
+      return "changed";
+    case "outcome_unknown":
+    case "manual_action_required":
+      return "unconfirmed";
+    case "blocked":
+    case "failed_final":
+    case "cancelled":
+    case "rolled_back":
+      return step.reconcileOutcome === "absent" ? "unconfirmed" : "refused";
+    default:
+      return "pending";
   }
-  return "pending";
-};
+}
 
-const afternicState = (plan: AfternicListingWritePlan): RepriceItemState => {
-  if (plan.state === "expired") return "expired";
-  const item = plan.items[0];
-  return item === undefined || item.state === "preview" ? "preview"
-    : item.state === "applied" ? "changed" : item.state === "conflict" ? "refused" : "pending";
-};
-
-const fromSellerHub = (target: RepriceTarget, plan: SellerHubBinPricePlan): RepricePlan => ({
-  ...target, ref: plan.planId, hash: plan.planHash,
-  previousCents: plan.items[0]?.previousPriceCents ?? null, nextCents: plan.items[0]?.priceCents ?? 0, state: sellerHubState(plan),
-});
-
-const fromAfternic = (target: RepriceTarget, plan: AfternicListingWritePlan, nextCents: number): RepricePlan => {
-  const before = plan.items[0]?.before?.buynowPriceMicroUsd ?? null;
-  return {
-    ...target, ref: plan.planRef, hash: plan.planHash,
-    previousCents: before === null ? null : before / 10_000, nextCents, state: afternicState(plan),
-  };
-};
-
-/** Previews the price on every target; nothing is written until `approveReprice`. */
+/** Previews one composite V2 `reprice_listings` plan for all chosen targets. */
 export async function previewReprice(
   ports: ListingRepricePorts,
   domain: CanonicalDomainName,
   targets: readonly RepriceTarget[],
   cents: number,
+  markets: readonly MarketListing[] = [],
+  currency?: MarketplaceCurrency,
 ): Promise<readonly RepricePlan[]> {
-  return Promise.all(targets.map(async (target) => {
-    if (target.marketplace === "spaceship") {
-      if (!ports.sellerhubBinPrice) throw new TypeError("SellerHub price writes are unavailable");
-      const plan = await ports.sellerhubBinPrice.preview({
-        schemaVersion: 1, connectionId: target.connectionId, items: [{ domain, priceCents: cents }],
-      });
-      return fromSellerHub(target, plan);
-    }
-    if (!ports.afternicListingWrite) throw new TypeError("Afternic listing writes are unavailable");
-    const plan = await ports.afternicListingWrite.preview({
-      schemaVersion: 1, connectionId: target.connectionId, action: "update",
-      items: [{ domain, patch: { buynowPriceMicroUsd: cents * 10_000 } }],
-    });
-    return fromAfternic(target, plan, cents);
-  }));
+  if (targets.length === 0) return [];
+  const resolvedCurrency = currency ?? currencyForRepriceTargets(targets, markets);
+  const targetPlatforms = [...new Set(targets.map((item) => item.marketplace))];
+  const preview = await ports.workflows.previewPlan({
+    intent: {
+      intentKind: "reprice_listings",
+      targets: [
+        {
+          entityId: domain,
+          targetPlatforms,
+          terms: {
+            currency: resolvedCurrency,
+            buyNowCents: cents,
+            floorPriceCents: null,
+            minOfferCents: null,
+            autoAcceptCents: null,
+            hidden: null,
+            leaseToOwn: null,
+            leaseMaxMonths: null,
+            forSale: null,
+            disclosureAccepted: false,
+          },
+        },
+      ],
+    },
+  });
+
+  const prevCentsFor = (target: RepriceTarget) => {
+    const matched = markets.find((m) => repriceKey(m) === repriceKey(target));
+    return marketPriceCents(matched, resolvedCurrency);
+  };
+
+  return targets.map((target) => {
+    const step =
+      preview.steps.find(
+        (s) => s.platform === target.marketplace && (s.connectionId === null || s.connectionId === target.connectionId),
+      ) ?? preview.steps.find((s) => s.platform === target.marketplace);
+    return {
+      ...target,
+      ref: preview.planId,
+      hash: preview.planHash,
+      currency: resolvedCurrency,
+      previousCents: prevCentsFor(target),
+      nextCents: cents,
+      state: step?.mode === "blocked" ? "refused" : "preview",
+      highRisk: preview.workflowRiskLevel === "high",
+    };
+  });
 }
 
-/** Approves every previewed plan exactly as previewed. */
+/** Approves each unique previewed workflow plan once. */
 export async function approveReprice(ports: ListingRepricePorts, plans: readonly RepricePlan[]): Promise<void> {
-  // One market refusing must not stop the others: every approval is attempted, then any failure
-  // is reported so the person rereads the markets instead of assuming all moved.
-  const results = await Promise.allSettled(plans.map(async (plan) => {
-    if (plan.marketplace === "spaceship") {
-      if (!ports.sellerhubBinPrice) throw new TypeError("SellerHub price writes are unavailable");
-      await ports.sellerhubBinPrice.approve({ schemaVersion: 1, planId: plan.ref, planHash: plan.hash });
-    } else {
-      if (!ports.afternicListingWrite) throw new TypeError("Afternic listing writes are unavailable");
-      await ports.afternicListingWrite.approve({ schemaVersion: 1, planRef: plan.ref, planHash: plan.hash });
+  const seenPlanIds = new Set<string>();
+  const uniquePlans: RepricePlan[] = [];
+  for (const plan of plans) {
+    if (!seenPlanIds.has(plan.ref)) {
+      seenPlanIds.add(plan.ref);
+      uniquePlans.push(plan);
     }
-  }));
-  if (results.some((result) => result.status === "rejected")) throw new Error("a listing price approval failed");
-}
-
-/** Reads each plan's current outcome back from its market's Host status. */
-export async function readReprice(ports: ListingRepricePorts, plans: readonly RepricePlan[]): Promise<readonly RepricePlan[]> {
-  return Promise.all(plans.map(async (plan) => {
-    if (plan.marketplace === "spaceship") {
-      const status = await ports.sellerhubBinPrice?.status({ schemaVersion: 1, planId: plan.ref });
-      return status?.plan?.planId === plan.ref ? { ...fromSellerHub(plan, status.plan), previousCents: plan.previousCents } : plan;
-    }
-    const status = await ports.afternicListingWrite?.status({ schemaVersion: 1, planRef: plan.ref });
-    return status?.detail?.planRef === plan.ref ? { ...fromAfternic(plan, status.detail, plan.nextCents), previousCents: plan.previousCents } : plan;
-  }));
-}
-
-export const repriceSettled = (plans: readonly RepricePlan[]) => plans.every((plan) => plan.state !== "pending" && plan.state !== "preview");
-
-/** True when a settled SellerHub change still has its post-write inventory scan pending commit. */
-export async function repriceSyncing(
-  ports: ListingRepricePorts,
-  plans: readonly RepricePlan[],
-): Promise<boolean> {
-  const changedIds = new Set(
-    plans
-      .filter((plan) => plan.marketplace === "spaceship" && plan.state === "changed")
-      .map((plan) => plan.connectionId),
+  }
+  const results = await Promise.allSettled(
+    uniquePlans.map((plan) =>
+      ports.workflows.approvePlan({
+        planId: plan.ref,
+        expectedPlanHash: plan.hash,
+        highRiskAcknowledged: Boolean(plan.highRisk),
+      }),
+    ),
   );
-  if (changedIds.size === 0 || ports.sellerhub === undefined) return false;
-  try {
-    const status = await ports.sellerhub.status();
-    return status.connections.some((connection) => changedIds.has(connection.connectionId) && connection.scanPending);
-  } catch {
-    return false;
+  if (results.some((result) => result.status === "rejected")) {
+    throw new Error("a listing price approval failed");
   }
 }
+
+/** Reads each workflow plan's current status back from `workflows.readStatus`. */
+export async function readReprice(
+  ports: ListingRepricePorts,
+  plans: readonly RepricePlan[],
+): Promise<readonly RepricePlan[]> {
+  const uniquePlanIds = [...new Set(plans.map((plan) => plan.ref))];
+  const statusMap = new Map<string, Awaited<ReturnType<WorkflowsPort["readStatus"]>>["plans"][number]>();
+  await Promise.all(
+    uniquePlanIds.map(async (planId) => {
+      const res = await ports.workflows.readStatus({ planId });
+      const found = res.plans.find((entry) => entry.planId === planId);
+      if (found) statusMap.set(planId, found);
+    }),
+  );
+
+  return plans.map((plan) => {
+    const status = statusMap.get(plan.ref);
+    if (!status) return plan;
+    const step =
+      status.steps.find(
+        (s) => s.platform === plan.marketplace && (s.connectionId === null || s.connectionId === plan.connectionId),
+      ) ?? status.steps.find((s) => s.platform === plan.marketplace);
+    return {
+      ...plan,
+      state: stepToItemState(status.planPhase, step),
+    };
+  });
+}
+
+export const repriceSettled = (plans: readonly RepricePlan[]) =>
+  plans.every((plan) => plan.state !== "pending" && plan.state !== "preview");

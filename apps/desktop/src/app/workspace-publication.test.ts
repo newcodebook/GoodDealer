@@ -115,10 +115,34 @@ function ports(readGeneration: number) {
     batches: { loadBatchOperations: vi.fn() },
     history: { loadHistory: vi.fn() },
     manualTasks: { loadManualTasks: vi.fn() },
-    afternicDelist: { status: vi.fn(async () => ({ schemaVersion: 1 as const, controlledAcceptance: null, writeQualified: false, writeEntitled: false, executionAvailable: false, plans: [], detail: null })), preview: vi.fn(), approve: vi.fn() },
-    afternicListingWrite: { status: vi.fn(async () => ({ schemaVersion: 1 as const, controlledAcceptance: null, writeQualified: false, writeEntitled: false, executionAvailable: false, plans: [], detail: null })), preview: vi.fn(), approve: vi.fn() },
-    afternic: { status: vi.fn(async () => ({ schemaVersion: 1 as const, connections: [], controlledAcceptance: null, observeQualified: false, observeEntitled: false, capturable: false, laneState: "ready" as const, lastOperation: null })), connect: vi.fn(), refresh: vi.fn(), revoke: vi.fn() },
-    cloudflare: { status: vi.fn(), create: vi.fn(), activate: vi.fn(), refreshRegistrar: vi.fn(), retirementCandidates: vi.fn(async () => []), purge: vi.fn(), revoke: vi.fn() },
+    providerConnections: {
+      status: vi.fn(async () => ({
+        schemaVersion: 2 as const,
+        laneState: "ready" as const,
+        connections: [],
+        lastOperation: null,
+        captureSupported: false,
+        readGeneration,
+      })),
+      connect: vi.fn(),
+      rotate: vi.fn(),
+      refresh: vi.fn(),
+      revoke: vi.fn(),
+      observeDomain: vi.fn(),
+    },
+    workflows: {
+      readCapabilities: vi.fn(),
+      previewPlan: vi.fn(),
+      approvePlan: vi.fn(),
+      readStatus: vi.fn(async () => ({
+        schemaVersion: 2 as const,
+        plans: [],
+        openManualTasks: [],
+        readGeneration,
+      })),
+      cancelPlan: vi.fn(),
+      recheckManualTask: vi.fn(),
+    },
   };
 }
 

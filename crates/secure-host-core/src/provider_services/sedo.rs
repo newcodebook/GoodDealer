@@ -13,10 +13,25 @@ impl PlatformService for SedoService {
         &[ProviderCapability::MarketplaceListingObserve];
     const DEFAULT_REASON: Reason = Reason::OfficialApiAbsent;
     const CHECKED_FACTS: &'static [(ProviderCapability, Reason)] = &[
-        (ProviderCapability::MarketplaceListingManage, Reason::ImplementationPending),
-        (ProviderCapability::MarketplacePriceManage, Reason::ImplementationPending),
-        (ProviderCapability::MarketplaceMonitor, Reason::ImplementationPending),
-        (ProviderCapability::AcquisitionSearch, Reason::ImplementationPending),
-        (ProviderCapability::AcquisitionOfferObserve, Reason::ImplementationPending),
+        (
+            ProviderCapability::MarketplaceListingManage,
+            Reason::ImplementationPending,
+        ),
+        (
+            ProviderCapability::MarketplacePriceManage,
+            Reason::ImplementationPending,
+        ),
+        (
+            ProviderCapability::MarketplaceMonitor,
+            Reason::ImplementationPending,
+        ),
+        (
+            ProviderCapability::AcquisitionSearch,
+            Reason::ImplementationPending,
+        ),
+        (
+            ProviderCapability::AcquisitionOfferObserve,
+            Reason::ImplementationPending,
+        ),
     ];
 }

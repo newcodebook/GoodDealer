@@ -1,20 +1,12 @@
 import type {
-  AfternicConnectionsStatus,
-  AliyunRegistrarStatus,
-  AtomMarketplaceStatus,
-  CloudflareRegistrarAccountStatus,
-  GoDaddyRegistrarStatus,
-  PorkbunRegistrarStatus,
-  SedoMarketplaceStatus,
-  SellerHubStatus,
-  SpaceshipRegistrarStatus,
+  ProviderConnectionRecord,
+  ProviderConnectionsPort,
 } from "@gooddealer/client-core";
 import { defaultLocale, getPresentationCopy } from "@gooddealer/i18n";
 import { Banner } from "@gooddealer/ui";
 import { useMemo } from "react";
 
-import type { CloudflareConnectionStatus, CloudflareRetirementCandidate } from "../../src/adapters/tauri";
-import { ConnectionsHub, type ConnectionsHubPorts } from "../../src/features/connections";
+import { ConnectionsHub } from "../../src/features/connections";
 import { MockShell, mockShellStatus } from "../mock/mock-shell";
 import type { DesignWindowPlatform } from "../screen-registry";
 
@@ -30,218 +22,112 @@ const pbId1 = "33333333-3333-4333-8333-333333333333";
 const pbId2 = "44444444-4444-4444-8444-444444444444";
 const afId1 = "55555555-5555-4555-8555-555555555555";
 const cfRegId1 = "66666666-6666-4666-8666-666666666666";
+const INC_ID = "77777777-7777-4777-8777-777777777777";
+const VALIDATED_AT = "2026-11-26T08:05:00Z";
 
-function createMockHubPorts(empty: boolean): ConnectionsHubPorts {
-  const cfStatus: CloudflareConnectionStatus = empty
-    ? {
-      schemaVersion: 1,
-      state: "not-configured",
-      connectionRef: null,
-      displayLabel: null,
-      qualified: true,
-      capturable: true,
-      lastOperation: null,
-      readGeneration: 1,
-      registrar: null,
-    }
-    : {
-      schemaVersion: 1,
-      state: "ready",
-      connectionRef: "cf-zone-1",
-      displayLabel: "主站点 Cloudflare",
-      qualified: true,
-      capturable: true,
-      lastOperation: null,
-      readGeneration: 1,
-      registrar: {
-        lastScan: { observed: 7, imported: 7, skipped: 0, completedAt: "2026-11-26T08:00:00Z" },
-        lastOutcome: "confirmed",
-      },
-    };
+function record(overrides: Partial<ProviderConnectionRecord> & Pick<ProviderConnectionRecord, "connectionId" | "platform" | "displayLabel" | "roles" | "grantedCapabilities">): ProviderConnectionRecord {
+  return {
+    connectionIncarnationId: INC_ID,
+    credentialGeneration: 1,
+    credentialUseState: "active",
+    lifecycleStatus: "active",
+    validationStatus: "valid",
+    accountFingerprint: "a".repeat(64),
+    credentialProof: "A".repeat(32),
+    lastValidatedAt: VALIDATED_AT,
+    activeCredentialChangedAt: VALIDATED_AT,
+    purgedAt: null,
+    ...overrides,
+  };
+}
 
-  const retirementCandidates: readonly CloudflareRetirementCandidate[] = empty
+function createMockProviderConnectionsPort(empty: boolean): ProviderConnectionsPort {
+  const connections: readonly ProviderConnectionRecord[] = empty
     ? []
-    : [{ connectionRef: "cf-old-1", displayLabel: "待清理旧连接", action: "retry_retirement" }];
-
-  const cfRegStatus: CloudflareRegistrarAccountStatus = {
-    schemaVersion: 1,
-    observeQualified: true,
-    observeEntitled: true,
-    dnsObserveQualified: true,
-    dnsObserveEntitled: true,
-    connectAvailable: true,
-    capturable: true,
-    laneState: "ready",
-    lastOperation: null,
-    connections: empty
-      ? []
-      : [{
-        connectionId: cfRegId1,
-        displayLabel: "Cloudflare 主号",
-        state: "active",
-        hasRegistrar: true,
-        hasDns: true,
-        scanPending: false,
-        lastScan: { observed: 3, imported: 3, skipped: 0, completedAt: "2026-11-26T08:05:00Z" },
-        dnsScanPending: false,
-        lastDnsScan: { observed: 5, imported: 4, skipped: 1, completedAt: "2026-11-26T08:06:00Z" },
-      }],
-  };
-
-  const spStatus: SpaceshipRegistrarStatus = {
-    schemaVersion: 1,
-    observeQualified: true,
-    observeEntitled: true,
-    connectAvailable: true,
-    capturable: true,
-    laneState: "ready",
-    lastOperation: null,
-    connections: empty
-      ? []
-      : [
-        {
+    : [
+        record({
+          connectionId: cfRegId1,
+          platform: "cloudflare",
+          displayLabel: "Cloudflare 主号",
+          roles: ["registrar", "dns"],
+          grantedCapabilities: ["registrar.domains.read", "dns.zone.read", "dns.record.write"],
+          credentialGeneration: 2,
+        }),
+        record({
           connectionId: spId1,
+          platform: "spaceship",
           displayLabel: "主力 Spaceship",
-          state: "active",
-          scanPending: false,
-          lastScan: { observed: 12, imported: 10, skipped: 2, completedAt: "2026-11-26T07:50:00Z" },
-        },
-        {
+          roles: ["registrar", "marketplace"],
+          grantedCapabilities: ["registrar.domains.read", "marketplace.listings.read", "marketplace.listings.write"],
+        }),
+        record({
           connectionId: spId2,
+          platform: "spaceship",
           displayLabel: "注册专用 Spaceship",
-          state: "active",
-          scanPending: false,
-          lastScan: { observed: 3, imported: 3, skipped: 0, completedAt: "2026-11-26T07:52:00Z" },
-        },
-      ],
-  };
-
-  const shStatus: SellerHubStatus = {
-    schemaVersion: 1,
-    observeQualified: true,
-    observeEntitled: true,
-    capturable: true,
-    laneState: "ready",
-    lastOperation: null,
-    connections: empty
-      ? []
-      : [{
-        connectionId: spId1,
-        displayLabel: "主力 Spaceship",
-        state: "active",
-        scanPending: false,
-        lastScan: { observed: 5, imported: 5, skipped: 0, completedAt: "2026-11-26T07:51:00Z" },
-      }],
-  };
-
-  const pbStatus: PorkbunRegistrarStatus = {
-    schemaVersion: 1,
-    observeQualified: true,
-    observeEntitled: true,
-    dnsObserve: { qualified: true, entitled: true },
-    capturable: true,
-    laneState: "ready",
-    lastOperation: null,
-    connections: empty
-      ? []
-      : [
-        {
+          roles: ["registrar"],
+          grantedCapabilities: ["registrar.domains.read", "registrar.nameservers.write"],
+        }),
+        record({
           connectionId: pbId1,
+          platform: "porkbun",
           displayLabel: "工作 Porkbun",
-          state: "active",
-          scanPending: false,
-          lastScan: { observed: 14, imported: 14, skipped: 0, completedAt: "2026-11-26T08:10:00Z" },
-        },
-        {
+          roles: ["registrar", "dns"],
+          grantedCapabilities: ["registrar.domains.read", "dns.record.read"],
+        }),
+        record({
           connectionId: pbId2,
+          platform: "porkbun",
           displayLabel: "个人 Porkbun",
-          state: "active",
-          scanPending: false,
-          lastScan: { observed: 6, imported: 6, skipped: 0, completedAt: "2026-11-26T08:12:00Z" },
-        },
-      ],
-  };
-
-  const afStatus: AfternicConnectionsStatus = {
-    schemaVersion: 1,
-    observeQualified: true,
-    observeEntitled: true,
-    controlledAcceptance: null,
-    capturable: true,
-    laneState: "ready",
-    lastOperation: null,
-    connections: empty
-      ? []
-      : [{
-        connectionId: afId1,
-        displayLabel: "主卖场 Afternic",
-        state: "active",
-        purgePending: false,
-        lastScan: { observed: 18, imported: 18, skippedDeleted: 0, completedAt: "2026-11-26T08:02:00Z" },
-      }],
-  };
-
-  const gdStatus: GoDaddyRegistrarStatus = {
-    schemaVersion: 1,
-    observeQualified: true,
-    observeEntitled: true,
-    capturable: true,
-    laneState: "ready",
-    lastOperation: null,
-    connections: [],
-  };
-
-  const alStatus: AliyunRegistrarStatus = {
-    schemaVersion: 1,
-    observeQualified: true,
-    observeEntitled: true,
-    capturable: true,
-    laneState: "ready",
-    lastOperation: null,
-    connections: [],
-  };
-
-  const atStatus: AtomMarketplaceStatus = {
-    schemaVersion: 1,
-    observeQualified: false,
-    observeEntitled: true,
-    capturable: true,
-    laneState: "ready",
-    lastOperation: null,
-    connections: [],
-  };
-
-  const seStatus: SedoMarketplaceStatus = {
-    schemaVersion: 1,
-    observeQualified: false,
-    observeEntitled: true,
-    capturable: true,
-    laneState: "ready",
-    lastOperation: null,
-    connections: [],
-  };
-
-  const noopAsync = async () => undefined;
+          roles: ["registrar"],
+          grantedCapabilities: ["registrar.domains.read"],
+        }),
+        record({
+          connectionId: afId1,
+          platform: "afternic",
+          displayLabel: "主卖场 Afternic",
+          roles: ["marketplace"],
+          grantedCapabilities: ["marketplace.listings.read", "marketplace.listings.write"],
+        }),
+      ];
 
   return {
-    cloudflare: {
-      status: async () => cfStatus,
-      create: async (displayLabel) => ({ schemaVersion: 1, connectionRef: "cf-zone-new", displayLabel, created: true, readGeneration: 1 }),
-      activate: noopAsync,
-      revoke: noopAsync,
-      retirementCandidates: async () => retirementCandidates,
-      purge: noopAsync,
-      refreshRegistrar: noopAsync,
-    },
-    cloudflareRegistrarAccount: { status: async () => cfRegStatus, submit: noopAsync },
-    spaceship: { status: async () => spStatus, submit: noopAsync },
-    sellerhub: { status: async () => shStatus, submit: noopAsync },
-    porkbun: { status: async () => pbStatus, submit: noopAsync },
-    godaddy: { status: async () => gdStatus, submit: noopAsync },
-    aliyun: { status: async () => alStatus, submit: noopAsync },
-    atom: { status: async () => atStatus, submit: noopAsync },
-    sedo: { status: async () => seStatus, submit: noopAsync },
-    afternic: { status: async () => afStatus, connect: noopAsync, refresh: noopAsync, revoke: noopAsync },
+    status: async () => ({
+      schemaVersion: 2,
+      laneState: "ready",
+      connections,
+      lastOperation: null,
+      captureSupported: true,
+      readGeneration: 10,
+    }),
+    connect: async (req) =>
+      record({
+        connectionId: cfRegId1,
+        platform: req.platform,
+        displayLabel: req.displayLabel ?? req.platform,
+        roles: ["registrar"],
+        grantedCapabilities: ["registrar.domains.read"],
+      }),
+    rotate: async (req) =>
+      record({
+        connectionId: req.connectionId,
+        platform: "cloudflare",
+        displayLabel: req.displayLabel ?? "Cloudflare",
+        roles: ["registrar", "dns"],
+        grantedCapabilities: ["dns.zone.read", "dns.record.write"],
+        credentialGeneration: 3,
+      }),
+    refresh: async () => connections.length,
+    revoke: async (req) =>
+      record({
+        connectionId: req.connectionId,
+        platform: "cloudflare",
+        displayLabel: "Cloudflare",
+        roles: ["dns"],
+        grantedCapabilities: [],
+        lifecycleStatus: "revoked",
+        credentialUseState: "revoked",
+      }),
+    observeDomain: async () => true,
   };
 }
 
@@ -256,7 +142,7 @@ export function PlatformsScreen({ variant, platform, onNavigateScreen }: {
   const isReadOnly = variant === "readonly";
   const shellCopy = getPresentationCopy(locale, "shell");
   const title = getPresentationCopy(locale, "settings").platformsTitle;
-  const ports = useMemo(() => createMockHubPorts(isEmpty), [isEmpty]);
+  const providerConnections = useMemo(() => createMockProviderConnectionsPort(isEmpty), [isEmpty]);
 
   return (
     <MockShell
@@ -264,7 +150,7 @@ export function PlatformsScreen({ variant, platform, onNavigateScreen }: {
       platform={platform}
       activeNavigationId="platforms"
       title={title}
-      status={mockShellStatus(0, false, isReadOnly, { providers: isEmpty ? 0 : 4, accounts: isEmpty ? 0 : 7 })}
+      status={mockShellStatus(0, false, isReadOnly, { providers: isEmpty ? 0 : 4, accounts: isEmpty ? 0 : 6 })}
       onNavigateScreen={onNavigateScreen}
       {...(isReadOnly ? { banner: <Banner tone="sync" title={shellCopy.standby}>{shellCopy.standbyNotice}</Banner> } : {})}
     >
@@ -272,7 +158,7 @@ export function PlatformsScreen({ variant, platform, onNavigateScreen }: {
         key={variant}
         locale={locale}
         writable={!isReadOnly}
-        ports={ports}
+        providerConnections={providerConnections}
         onChanged={() => undefined}
         onRunOnboarding={() => onNavigateScreen("onboarding")}
       />

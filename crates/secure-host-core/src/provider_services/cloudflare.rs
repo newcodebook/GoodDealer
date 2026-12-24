@@ -16,15 +16,49 @@ impl PlatformService for CloudflareService {
     ];
     const DEFAULT_REASON: Reason = Reason::OfficialApiAbsent;
     const CHECKED_FACTS: &'static [(ProviderCapability, Reason)] = &[
-        (ProviderCapability::RegistrarRegister, Reason::ImplementationPending),
-        (ProviderCapability::RegistrarTransferIn, Reason::ImplementationPending),
-        (ProviderCapability::RegistrarAutoRenewManage, Reason::ImplementationPending),
-        (ProviderCapability::RegistrarMonitor, Reason::ImplementationPending),
-        (ProviderCapability::DnsRecordsManage, Reason::ImplementationPending),
-        (ProviderCapability::DnssecManage, Reason::ImplementationPending),
-        (ProviderCapability::DnsMonitor, Reason::ImplementationPending),
-        (ProviderCapability::AcquisitionSearch, Reason::ImplementationPending),
-        (ProviderCapability::AcquisitionOfferObserve, Reason::ImplementationPending),
-        (ProviderCapability::AcquisitionArrivalReconcile, Reason::ImplementationPending),
+        (
+            ProviderCapability::RegistrarRegister,
+            Reason::ImplementationPending,
+        ),
+        (
+            ProviderCapability::RegistrarTransferIn,
+            Reason::ImplementationPending,
+        ),
+        (
+            ProviderCapability::RegistrarAutoRenewManage,
+            Reason::ImplementationPending,
+        ),
+        (
+            ProviderCapability::RegistrarMonitor,
+            Reason::ImplementationPending,
+        ),
+        (
+            ProviderCapability::DnsZoneProvision,
+            Reason::ImplementationPending,
+        ),
+        (
+            ProviderCapability::DnsRecordsManage,
+            Reason::ImplementationPending,
+        ),
+        (
+            ProviderCapability::DnssecManage,
+            Reason::ImplementationPending,
+        ),
+        (
+            ProviderCapability::DnsMonitor,
+            Reason::ImplementationPending,
+        ),
+        (
+            ProviderCapability::AcquisitionSearch,
+            Reason::ImplementationPending,
+        ),
+        (
+            ProviderCapability::AcquisitionOfferObserve,
+            Reason::ImplementationPending,
+        ),
+        (
+            ProviderCapability::AcquisitionArrivalReconcile,
+            Reason::ImplementationPending,
+        ),
     ];
 }

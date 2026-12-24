@@ -1,6 +1,0 @@
-.batch-workbench { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; height: 100%; }
-.batch-workbench-head { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); padding: 0 var(--space-4); border-bottom: 1px solid var(--gd-line); background: var(--gd-panel); }
-.batch-workbench-head .gd-tabs { border-bottom: none; }
-.batch-workbench-subbar { display: flex; flex: none; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--gd-line); background: var(--gd-panel-raised); }
-.batch-workbench-body { flex: 1; min-width: 0; min-height: 0; overflow: auto; }
-.batch-workbench-history { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }

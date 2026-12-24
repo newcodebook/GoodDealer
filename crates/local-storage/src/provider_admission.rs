@@ -14,12 +14,13 @@ use std::{
 use crate::active_workspace::{
     capability_qualification::{
         AFTERNIC_MARKETPLACE_OBSERVE, AFTERNIC_MARKETPLACE_WRITE, AFTERNIC_OWNERSHIP_REVIEW,
-        ALIYUN_REGISTRAR_OBSERVE, ATOM_MARKETPLACE_OBSERVE, ATOM_MARKETPLACE_WRITE,
-        CLOUDFLARE_DNS_OBSERVE, CLOUDFLARE_DNS_VERIFICATION_WRITE, CLOUDFLARE_REGISTRAR_OBSERVE,
-        GODADDY_DNS_OBSERVE, GODADDY_REGISTRAR_OBSERVE, PORKBUN_DNS_OBSERVE,
-        PORKBUN_REGISTRAR_OBSERVE, SEDO_MARKETPLACE_OBSERVE, SEDO_MARKETPLACE_WRITE,
-        SPACESHIP_MARKETPLACE_CREATE, SPACESHIP_MARKETPLACE_OBSERVE, SPACESHIP_MARKETPLACE_WRITE,
-        SPACESHIP_REGISTRAR_OBSERVE,
+        ALIYUN_REGISTRAR_OBSERVE, ALIYUN_REGISTRAR_WRITE, ATOM_MARKETPLACE_OBSERVE,
+        ATOM_MARKETPLACE_WRITE, CLOUDFLARE_DNS_OBSERVE, CLOUDFLARE_DNS_VERIFICATION_WRITE,
+        CLOUDFLARE_DNS_WRITE, CLOUDFLARE_REGISTRAR_OBSERVE, GODADDY_DNS_OBSERVE,
+        GODADDY_REGISTRAR_OBSERVE, GODADDY_REGISTRAR_WRITE, PORKBUN_DNS_OBSERVE, PORKBUN_DNS_WRITE,
+        PORKBUN_REGISTRAR_OBSERVE, PORKBUN_REGISTRAR_WRITE, SEDO_MARKETPLACE_OBSERVE,
+        SEDO_MARKETPLACE_WRITE, SPACESHIP_MARKETPLACE_CREATE, SPACESHIP_MARKETPLACE_OBSERVE,
+        SPACESHIP_MARKETPLACE_WRITE, SPACESHIP_REGISTRAR_OBSERVE, SPACESHIP_REGISTRAR_WRITE,
     },
     launch_platforms::LAUNCH_PLATFORMS,
 };
@@ -81,14 +82,21 @@ pub enum ProviderRole {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProviderExecution {
     RegistrarObserve,
+    RegistrarDelegationRead,
+    RegistrarNameserverRead,
+    RegistrarNameserverWrite,
     ZoneObserve,
     DnsObserve,
     DnsVerificationTxtWrite,
+    DnsZoneProvision,
+    DnsRecordImport,
+    DnsZoneDelete,
     MarketplaceObserve,
     MarketplacePriceWrite,
     MarketplaceListingCreate,
     MarketplaceListingDelist,
     MarketplaceListingWrite,
+    MarketplaceOwnershipChallengeRead,
     MarketplaceOwnershipReview,
 }
 
@@ -96,15 +104,22 @@ impl ProviderExecution {
     #[must_use]
     pub const fn role(self) -> ProviderRole {
         match self {
-            Self::RegistrarObserve => ProviderRole::Registrar,
-            Self::ZoneObserve | Self::DnsObserve | Self::DnsVerificationTxtWrite => {
-                ProviderRole::Dns
-            }
+            Self::RegistrarObserve
+            | Self::RegistrarDelegationRead
+            | Self::RegistrarNameserverRead
+            | Self::RegistrarNameserverWrite => ProviderRole::Registrar,
+            Self::ZoneObserve
+            | Self::DnsObserve
+            | Self::DnsVerificationTxtWrite
+            | Self::DnsZoneProvision
+            | Self::DnsRecordImport
+            | Self::DnsZoneDelete => ProviderRole::Dns,
             Self::MarketplaceObserve
             | Self::MarketplacePriceWrite
             | Self::MarketplaceListingCreate
             | Self::MarketplaceListingDelist
             | Self::MarketplaceListingWrite
+            | Self::MarketplaceOwnershipChallengeRead
             | Self::MarketplaceOwnershipReview => ProviderRole::Marketplace,
         }
     }
@@ -123,10 +138,21 @@ impl ProviderExecution {
             (ProviderPlatform::Cloudflare, Self::DnsVerificationTxtWrite) => {
                 &[CLOUDFLARE_DNS_OBSERVE, CLOUDFLARE_DNS_VERIFICATION_WRITE]
             }
-            (ProviderPlatform::Spaceship, Self::RegistrarObserve) => &[SPACESHIP_REGISTRAR_OBSERVE],
-            (ProviderPlatform::Spaceship, Self::MarketplaceObserve) => {
-                &[SPACESHIP_MARKETPLACE_OBSERVE]
+            (
+                ProviderPlatform::Cloudflare,
+                Self::DnsZoneProvision | Self::DnsRecordImport | Self::DnsZoneDelete,
+            ) => &[CLOUDFLARE_DNS_OBSERVE, CLOUDFLARE_DNS_WRITE],
+            (
+                ProviderPlatform::Spaceship,
+                Self::RegistrarObserve | Self::RegistrarNameserverRead,
+            ) => &[SPACESHIP_REGISTRAR_OBSERVE],
+            (ProviderPlatform::Spaceship, Self::RegistrarNameserverWrite) => {
+                &[SPACESHIP_REGISTRAR_OBSERVE, SPACESHIP_REGISTRAR_WRITE]
             }
+            (
+                ProviderPlatform::Spaceship,
+                Self::MarketplaceObserve | Self::MarketplaceOwnershipChallengeRead,
+            ) => &[SPACESHIP_MARKETPLACE_OBSERVE],
             (
                 ProviderPlatform::Spaceship,
                 Self::MarketplacePriceWrite | Self::MarketplaceListingDelist,
@@ -158,11 +184,32 @@ impl ProviderExecution {
             (ProviderPlatform::Sedo, Self::MarketplaceListingWrite) => {
                 &[SEDO_MARKETPLACE_OBSERVE, SEDO_MARKETPLACE_WRITE]
             }
-            (ProviderPlatform::Aliyun, Self::RegistrarObserve) => &[ALIYUN_REGISTRAR_OBSERVE],
-            (ProviderPlatform::Godaddy, Self::RegistrarObserve) => &[GODADDY_REGISTRAR_OBSERVE],
+            (ProviderPlatform::Aliyun, Self::RegistrarObserve | Self::RegistrarNameserverRead) => {
+                &[ALIYUN_REGISTRAR_OBSERVE]
+            }
+            (ProviderPlatform::Aliyun, Self::RegistrarNameserverWrite) => {
+                &[ALIYUN_REGISTRAR_OBSERVE, ALIYUN_REGISTRAR_WRITE]
+            }
+            (ProviderPlatform::Godaddy, Self::RegistrarObserve | Self::RegistrarNameserverRead) => {
+                &[GODADDY_REGISTRAR_OBSERVE]
+            }
+            (ProviderPlatform::Godaddy, Self::RegistrarNameserverWrite) => {
+                &[GODADDY_REGISTRAR_OBSERVE, GODADDY_REGISTRAR_WRITE]
+            }
             (ProviderPlatform::Godaddy, Self::DnsObserve) => &[GODADDY_DNS_OBSERVE],
-            (ProviderPlatform::Porkbun, Self::RegistrarObserve) => &[PORKBUN_REGISTRAR_OBSERVE],
+            (
+                ProviderPlatform::Porkbun,
+                Self::RegistrarObserve
+                | Self::RegistrarDelegationRead
+                | Self::RegistrarNameserverRead,
+            ) => &[PORKBUN_REGISTRAR_OBSERVE],
+            (ProviderPlatform::Porkbun, Self::RegistrarNameserverWrite) => {
+                &[PORKBUN_REGISTRAR_OBSERVE, PORKBUN_REGISTRAR_WRITE]
+            }
             (ProviderPlatform::Porkbun, Self::DnsObserve) => &[PORKBUN_DNS_OBSERVE],
+            (ProviderPlatform::Porkbun, Self::DnsVerificationTxtWrite) => {
+                &[PORKBUN_DNS_OBSERVE, PORKBUN_DNS_WRITE]
+            }
             _ => return None,
         };
         Some(required)
@@ -176,14 +223,27 @@ impl ProviderExecution {
             (ProviderPlatform::Cloudflare, Self::RegistrarObserve) => {
                 &[CLOUDFLARE_REGISTRAR_OBSERVE]
             }
+            (ProviderPlatform::Cloudflare, Self::ZoneObserve | Self::DnsObserve) => {
+                &[CLOUDFLARE_DNS_OBSERVE]
+            }
             (
                 ProviderPlatform::Cloudflare,
-                Self::ZoneObserve | Self::DnsObserve | Self::DnsVerificationTxtWrite,
-            ) => &[CLOUDFLARE_DNS_OBSERVE],
-            (ProviderPlatform::Spaceship, Self::RegistrarObserve) => &[SPACESHIP_REGISTRAR_OBSERVE],
-            (ProviderPlatform::Spaceship, Self::MarketplaceObserve) => {
-                &[SPACESHIP_MARKETPLACE_OBSERVE]
+                Self::DnsVerificationTxtWrite
+                | Self::DnsZoneProvision
+                | Self::DnsRecordImport
+                | Self::DnsZoneDelete,
+            ) => &[CLOUDFLARE_DNS_OBSERVE, CLOUDFLARE_DNS_WRITE],
+            (
+                ProviderPlatform::Spaceship,
+                Self::RegistrarObserve | Self::RegistrarNameserverRead,
+            ) => &[SPACESHIP_REGISTRAR_OBSERVE],
+            (ProviderPlatform::Spaceship, Self::RegistrarNameserverWrite) => {
+                &[SPACESHIP_REGISTRAR_OBSERVE, SPACESHIP_REGISTRAR_WRITE]
             }
+            (
+                ProviderPlatform::Spaceship,
+                Self::MarketplaceObserve | Self::MarketplaceOwnershipChallengeRead,
+            ) => &[SPACESHIP_MARKETPLACE_OBSERVE],
             (
                 ProviderPlatform::Spaceship,
                 Self::MarketplacePriceWrite
@@ -210,25 +270,34 @@ impl ProviderExecution {
             (ProviderPlatform::Sedo, Self::MarketplaceListingWrite) => {
                 &[SEDO_MARKETPLACE_OBSERVE, SEDO_MARKETPLACE_WRITE]
             }
-            (ProviderPlatform::Aliyun, Self::RegistrarObserve) => &[ALIYUN_REGISTRAR_OBSERVE],
-            (ProviderPlatform::Godaddy, Self::RegistrarObserve) => &[GODADDY_REGISTRAR_OBSERVE],
-            (ProviderPlatform::Godaddy, Self::DnsObserve) => &[GODADDY_DNS_OBSERVE],
-            (ProviderPlatform::Porkbun, Self::RegistrarObserve) => &[PORKBUN_REGISTRAR_OBSERVE],
+            (ProviderPlatform::Aliyun, Self::RegistrarObserve | Self::RegistrarNameserverRead) => {
+                &[ALIYUN_REGISTRAR_OBSERVE]
+            }
+            (ProviderPlatform::Aliyun, Self::RegistrarNameserverWrite) => {
+                &[ALIYUN_REGISTRAR_OBSERVE, ALIYUN_REGISTRAR_WRITE]
+            }
+            (ProviderPlatform::Godaddy, Self::RegistrarObserve | Self::RegistrarNameserverRead) => {
+                &[GODADDY_REGISTRAR_OBSERVE]
+            }
+            (ProviderPlatform::Godaddy, Self::RegistrarNameserverWrite) => {
+                &[GODADDY_REGISTRAR_OBSERVE, GODADDY_REGISTRAR_WRITE]
+            }
+            (
+                ProviderPlatform::Porkbun,
+                Self::RegistrarObserve
+                | Self::RegistrarDelegationRead
+                | Self::RegistrarNameserverRead,
+            ) => &[PORKBUN_REGISTRAR_OBSERVE],
+            (ProviderPlatform::Porkbun, Self::RegistrarNameserverWrite) => {
+                &[PORKBUN_REGISTRAR_OBSERVE, PORKBUN_REGISTRAR_WRITE]
+            }
             (ProviderPlatform::Porkbun, Self::DnsObserve) => &[PORKBUN_DNS_OBSERVE],
+            (ProviderPlatform::Porkbun, Self::DnsVerificationTxtWrite) => {
+                &[PORKBUN_DNS_OBSERVE, PORKBUN_DNS_WRITE]
+            }
             _ => return None,
         };
         Some(required)
-    }
-
-    pub(crate) const fn permits_afternic_controlled_acceptance(self) -> bool {
-        matches!(
-            self,
-            Self::MarketplaceObserve
-                | Self::MarketplacePriceWrite
-                | Self::MarketplaceListingCreate
-                | Self::MarketplaceListingDelist
-                | Self::MarketplaceListingWrite
-        )
     }
 }
 
@@ -550,15 +619,9 @@ mod tests {
                 .qualifications(ProviderPlatform::Cloudflare)
                 .is_some()
         );
-        assert!(
-            !ProviderExecution::MarketplaceOwnershipReview.permits_afternic_controlled_acceptance()
-        );
         assert_eq!(
             ProviderExecution::MarketplaceListingCreate.qualifications(ProviderPlatform::Afternic),
             Some(&[AFTERNIC_MARKETPLACE_OBSERVE, AFTERNIC_MARKETPLACE_WRITE][..])
-        );
-        assert!(
-            ProviderExecution::MarketplaceListingCreate.permits_afternic_controlled_acceptance()
         );
         assert_eq!(
             ProviderExecution::MarketplaceListingCreate
@@ -581,6 +644,40 @@ mod tests {
         assert_eq!(
             ProviderExecution::MarketplaceListingWrite.signed_capabilities(ProviderPlatform::Sedo),
             Some(&[SEDO_MARKETPLACE_OBSERVE, SEDO_MARKETPLACE_WRITE][..])
+        );
+        assert_eq!(
+            ProviderExecution::DnsZoneProvision.signed_capabilities(ProviderPlatform::Cloudflare),
+            Some(&[CLOUDFLARE_DNS_OBSERVE, CLOUDFLARE_DNS_WRITE][..])
+        );
+        assert!(
+            ProviderExecution::RegistrarNameserverWrite
+                .qualifications(ProviderPlatform::Cloudflare)
+                .is_none()
+        );
+        assert_eq!(
+            ProviderExecution::RegistrarNameserverWrite
+                .signed_capabilities(ProviderPlatform::Spaceship),
+            Some(&[SPACESHIP_REGISTRAR_OBSERVE, SPACESHIP_REGISTRAR_WRITE][..])
+        );
+        assert_eq!(
+            ProviderExecution::RegistrarNameserverWrite
+                .signed_capabilities(ProviderPlatform::Aliyun),
+            Some(&[ALIYUN_REGISTRAR_OBSERVE, ALIYUN_REGISTRAR_WRITE][..])
+        );
+        assert_eq!(
+            ProviderExecution::RegistrarNameserverWrite
+                .signed_capabilities(ProviderPlatform::Godaddy),
+            Some(&[GODADDY_REGISTRAR_OBSERVE, GODADDY_REGISTRAR_WRITE][..])
+        );
+        assert_eq!(
+            ProviderExecution::RegistrarNameserverWrite
+                .signed_capabilities(ProviderPlatform::Porkbun),
+            Some(&[PORKBUN_REGISTRAR_OBSERVE, PORKBUN_REGISTRAR_WRITE][..])
+        );
+        assert_eq!(
+            ProviderExecution::DnsVerificationTxtWrite
+                .signed_capabilities(ProviderPlatform::Porkbun),
+            Some(&[PORKBUN_DNS_OBSERVE, PORKBUN_DNS_WRITE][..])
         );
     }
 

@@ -1,24 +1,24 @@
 use gooddealer_secure_host_core::{
-    CloudflareCredentialPublicKind, CloudflareCustodyComparison, CloudflareProviderClient,
-    CloudflareProviderError, CloudflareProviderObservation, CloudflareProviderRecord,
-    CloudflareProviderZone, CloudflareProviderZoneStatus, CloudflareRecordType,
-    VerifiedLocalWorkspaceBindingParams,
+    AdapterContext, AdapterError, AdapterRegistry, AliyunTaskStatus, CredentialSlotPlan,
+    DnsZoneProvisionAdapter, MarketplaceListingWriteAdapter, ProviderCredentialCustodyError,
+    ProviderSecret, RegistrarNameserverAdapter, VerifiedLocalWorkspaceBindingParams,
 };
 
-fn name_cloudflare_proof_surface(
-    _cloudflare_kind: Option<CloudflareCredentialPublicKind>,
-    _custody_comparison: Option<CloudflareCustodyComparison>,
-    _cloudflare_record_type: Option<CloudflareRecordType>,
+fn name_v2_adapter_surface(
+    _registry: Option<&AdapterRegistry>,
+    _context: Option<AdapterContext<'_>>,
+    _error: Option<AdapterError>,
+    _aliyun_status: Option<AliyunTaskStatus>,
+    _dns_provision: Option<&dyn DnsZoneProvisionAdapter>,
+    _marketplace_write: Option<&dyn MarketplaceListingWriteAdapter>,
+    _registrar_ns: Option<&dyn RegistrarNameserverAdapter>,
 ) {
 }
 
-fn name_cloudflare_provider_surface(
-    _client: Option<&CloudflareProviderClient>,
-    _observation: Option<&CloudflareProviderObservation>,
-    _zone: Option<&CloudflareProviderZone>,
-    _record: Option<&CloudflareProviderRecord>,
-    _error: Option<CloudflareProviderError>,
-    _zone_status: Option<CloudflareProviderZoneStatus>,
+fn name_v2_credential_surface(
+    _plan: Option<&CredentialSlotPlan>,
+    _secret: Option<&ProviderSecret>,
+    _error: Option<ProviderCredentialCustodyError>,
 ) {
 }
 
@@ -26,8 +26,8 @@ fn name_workspace_binding_params(_params: Option<&VerifiedLocalWorkspaceBindingP
 
 #[test]
 fn external_consumer_can_compile_the_nonsecret_public_surface() {
-    name_cloudflare_proof_surface(None, None, None);
-    name_cloudflare_provider_surface(None, None, None, None, None, None);
+    name_v2_adapter_surface(None, None, None, None, None, None, None);
+    name_v2_credential_surface(None, None, None);
     name_workspace_binding_params(None);
 }
 

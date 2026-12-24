@@ -33,9 +33,6 @@ mod portfolio_connection {
 
     use rusqlite::{Connection, OpenFlags};
 
-    use crate::active_workspace::schema::{
-        CLOUDFLARE_CREDENTIAL_SCHEMA_EPOCH, CLOUDFLARE_CREDENTIAL_SCHEMA_FINGERPRINT,
-    };
     use crate::migrations::run_active_migrations;
     #[cfg(test)]
     use crate::portfolio_projection::PortfolioReadSnapshot;
@@ -66,7 +63,7 @@ mod portfolio_connection {
                 }
                 crate::migrations::MigrationError::Rejected => PortfolioReadError::SchemaRejected,
             })?;
-            require_cloudflare_credential_schema(&connection)?;
+            require_v2_provider_schema(&connection)?;
             Ok(Self {
                 connection,
                 sales_cache: super::sales::SalesCache::default(),
@@ -271,24 +268,24 @@ mod portfolio_connection {
         }
     }
 
-    fn require_cloudflare_credential_schema(
-        connection: &Connection,
-    ) -> Result<(), PortfolioReadError> {
-        let guard = connection.query_row(
-            "SELECT schema_epoch,schema_fingerprint
-               FROM cloudflare_credential_schema_guard
-              WHERE singleton=1",
-            [],
-            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
-        );
-        match guard {
-            Ok((epoch, fingerprint))
-                if epoch == CLOUDFLARE_CREDENTIAL_SCHEMA_EPOCH
-                    && fingerprint == CLOUDFLARE_CREDENTIAL_SCHEMA_FINGERPRINT =>
-            {
-                Ok(())
-            }
-            _ => Err(PortfolioReadError::CredentialSchemaRebuildRequired),
+    fn require_v2_provider_schema(connection: &Connection) -> Result<(), PortfolioReadError> {
+        let ready: bool = connection
+            .query_row(
+                "SELECT EXISTS (
+                   SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'provider_role_scans'
+                 ) AND EXISTS (
+                   SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'provider_action_approvals'
+                 ) AND NOT EXISTS (
+                   SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'cloudflare_credential_schema_guard'
+                 )",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap_or(false);
+        if ready {
+            Ok(())
+        } else {
+            Err(PortfolioReadError::CredentialSchemaRebuildRequired)
         }
     }
 

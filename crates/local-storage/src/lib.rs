@@ -154,58 +154,28 @@ pub use active_workspace::batch_operations::{
     BatchOperationRow, BatchOperationsReadSnapshot, BatchOperationsWindow, BatchPlannedCounts,
     BatchResultCounts,
 };
-pub use active_workspace::business::CloudflareDnsRecordWrite;
-pub use active_workspace::business::DomainAssetMutationReceipt;
-pub use active_workspace::business::SpaceshipRoles;
 pub use active_workspace::business::{
-    AtomStandardListingReadback, DesktopAfternicConnectionSummary, DesktopAfternicConnectionsRead,
-    DesktopAfternicInventoryReceipt, DesktopAfternicListingObservation, DesktopAfternicScanSummary,
-    DesktopAliyunConnectionState, DesktopAliyunConnectionSummary, DesktopAtomConnectionState,
-    DesktopAtomConnectionSummary, DesktopAtomInventoryReceipt, DesktopAtomListingFact,
-    DesktopAtomListingObservation, DesktopAtomListingState,
-    DesktopAtomStandardDelistApproveRequest, DesktopAtomStandardDelistPreview,
-    DesktopAtomStandardDelistPreviewRequest, DesktopAtomStandardDelistStatus,
-    DesktopAtomStandardDelistStatusRequest, DesktopAtomStandardListingApproveRequest,
-    DesktopAtomStandardListingPreview, DesktopAtomStandardListingPreviewRequest,
-    DesktopAtomStandardListingStatus, DesktopAtomStandardListingStatusRequest,
-    DesktopAtomStandardListingTerms, CloudflareAccountRoles, DesktopCloudflareAccountZone,
-    DesktopCloudflareRegistrarAccountState, DesktopCloudflareRegistrarAccountSummary,
-    DesktopCloudflareRegistrarScanReceipt, DesktopCloudflareRegistrationFact,
-    DesktopCloudflareRegistrationStanding, DesktopGoDaddyConnectionState,
-    DesktopGoDaddyConnectionSummary, DesktopPorkbunConnectionState,
-    DesktopPorkbunConnectionSummary, DesktopPorkbunDelegationReceipt, DesktopPorkbunDnsReceipt,
-    DesktopPorkbunDnsRecord, DesktopRegistrarScanReceipt, DesktopRegistrationFact,
-    DesktopRegistrationStanding, DesktopSedoConnectionState, DesktopSedoCurrency,
-    DesktopSedoListingObservation, DesktopSedoListingWriteApproveRequest,
-    DesktopSedoListingWritePreview, DesktopSedoListingWritePreviewRequest,
-    DesktopSedoListingWriteStatus, DesktopSedoListingWriteStatusRequest,
-    DesktopSedoListingWriteTerms, DesktopSedoMarketplaceConnectionSummary,
-    DesktopSedoMarketplaceListingFact, DesktopSedoMarketplaceScanReceipt, DesktopSedoWriteAction,
-    DesktopSedoWriteItemInput, DesktopSellerHubBinApproval, DesktopSellerHubBinApproveRequest,
-    DesktopSellerHubBinPlan, DesktopSellerHubBinPlanItem, DesktopSellerHubBinPlanSummary,
-    DesktopSellerHubBinPreviewRequest, DesktopSellerHubBinStatusRequest, DesktopSellerHubBinTarget,
-    DesktopSellerHubConnectionSummary, DesktopSellerHubCreateApproval,
-    DesktopSellerHubCreateApproveRequest, DesktopSellerHubCreateDetail,
-    DesktopSellerHubCreatePlanSummary, DesktopSellerHubCreatePreview,
-    DesktopSellerHubCreatePreviewRequest, DesktopSellerHubCreateStatusRequest,
-    DesktopSellerHubDelistApproveRequest, DesktopSellerHubDelistPreview,
-    DesktopSellerHubDelistPreviewRequest, DesktopSellerHubDelistStatus,
-    DesktopSellerHubDelistStatusRequest, DesktopSellerHubListingFact,
-    DesktopSellerHubListingObservation, DesktopSellerHubListingState, DesktopSellerHubScanReceipt,
-    DesktopSpaceshipConnectionState, DesktopSpaceshipConnectionSummary, SedoListingWriteReadback,
-    SellerHubCreateReadback,
+    AuditEmissionReceipt, CloudflareDnsRecordWrite, DispatchClaimReceipt,
+    DnsProviderCapabilityDescriptor, DnsRecordScanItem, DnsSwitchTargetSpec, DnsZoneScanItem,
+    DomainAssetMutationReceipt, DomainProviderBindingReceipt, EvidenceReadFence,
+    ImmediateListingAnchorUpdate, MarketplaceActionKind, MarketplaceCapabilityDescriptor,
+    MarketplaceFieldSupport, MarketplaceListingExtensionTerms, MarketplaceListingScanItem,
+    MarketplaceListingTermsSpec, MarketplaceTargetSpec, OpenManualTaskRecord, ProviderActionKind,
+    ProviderConnectionRecord, RegistrarNameserverCapabilityDescriptor, RegistrarNameserverMode,
+    RegistrarScanItem, RoleScanPayload, RoleScanReceipt, VerifiedTxtDigestUpdate,
+    WorkflowApprovalReceipt, WorkflowClaimOutcome, WorkflowDispatchOutcome, WorkflowIntentSpec,
+    WorkflowPlanPreview, WorkflowPlanPreviewStep, WorkflowPlanStatus, WorkflowReconcileOutcome,
+    WorkflowStepStatus, WorkflowWorkItem, WorkflowWorkKind, ZoneSuccessionOutcome,
+    dns_provider_capability_descriptors, marketplace_capability_descriptors,
+    registrar_nameserver_capability_descriptors, validate_marketplace_terms_against_descriptors,
 };
 pub(crate) use active_workspace::business::{
     BusinessDatabase, BusinessDatabaseError, ClaimedCloudflareDnsProjection, ClaimedSyncMutation,
-    CloudflareCredentialEnvelopeKind, CloudflareCredentialOperationKind,
-    CloudflareCredentialPreparation, CloudflareCredentialPreparationDisposition,
-    CloudflareCredentialRecoveryObservation, CloudflareCredentialResolution,
-    CloudflareCredentialStagedObservation, CloudflareCredentialWitness,
-    CloudflareDnsObservationWrite, CloudflareDnsProjectionAcknowledgement,
-    CloudflarePrewriteFailureReason, DatabaseRecoveryProof, DomainAssetWrite, DurableSyncSnapshot,
-    LocalDatabaseKey, NativeCheckpointDescriptor, PendingCloudflareDnsProjection,
-    SYNC_MUTATION_WIRE_SCHEMA_VERSION, SyncConflictCandidate, SyncMutationAcknowledgement,
-    SyncPullRequestV2, SyncResolutionReceipt, serialize_sync_push_request,
+    CloudflareDnsProjectionAcknowledgement, DatabaseRecoveryProof, DomainAssetWrite,
+    DurableSyncSnapshot, LocalDatabaseKey, NativeCheckpointDescriptor,
+    PendingCloudflareDnsProjection, SYNC_MUTATION_WIRE_SCHEMA_VERSION, SyncConflictCandidate,
+    SyncMutationAcknowledgement, SyncPullRequestV2, SyncResolutionReceipt,
+    serialize_sync_push_request,
 };
 #[cfg(all(test, unix))]
 pub(crate) use active_workspace::business::{
@@ -230,47 +200,9 @@ pub use active_workspace::settings::{
     SettingsConnection, SettingsConnectionRole, SettingsReadSnapshot,
 };
 pub use active_workspace::storage_repair::StorageRepairKind;
-pub use desktop_local_host::afternic::DesktopAfternicConnection;
-pub use desktop_local_host::aliyun_registrar::{
-    DesktopAliyunConnection, DesktopAliyunRegistrarStatus,
-};
-pub use desktop_local_host::atom_marketplace::{
-    DesktopAtomConnection, DesktopAtomMarketplaceStatus, DesktopAtomStandardDelistClaim,
-    DesktopAtomStandardDelistWork, DesktopAtomStandardListingClaim, DesktopAtomStandardListingWork,
-};
-pub use desktop_local_host::cloudflare_registrar_account::{
-    DesktopCloudflareAccountPreparation, DesktopCloudflareRegistrarAccount,
-    DesktopCloudflareRegistrarAccountStatus,
-};
-pub use desktop_local_host::godaddy_registrar::{
-    DesktopGoDaddyConnection, DesktopGoDaddyRegistrarStatus,
-};
-pub use desktop_local_host::porkbun_delegation::DesktopPorkbunDelegationRead;
-pub use desktop_local_host::porkbun_dns::DesktopPorkbunDnsRead;
-pub use desktop_local_host::porkbun_registrar::{
-    DesktopPorkbunConnection, DesktopPorkbunRegistrarStatus,
-};
-pub use desktop_local_host::sedo_marketplace::{
-    DesktopSedoConnection, DesktopSedoListingWriteClaim, DesktopSedoListingWriteWork,
-    DesktopSedoMarketplaceStatus,
-};
-pub use desktop_local_host::spaceship_account::{
-    DesktopSpaceshipAccount, DesktopSpaceshipPreparation,
-};
-pub use desktop_local_host::spaceship_registrar::{
-    DesktopSpaceshipConnection, DesktopSpaceshipRegistrarStatus,
-};
-pub use desktop_local_host::spaceship_sellerhub::dns_verification::{
-    DesktopSellerHubDnsClaim, DesktopSellerHubDnsSlot, DesktopSellerHubDnsStatus,
-    DesktopSellerHubDnsTarget, DesktopSellerHubDnsWork, SellerHubDnsApproveRequest,
-    SellerHubDnsObservation, SellerHubDnsPreview, SellerHubDnsProgress, SellerHubDnsRecord,
-    SellerHubDnsRecordProgress, SellerHubDnsRequest,
-};
-pub use desktop_local_host::spaceship_sellerhub::{
-    DesktopSellerHubBinClaim, DesktopSellerHubBinStatus, DesktopSellerHubBinWork,
-    DesktopSellerHubConnection, DesktopSellerHubCreateClaim, DesktopSellerHubCreateStatus,
-    DesktopSellerHubCreateWork, DesktopSellerHubDelistClaim, DesktopSellerHubDelistWork,
-    DesktopSellerHubStatus,
+pub use desktop_local_host::provider::{
+    DesktopDelegationObservationRequest, DesktopProviderConnectRequest,
+    DesktopProviderRoleScanRequest, DesktopProviderRotateRequest,
 };
 #[cfg(all(test, unix))]
 pub(crate) use portfolio_projection::DomainAssetProjectionRow;
@@ -289,7 +221,6 @@ mod desktop_local_host;
 
 pub use desktop_business_runtime::{
     DesktopAssetLibraryReadRequest, DesktopBatchOperationsReadRequest,
-    DesktopCloudflareConnectionCreateRequest, DesktopCloudflareConnectionCreated,
     DesktopCloudflareConnectionRead, DesktopCloudflareObservationRead,
     DesktopCloudflareObservationReadRequest, DesktopCloudflareObservationRecord, DesktopConflict,
     DesktopConflictCenterView, DesktopConflictFreshness, DesktopConflictResolutionReceipt,
@@ -316,21 +247,11 @@ pub use desktop_local_host::{
     DesktopHostAuthorizationStatus, DesktopLocalHost, DesktopLocalHostError,
     DesktopVerifiedBackupArtifact,
 };
-pub(crate) use desktop_native_cloud::DesktopCloudflareKeychainPlanData;
 pub use desktop_native_cloud::{
-    DesktopCheckpointExchange, DesktopCloudflareActivationAdmission,
-    DesktopCloudflareCheckedObservation, DesktopCloudflareCustodyComparison,
-    DesktopCloudflareEnvelopeKind, DesktopCloudflareKeychainPlan,
-    DesktopCloudflareMaintenanceAction, DesktopCloudflarePrewriteFailure,
-    DesktopCloudflareProjectionClaim, DesktopCloudflareProjectionDisposition,
-    DesktopCloudflareProjectionWork, DesktopCloudflarePurgeOutcome,
-    DesktopCloudflareRecoveryHandle, DesktopCloudflareRecoveryPlan, DesktopCloudflareRecoveryScan,
-    DesktopCloudflareResolution, DesktopCloudflareRetirement, DesktopCloudflareRetirementCandidate,
-    DesktopCloudflareRetirementPlan, DesktopSyncCheckpointDisposition, DesktopSyncPullDisposition,
-    DesktopSyncPullExchange, DesktopSyncPushClaim, DesktopSyncPushDisposition, DesktopSyncPushWork,
-    InspectingCloudflareProvision, InspectingCloudflareRevocation, MarkedCloudflareProvision,
-    MarkedCloudflareRevocation, PreparedCloudflareObservation, PreparedCloudflareProvision,
-    PreparedCloudflareRegistrarInventory, PreparedCloudflareRevocation,
+    DesktopCheckpointExchange, DesktopCloudflareProjectionClaim,
+    DesktopCloudflareProjectionDisposition, DesktopCloudflareProjectionWork,
+    DesktopSyncCheckpointDisposition, DesktopSyncPullDisposition, DesktopSyncPullExchange,
+    DesktopSyncPushClaim, DesktopSyncPushDisposition, DesktopSyncPushWork,
 };
 pub use desktop_sync_runtime::DesktopNativeCloudAdmission;
 
@@ -338,16 +259,6 @@ pub use desktop_sync_runtime::DesktopNativeCloudAdmission;
 mod sqlcipher_fixture;
 #[cfg(test)]
 mod test_tempdir;
-
-pub use active_workspace::business::{
-    DesktopAfternicDelistApproveRequest, DesktopAfternicDelistPlan,
-    DesktopAfternicDelistPreviewItem, DesktopAfternicDelistPreviewRequest,
-    DesktopAfternicDelistStatus, DesktopAfternicDelistStatusRequest, DesktopAfternicDelistSummary,
-    DesktopAfternicDelistWorkKind,
-};
-pub use desktop_local_host::afternic_delist::{
-    DesktopAfternicDelistClaim, DesktopAfternicDelistWork,
-};
 
 pub use desktop_local_host::execution_context::{
     DesktopContinuousClockKind, DesktopContinuousClockReading, DesktopExecutionContextError,
@@ -376,28 +287,4 @@ pub use desktop_local_host::forced_takeover::{
     DesktopForcedTakeoverExchange, DesktopForcedTakeoverExchangeKind, DesktopForcedTakeoverPreview,
     DesktopForcedTakeoverPreviewReason, DesktopForcedTakeoverStoppedReason,
     DesktopForcedTakeoverView, DesktopForcedTakeoverWork,
-};
-
-pub use active_workspace::business::{
-    DesktopAfternicListingWriteAction, DesktopAfternicListingWriteApproveRequest,
-    DesktopAfternicListingWriteCreateItem, DesktopAfternicListingWriteItem,
-    DesktopAfternicListingWriteObserved, DesktopAfternicListingWritePatch,
-    DesktopAfternicListingWritePlan, DesktopAfternicListingWritePreviewRequest,
-    DesktopAfternicListingWriteStatus, DesktopAfternicListingWriteStatusRequest,
-    DesktopAfternicListingWriteSummary, DesktopAfternicListingWriteUpdateItem,
-    DesktopAfternicListingWriteValues, DesktopAfternicListingWriteWorkKind,
-};
-pub use desktop_local_host::afternic_listing_write::{
-    DesktopAfternicListingWriteClaim, DesktopAfternicListingWriteWork,
-};
-
-pub use active_workspace::business::DesktopAfternicControlledAcceptance;
-
-pub use active_workspace::business::{
-    DesktopAfternicListingPlan, DesktopAfternicListingPlanAction,
-    DesktopAfternicListingPlanApproveRequest, DesktopAfternicListingPlanPreviewRequest,
-    DesktopAfternicListingPlanStatus, DesktopAfternicListingPlanStatusRequest,
-};
-pub use desktop_local_host::afternic_listing_plan::{
-    DesktopAfternicListingPlanClaim, DesktopAfternicListingPlanWork,
 };

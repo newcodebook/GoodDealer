@@ -4,7 +4,7 @@ use zeroize::Zeroizing;
 #[derive(Clone, Copy)]
 pub(super) enum Purpose {
     Afternic,
-    CloudflareRegistrar,
+    Cloudflare,
     Spaceship,
     Aliyun,
     Atom,
@@ -28,7 +28,7 @@ const fn script(purpose: Purpose) -> &'static str {
 set apiSecret to text returned of (display dialog "Afternic API secret" default answer "" with hidden answer)
 return apiKey & linefeed & apiSecret"#
         }
-        Purpose::CloudflareRegistrar => {
+        Purpose::Cloudflare => {
             r#"set accountId to text returned of (display dialog "Cloudflare Account ID" default answer "" with hidden answer)
 set apiToken to text returned of (display dialog "Cloudflare API token" default answer "" with hidden answer)
 return accountId & linefeed & apiToken"#
@@ -79,7 +79,7 @@ pub(super) fn capture(
         time::{Duration, Instant},
     };
     let output_bound = match purpose {
-        Purpose::GoDaddy => u64::try_from(crate::godaddy::MAX_GODADDY_PAT_BYTES + 2)
+        Purpose::GoDaddy => u64::try_from(crate::credentials::MAX_GODADDY_PAT_BYTES + 2)
             .expect("fixed credential bound"),
         _ => 1027,
     };

@@ -344,6 +344,71 @@ describe("AccountController billing", () => {
     expect(JSON.parse(harness.values.get(recoveryStorageKey("gooddealer.billing.checkout", accountA)) ?? "null")).toMatchObject({ state: "pending" });
   });
 
+  it("unbricks stored pending custody when start() recovery hits deterministic checkout rejection, then allows a new checkout", async () => {
+    const harness = createHarness();
+    const checkoutKey = recoveryStorageKey("gooddealer.billing.checkout", accountA);
+    harness.values.set(checkoutKey, JSON.stringify({
+      state: "pending",
+      request: { schemaVersion: 1, requestId: "web-stale", provider: "stripe", offer: "monthly", campaignCode: null },
+    }));
+    harness.session(accountA);
+    harness.status(noneStatus);
+    harness.routes.set("/v1/account/billing/checkout", (body) => {
+      if ((body as { requestId: string }).requestId === "web-stale") {
+        return {
+          status: 409,
+          body: { schemaVersion: 1, code: "COMMERCIAL_CHECKOUT_REJECTED", retryable: false, retryAfterSeconds: null, correlationId: "corr_stale" },
+        };
+      }
+      return { status: 200, body: checkoutResponse((body as { requestId: string }).requestId) };
+    });
+
+    await harness.controller.start();
+    expect(harness.controller.getState()).toMatchObject({
+      phase: "account",
+      billingStatus: noneStatus,
+      refreshing: false,
+      licenseNotice: { key: "noticeCheckoutRejected", tone: "error" },
+    });
+    expect(JSON.parse(harness.values.get(checkoutKey) ?? "null")).toEqual({
+      state: "deterministically_rejected",
+      requestId: "web-stale",
+    });
+
+    await harness.controller.checkout("annual", null);
+    expect(harness.navigations).toEqual([{ kind: "assign", url: `https://account.gooddealer.test/billing/approval/${handle}` }]);
+  });
+
+  it("seals stored pending custody when continueCheckout() hits deterministic rejection", async () => {
+    const pending = {
+      schemaVersion: 1, state: "approval_pending", provider: "stripe", offer: "monthly", checkoutId: "chk_1",
+      requestId: "web-old", campaignCode: null, retryMode: "same_request", paidThrough: null, refundEligibleUntil: null,
+    };
+    const harness = await signedIn(pending);
+    const checkoutKey = recoveryStorageKey("gooddealer.billing.checkout", accountA);
+    harness.values.set(checkoutKey, JSON.stringify({
+      state: "pending",
+      request: { schemaVersion: 1, requestId: "web-old", provider: "stripe", offer: "monthly", campaignCode: null },
+    }));
+    harness.routes.set("/v1/account/billing/checkout", () => {
+      harness.status(noneStatus);
+      return {
+        status: 409,
+        body: { schemaVersion: 1, code: "COMMERCIAL_CHECKOUT_REJECTED", retryable: false, retryAfterSeconds: null, correlationId: "corr_old" },
+      };
+    });
+
+    await harness.controller.continueCheckout();
+    expect(JSON.parse(harness.values.get(checkoutKey) ?? "null")).toEqual({
+      state: "deterministically_rejected",
+      requestId: "web-old",
+    });
+    expect(harness.controller.getState()).toMatchObject({
+      billingStatus: noneStatus,
+      licenseNotice: { key: "noticeCheckoutRejected", tone: "error" },
+    });
+  });
+
   it("returns to sign-in when billing reports the session gone", async () => {
     const harness = createHarness();
     harness.session(accountA);

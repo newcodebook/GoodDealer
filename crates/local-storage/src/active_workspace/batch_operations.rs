@@ -128,7 +128,7 @@ impl<'a> ActiveBatchOperationsReader<'a> {
         let plans = {
             let mut statement = transaction
                 .prepare(
-                    "SELECT plan_id, title, operation_kind, CASE WHEN operation_kind IN ('afternic_delist','afternic_listing_write','atom_standard_delist') AND phase='awaiting_approval' AND expires_at<=?4 THEN 'expired' ELSE phase END, risk_level, item_count, created_at
+                    "SELECT plan_id, title, operation_kind, CASE WHEN expires_at IS NOT NULL AND phase='awaiting_approval' AND expires_at<=?4 THEN 'expired' ELSE phase END, risk_level, item_count, created_at
                      FROM operation_plans WHERE workspace_id = ?1
                      ORDER BY created_at DESC, plan_id DESC LIMIT ?2 OFFSET ?3",
                 )
@@ -364,14 +364,13 @@ fn latest_attempts(
     let mut results = BatchResultCounts::default();
     let mut statement = connection
         .prepare(
-            "SELECT CASE WHEN p.operation_kind='atom_standard_delist' AND a.status IN ('running','waiting_remote') THEN 'outcome_unknown'
-             ELSE COALESCE((SELECT e.effective_status FROM (SELECT * FROM afternic_delist_effective_attempts UNION ALL SELECT * FROM afternic_listing_write_effective_attempts) e WHERE e.workspace_id=a.workspace_id AND e.operation_id=a.operation_id AND e.item_id=a.item_id),a.status) END AS projected_status, count(*)
-             FROM operation_attempts a JOIN operation_plans p USING(workspace_id,plan_id)
+            "SELECT a.effective_status, count(*)
+             FROM workflow_effective_attempts a
              WHERE a.workspace_id = ?1 AND a.operation_id = ?2
-               AND attempt_number = (SELECT max(attempt_number) FROM operation_attempts b
+               AND a.attempt_number = (SELECT max(attempt_number) FROM operation_attempts b
                  WHERE b.workspace_id = a.workspace_id AND b.operation_id = a.operation_id
                    AND b.item_id = a.item_id)
-             GROUP BY projected_status",
+             GROUP BY a.effective_status",
         )
         .map_err(|_| PortfolioReadError::SchemaRejected)?;
     let groups = statement
@@ -403,16 +402,20 @@ fn latest_attempts(
 mod expiry_tests {
     use super::*;
     #[test]
-    fn afternic_delist_batch_expiry_is_read_only_and_scoped_to_unapproved_removals() {
+    fn expiring_batch_plans_transition_read_only_at_deadline_and_preserve_non_expiring() {
         let mut c = Connection::open_in_memory().unwrap();
         crate::migrations::run_active_migrations(&mut c).unwrap();
         c.execute("INSERT INTO active_workspace_metadata(singleton,storage_domain,workspace_id,workspace_schema_version,applied_through_server_revision,local_commit_sequence) VALUES(1,'active_workspace','ws',1,0,1)",[]).unwrap();
-        for (id, kind) in [
-            ("delist", "afternic_delist"),
-            ("write", "afternic_listing_write"),
-            ("other", "dns_change"),
+        for (id, kind, exp) in [
+            ("pub", "publish_listings", Some("2026-11-19T00:15:00Z")),
+            (
+                "switch",
+                "switch_dns_provider",
+                Some("2026-11-19T00:15:00Z"),
+            ),
+            ("other", "dns_change", None),
         ] {
-            c.execute("INSERT INTO operation_plans(workspace_id,plan_id,operation_kind,plan_hash,title,phase,risk_level,item_count,created_at,expires_at,local_commit_sequence) VALUES('ws',?1,?2,?3,?1,'awaiting_approval','standard',1,'2026-11-19T00:00:00Z','2026-11-19T00:15:00Z',1)",params![id,kind,"a".repeat(64)]).unwrap();
+            c.execute("INSERT INTO operation_plans(workspace_id,plan_id,operation_kind,plan_hash,title,phase,risk_level,item_count,created_at,expires_at,local_commit_sequence) VALUES('ws',?1,?2,?3,?1,'awaiting_approval','standard',1,'2026-11-19T00:00:00Z',?4,1)",params![id,kind,"a".repeat(64),exp]).unwrap();
             c.execute("INSERT INTO operation_plan_items(workspace_id,plan_id,item_id,ordinal,capability,precondition_json,risk_level,execution_mode,inclusion_status) VALUES('ws',?1,?1,0,'test','{}','standard','manual','included')",[id]).unwrap();
         }
         let reader = ActiveBatchOperationsReader::new(&c);
@@ -424,33 +427,30 @@ mod expiry_tests {
             for row in view.window.rows {
                 assert_eq!(
                     row.plan_phase,
-                    if matches!(
-                        row.operation_kind.as_str(),
-                        "afternic_delist" | "afternic_listing_write"
-                    ) {
-                        expected
-                    } else {
+                    if row.operation_kind == "dns_change" {
                         "awaiting_approval"
+                    } else {
+                        expected
                     }
                 );
             }
         }
         assert_eq!(
             c.query_row(
-                "SELECT phase FROM operation_plans WHERE plan_id='delist'",
+                "SELECT phase FROM operation_plans WHERE plan_id='pub'",
                 [],
                 |r| r.get::<_, String>(0)
             )
             .unwrap(),
             "awaiting_approval"
         );
-        c.execute("UPDATE operation_plans SET phase='approved',approved_at='2026-11-19T00:01:00Z' WHERE plan_id='delist'",[]).unwrap();
+        c.execute("UPDATE operation_plans SET phase='approved',approved_at='2026-11-19T00:01:00Z' WHERE plan_id='pub'",[]).unwrap();
         let view = reader.read_at("ws", 0, 20, "2026-11-19T00:16:00Z").unwrap();
         assert_eq!(
             view.window
                 .rows
                 .iter()
-                .find(|r| r.operation_kind == "afternic_delist")
+                .find(|r| r.operation_kind == "publish_listings")
                 .unwrap()
                 .plan_phase,
             "approved"

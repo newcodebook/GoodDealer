@@ -2,7 +2,7 @@ import { z } from "zod";
 import { readFileSync } from "node:fs";
 import { describe,expect,it } from "vitest";
 import { deviceAuditIngestRequestSchema,executionFactIngestRequestSchema,executionEvidenceIngestResponseSchema,executionEvidenceReceiptsRequestSchema,executionEvidenceReceiptsResponseSchema } from "../src/execution-events/index";
-const v=JSON.parse(readFileSync(new URL("../test-vectors/afternic-execution-evidence/valid.json",import.meta.url),"utf8"));
+const v=JSON.parse(readFileSync(new URL("../test-vectors/provider-action-evidence/valid.json",import.meta.url),"utf8"));
 const query={activeLeaseEpoch:7,sequence:1,eventId:v.fact.executionFactId,envelopeDigest:Buffer.alloc(32).toString("base64url")};
 const receipt={schemaVersion:1,stream:"execution_fact",workspaceId:"workspace-local",sourceDeviceId:"device-01",...query,receivedAt:"2026-08-01T10:01:00Z",outcome:"accepted",classification:"current"};
 describe("strict execution ingestion and exact receipts",()=>{
@@ -10,7 +10,7 @@ describe("strict execution ingestion and exact receipts",()=>{
   for(const schema of [deviceAuditIngestRequestSchema,executionFactIngestRequestSchema])expect(()=>z.toJSONSchema(schema,{target:"draft-7"})).not.toThrow();
  });
  it("admits the frozen evidence forms and rejects private/unknown payload fields",()=>{
-  for(const event of [v.approvalAudit,v.claimAudit,v.preflightAudit,v.reconciledAudit])expect(deviceAuditIngestRequestSchema.safeParse({schemaVersion:1,event}).success).toBe(true);
+  for(const event of [v.approvalAudit,v.claimAudit,v.preflightRefusedAudit,v.preflightSatisfiedAudit,v.reconciledAudit])expect(deviceAuditIngestRequestSchema.safeParse({schemaVersion:1,event}).success).toBe(true);
   expect(executionFactIngestRequestSchema.safeParse({schemaVersion:1,fact:v.fact}).success).toBe(true);
   for(const extra of [{cookie:"private"},{endpoint:"https://private"}])expect(executionFactIngestRequestSchema.safeParse({schemaVersion:1,fact:{...v.fact,payloadRedacted:{...v.fact.payloadRedacted,...extra}}}).success).toBe(false);
   expect(deviceAuditIngestRequestSchema.safeParse({schemaVersion:1,event:{...v.claimAudit,targetRef:"provider-id"}}).success).toBe(false);

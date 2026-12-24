@@ -1147,33 +1147,22 @@ mod tests {
         database.backup_connection_mut().execute(
             "UPDATE active_workspace_metadata SET applied_through_server_revision=7 WHERE singleton=1", [],
         ).unwrap();
-        for connection in ["pending-control", "retired-control"] {
-            database.backup_connection_mut().execute(
-                "INSERT INTO local_provider_connections
-                   (workspace_id,connection_id,connection_incarnation_id,provider_kind,display_label,
-                    active_credential_changed_at,capabilities_json,credential_use_state,lifecycle_status)
-                 VALUES ('workspace-local',?1,?1,'cloudflare','Refused custody',?2,'[]','remediation_required','invalid')",
-                params![connection, TIME],
-            ).unwrap();
+        for (connection, use_state, purged_at) in [
+            ("pending-control", "rotating", None),
+            ("retired-control", "revoked", Some(TIME)),
+        ] {
             database
                 .backup_connection_mut()
                 .execute(
-                    "INSERT INTO cloudflare_credential_roots
-                   (workspace_id,connection_incarnation_id,logical_connection_id,updated_at)
-                 VALUES ('workspace-local',?1,?1,?2)",
-                    params![connection, TIME],
+                    "INSERT INTO local_provider_connections
+                       (workspace_id,connection_id,connection_incarnation_id,provider_kind,display_label,
+                        active_credential_changed_at,capabilities_json,granted_capabilities_json,
+                        credential_generation,credential_use_state,lifecycle_status,purged_at)
+                     VALUES ('workspace-local',?1,?1,'cloudflare','Refused custody',?2,'[\"dns\"]',
+                             '[\"cloudflare:dns:observe\"]',2,?3,'invalid',?4)",
+                    params![connection, TIME, use_state, purged_at],
                 )
                 .unwrap();
-            let seed = database
-                .request_cloudflare_retirement_guarded(connection, TIME, || Ok(()))
-                .unwrap();
-            if connection == "retired-control" {
-                assert!(
-                    database
-                        .resolve_cloudflare_retirement_guarded(&seed, true, TIME, || Ok(()))
-                        .unwrap()
-                );
-            }
         }
         let before = database.recovery_proof().unwrap().local_commit_sequence;
         let digest = "c".repeat(64);
@@ -1186,17 +1175,16 @@ mod tests {
                 |(), _| Ok(()),
             )
             .unwrap();
-        for (connection, completed, state) in [
-            ("pending-control", false, "remediation_required"),
-            ("retired-control", true, "retired"),
+        for (connection, expected_state, expected_purged) in [
+            ("pending-control", "rotating", None),
+            ("retired-control", "revoked", Some(TIME)),
         ] {
-            let stored: (String, Option<String>, String) = database
+            let stored: (String, Option<String>, i64) = database
                 .backup_connection_mut()
                 .query_row(
-                    "SELECT r.retirement_requested_at,r.retired_at,c.credential_use_state
-                   FROM cloudflare_credential_roots r JOIN local_provider_connections c
-                     ON c.workspace_id=r.workspace_id AND c.connection_id=r.logical_connection_id
-                  WHERE r.connection_incarnation_id=?1",
+                    "SELECT credential_use_state, purged_at, credential_generation
+                   FROM local_provider_connections
+                  WHERE connection_incarnation_id=?1",
                     [connection],
                     |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
                 )
@@ -1204,9 +1192,9 @@ mod tests {
             assert_eq!(
                 stored,
                 (
-                    TIME.to_owned(),
-                    completed.then(|| TIME.to_owned()),
-                    state.to_owned()
+                    expected_state.to_owned(),
+                    expected_purged.map(str::to_owned),
+                    2
                 )
             );
         }
@@ -1258,13 +1246,18 @@ mod tests {
             .backup_connection_mut()
             .execute(
                 "INSERT INTO local_provider_connections
-             (workspace_id,connection_id,provider_kind,display_label,active_credential_changed_at,
-              capabilities_json,credential_use_state,active_credential_generation,
-              active_credential_scope_digest,active_credential_zone_digest,
-              active_credential_public_proof,validation_status)
-             VALUES ('workspace-local','authority-control','cloudflare','Authority control',?1,
-              '[]','active',11,?2,?3,?4,'unknown')",
-                params![TIME, "1".repeat(64), "2".repeat(64), "3".repeat(64)],
+             (workspace_id,connection_id,connection_incarnation_id,provider_kind,display_label,
+              active_credential_changed_at,capabilities_json,granted_capabilities_json,
+              credential_use_state,credential_generation,account_fingerprint,credential_proof,
+              validation_status)
+             VALUES ('workspace-local','authority-control','inc-auth-control','cloudflare',
+              'Authority control',?1,'[]',?2,'active',11,?3,?4,'unknown')",
+                params![
+                    TIME,
+                    r#"["cloudflare:dns:observe"]"#,
+                    "2".repeat(64),
+                    "3".repeat(64)
+                ],
             )
             .unwrap();
         database
@@ -1310,12 +1303,12 @@ mod tests {
               (SELECT row_version FROM sync_reader_state WHERE device_id='reader-control'),
               (SELECT count(*) FROM sync_outbox WHERE mutation_id LIKE 'restore-%' AND operation_kind='upsert'),
               (SELECT count(*) FROM business_history_events WHERE event_kind IN ('backup_restore_upsert','backup_restore_completed')),
-              (SELECT active_credential_generation FROM local_provider_connections WHERE connection_id='authority-control'),
-              (SELECT active_credential_scope_digest FROM local_provider_connections WHERE connection_id='authority-control'),
+              (SELECT credential_generation FROM local_provider_connections WHERE connection_id='authority-control'),
+              (SELECT account_fingerprint FROM local_provider_connections WHERE connection_id='authority-control'),
               (SELECT count(*) FROM local_backup_catalog WHERE backup_id='catalog-control' AND status='creating')",
             [],|row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?,row.get(4)?,row.get(5)?,row.get(6)?,row.get(7)?)),
         ).unwrap();
-        assert_eq!(state, (7, 7, 4, 1, 2, 11, "1".repeat(64), 1));
+        assert_eq!(state, (7, 7, 4, 1, 2, 11, "2".repeat(64), 1));
         let versions: i64 = database
             .backup_connection_mut()
             .query_row(

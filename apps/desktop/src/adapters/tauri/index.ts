@@ -1,7 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import {
-  connectionLabelSchema,
   deviceSelfNameIntentSchema,
   parseDeviceDirectoryView,
   type DeviceDirectorySettingsPort,
@@ -214,88 +213,6 @@ export interface TargetInstallationPort {
   status(): Promise<TargetInstallationView>;
 }
 
-export type CloudflareConnectionStatusState = "not-configured" | "recovering" | "ready" | "busy" | "blocked";
-export interface CloudflareConnectionStatus {
-  readonly schemaVersion: 1;
-  readonly state: CloudflareConnectionStatusState;
-  readonly connectionRef: string | null;
-  readonly displayLabel: string | null;
-  /** False until Cloudflare DNS observation passes ADR-0027 qualification; nothing can run before then. */
-  readonly qualified: boolean;
-  /** Whether the current Host build has a Native token capture adapter. */
-  readonly capturable: boolean;
-  /** The latest Provider operation's closed outcome, or null when none ran this session. */
-  readonly lastOperation: CloudflareProviderOperation | null;
-  readonly readGeneration: number;
-  readonly registrar: CloudflareRegistrarStatus | null;
-}
-
-export interface CloudflareRegistrarStatus {
-  readonly lastScan: { readonly observed: number; readonly imported: number; readonly skipped: number; readonly completedAt: string } | null;
-  readonly lastOutcome: "confirmed" | "unqualified" | "unreachable" | "retry_later" | "credential_rejected" | "provider_response_rejected" | "failed" | null;
-}
-
-export interface CloudflareProviderOperation {
-  readonly kind: "activate" | "revoke" | "observe" | "purge";
-  readonly outcome: "confirmed" | "unconfirmed" | "nothing_to_revoke" | "unqualified" | "zone_unimportable" | "unreachable" | "retry_later" | "credential_rejected" | "failed";
-}
-
-/** The only maintenance the Host admits for a refused credential (ADR-0028). */
-export type CloudflareMaintenanceAction = "retire" | "retry_retirement" | "retry_revoke";
-export interface CloudflareRetirementCandidate {
-  readonly connectionRef: string;
-  readonly displayLabel: string;
-  readonly action: CloudflareMaintenanceAction;
-}
-
-export type CloudflareRecordType = "A" | "AAAA" | "CAA" | "CNAME" | "MX" | "NS" | "SRV" | "TXT";
-export interface CloudflareObservation {
-  readonly schemaVersion: 1;
-  readonly readGeneration: number;
-  readonly entityId: string;
-  readonly observedAt: string | null;
-  readonly version: number;
-  readonly availability: "available" | "unavailable";
-  readonly uncertainty: "confirmed" | "stale" | "conflicted" | "unknown";
-  readonly zoneLabel: string | null;
-  readonly zoneStatus: "active" | "pending" | "moved" | "unknown";
-  readonly records: readonly {
-    readonly recordId: string;
-    readonly fqdn: string;
-    readonly type: CloudflareRecordType;
-    readonly displayValue: string;
-    readonly ttl: number | null;
-    readonly proxied: boolean;
-    readonly providerVersionToken: number;
-    readonly classification: "ordinary" | "redacted";
-  }[];
-}
-
-/** The Cloudflare connection activation provisions into; it holds no credential yet. */
-export interface CloudflareConnectionCreated {
-  readonly schemaVersion: 1;
-  readonly connectionRef: string;
-  readonly displayLabel: string;
-  /** False when a connection that was never activated is returned instead of adding another. */
-  readonly created: boolean;
-  readonly readGeneration: number;
-}
-
-export interface CloudflarePort {
-  status(): Promise<CloudflareConnectionStatus>;
-  /** Refused by the Host with `DESKTOP_CAPABILITY_UNQUALIFIED` until the capability is qualified. */
-  create(displayLabel: string): Promise<CloudflareConnectionCreated>;
-  /** Native opens the bounded credential capture; the token never enters this argument. */
-  activate(connectionRef: string): Promise<void>;
-  /** Queues revocation; the Host denies the credential at once and tombstones it in custody. */
-  revoke(connectionRef: string): Promise<void>;
-  retirementCandidates(): Promise<readonly CloudflareRetirementCandidate[]>;
-  purge(connectionRef: string, action: "confirm_retirement" | "retry_pending"): Promise<void>;
-  observe(connectionRef: string, entityId: string): Promise<void>;
-  refreshRegistrar(connectionRef: string): Promise<void>;
-  readObservation(entityId: string): Promise<CloudflareObservation>;
-}
-
 const commands = {
   status: "local_business_status",
   readAssetLibrary: "local_asset_library_read",
@@ -320,52 +237,7 @@ const commands = {
   deviceSwitchAdvance: "device_switch_advance",
   deviceSwitchStatus: "device_switch_status",
   deviceSwitchCancel: "device_switch_cancel",
-  cloudflareStatus: "cloudflare_connection_status",
-  cloudflareActivate: "cloudflare_connection_activate",
-  cloudflareCreate: "cloudflare_connection_create",
-  cloudflareRevoke: "cloudflare_connection_revoke",
-  cloudflarePurge: "cloudflare_connection_purge",
-  cloudflareRetirementCandidates: "cloudflare_retirement_candidates",
-  cloudflareObserve: "cloudflare_zone_observe",
-  cloudflareObservationRead: "cloudflare_observation_read",
-  cloudflareRegistrarRefresh: "cloudflare_registrar_inventory_refresh",
 } as const;
-
-export function createCloudflarePort(): CloudflarePort {
-  const wire = (intent: object) => new TextEncoder().encode(JSON.stringify({ schemaVersion: 1, ...intent }));
-  return {
-    async status() {
-      return parseCloudflareStatus(await invoke(commands.cloudflareStatus));
-    },
-    async create(displayLabel) {
-      // The Host applies the same label rule; refusing here keeps an invalid label off the wire.
-      if (!connectionLabelSchema.safeParse(displayLabel).success) throw new TypeError("invalid Cloudflare connection label");
-      return parseCloudflareConnectionCreated(await invoke(commands.cloudflareCreate, { request: { schemaVersion: 1, displayLabel } }));
-    },
-    async activate(connectionRef) {
-      await invoke(commands.cloudflareActivate, wire({ connectionId: boundedOpaqueRef(connectionRef) }));
-    },
-    async revoke(connectionRef) {
-      await invoke(commands.cloudflareRevoke, wire({ connectionId: boundedOpaqueRef(connectionRef) }));
-    },
-    async retirementCandidates() {
-      return parseCloudflareRetirementCandidates(await invoke(commands.cloudflareRetirementCandidates));
-    },
-    async refreshRegistrar(connectionRef) {
-      await invoke(commands.cloudflareRegistrarRefresh, wire({ connectionId: boundedOpaqueRef(connectionRef) }));
-    },
-    async purge(connectionRef, action) {
-      if (action !== "confirm_retirement" && action !== "retry_pending") throw new TypeError("invalid retirement action");
-      await invoke(commands.cloudflarePurge, wire({ connectionId: boundedOpaqueRef(connectionRef), action }));
-    },
-    async observe(connectionRef, entityId) {
-      await invoke(commands.cloudflareObserve, wire({ connectionId: boundedOpaqueRef(connectionRef), entityId: boundedEntityId(entityId) }));
-    },
-    async readObservation(entityId) {
-      return parseCloudflareObservation(await invoke(commands.cloudflareObservationRead, wire({ entityId: boundedEntityId(entityId) })));
-    },
-  };
-}
 
 export type DesktopAuthenticationStatus =
   | "unavailable"
@@ -840,157 +712,6 @@ function exactRecord(value: unknown, keys: readonly string[]): Record<string, un
   return record;
 }
 
-function parseCloudflareConnectionCreated(value: unknown): CloudflareConnectionCreated {
-  const keys = ["connectionRef", "created", "displayLabel", "readGeneration", "schemaVersion"];
-  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new TypeError("invalid Cloudflare connection");
-  const record = value as Record<string, unknown>;
-  if (Object.keys(record).sort().join() !== keys.join()) throw new TypeError("invalid Cloudflare connection");
-  const { schemaVersion, connectionRef, displayLabel, created, readGeneration } = record;
-  if (schemaVersion !== 1 || typeof connectionRef !== "string" || !connectionLabelSchema.safeParse(displayLabel).success
-    || typeof created !== "boolean" || typeof readGeneration !== "number"
-    || !Number.isSafeInteger(readGeneration) || readGeneration < 0) throw new TypeError("invalid Cloudflare connection");
-  return { schemaVersion, connectionRef: boundedOpaqueRef(connectionRef), displayLabel: displayLabel as string, created, readGeneration };
-}
-
-/** A connection label under the one label rule every Host read applies, or none. */
-function connectionLabel(value: unknown): string | null {
-  if (value === null) return null;
-  const parsed = connectionLabelSchema.safeParse(value);
-  if (!parsed.success) throw new TypeError("invalid Cloudflare connection label");
-  return parsed.data;
-}
-
-function boundedOpaqueRef(value: string): string {
-  if (typeof value !== "string" || value.length === 0 || value.length > 256 || [...value].some((char) => {
-    const code = char.codePointAt(0) ?? 0;
-    return code < 0x21 || code > 0x7e;
-  })) throw new TypeError("invalid Cloudflare connection reference");
-  return value;
-}
-
-function boundedEntityId(value: string): string {
-  if (typeof value !== "string" || value.length === 0 || value.length > 253 || value !== value.toLowerCase()
-    || !value.includes(".") || value.split(".").some((label) => label.length === 0 || label.length > 63)) {
-    throw new TypeError("invalid Cloudflare entity id");
-  }
-  return value;
-}
-
-function parseCloudflareRetirementCandidates(value: unknown): readonly CloudflareRetirementCandidate[] {
-  const record = exactRecord(copyPlainData(value), ["schemaVersion", "candidates"]);
-  if (record.schemaVersion !== 1 || !Array.isArray(record.candidates) || record.candidates.length > 64) {
-    throw new TypeError("invalid retirement candidates");
-  }
-  const seen = new Set<string>();
-  return Object.freeze(record.candidates.map((value: unknown) => {
-    const candidate = exactRecord(value, ["connectionRef", "displayLabel", "action"]);
-    const actions: readonly CloudflareMaintenanceAction[] = ["retire", "retry_retirement", "retry_revoke"];
-    const action = actions.find((item) => item === candidate.action);
-    if (typeof candidate.connectionRef !== "string" || action === undefined
-      || !connectionLabelSchema.safeParse(candidate.displayLabel).success || typeof candidate.displayLabel !== "string") {
-      throw new TypeError("invalid retirement candidate");
-    }
-    const connectionRef = boundedOpaqueRef(candidate.connectionRef);
-    if (seen.has(connectionRef)) throw new TypeError("duplicate retirement candidate");
-    seen.add(connectionRef);
-    return Object.freeze({ connectionRef, displayLabel: candidate.displayLabel, action });
-  }));
-}
-
-function parseProviderOperation(value: unknown): CloudflareProviderOperation | null {
-  if (value === null) return null;
-  const record = exactRecord(value, ["kind", "outcome"]);
-  const kinds: readonly CloudflareProviderOperation["kind"][] = ["activate", "revoke", "observe", "purge"];
-  const outcomes: readonly CloudflareProviderOperation["outcome"][] = ["confirmed", "unconfirmed", "nothing_to_revoke", "unqualified", "zone_unimportable", "unreachable", "retry_later", "credential_rejected", "failed"];
-  // Only a Provider call can be unreachable, asked to retry, or refuse the credential; a
-  // revocation makes none, it only withdraws this device's custody.
-  const providerOutcomes: readonly CloudflareProviderOperation["outcome"][] = ["unreachable", "retry_later", "credential_rejected"];
-  const kind = kinds.find((candidate) => candidate === record.kind);
-  const outcome = outcomes.find((candidate) => candidate === record.outcome);
-  // Only a revocation can find nothing to revoke.
-  if (kind === undefined || outcome === undefined || (outcome === "nothing_to_revoke" && kind !== "revoke")
-    || (providerOutcomes.includes(outcome) && (kind === "revoke" || kind === "purge"))
-    || (kind === "purge" && !["confirmed", "unconfirmed", "failed"].includes(outcome))
-    // Only an activation imports a Zone.
-    || (outcome === "zone_unimportable" && kind !== "activate")) {
-    throw new TypeError("invalid Cloudflare operation outcome");
-  }
-  return Object.freeze({ kind, outcome });
-}
-
-function parseCloudflareStatus(value: unknown): CloudflareConnectionStatus {
-  const record = exactRecord(copyPlainData(value), ["schemaVersion", "state", "connectionRef", "displayLabel", "qualified", "capturable", "lastOperation", "readGeneration", "registrar"]);
-  const states: readonly CloudflareConnectionStatusState[] = ["not-configured", "recovering", "ready", "busy", "blocked"];
-  const bounded = (field: unknown): string | null => field === null ? null
-    : typeof field === "string" && field.length > 0 && field.length <= 256 && [...field].every((char) => {
-      const code = char.codePointAt(0) ?? 0;
-      return code >= 0x20 && code !== 0x7f;
-    }) ? field : (() => { throw new TypeError("invalid Cloudflare status text"); })();
-  if (record.schemaVersion !== 1 || !states.includes(record.state as CloudflareConnectionStatusState)
-    || typeof record.qualified !== "boolean" || typeof record.capturable !== "boolean"
-    || !Number.isSafeInteger(record.readGeneration) || (record.readGeneration as number) < 0) {
-    throw new TypeError("invalid Cloudflare status");
-  }
-  const connectionRef = bounded(record.connectionRef);
-  const registrar = parseCloudflareRegistrarStatus(record.registrar);
-  if (registrar !== null && (connectionRef === null || record.state === "not-configured")) {
-    throw new TypeError("invalid Cloudflare Registrar connection");
-  }
-  return Object.freeze({
-    schemaVersion: 1,
-    state: record.state as CloudflareConnectionStatusState,
-    connectionRef,
-    displayLabel: connectionLabel(record.displayLabel),
-    qualified: record.qualified,
-    capturable: record.capturable,
-    lastOperation: parseProviderOperation(record.lastOperation),
-    readGeneration: record.readGeneration as number,
-    registrar,
-  });
-}
-
-function parseCloudflareRegistrarStatus(value: unknown): CloudflareRegistrarStatus | null {
-  if (value === null) return null;
-  const { lastScan, lastOutcome } = exactRecord(value, ["lastScan", "lastOutcome"]);
-  const outcomes: readonly unknown[] = [null, "confirmed", "unqualified", "unreachable", "retry_later", "credential_rejected", "provider_response_rejected", "failed"];
-  if (!outcomes.includes(lastOutcome)) throw new TypeError("invalid Cloudflare Registrar outcome");
-  const outcome = lastOutcome as CloudflareRegistrarStatus["lastOutcome"];
-  if (lastScan === null) return Object.freeze({ lastScan: null, lastOutcome: outcome });
-  const { observed, imported, skipped, completedAt } = exactRecord(lastScan, ["observed", "imported", "skipped", "completedAt"]);
-  const count = (field: unknown): field is number => typeof field === "number" && Number.isSafeInteger(field) && field >= 0 && field <= 10_000;
-  if (!count(observed) || !count(imported) || !count(skipped) || imported + skipped > observed
-    || typeof completedAt !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/u.test(completedAt)
-    || !Number.isFinite(Date.parse(completedAt)) || new Date(completedAt).toISOString() !== completedAt.replace(/Z$/u, ".000Z")) {
-    throw new TypeError("invalid Cloudflare Registrar scan");
-  }
-  return Object.freeze({ lastScan: Object.freeze({ observed, imported, skipped, completedAt }), lastOutcome: outcome });
-}
-
-function parseCloudflareObservation(value: unknown): CloudflareObservation {
-  const record = exactRecord(copyPlainData(value), ["schemaVersion", "readGeneration", "entityId", "observedAt", "version", "availability", "uncertainty", "zoneLabel", "zoneStatus", "records"]);
-  if (record.schemaVersion !== 1 || !Number.isSafeInteger(record.readGeneration) || (record.readGeneration as number) < 0
-    || !Number.isSafeInteger(record.version) || (record.version as number) < 0 || typeof record.entityId !== "string"
-    || (record.entityId as string).length > 253 || (record.observedAt !== null && typeof record.observedAt !== "string")
-    || (record.observedAt !== null && !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/u.test(record.observedAt as string))
-    || (record.availability !== "available" && record.availability !== "unavailable")
-    || !["confirmed", "stale", "conflicted", "unknown"].includes(record.uncertainty as string)
-    || (record.zoneLabel !== null && (typeof record.zoneLabel !== "string" || (record.zoneLabel as string).length > 253))
-    || !["active", "pending", "moved", "unknown"].includes(record.zoneStatus as string)
-    || !Array.isArray(record.records) || record.records.length > 1024) throw new TypeError("invalid Cloudflare observation");
-  const records = record.records.map((item): CloudflareObservation["records"][number] => {
-    const r = exactRecord(copyPlainData(item), ["recordId", "fqdn", "type", "displayValue", "ttl", "proxied", "providerVersionToken", "classification"]);
-    if (typeof r.recordId !== "string" || r.recordId.length === 0 || r.recordId.length > 256
-      || typeof r.fqdn !== "string" || r.fqdn.length === 0 || r.fqdn.length > 253
-      || !["A", "AAAA", "CAA", "CNAME", "MX", "NS", "SRV", "TXT"].includes(r.type as string)
-      || typeof r.displayValue !== "string" || r.displayValue.length > 1024
-      || (r.ttl !== null && (!Number.isSafeInteger(r.ttl) || (r.ttl as number) < 0)) || typeof r.proxied !== "boolean"
-      || !Number.isSafeInteger(r.providerVersionToken) || (r.providerVersionToken as number) < 0
-      || (r.classification !== "ordinary" && r.classification !== "redacted")) throw new TypeError("invalid Cloudflare observation record");
-    return Object.freeze({ recordId: r.recordId, fqdn: r.fqdn, type: r.type as CloudflareRecordType, displayValue: r.displayValue, ttl: r.ttl as number | null, proxied: r.proxied, providerVersionToken: r.providerVersionToken as number, classification: r.classification as "ordinary" | "redacted" });
-  });
-  return Object.freeze({ schemaVersion: 1, readGeneration: record.readGeneration as number, entityId: record.entityId as string, observedAt: record.observedAt as string | null, version: record.version as number, availability: record.availability as "available" | "unavailable", uncertainty: record.uncertainty as CloudflareObservation["uncertainty"], zoneLabel: record.zoneLabel as string | null, zoneStatus: record.zoneStatus as CloudflareObservation["zoneStatus"], records: Object.freeze(records) });
-}
-
 function mapLocalReadError(error: unknown): LocalReadError {
   const allowed = new Set<LocalReadErrorCode>([
     "LOCAL_READ_AUTHORIZATION_REQUIRED", "LOCAL_ASSET_NOT_FOUND", "LOCAL_WORKSPACE_REJECTED", "LOCAL_QUERY_REJECTED",
@@ -1029,23 +750,10 @@ export function createDeviceDirectoryPort(): DeviceDirectorySettingsPort {
     },
   };
 }
-export { createAfternicPort } from "./afternic";
-export { createSpaceshipRegistrarPort } from "./spaceship-registrar";
-export { createAliyunRegistrarPort } from "./aliyun-registrar";
-export { createGoDaddyRegistrarPort } from "./godaddy-registrar";
-export { createPorkbunRegistrarPort } from "./porkbun-registrar";
 export {
-  createAtomMarketplacePort,
-  createAtomStandardDelistPort,
-  createAtomStandardListingPort,
-} from "./atom-marketplace";
-export { createSedoListingWritePort, createSedoMarketplacePort } from "./sedo-marketplace";
-export { createAfternicDelistPort } from "./afternic-delist";
+  createProviderConnectionsPort,
+  ProviderCommandError,
+} from "./provider-connections";
+export { createWorkflowsPort } from "./workflows";
 export { createForcedTakeoverPort, type ForcedTakeoverPort, type ForcedTakeoverPreview,
   type ForcedTakeoverView, type ForcedTakeoverPreviewReason, type ForcedTakeoverStoppedReason } from "./forced-takeover";
-
-export { createAfternicListingWritePort } from "./afternic-listing-write";
-export { createAfternicListingPlanPort } from "./afternic-listing-plan";
-
-export { createCloudflareRegistrarAccountPort } from "./cloudflare-registrar-account";
-export { createSellerHubBinPricePort, createSellerHubCreatePort, createSellerHubDelistPort, createSellerHubDnsPort, createSellerHubPort } from "./sellerhub";

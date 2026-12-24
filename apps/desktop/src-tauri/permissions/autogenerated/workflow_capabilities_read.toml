@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-workflow-capabilities-read"
+description = "Enables the workflow_capabilities_read command without any pre-configured scope."
+commands.allow = ["workflow_capabilities_read"]
+
+[[permission]]
+identifier = "deny-workflow-capabilities-read"
+description = "Denies the workflow_capabilities_read command without any pre-configured scope."
+commands.deny = ["workflow_capabilities_read"]

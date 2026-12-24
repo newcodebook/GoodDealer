@@ -1,8 +1,3 @@
-mod afternic_controlled_acceptance;
-pub use afternic_controlled_acceptance::DesktopAfternicControlledAcceptance;
-pub(crate) use afternic_controlled_acceptance::{
-    AFTERNIC_ACCEPTANCE_ENABLED, AFTERNIC_ACCEPTANCE_EXPIRES,
-};
 use std::fmt::{Debug, Display, Formatter};
 use std::path::Path;
 
@@ -19,43 +14,64 @@ use crate::portfolio_projection::{
     validate_timestamp,
 };
 
-mod afternic;
-mod afternic_delist;
-mod afternic_listing_plan;
-mod afternic_ownership_review;
-pub(crate) use afternic_listing_plan::AfternicListingPlanWorkSeed;
-mod execution_evidence;
-mod execution_evidence_delivery;
-pub(crate) use afternic_delist::AfternicDelistWorkSeed;
-pub use afternic_delist::{
-    DesktopAfternicDelistApproveRequest, DesktopAfternicDelistPlan,
-    DesktopAfternicDelistPreviewItem, DesktopAfternicDelistPreviewRequest,
-    DesktopAfternicDelistStatus, DesktopAfternicDelistStatusRequest, DesktopAfternicDelistSummary,
-    DesktopAfternicDelistWorkKind,
-};
-pub(crate) use execution_evidence::{EvidenceSignaturePurpose, ExecutionEvidenceContext};
-pub(crate) use execution_evidence_delivery::EvidenceUploadSeed;
-pub use execution_evidence_delivery::{
-    DesktopExecutionEvidenceDeliveryOutcome, DesktopExecutionEvidenceStream,
-};
 mod assets;
-pub(crate) use afternic::{AfternicConnectionSeed, random_id};
-pub use afternic::{
-    DesktopAfternicConnectionSummary, DesktopAfternicConnectionsRead,
-    DesktopAfternicInventoryReceipt, DesktopAfternicListingObservation, DesktopAfternicScanSummary,
-};
-pub(crate) use assets::write_recovered_asset_in_transaction;
+mod capability_resolver;
 mod checkpoint;
-mod initial_replica;
-pub(crate) use initial_replica::{InitialReplicaProjection, InitialReplicaReceipt};
 mod conflicts;
 mod database;
+mod drain_claims;
+mod execution_evidence_delivery;
 mod inbox;
+mod initial_replica;
+mod normal_handoff;
 mod outbox;
+mod provider_action_evidence;
+mod provider_connections;
 mod provider_observations;
 mod reads;
 mod repair;
 mod wire;
+mod workflow_engine;
+
+pub(crate) use assets::write_recovered_asset_in_transaction;
+pub use capability_resolver::{
+    DnsProviderCapabilityDescriptor, DnsSwitchTargetSpec, MarketplaceActionKind,
+    MarketplaceCapabilityDescriptor, MarketplaceFieldSupport, MarketplaceListingExtensionTerms,
+    MarketplaceListingTermsSpec, MarketplaceTargetSpec, RegistrarNameserverCapabilityDescriptor,
+    RegistrarNameserverMode, WorkflowIntentSpec, dns_provider_capability_descriptors,
+    marketplace_capability_descriptors, registrar_nameserver_capability_descriptors,
+    validate_marketplace_terms_against_descriptors,
+};
+pub(crate) use drain_claims::{
+    CloudMutationReceipt, DrainMutationProgress, DrainProofSchemaVersion, HandoffDrainProofClaims,
+    signed_handoff_proof_digest,
+};
+pub(crate) use execution_evidence_delivery::EvidenceUploadSeed;
+pub use execution_evidence_delivery::{
+    DesktopExecutionEvidenceDeliveryOutcome, DesktopExecutionEvidenceStream,
+};
+pub(crate) use initial_replica::{InitialReplicaProjection, InitialReplicaReceipt};
+pub(crate) use normal_handoff::{NormalHandoffAttempt, NormalHandoffReceipt, NormalHandoffRequest};
+pub use provider_action_evidence::{
+    AuditEmissionReceipt, DispatchClaimReceipt, EvidenceReadFence, ProviderActionKind,
+};
+pub(crate) use provider_action_evidence::{EvidenceSignaturePurpose, ExecutionEvidenceContext};
+pub(crate) use provider_connections::{
+    ConnectProviderInput, DelegationObservationInput, RoleScanCommitInput, RotateProviderInput,
+};
+pub use provider_connections::{
+    DnsRecordScanItem, DnsZoneScanItem, MarketplaceListingScanItem, ProviderConnectionRecord,
+    RegistrarScanItem, RoleScanPayload, RoleScanReceipt,
+};
+pub(crate) use provider_observations::{
+    cloudflare_projection_authoritative_nameservers, live_zone_authoritative_nameservers,
+};
+pub use workflow_engine::{
+    ImmediateListingAnchorUpdate, OpenManualTaskRecord, VerifiedTxtDigestUpdate,
+    WorkflowApprovalReceipt, WorkflowClaimOutcome, WorkflowDispatchOutcome, WorkflowPlanPreview,
+    WorkflowPlanPreviewStep, WorkflowPlanStatus, WorkflowReconcileOutcome, WorkflowStepStatus,
+    WorkflowWorkItem, WorkflowWorkKind, ZoneSuccessionOutcome,
+};
 
 use assets::check_replicated_re_add;
 use assets::confirm_local_re_add;
@@ -72,6 +88,7 @@ use database::append_digest_part;
 use database::complete_database_digest;
 #[cfg(test)]
 use database::recovery_proof_from_connection;
+#[cfg(test)]
 use provider_observations::canonical_cloudflare_projection_digest;
 use wire::append_frame;
 use wire::canonical_mutation_digest;
@@ -97,127 +114,6 @@ pub use wire::verify_rebootstrap_checkpoint_digest;
 pub use wire::verify_rebootstrap_page_digest;
 #[cfg(all(test, unix))]
 pub use wire::verify_rebootstrap_plan_digest;
-
-mod aliyun_registrar;
-mod atom_marketplace;
-mod atom_standard_delist;
-mod atom_standard_listing;
-pub(crate) use atom_standard_delist::AtomStandardDelistWorkSeed;
-pub use atom_standard_delist::{
-    DesktopAtomListingObservation, DesktopAtomStandardDelistApproveRequest,
-    DesktopAtomStandardDelistPreview, DesktopAtomStandardDelistPreviewRequest,
-    DesktopAtomStandardDelistStatus, DesktopAtomStandardDelistStatusRequest,
-};
-pub(crate) use atom_standard_listing::AtomStandardListingWorkSeed;
-pub use atom_standard_listing::{
-    AtomStandardListingReadback, DesktopAtomStandardListingApproveRequest,
-    DesktopAtomStandardListingPreview, DesktopAtomStandardListingPreviewRequest,
-    DesktopAtomStandardListingStatus, DesktopAtomStandardListingStatusRequest,
-    DesktopAtomStandardListingTerms,
-};
-mod cloudflare_credential;
-mod cloudflare_registrar;
-mod cloudflare_registrar_account;
-mod cloudflare_retirement;
-mod godaddy_registrar;
-mod porkbun_delegation;
-mod porkbun_dns;
-mod porkbun_registrar;
-mod registrar_inventory;
-mod sedo_listing_write;
-mod sedo_marketplace;
-pub(crate) use sedo_listing_write::SedoListingWriteWorkSeed;
-pub use sedo_listing_write::{
-    DesktopSedoListingObservation, DesktopSedoListingWriteApproveRequest,
-    DesktopSedoListingWritePreview, DesktopSedoListingWritePreviewRequest,
-    DesktopSedoListingWriteStatus, DesktopSedoListingWriteStatusRequest,
-    DesktopSedoListingWriteTerms, DesktopSedoWriteAction, DesktopSedoWriteItemInput,
-    SedoListingWriteReadback,
-};
-mod spaceship_account;
-mod spaceship_registrar;
-mod spaceship_sellerhub;
-mod spaceship_sellerhub_bin;
-mod spaceship_sellerhub_create;
-mod spaceship_sellerhub_delist;
-pub(crate) use aliyun_registrar::{AliyunConnectionSeed, AliyunInventoryCommit};
-pub use aliyun_registrar::{DesktopAliyunConnectionState, DesktopAliyunConnectionSummary};
-pub(crate) use atom_marketplace::{AtomConnectionSeed, AtomInventoryCommit};
-pub use atom_marketplace::{
-    DesktopAtomConnectionState, DesktopAtomConnectionSummary, DesktopAtomInventoryReceipt,
-    DesktopAtomListingFact, DesktopAtomListingState,
-};
-pub(crate) use cloudflare_registrar::{
-    CloudflareRegistrarInventoryCommit, CloudflareRegistrarScanHead, CloudflareRegistrarScanScope,
-};
-pub use cloudflare_registrar::{
-    DesktopCloudflareRegistrarScanReceipt, DesktopCloudflareRegistrationFact,
-    DesktopCloudflareRegistrationStanding,
-};
-pub use cloudflare_registrar_account::{
-    CloudflareAccountRoles, DesktopCloudflareAccountZone, DesktopCloudflareRegistrarAccountState,
-    DesktopCloudflareRegistrarAccountSummary,
-};
-pub(crate) use cloudflare_registrar_account::{
-    CloudflareAccountDnsCommit, RegistrarAccountCommit, RegistrarAccountRequest, RegistrarAccountSeed,
-};
-pub use godaddy_registrar::{DesktopGoDaddyConnectionState, DesktopGoDaddyConnectionSummary};
-pub(crate) use godaddy_registrar::{GoDaddyConnectionSeed, GoDaddyInventoryCommit};
-pub use porkbun_delegation::DesktopPorkbunDelegationReceipt;
-pub(crate) use porkbun_delegation::PorkbunDelegationCommit;
-pub(crate) use porkbun_dns::{BindablePorkbunZone, PorkbunDnsCommit, latest_bindable_porkbun_zone};
-pub use porkbun_dns::{DesktopPorkbunDnsReceipt, DesktopPorkbunDnsRecord};
-pub use porkbun_registrar::{DesktopPorkbunConnectionState, DesktopPorkbunConnectionSummary};
-pub(crate) use porkbun_registrar::{PorkbunConnectionSeed, PorkbunInventoryCommit};
-pub(crate) use provider_observations::{
-    ZoneBindTarget, cloudflare_projection_authoritative_nameservers,
-    live_zone_authoritative_nameservers,
-};
-pub use registrar_inventory::{
-    DesktopRegistrarScanReceipt, DesktopRegistrationFact, DesktopRegistrationStanding,
-};
-pub use sedo_marketplace::{
-    DesktopSedoConnectionState, DesktopSedoCurrency, DesktopSedoMarketplaceConnectionSummary,
-    DesktopSedoMarketplaceListingFact, DesktopSedoMarketplaceScanReceipt,
-};
-pub(crate) use sedo_marketplace::{SedoMarketplaceConnectionSeed, SedoMarketplaceInventoryCommit};
-pub(crate) use spaceship_account::SpaceshipAccountSeeds;
-pub use spaceship_account::SpaceshipRoles;
-pub use spaceship_registrar::{DesktopSpaceshipConnectionState, DesktopSpaceshipConnectionSummary};
-pub(crate) use spaceship_registrar::{SpaceshipConnectionSeed, SpaceshipInventoryCommit};
-pub use spaceship_sellerhub::{
-    DesktopSellerHubConnectionSummary, DesktopSellerHubListingFact, DesktopSellerHubListingState,
-    DesktopSellerHubScanReceipt,
-};
-pub(crate) use spaceship_sellerhub::{SellerHubConnectionSeed, SellerHubInventoryCommit};
-pub(crate) use spaceship_sellerhub_bin::SellerHubBinWorkSeed;
-pub use spaceship_sellerhub_bin::{
-    DesktopSellerHubBinApproval, DesktopSellerHubBinApproveRequest, DesktopSellerHubBinPlan,
-    DesktopSellerHubBinPlanItem, DesktopSellerHubBinPlanSummary, DesktopSellerHubBinPreviewRequest,
-    DesktopSellerHubBinStatusRequest, DesktopSellerHubBinTarget,
-};
-pub(crate) use spaceship_sellerhub_delist::DesktopSellerHubListingRead;
-pub(crate) use spaceship_sellerhub_delist::SellerHubDelistWorkSeed;
-pub use spaceship_sellerhub_delist::{
-    DesktopSellerHubDelistApproveRequest, DesktopSellerHubDelistPreview,
-    DesktopSellerHubDelistPreviewRequest, DesktopSellerHubDelistStatus,
-    DesktopSellerHubDelistStatusRequest, DesktopSellerHubListingObservation,
-};
-mod drain_claims;
-mod normal_handoff;
-pub(crate) use cloudflare_credential::{
-    CloudflareCredentialEnvelopeKind, CloudflareCredentialOperationKind,
-    CloudflareCredentialPreparation, CloudflareCredentialPreparationDisposition,
-    CloudflareCredentialRecoveryObservation, CloudflareCredentialResolution,
-    CloudflareCredentialStagedObservation, CloudflareCredentialWitness,
-    CloudflarePrewriteFailureReason, staged_observation_digest,
-};
-pub(crate) use cloudflare_retirement::CloudflareRetirementSeed;
-pub(crate) use drain_claims::{
-    CloudMutationReceipt, DrainMutationProgress, DrainProofSchemaVersion, HandoffDrainProofClaims,
-    signed_handoff_proof_digest,
-};
-pub(crate) use normal_handoff::{NormalHandoffAttempt, NormalHandoffReceipt, NormalHandoffRequest};
 
 /// Temporary gate on the Host create path's local re-add (ADR-0029 C2c2).
 ///
@@ -435,7 +331,7 @@ pub struct CloudflareConnectionObservationAdmission {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct DomainProviderBindingReceipt {
+pub struct DomainProviderBindingReceipt {
     pub disposition: &'static str,
     pub entity_id: String,
     pub connection_id: String,
@@ -536,19 +432,21 @@ impl BusinessDatabase {
     pub(crate) fn read_cloudflare_connection(
         &self,
     ) -> Result<(Option<String>, Option<String>), BusinessDatabaseError> {
-        let row: Option<(String, String)> = self.store.raw_connection().query_row(
-            "SELECT connection_id, display_label FROM local_provider_connections
-              WHERE workspace_id=?1 AND provider_kind='cloudflare' AND lifecycle_status='active' AND validation_status='valid'
-                AND json(capabilities_json)<>'[\"registrar\"]'
-                AND NOT EXISTS (
-                  SELECT 1 FROM cloudflare_registrar_account_slots s
-                   WHERE s.workspace_id=local_provider_connections.workspace_id
-                     AND s.connection_id=local_provider_connections.connection_id
-                )
+        let row: Option<(String, String)> = self
+            .store
+            .raw_connection()
+            .query_row(
+                "SELECT connection_id, display_label FROM local_provider_connections
+              WHERE workspace_id=?1 AND provider_kind='cloudflare' AND lifecycle_status='active'
+                AND validation_status='valid' AND credential_use_state='active'
+                AND deleted_at IS NULL AND revoked_at IS NULL
+                AND EXISTS (SELECT 1 FROM json_each(capabilities_json) WHERE value = 'dns')
               ORDER BY connection_id LIMIT 1",
-            [&self.workspace_id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        ).optional().map_err(|_| BusinessDatabaseError::StorageRejected)?;
+                [&self.workspace_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .map_err(|_| BusinessDatabaseError::StorageRejected)?;
         // Every other Host read applies the one connection-label rule; a row written outside the
         // create path (a migration or a restore) that breaks it fails this read closed rather
         // than reaching the Renderer.
@@ -1378,6 +1276,7 @@ pub(crate) fn verify_rebootstrap_recovery_read_only(
 pub(crate) struct BindableZone {
     pub(crate) connection_id: String,
     pub(crate) connection_label: String,
+    pub(crate) platform: String,
     pub(crate) resource_binding_digest: String,
     pub(crate) observation_digest: String,
     pub(crate) resource_label: String,
@@ -1399,19 +1298,30 @@ impl BindableZone {
         binding_generation: u64,
     ) -> bool {
         connection_id == self.connection_id
-            && provider_kind == "cloudflare"
+            && provider_kind == self.platform
             && resource_binding_digest == self.resource_binding_digest
             && resource_label == self.resource_label
             && binding_generation <= self.generation
     }
 }
 
-type BindableZoneRow = (String, String, String, String, String, i64, String, String);
+type BindableZoneRow = (
+    String,
+    String,
+    String,
+    String,
+    String,
+    String,
+    i64,
+    String,
+    String,
+);
 
 fn validate_bindable_zone(row: BindableZoneRow) -> Result<BindableZone, BusinessDatabaseError> {
     let (
         connection_id,
         connection_label,
+        platform,
         resource_binding_digest,
         observation_digest,
         resource_label,
@@ -1429,6 +1339,9 @@ fn validate_bindable_zone(row: BindableZoneRow) -> Result<BindableZone, Business
     check(crate::portfolio_projection::valid_connection_label(
         &connection_label,
     ))?;
+    check(
+        crate::active_workspace::launch_platforms::LAUNCH_PLATFORMS.contains(&platform.as_str()),
+    )?;
     check(validate_domain_asset_id(&resource_label).is_ok())?;
     let authoritative_nameservers: Vec<String> = serde_json::from_str(&nameservers_json)
         .map_err(|_| BusinessDatabaseError::StorageRejected)?;
@@ -1442,6 +1355,7 @@ fn validate_bindable_zone(row: BindableZoneRow) -> Result<BindableZone, Business
     Ok(BindableZone {
         connection_id,
         connection_label,
+        platform,
         resource_binding_digest,
         observation_digest,
         resource_label,
@@ -1452,124 +1366,104 @@ fn validate_bindable_zone(row: BindableZoneRow) -> Result<BindableZone, Business
     })
 }
 
-const LATEST_BINDABLE_ZONE_SQL: &str = "SELECT connection_id, display_label, zone_digest, observation_digest,
-       zone_name_ascii, active_credential_generation, observed_at,
-       authoritative_nameservers_json
-  FROM (
-    SELECT c.connection_id, c.display_label, b.zone_digest, b.observation_digest,
-           b.zone_name_ascii, c.active_credential_generation, b.observed_at,
-           b.authoritative_nameservers_json,
-           b.updated_at AS sort_secondary, b.staged_batch_id AS sort_tertiary
-      FROM cloudflare_dns_staged_batches b
-      JOIN domain_assets a
-        ON a.workspace_id=b.workspace_id
-       AND a.entity_id=b.entity_id
-      JOIN cloudflare_credential_roots r
-        ON r.workspace_id=b.workspace_id
-       AND r.connection_incarnation_id=b.connection_incarnation_id
-      JOIN local_provider_connections c
-        ON c.workspace_id=r.workspace_id
-       AND c.connection_id=r.logical_connection_id
-     WHERE b.workspace_id=?1
-       AND b.entity_id=?2
-       AND b.entity_id=b.zone_name_ascii
-       AND a.deleted_at IS NULL
-       AND a.lifecycle_status IN ('active','expired','sold','dropped')
-       AND b.visibility='committed'
-       AND b.observation_availability='available'
-       AND b.cloudflare_zone_status IN ('active','pending')
-       AND r.retirement_requested_at IS NULL AND r.retired_at IS NULL
-       AND r.known_envelope_kind='active'
-       AND r.known_envelope_generation=c.active_credential_generation
-       AND r.known_zone_digest=b.zone_digest
-       AND c.provider_kind='cloudflare'
-       AND c.lifecycle_status='active'
-       AND c.validation_status='valid'
-       AND c.credential_use_state='active'
-       AND c.active_credential_generation IS NOT NULL
-       AND c.active_credential_zone_digest=b.zone_digest
-    UNION ALL
-    SELECT c.connection_id, c.display_label, z.zone_digest, z.observation_digest,
-           z.zone_name_ascii, 1 AS active_credential_generation, z.observed_at,
-           z.authoritative_nameservers_json,
-           z.observed_at AS sort_secondary, z.scan_id AS sort_tertiary
-      FROM cloudflare_account_dns_zones z
-      JOIN cloudflare_account_dns_scans s
-        ON s.workspace_id=z.workspace_id
-       AND s.scan_id=z.scan_id
-       AND s.connection_id=z.connection_id
-      JOIN cloudflare_account_dns_slots d
-        ON d.workspace_id=z.workspace_id
-       AND d.connection_id=z.connection_id
-      JOIN cloudflare_registrar_account_slots r
-        ON r.workspace_id=z.workspace_id
-       AND r.connection_id=z.connection_id
-      JOIN local_provider_connections c
-        ON c.workspace_id=z.workspace_id
-       AND c.connection_id=z.connection_id
-      JOIN dns_zone_observations o
-        ON o.workspace_id=z.workspace_id
-       AND o.zone_observation_id=z.zone_observation_id
-      JOIN domain_assets a
-        ON a.workspace_id=z.workspace_id
-       AND a.entity_id=z.entity_id
-     WHERE z.workspace_id=?1
-       AND z.entity_id=?2
-       AND z.entity_id=z.zone_name_ascii
-       AND s.scan_id=(
-         SELECT latest.scan_id FROM cloudflare_account_dns_scans latest
-          WHERE latest.workspace_id=z.workspace_id AND latest.connection_id=z.connection_id
-          ORDER BY latest.rowid DESC LIMIT 1
+const LATEST_BINDABLE_ZONE_SQL: &str =
+    "SELECT z.connection_id, c.display_label, z.platform, z.zone_digest, z.observation_digest,
+       z.zone_name_ascii, c.credential_generation, z.observed_at,
+       z.authoritative_nameservers_json
+  FROM provider_dns_zones z
+  JOIN provider_role_scans s
+    ON s.workspace_id = z.workspace_id
+   AND s.scan_id = z.scan_id
+  JOIN local_provider_connections c
+    ON c.workspace_id = z.workspace_id
+   AND c.connection_id = z.connection_id
+  JOIN dns_zone_observations o
+    ON o.workspace_id = z.workspace_id
+   AND o.zone_observation_id = z.zone_observation_id
+  JOIN domain_assets a
+    ON a.workspace_id = z.workspace_id
+   AND a.entity_id = z.entity_id
+ WHERE z.workspace_id = ?1
+   AND z.entity_id = ?2
+   AND z.entity_id = z.zone_name_ascii
+   AND (?3 IS NULL OR z.platform = ?3)
+   AND (?4 IS NULL OR z.connection_id = ?4)
+   AND s.scan_status IN ('succeeded', 'partial')
+   AND (
+     (
+       s.scan_scope = 'account'
+       AND s.rowid = (
+         SELECT max(latest.rowid)
+         FROM provider_role_scans latest
+         WHERE latest.workspace_id = z.workspace_id
+           AND latest.connection_id = z.connection_id
+           AND latest.role = 'dns'
+           AND latest.scan_scope = 'account'
+           AND latest.scan_status IN ('succeeded', 'partial')
        )
-       AND a.deleted_at IS NULL
-       AND a.lifecycle_status IN ('active','expired','sold','dropped')
-       AND o.observation_availability='available'
-       AND o.evidence_status='confirmed'
-       AND z.cloudflare_zone_status IN ('active','pending')
-       AND d.state='active' AND d.purged_at IS NULL
-       AND r.state='active' AND r.purged_at IS NULL AND r.incarnation_id=d.incarnation_id
-       AND c.provider_kind='cloudflare'
-       AND c.lifecycle_status='active'
-       AND c.validation_status='valid'
-       AND c.credential_use_state='active'
-       AND c.revoked_at IS NULL AND c.deleted_at IS NULL
-       AND c.connection_incarnation_id=r.incarnation_id
-       AND json(c.capabilities_json) IN ('[\"dns\"]','[\"dns\",\"registrar\"]')
-       AND NOT EXISTS (
-         SELECT 1 FROM storage_repair_receipts x
-          WHERE x.workspace_id=z.workspace_id
-            AND x.repair_kind='dns_zone_observation'
-            AND x.row_key=z.zone_observation_id
+     )
+     OR (
+       s.scan_scope = 'single_entity'
+       AND s.rowid > coalesce(
+         (
+           SELECT max(latest.rowid)
+           FROM provider_role_scans latest
+           WHERE latest.workspace_id = z.workspace_id
+             AND latest.connection_id = z.connection_id
+             AND latest.role = 'dns'
+             AND latest.scan_scope = 'account'
+             AND latest.scan_status IN ('succeeded', 'partial')
+         ),
+         0
        )
-  )
- ORDER BY observed_at DESC, sort_secondary DESC, sort_tertiary DESC
+     )
+   )
+   AND a.deleted_at IS NULL
+   AND a.lifecycle_status IN ('active', 'expired', 'sold', 'dropped')
+   AND o.observation_availability = 'available'
+   AND o.evidence_status = 'confirmed'
+   AND z.zone_status IN ('active', 'pending')
+   AND c.lifecycle_status = 'active'
+   AND c.validation_status = 'valid'
+   AND c.credential_use_state = 'active'
+   AND c.revoked_at IS NULL AND c.deleted_at IS NULL
+   AND EXISTS (SELECT 1 FROM json_each(c.capabilities_json) WHERE value = 'dns')
+   AND NOT EXISTS (
+     SELECT 1 FROM storage_repair_receipts x
+     WHERE x.workspace_id = z.workspace_id
+       AND x.repair_kind = 'dns_zone_observation'
+       AND x.row_key = z.zone_observation_id
+   )
+ ORDER BY z.observed_at DESC, s.rowid DESC, z.scan_id DESC
  LIMIT 1";
 
-/// # Errors
-///
-/// Returns `StorageRejected` when the query fails or a selected field is not in its stored form,
-/// so a malformed row is never offered or bound.
-pub(crate) fn latest_bindable_zone(
+pub(crate) fn latest_bindable_provider_zone(
     connection: &rusqlite::Connection,
     workspace_id: &str,
     entity_id: &str,
+    platform: Option<&str>,
+    connection_id: Option<&str>,
 ) -> Result<Option<BindableZone>, BusinessDatabaseError> {
     let selected: Option<BindableZoneRow> = connection
         .prepare(LATEST_BINDABLE_ZONE_SQL)
         .and_then(|mut statement| {
             statement
-                .query_row(params![workspace_id, entity_id], |row| {
-                    Ok((
-                        row.get(0)?,
-                        row.get(1)?,
-                        row.get(2)?,
-                        row.get(3)?,
-                        row.get(4)?,
-                        row.get(5)?,
-                        row.get(6)?,
-                        row.get(7)?,
-                    ))
-                })
+                .query_row(
+                    params![workspace_id, entity_id, platform, connection_id],
+                    |row| {
+                        Ok((
+                            row.get(0)?,
+                            row.get(1)?,
+                            row.get(2)?,
+                            row.get(3)?,
+                            row.get(4)?,
+                            row.get(5)?,
+                            row.get(6)?,
+                            row.get(7)?,
+                            row.get(8)?,
+                        ))
+                    },
+                )
                 .optional()
         })
         .map_err(|_| BusinessDatabaseError::StorageRejected)?;
@@ -1655,39 +1549,3 @@ use rusqlite::OptionalExtension;
 
 #[cfg(test)]
 mod tests;
-
-mod afternic_listing_write;
-pub(crate) use afternic_listing_write::AfternicListingWriteWorkSeed;
-pub use afternic_listing_write::{
-    DesktopAfternicListingWriteAction, DesktopAfternicListingWriteApproveRequest,
-    DesktopAfternicListingWriteCreateItem, DesktopAfternicListingWriteItem,
-    DesktopAfternicListingWriteObserved, DesktopAfternicListingWritePatch,
-    DesktopAfternicListingWritePlan, DesktopAfternicListingWritePreviewRequest,
-    DesktopAfternicListingWriteStatus, DesktopAfternicListingWriteStatusRequest,
-    DesktopAfternicListingWriteSummary, DesktopAfternicListingWriteUpdateItem,
-    DesktopAfternicListingWriteValues, DesktopAfternicListingWriteWorkKind,
-};
-
-#[cfg(test)]
-mod afternic_ownership_review_tests;
-
-mod afternic_listing_plan_wire;
-pub use afternic_listing_plan_wire::{
-    DesktopAfternicListingPlan, DesktopAfternicListingPlanAction,
-    DesktopAfternicListingPlanApproveRequest, DesktopAfternicListingPlanCurrentSummary,
-    DesktopAfternicListingPlanDetail, DesktopAfternicListingPlanItem,
-    DesktopAfternicListingPlanOwnershipReview, DesktopAfternicListingPlanOwnershipReviewObserved,
-    DesktopAfternicListingPlanPreviewRequest, DesktopAfternicListingPlanStatus,
-    DesktopAfternicListingPlanStatusRequest, DesktopAfternicListingPlanSummary,
-    DesktopAfternicListingPlanWrite,
-};
-
-pub use spaceship_sellerhub_create::{
-    DesktopSellerHubCreateApproval, DesktopSellerHubCreateApproveRequest,
-    DesktopSellerHubCreateDetail, DesktopSellerHubCreatePlanSummary, DesktopSellerHubCreatePreview,
-    DesktopSellerHubCreatePreviewRequest, DesktopSellerHubCreateStatusRequest,
-    SellerHubCreateReadback,
-};
-pub(crate) use spaceship_sellerhub_create::{
-    SellerHubCreateWork, dns_verification as sellerhub_dns_verification,
-};

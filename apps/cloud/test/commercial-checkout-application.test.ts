@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { CommercialCheckoutApplicationService, CommercialCheckoutCatalog } from "../src/modules/licensing/commercial-checkout";
+import { CommercialCheckoutApplicationService, CommercialCheckoutCatalog, CommercialPurchaseConflictError } from "../src/modules/licensing/commercial-checkout";
 import { ProviderDispatchManualResolutionError } from "../src/modules/licensing/provider-dispatch-executor";
 
 const credential = new Uint8Array(32).fill(7);
@@ -120,6 +120,39 @@ describe("commercial checkout account capability boundary", () => {
       state: "retry_wait", retryable: true, retryAfter: "2026-09-04T00:00:00Z" });
     await expect(service.readFirstPurchaseRefundStatus(request, principal)).resolves.toMatchObject({
       state: "refunded", retryable: false, completedAt: "2026-09-03T12:00:00Z" });
+  });
+
+  it("maps occupied provider slot (55P03) and digest conflict (23505) on createCheckout to CommercialPurchaseConflictError", async () => {
+    const withAccountCredential = vi.fn(async (_credential, _purpose, operation) => operation({ query: vi.fn() }));
+    const catalog = new CommercialCheckoutCatalog([{
+      provider: "stripe", offer: "monthly", campaignCode: null,
+      providerItemId: "price-1", providerDiscountId: null, currency: "USD", amountMinor: 980,
+    }]);
+    for (const pgCode of ["55P03", "23505"] as const) {
+      const repository = {
+        reservePurchase: vi.fn(async () => {
+          throw Object.assign(new Error("conflict"), { code: pgCode });
+        }),
+      };
+      const service = new CommercialCheckoutApplicationService({ withAccountCredential } as never, { query: vi.fn() } as never,
+        repository as never, catalog, {} as never, () => new Date("2026-09-03T00:00:00Z"));
+      await expect(service.createCheckout({
+        schemaVersion: 1, requestId: "req-1", provider: "stripe", offer: "monthly", campaignCode: null,
+      }, principal)).rejects.toBeInstanceOf(CommercialPurchaseConflictError);
+    }
+  });
+
+  it("maps unavailable/reused approval redirect handles (40001) to null", async () => {
+    const withAccountCredential = vi.fn(async (_credential, _purpose, operation) => operation({ query: vi.fn() }));
+    const repository = {
+      claimApprovalRedirect: vi.fn(async () => {
+        throw Object.assign(new Error("approval handle is unavailable"), { code: "40001" });
+      }),
+      completeApprovalRedirect: vi.fn(),
+    };
+    const service = createService(withAccountCredential, repository);
+    await expect(service.claimApprovalRedirect("A".repeat(43), principal)).resolves.toBeNull();
+    expect(repository.completeApprovalRedirect).not.toHaveBeenCalled();
   });
 });
 

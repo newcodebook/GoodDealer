@@ -12,9 +12,9 @@ mod native_cloud_session;
 mod oauth_loopback;
 mod oauth_runtime;
 mod projection_lane;
-mod provider_credential_orchestrator;
 mod provider_ipc;
 mod provider_lane;
+mod provider_runtime;
 mod sync_lane;
 mod target_bootstrap_termination;
 mod target_installation;
@@ -202,10 +202,6 @@ fn native_builder(
         .setup(move |app| setup_native_app(app, &power_gate))
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "the application registers the reviewed IPC surface in one composition root"
-)]
 fn main() {
     #[cfg(all(debug_assertions, feature = "development-qualification"))]
     if let Some(exit_code) = live_investor_suite::maybe_run_from_args() {
@@ -256,65 +252,18 @@ fn main() {
             oauth_runtime::desktop_authentication_status,
             oauth_runtime::desktop_authentication_begin,
             oauth_runtime::desktop_authentication_refresh,
-            command_handlers::afternic::afternic_connection_connect,
-            command_handlers::afternic::afternic_connection_revoke,
-            command_handlers::afternic::afternic_connection_status,
-            command_handlers::afternic_delist::afternic_delist_approve,
-            command_handlers::afternic_delist::afternic_delist_preview,
-            command_handlers::afternic_delist::afternic_delist_status,
-            command_handlers::afternic_listing_plan::afternic_listing_plan_approve,
-            command_handlers::afternic_listing_plan::afternic_listing_plan_preview,
-            command_handlers::afternic_listing_plan::afternic_listing_plan_status,
-            command_handlers::afternic_listing_write::afternic_listing_write_approve,
-            command_handlers::afternic_listing_write::afternic_listing_write_preview,
-            command_handlers::afternic_listing_write::afternic_listing_write_status,
-            command_handlers::afternic::afternic_inventory_refresh,
-            command_handlers::spaceship_registrar::spaceship_registrar_status,
-            command_handlers::spaceship_registrar::spaceship_registrar_submit,
-            command_handlers::sellerhub_bin_price::sellerhub_bin_price_approve,
-            command_handlers::sellerhub_bin_price::sellerhub_bin_price_preview,
-            command_handlers::sellerhub_bin_price::sellerhub_bin_price_status,
-            command_handlers::sellerhub_create::sellerhub_create_approve,
-            command_handlers::sellerhub_dns::sellerhub_dns_approve,
-            command_handlers::sellerhub_create::sellerhub_create_preview,
-            command_handlers::sellerhub_dns::sellerhub_dns_preview,
-            command_handlers::sellerhub_create::sellerhub_create_status,
-            command_handlers::sellerhub_delist::sellerhub_delist_approve,
-            command_handlers::sellerhub_delist::sellerhub_delist_preview,
-            command_handlers::sellerhub_delist::sellerhub_delist_status,
-            command_handlers::sellerhub_dns::sellerhub_dns_status,
-            command_handlers::atom_standard_delist::atom_standard_delist_approve,
-            command_handlers::atom_standard_delist::atom_standard_delist_preview,
-            command_handlers::atom_standard_delist::atom_standard_delist_status,
-            command_handlers::atom_standard_listing::atom_standard_listing_approve,
-            command_handlers::atom_standard_listing::atom_standard_listing_preview,
-            command_handlers::atom_standard_listing::atom_standard_listing_status,
-            command_handlers::spaceship_sellerhub::sellerhub_status,
-            command_handlers::spaceship_sellerhub::sellerhub_submit,
-            command_handlers::aliyun_registrar::aliyun_registrar_status,
-            command_handlers::aliyun_registrar::aliyun_registrar_submit,
-            command_handlers::godaddy_registrar::godaddy_registrar_status,
-            command_handlers::porkbun_registrar::porkbun_registrar_status,
-            command_handlers::godaddy_registrar::godaddy_registrar_submit,
-            command_handlers::porkbun_registrar::porkbun_registrar_submit,
-            command_handlers::cloudflare_registrar_account::cloudflare_registrar_account_status,
-            command_handlers::cloudflare_registrar_account::cloudflare_registrar_account_submit,
-            command_handlers::atom_marketplace::atom_marketplace_status,
-            command_handlers::atom_marketplace::atom_marketplace_submit,
-            command_handlers::sedo_listing_write::sedo_listing_write_approve,
-            command_handlers::sedo_listing_write::sedo_listing_write_preview,
-            command_handlers::sedo_listing_write::sedo_listing_write_status,
-            command_handlers::sedo_marketplace::sedo_marketplace_status,
-            command_handlers::sedo_marketplace::sedo_marketplace_submit,
-            command_handlers::cloudflare_connection_activate,
-            command_handlers::cloudflare_connection_create,
-            command_handlers::cloudflare_connection_revoke,
-            command_handlers::cloudflare_connection_purge,
-            command_handlers::cloudflare_retirement_candidates,
-            command_handlers::cloudflare_zone_observe,
-            command_handlers::cloudflare_connection_status,
-            command_handlers::cloudflare_observation_read,
-            command_handlers::cloudflare_registrar_inventory_refresh,
+            command_handlers::provider_v2::provider_connection_connect,
+            command_handlers::provider_v2::provider_connection_rotate,
+            command_handlers::provider_v2::provider_connection_refresh,
+            command_handlers::provider_v2::provider_connection_revoke,
+            command_handlers::provider_v2::provider_connection_status,
+            command_handlers::provider_v2::provider_domain_observe,
+            command_handlers::workflow_v2::workflow_capabilities_read,
+            command_handlers::workflow_v2::workflow_plan_preview,
+            command_handlers::workflow_v2::workflow_plan_approve,
+            command_handlers::workflow_v2::workflow_plan_status,
+            command_handlers::workflow_v2::workflow_plan_cancel,
+            command_handlers::workflow_v2::manual_task_recheck,
         ])
         .build(tauri::generate_context!())
         .expect("failed to build the GoodDealer desktop host");

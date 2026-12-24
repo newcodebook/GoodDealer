@@ -23,7 +23,6 @@ const LOCAL_CUSTODY_NOTE: &str =
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Purpose {
     Cloudflare,
-    CloudflareRegistrar,
     Afternic,
     Spaceship,
     Aliyun,
@@ -35,7 +34,7 @@ pub(super) enum Purpose {
 impl Purpose {
     const fn title(self) -> &'static str {
         match self {
-            Self::Cloudflare | Self::CloudflareRegistrar => "GoodDealer — Connect Cloudflare",
+            Self::Cloudflare => "GoodDealer — Connect Cloudflare",
             Self::Afternic => "GoodDealer — Connect Afternic",
             Self::Spaceship => "GoodDealer — Connect Spaceship",
             Self::Aliyun => "GoodDealer — Connect Alibaba Cloud",
@@ -220,11 +219,6 @@ fn capture_controls(purpose: Purpose, form: &Form) -> (gtk::Grid, gtk::Button, g
                 "Connect Afternic",
             ),
             Purpose::Cloudflare => (
-                "Cloudflare _Zone ID",
-                "Cloudflare API _token",
-                "Connect Cloudflare",
-            ),
-            Purpose::CloudflareRegistrar => (
                 "Cloudflare _Account ID",
                 "Cloudflare API _token",
                 "Connect Cloudflare",
@@ -272,10 +266,42 @@ fn capture_controls(purpose: Purpose, form: &Form) -> (gtk::Grid, gtk::Button, g
 
 fn second_field_limit(purpose: Purpose) -> i32 {
     if purpose == Purpose::GoDaddy {
-        i32::try_from(crate::godaddy::MAX_GODADDY_PAT_BYTES).expect("fixed credential bound")
+        i32::try_from(crate::credentials::MAX_GODADDY_PAT_BYTES).expect("fixed credential bound")
     } else {
         512
     }
+}
+
+fn wire_activate_focus(purpose: Purpose, form: &Form, connect: &gtk::Button) {
+    if let (Some(third), Some(fourth)) = (&form.third, &form.fourth) {
+        let next_secret = form.secret.clone();
+        form.key.connect_activate(move |_| {
+            next_secret.grab_focus();
+        });
+        let next_third = third.clone();
+        form.secret.connect_activate(move |_| {
+            next_third.grab_focus();
+        });
+        let next_fourth = fourth.clone();
+        third.connect_activate(move |_| {
+            next_fourth.grab_focus();
+        });
+        let submit_btn = connect.clone();
+        fourth.connect_activate(move |_| {
+            submit_btn.emit_clicked();
+        });
+        return;
+    }
+    if purpose != Purpose::GoDaddy {
+        let next_secret = form.secret.clone();
+        form.key.connect_activate(move |_| {
+            next_secret.grab_focus();
+        });
+    }
+    let submit_btn = connect.clone();
+    form.secret.connect_activate(move |_| {
+        submit_btn.emit_clicked();
+    });
 }
 
 fn open_capture(purpose: Purpose, sender: SyncSender<Event>, cancelled: Arc<AtomicBool>) {
@@ -302,6 +328,7 @@ fn open_capture(purpose: Purpose, sender: SyncSender<Event>, cancelled: Arc<Atom
         completed: Cell::new(false),
     });
     let (grid, cancel, connect) = capture_controls(purpose, &form);
+    wire_activate_focus(purpose, &form, &connect);
     window.add(&grid);
     let weak = window.downgrade();
     let submitted = Rc::clone(&form);
@@ -507,7 +534,7 @@ mod tests {
                 Purpose::Afternic | Purpose::Spaceship | Purpose::Porkbun => {
                     ("native_canary_key_1234", "native_canary_secret_1234")
                 }
-                Purpose::Cloudflare | Purpose::CloudflareRegistrar => (
+                Purpose::Cloudflare => (
                     "0123456789abcdef0123456789abcdef",
                     "native_canary_token_1234",
                 ),
@@ -568,7 +595,7 @@ mod tests {
                 assert_eq!(
                     key.max_length(),
                     if purpose == Purpose::Cloudflare {
-                        32
+                        64
                     } else {
                         512
                     }
@@ -606,81 +633,15 @@ mod tests {
         None
     }
 
-    fn run_spaceship_case(worker_revoked: &AtomicBool, case: NativeCase) -> bool {
-        use crate::{SpaceshipCapture, SpaceshipError};
-        let result = SpaceshipCapture::capture_guarded(&mut || {
-            if worker_revoked.load(Ordering::SeqCst) {
-                Err(SpaceshipError::AuthorityStale)
-            } else {
-                Ok(())
-            }
-        });
-        match case {
-            NativeCase::Submit => result.is_ok(),
-            NativeCase::Cancel => {
-                matches!(result, Err(SpaceshipError::CaptureCancelled))
-            }
-            NativeCase::Revoke => matches!(result, Err(SpaceshipError::AuthorityStale)),
-            NativeCase::Invalid => matches!(result, Err(SpaceshipError::InputRejected)),
-        }
-    }
-
-    fn run_porkbun_case(worker_revoked: &AtomicBool, case: NativeCase) -> bool {
-        use crate::{PorkbunCapture, PorkbunError};
-        let result = PorkbunCapture::capture_guarded(&mut || {
-            if worker_revoked.load(Ordering::SeqCst) {
-                Err(PorkbunError::AuthorityStale)
-            } else {
-                Ok(())
-            }
-        });
-        match case {
-            NativeCase::Submit => result.is_ok(),
-            NativeCase::Cancel => matches!(result, Err(PorkbunError::CaptureCancelled)),
-            NativeCase::Revoke => matches!(result, Err(PorkbunError::AuthorityStale)),
-            NativeCase::Invalid => matches!(result, Err(PorkbunError::InputRejected)),
-        }
-    }
-
-    fn run_aliyun_case(worker_revoked: &AtomicBool, case: NativeCase) -> bool {
-        use crate::{AliyunCapture, AliyunError};
-        let result = AliyunCapture::capture_guarded(&mut || {
-            if worker_revoked.load(Ordering::SeqCst) {
-                Err(AliyunError::AuthorityStale)
-            } else {
-                Ok(())
-            }
-        });
-        match case {
-            NativeCase::Submit => result.is_ok(),
-            NativeCase::Cancel => {
-                matches!(result, Err(AliyunError::CaptureCancelled))
-            }
-            NativeCase::Revoke => matches!(result, Err(AliyunError::AuthorityStale)),
-            NativeCase::Invalid => matches!(result, Err(AliyunError::InputRejected)),
-        }
-    }
-
-    fn run_atom_case(worker_revoked: &AtomicBool, case: NativeCase) -> bool {
-        use crate::AtomError;
-        let result = crate::AtomCapture::capture_guarded(&mut || {
-            if worker_revoked.load(Ordering::SeqCst) {
-                Err(AtomError::AuthorityStale)
-            } else {
-                Ok(())
-            }
-        });
-        match case {
-            NativeCase::Submit => result.is_ok(),
-            NativeCase::Cancel => matches!(result, Err(AtomError::CaptureCancelled)),
-            NativeCase::Revoke => matches!(result, Err(AtomError::AuthorityStale)),
-            NativeCase::Invalid => matches!(result, Err(AtomError::InputRejected)),
-        }
-    }
-
-    fn run_cloudflare_registrar_case(worker_revoked: &AtomicBool, case: NativeCase) -> bool {
-        use crate::{CloudflareRegistrarCredential, CloudflareRegistrarCredentialError as Fault};
-        let result = CloudflareRegistrarCredential::capture_guarded(&mut || {
+    fn run_platform_case(
+        platform: gooddealer_local_storage::ProviderPlatform,
+        worker_revoked: &AtomicBool,
+        case: NativeCase,
+    ) -> bool {
+        use crate::credentials::{
+            ProviderCredentialCapture, ProviderCredentialCustodyError as Fault,
+        };
+        let result = ProviderCredentialCapture::capture_guarded(platform, &mut || {
             if worker_revoked.load(Ordering::SeqCst) {
                 Err(Fault::AuthorityStale)
             } else {
@@ -695,110 +656,23 @@ mod tests {
         }
     }
 
-    fn run_godaddy_case(worker_revoked: &AtomicBool, case: NativeCase) -> bool {
-        use crate::{GoDaddyCapture, GoDaddyError};
-        let result = GoDaddyCapture::capture_guarded(&mut || {
-            if worker_revoked.load(Ordering::SeqCst) {
-                Err(GoDaddyError::AuthorityStale)
-            } else {
-                Ok(())
-            }
-        });
-        match case {
-            NativeCase::Submit => result.is_ok(),
-            NativeCase::Cancel => matches!(result, Err(GoDaddyError::CaptureCancelled)),
-            NativeCase::Revoke => matches!(result, Err(GoDaddyError::AuthorityStale)),
-            NativeCase::Invalid => matches!(result, Err(GoDaddyError::InputRejected)),
-        }
-    }
-
-    fn run_sedo_case(worker_revoked: &AtomicBool, case: NativeCase) -> bool {
-        use crate::{SedoCapture, SedoError};
-        let result = SedoCapture::capture_guarded(&mut || {
-            if worker_revoked.load(Ordering::SeqCst) {
-                Err(SedoError::AuthorityStale)
-            } else {
-                Ok(())
-            }
-        });
-        match case {
-            NativeCase::Submit => result.is_ok(),
-            NativeCase::Cancel => matches!(result, Err(SedoError::CaptureCancelled)),
-            NativeCase::Revoke => matches!(result, Err(SedoError::AuthorityStale)),
-            NativeCase::Invalid => matches!(result, Err(SedoError::InputRejected)),
-        }
-    }
-
-    #[expect(
-        clippy::too_many_lines,
-        reason = "the GTK canary verifies one complete Native input lifecycle"
-    )]
     fn run_native_case(purpose: Purpose, case: NativeCase) {
+        use gooddealer_local_storage::ProviderPlatform;
         let revoked = Arc::new(AtomicBool::new(false));
         let worker_revoked = Arc::clone(&revoked);
         let (sender, receiver) = mpsc::sync_channel(1);
         let worker = std::thread::spawn(move || {
-            // Exercise each public Provider adapter as well as GTK, preserving its exact
-            // error classification and full credential bytes without printing the canary.
-            let accepted = match purpose {
-                Purpose::Spaceship => run_spaceship_case(&worker_revoked, case),
-                Purpose::Aliyun => run_aliyun_case(&worker_revoked, case),
-                Purpose::Atom => run_atom_case(&worker_revoked, case),
-                Purpose::GoDaddy => run_godaddy_case(&worker_revoked, case),
-                Purpose::Porkbun => run_porkbun_case(&worker_revoked, case),
-                Purpose::Sedo => run_sedo_case(&worker_revoked, case),
-
-                Purpose::Afternic => {
-                    use crate::afternic_provider::AfternicError;
-                    let result = crate::AfternicCapture::capture_guarded(&mut || {
-                        if worker_revoked.load(Ordering::SeqCst) {
-                            Err(AfternicError::AuthorityStale)
-                        } else {
-                            Ok(())
-                        }
-                    });
-                    match case {
-                        NativeCase::Submit => result.is_ok_and(|credential| {
-                            credential.authorization().as_str()
-                                == "sso-key native_canary_key_1234:native_canary_secret_1234"
-                        }),
-                        NativeCase::Cancel => {
-                            matches!(result, Err(AfternicError::CaptureCancelled))
-                        }
-                        NativeCase::Revoke => matches!(result, Err(AfternicError::AuthorityStale)),
-                        NativeCase::Invalid => matches!(result, Err(AfternicError::InputRejected)),
-                    }
-                }
-                Purpose::Cloudflare => {
-                    use crate::CloudflareCaptureError;
-                    let result = crate::CloudflareCapture::capture_guarded(&mut || {
-                        if worker_revoked.load(Ordering::SeqCst) {
-                            Err(CloudflareCaptureError::AuthorityStale)
-                        } else {
-                            Ok(())
-                        }
-                    });
-                    match case {
-                        NativeCase::Submit => result.is_ok_and(|candidate| {
-                            let (zone, token) = candidate.into_parts();
-                            zone == "0123456789abcdef0123456789abcdef"
-                                && token.as_str() == "native_canary_token_1234"
-                        }),
-                        NativeCase::Cancel => {
-                            matches!(result, Err(CloudflareCaptureError::Cancelled))
-                        }
-                        NativeCase::Revoke => {
-                            matches!(result, Err(CloudflareCaptureError::AuthorityStale))
-                        }
-                        NativeCase::Invalid => {
-                            matches!(result, Err(CloudflareCaptureError::OutputInvalid))
-                        }
-                    }
-                }
-                Purpose::CloudflareRegistrar => {
-                    run_cloudflare_registrar_case(&worker_revoked, case)
-                }
+            let platform = match purpose {
+                Purpose::Cloudflare => ProviderPlatform::Cloudflare,
+                Purpose::Spaceship => ProviderPlatform::Spaceship,
+                Purpose::Aliyun => ProviderPlatform::Aliyun,
+                Purpose::Atom => ProviderPlatform::Atom,
+                Purpose::GoDaddy => ProviderPlatform::Godaddy,
+                Purpose::Porkbun => ProviderPlatform::Porkbun,
+                Purpose::Sedo => ProviderPlatform::Sedo,
+                Purpose::Afternic => ProviderPlatform::Afternic,
             };
+            let accepted = run_platform_case(platform, &worker_revoked, case);
             assert!(sender.send(accepted).is_ok());
         });
         let event_loop = glib::MainLoop::new(None, false);
@@ -851,7 +725,6 @@ mod tests {
         for purpose in [
             Purpose::Afternic,
             Purpose::Cloudflare,
-            Purpose::CloudflareRegistrar,
             Purpose::Spaceship,
             Purpose::Aliyun,
             Purpose::Atom,

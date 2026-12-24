@@ -7,9 +7,11 @@ function readNativeSource(path: string): string {
 }
 
 describe("Desktop native policy", () => {
-  it("registers only reviewed local-business, authentication, and Cloudflare IPC commands", () => {
+  it("registers only reviewed local-business, authentication, and V2 capability/workflow IPC commands", () => {
     const main = readNativeSource("src/main.rs");
     const handlers = readNativeSource("src/command_handlers.rs");
+    const providerV2 = readNativeSource("src/command_handlers/provider_v2.rs");
+    const workflowV2 = readNativeSource("src/command_handlers/workflow_v2.rs");
     const oauth = readNativeSource("src/oauth_runtime.rs");
     const session = readNativeSource("src/native_cloud_session.rs");
     expect(main).toMatch(/invoke_handler|generate_handler/u);
@@ -23,7 +25,7 @@ describe("Desktop native policy", () => {
     expect(handlers).toMatch(/fn local_batch_operations_read/u);
     expect(handlers).toMatch(/fn local_history_read/u);
     expect(handlers).toMatch(/fn local_manual_tasks_read/u);
-    expect(main).not.toMatch(/local_portfolio_read/u);
+    expect(main).not.toMatch(/local_portfolio_read|cloudflare_connection_|afternic_|sellerhub_|spaceship_registrar_|porkbun_registrar_|godaddy_registrar_|aliyun_registrar_|atom_|sedo_/u);
     expect(handlers).toMatch(/fn local_domain_asset_edit/u);
     expect(handlers).toMatch(/fn local_domain_asset_create/u);
     expect(handlers).toMatch(/fn local_device_lease_read/u);
@@ -34,13 +36,19 @@ describe("Desktop native policy", () => {
     expect(handlers).toMatch(/fn device_switch_advance/u);
     expect(handlers).toMatch(/fn device_switch_status/u);
     expect(handlers).toMatch(/fn device_switch_cancel/u);
-    expect(handlers).toMatch(/fn cloudflare_connection_activate/u);
-    expect(handlers).toMatch(/fn cloudflare_connection_create/u);
-    expect(handlers).toMatch(/fn cloudflare_connection_revoke/u);
-    expect(handlers).toMatch(/fn cloudflare_connection_status/u);
-    expect(handlers).toMatch(/fn cloudflare_observation_read/u);
-    expect(handlers).toMatch(/fn cloudflare_zone_observe/u);
-    expect(handlers).not.toMatch(/database_path|database_key|generic_sql|cloud_portfolio/u);
+    expect(providerV2).toMatch(/fn provider_connection_status/u);
+    expect(providerV2).toMatch(/fn provider_connection_connect/u);
+    expect(providerV2).toMatch(/fn provider_connection_rotate/u);
+    expect(providerV2).toMatch(/fn provider_connection_refresh/u);
+    expect(providerV2).toMatch(/fn provider_connection_revoke/u);
+    expect(providerV2).toMatch(/fn provider_domain_observe/u);
+    expect(workflowV2).toMatch(/fn workflow_capabilities_read/u);
+    expect(workflowV2).toMatch(/fn workflow_plan_preview/u);
+    expect(workflowV2).toMatch(/fn workflow_plan_approve/u);
+    expect(workflowV2).toMatch(/fn workflow_plan_status/u);
+    expect(workflowV2).toMatch(/fn workflow_plan_cancel/u);
+    expect(workflowV2).toMatch(/fn manual_task_recheck/u);
+    expect(handlers).not.toMatch(/database_path|database_key|generic_sql|cloud_portfolio|cloudflare_connection_|afternic_|sellerhub_/u);
     expect(oauth).toMatch(/fn desktop_authentication_status/u);
     expect(oauth).toMatch(/fn desktop_authentication_begin/u);
     expect(oauth).toMatch(/fn desktop_authentication_refresh/u);
@@ -72,65 +80,18 @@ describe("Desktop native policy", () => {
       "core:window:allow-minimize",
       "core:window:allow-toggle-maximize",
       "core:window:allow-close",
-      "allow-afternic-connection-connect",
-      "allow-afternic-connection-revoke",
-      "allow-afternic-connection-status",
-      "allow-afternic-delist-approve",
-      "allow-afternic-delist-preview",
-      "allow-afternic-delist-status",
-      "allow-afternic-inventory-refresh",
-      "allow-spaceship-registrar-status",
-      "allow-spaceship-registrar-submit",
-      "allow-sellerhub-bin-price-approve",
-      "allow-sellerhub-bin-price-preview",
-      "allow-sellerhub-bin-price-status",
-      "allow-sellerhub-create-approve",
-      "allow-sellerhub-create-preview",
-      "allow-sellerhub-create-status",
-      "allow-sellerhub-delist-approve",
-      "allow-sellerhub-delist-preview",
-      "allow-sellerhub-delist-status",
-      "allow-sellerhub-dns-approve",
-      "allow-sellerhub-dns-preview",
-      "allow-sellerhub-dns-status",
-      "allow-sellerhub-status",
-      "allow-sellerhub-submit",
-      "allow-aliyun-registrar-status",
-      "allow-godaddy-registrar-status",
-      "allow-porkbun-registrar-status",
-      "allow-aliyun-registrar-submit",
-      "allow-godaddy-registrar-submit",
-      "allow-porkbun-registrar-submit",
-      "allow-cloudflare-registrar-account-status",
-      "allow-cloudflare-registrar-account-submit",
-      "allow-atom-marketplace-status",
-      "allow-atom-marketplace-submit",
-      "allow-atom-standard-delist-approve",
-      "allow-atom-standard-delist-preview",
-      "allow-atom-standard-delist-status",
-      "allow-atom-standard-listing-approve",
-      "allow-atom-standard-listing-preview",
-      "allow-atom-standard-listing-status",
-      "allow-sedo-listing-write-approve",
-      "allow-sedo-listing-write-preview",
-      "allow-sedo-listing-write-status",
-      "allow-sedo-marketplace-status",
-      "allow-sedo-marketplace-submit",
-      "allow-afternic-listing-plan-approve",
-      "allow-afternic-listing-plan-preview",
-      "allow-afternic-listing-plan-status",
-      "allow-afternic-listing-write-approve",
-      "allow-afternic-listing-write-preview",
-      "allow-afternic-listing-write-status",
-      "allow-cloudflare-connection-activate",
-      "allow-cloudflare-connection-create",
-      "allow-cloudflare-connection-revoke",
-      "allow-cloudflare-connection-purge",
-      "allow-cloudflare-retirement-candidates",
-      "allow-cloudflare-connection-status",
-      "allow-cloudflare-observation-read",
-      "allow-cloudflare-zone-observe",
-      "allow-cloudflare-registrar-inventory-refresh",
+      "allow-manual-task-recheck",
+      "allow-provider-connection-connect",
+      "allow-provider-connection-refresh",
+      "allow-provider-connection-revoke",
+      "allow-provider-connection-rotate",
+      "allow-provider-connection-status",
+      "allow-provider-domain-observe",
+      "allow-workflow-capabilities-read",
+      "allow-workflow-plan-approve",
+      "allow-workflow-plan-cancel",
+      "allow-workflow-plan-preview",
+      "allow-workflow-plan-status",
       "allow-local-backup-restore-status",
       "allow-local-backup-export",
       "allow-local-backup-artifact-select",

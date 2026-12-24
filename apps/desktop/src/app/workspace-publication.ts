@@ -1,37 +1,20 @@
 import {
   createConflictResolutionIntent,
-  type DeviceDirectorySettingsPort,
-  type AfternicConnectionPort,
-  type SpaceshipRegistrarPort,
-  type SellerHubPort,
-  type SellerHubBinPricePort,
-  type SellerHubCreatePort,
-  type SellerHubDnsPort,
-  type SellerHubDelistPort,
-  type AliyunRegistrarPort,
-  type GoDaddyRegistrarPort,
-  type PorkbunRegistrarPort,
-  type CloudflareRegistrarAccountPort,
-  type AtomMarketplacePort,
-  type AtomStandardDelistPort,
-  type AtomStandardListingPort,
-  type SedoListingWritePort,
-  type SedoMarketplacePort,
-  type AfternicDelistPort,
-  type AfternicListingPlanPort,
-  type AfternicListingWritePort,
   type AssetLibraryViewModel,
   type BatchOperationsReadPort,
   type HistoryReadPort,
   type ManualTasksReadPort,
   type ConflictCenterViewModel,
   type ConflictResolutionChoice,
+  type DeviceDirectorySettingsPort,
   type DnsHealthPort,
+  type ProviderConnectionsPort,
   type RenewalsReadPort,
   type SalesReadPort,
   type SettingsReadPort,
   type SyncSnapshotViewModel,
   type ValidatedPortfolioPresentationPort,
+  type WorkflowsPort,
 } from "@gooddealer/client-core";
 
 import type {
@@ -44,7 +27,6 @@ import type {
   LocalConflictPort,
   LocalSyncStatusPort,
 } from "../adapters/tauri";
-import type { CloudflareConnectionPort } from "../features/connections";
 import type { AppRouteId } from "./app-route";
 
 export interface AuthoritativeWorkspacePublication {
@@ -76,30 +58,10 @@ export interface AuthoritativeWorkspacePorts {
   readonly history: HistoryReadPort;
   /** Read by the manual task route on demand; not part of the workspace publication. */
   readonly manualTasks: ManualTasksReadPort;
-  /**
-   * Read by settings and onboarding on demand; the Host status carries qualification and the last
-   * outcome. Onboarding also connects and revokes through it, under the Host's own gates.
-   */
-  readonly cloudflare: CloudflareConnectionPort;
-  readonly afternic: AfternicConnectionPort;
-  readonly spaceship?: SpaceshipRegistrarPort;
-  readonly sellerhub?: SellerHubPort;
-  readonly sellerhubBinPrice?: SellerHubBinPricePort;
-  readonly sellerhubCreate?: SellerHubCreatePort;
-  readonly sellerhubDns?: SellerHubDnsPort;
-  readonly sellerhubDelist?: SellerHubDelistPort;
-  readonly atomStandardDelist?: AtomStandardDelistPort;
-  readonly atomStandardListing?: AtomStandardListingPort;
-  readonly aliyun?: AliyunRegistrarPort;
-  readonly godaddy?: GoDaddyRegistrarPort;
-  readonly porkbun?: PorkbunRegistrarPort;
-  readonly cloudflareRegistrarAccount?: CloudflareRegistrarAccountPort;
-  readonly atom?: AtomMarketplacePort;
-  readonly sedo?: SedoMarketplacePort;
-  readonly sedoListingWrite?: SedoListingWritePort;
-  readonly afternicDelist: AfternicDelistPort;
-  readonly afternicListingPlan?: AfternicListingPlanPort;
-  readonly afternicListingWrite: AfternicListingWritePort;
+  /** Unified V2 provider connections & single-domain observation (ADR-0036). */
+  readonly providerConnections: ProviderConnectionsPort;
+  /** Unified V2 attribute- and DAG-driven workflow engine (ADR-0036). */
+  readonly workflows: WorkflowsPort;
   readonly portfolio: ValidatedPortfolioPresentationPort;
   readonly conflicts: LocalConflictPort;
   readonly sync: LocalSyncStatusPort;

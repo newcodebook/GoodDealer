@@ -27,16 +27,22 @@ const QUALIFIED_CAPABILITIES: &[Qualification] = &[];
 
 /// Cloudflare Zone/DNS read-only observation, including the credential activation it needs.
 pub(crate) const CLOUDFLARE_DNS_OBSERVE: &str = "cloudflare:dns:observe";
+/// Cloudflare Zone/DNS provisioning, record import, verification TXT writes, and DNS write actions.
+pub(crate) const CLOUDFLARE_DNS_WRITE: &str = "cloudflare:dns:write";
 /// Exact verification-TXT creation admitted separately from general DNS management.
 pub(crate) const CLOUDFLARE_DNS_VERIFICATION_WRITE: &str = "cloudflare:dns:sellerhub-verification";
 
 pub(crate) const CLOUDFLARE_REGISTRAR_OBSERVE: &str = "cloudflare:registrar:observe";
 pub(crate) const ALIYUN_REGISTRAR_OBSERVE: &str = "aliyun:registrar:observe";
+pub(crate) const ALIYUN_REGISTRAR_WRITE: &str = "aliyun:registrar:write";
 pub(crate) const GODADDY_REGISTRAR_OBSERVE: &str = "godaddy:registrar:observe";
+pub(crate) const GODADDY_REGISTRAR_WRITE: &str = "godaddy:registrar:write";
 pub(crate) const GODADDY_DNS_OBSERVE: &str = "godaddy:dns:observe";
 /// Porkbun Zone record read through the same read-only key as the inventory.
 pub(crate) const PORKBUN_DNS_OBSERVE: &str = "porkbun:dns:observe";
+pub(crate) const PORKBUN_DNS_WRITE: &str = "porkbun:dns:write";
 pub(crate) const PORKBUN_REGISTRAR_OBSERVE: &str = "porkbun:registrar:observe";
+pub(crate) const PORKBUN_REGISTRAR_WRITE: &str = "porkbun:registrar:write";
 pub(crate) const ATOM_MARKETPLACE_OBSERVE: &str = "atom:marketplace:observe";
 pub(crate) const ATOM_MARKETPLACE_WRITE: &str = "atom:marketplace:write";
 pub(crate) const SEDO_MARKETPLACE_OBSERVE: &str = "sedo:marketplace:observe";
@@ -47,6 +53,7 @@ pub(crate) const SPACESHIP_MARKETPLACE_OBSERVE: &str = "spaceship:marketplace:ob
 pub(crate) const SPACESHIP_MARKETPLACE_CREATE: &str = "spaceship:marketplace:create-listing";
 pub(crate) const SPACESHIP_MARKETPLACE_WRITE: &str = "spaceship:marketplace:write";
 pub(crate) const SPACESHIP_REGISTRAR_OBSERVE: &str = "spaceship:registrar:observe";
+pub(crate) const SPACESHIP_REGISTRAR_WRITE: &str = "spaceship:registrar:write";
 
 /// Separately reviewed technical admission; the commercial Grant still uses observe/write.
 pub(crate) const AFTERNIC_OWNERSHIP_REVIEW: &str = "afternic:marketplace:ownership-review";

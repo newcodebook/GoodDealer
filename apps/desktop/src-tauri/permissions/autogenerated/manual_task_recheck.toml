@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-manual-task-recheck"
+description = "Enables the manual_task_recheck command without any pre-configured scope."
+commands.allow = ["manual_task_recheck"]
+
+[[permission]]
+identifier = "deny-manual-task-recheck"
+description = "Denies the manual_task_recheck command without any pre-configured scope."
+commands.deny = ["manual_task_recheck"]

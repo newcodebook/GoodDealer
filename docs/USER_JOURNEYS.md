@@ -63,17 +63,11 @@ Native transport。transport 只有 `checking`、`reachable`、`offline`、`bloc
 和每次重启都从 `checking` 开始，不把上次成功观察当作当前可达性。同步是强制异步复制，没有手动同步
 按钮，也不使用 `navigator.onLine` 决定状态。
 
-Cloudflare activation/status/observation/local-read 已通过独立、仅用户触发且无 timer retry 的 ProviderLane 和 Renderer adapter 组合到 Tauri。
-原始 IPC 只提交 connection/entity lookup hints，凭据和 Provider HTTPS 留在 Native；activation 在 Keychain
-前先提交 durable prewrite deny fence，提交后取消不再中断，只有 exact B 能进入 marker/write，矛盾或
-orphan 固定进入 remediation 且不推进 generation ledger/head。Renderer 对 status/observation 使用严格
-非秘密 DTO、本地提交后读取和 generation/auth fence。撤销经 `cloudflare_connection_revoke` 进入同一
-ProviderLane（不限速）：Host 在准备撤销的同一提交中拒绝凭据使用（即停用），再由 Secure Host 在与
-activation 相同的 prewrite、marker 与回读栅栏下，把 exact Active 信封替换为下一 generation 的无 Token
-墓碑；custody 矛盾时进入 remediation，凭据保持拒绝。撤销立即拒绝使用，墓碑确认后 Token 才离开
-custody。撤销只撤回 GoodDealer 的 custody 与使用，不会在 Cloudflare 吊销 API Token：撤销界面必须
-提示用户到 Cloudflare 删除或轮换该 Token。能力资格认证前生产界面不提供撤销入口。
-真实受控 Zone、目标平台 Keychain 和发行资格同样尚未完成，不能声明客户可用。
+统一多角色 Provider 连接（Connect / 原地轮换 Rotate / 刷新 Refresh / 单域观测 / Revoke）以及工作流执行（发布/改价/条款编辑/下架/复核/一键切换 DNS）已通过 V2 ProviderLane 与 Renderer V2 adapter 组合到 Tauri（`provider_connection_*`、`provider_domain_observe`、`workflow_*`、`manual_task_recheck`）。
+原始 IPC 只提交非秘密连接或域意图载荷，凭据、HTTP 传输与账户指纹校验严格留在 Native；接入与原地轮换在写入 OS Keychain 前通过 Host 校验 `account_fingerprint` 不可跨账号切换，并递增 `credential_generation`。Renderer 使用严格
+非秘密 DTO、本地提交后读取和 generation/auth fence。撤销经 `provider_connection_revoke` 进入同一
+ProviderLane（不限速）：Host 在准备撤销的同一提交中停用凭据使用，再由 Secure Host 原子清理 OS Keychain 对应槽位；撤销只撤回 GoodDealer 本地的 custody 与使用权，不会在外部平台吊销 API Token（撤销弹窗提示用户自行在对应平台侧轮换或删除）。
+真实受控资产全链路、目标平台 Keychain 与最终生产发行资格仍按各自验收边界单独推进。
 
 `local-storage` 的私有备份边界、GDBK v1/current-DB restore 和 test-only continuity/rebootstrap 聚合协议
 已有实现，但 v1 的生产 native picker/handle/KEK custody、独立 non-rollbackable anchor、true create-only

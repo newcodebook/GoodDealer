@@ -69,15 +69,13 @@ impl RegistrarInventoryRead {
         connection: &Connection,
         workspace: &str,
     ) -> Result<Self, PortfolioReadError> {
-        let has_history: bool = connection.query_row(
-            "SELECT EXISTS(SELECT 1 FROM cloudflare_registrar_inventory_scans WHERE workspace_id=?1)
-                 OR EXISTS(SELECT 1 FROM cloudflare_registrar_account_scans WHERE workspace_id=?1)
-                 OR EXISTS(SELECT 1 FROM spaceship_registrar_scans WHERE workspace_id=?1)
-                 OR EXISTS(SELECT 1 FROM aliyun_registrar_scans WHERE workspace_id=?1)
-                 OR EXISTS(SELECT 1 FROM godaddy_registrar_scans WHERE workspace_id=?1)
-                 OR EXISTS(SELECT 1 FROM porkbun_registrar_scans WHERE workspace_id=?1)",
-            [workspace], |row| row.get(0),
-        ).map_err(|_| PortfolioReadError::StorageRejected)?;
+        let has_history: bool = connection
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM provider_role_scans WHERE workspace_id=?1 AND role='registrar')",
+                [workspace],
+                |row| row.get(0),
+            )
+            .map_err(|_| PortfolioReadError::StorageRejected)?;
         Ok(if has_history {
             Self::Account
         } else {

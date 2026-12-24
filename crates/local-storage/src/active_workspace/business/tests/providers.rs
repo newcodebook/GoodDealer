@@ -25,7 +25,7 @@ fn cloudflare_projection_digest_matches_protocol_golden() {
 fn cloudflare_connection_read_applies_the_connection_label_rule() {
     let mut database = database();
     assert_eq!(database.read_cloudflare_connection().unwrap(), (None, None));
-    let insert = "INSERT INTO local_provider_connections (workspace_id,connection_id,provider_kind,display_label,active_credential_changed_at,validation_status) VALUES ('workspace-local','connection-1','cloudflare',?1,?2,'valid')";
+    let insert = "INSERT INTO local_provider_connections (workspace_id,connection_id,provider_kind,display_label,active_credential_changed_at,capabilities_json,credential_use_state,validation_status) VALUES ('workspace-local','connection-1','cloudflare',?1,?2,'[\"dns\"]','active','valid')";
     database
         .store
         .fixture_connection()
@@ -66,7 +66,8 @@ fn cloudflare_projection_claim_reclaim_and_ack_are_exactly_fenced() {
     let mut database = database();
     let connection = database.store.fixture_connection();
     connection.execute("INSERT INTO domain_assets (workspace_id,entity_id,lifecycle_status,created_at,updated_at,local_commit_sequence) VALUES ('workspace-local','projection.test','active',?1,?1,1)", [TIMESTAMP]).unwrap();
-    connection.execute("INSERT INTO local_provider_connections (workspace_id,connection_id,provider_kind,display_label,active_credential_changed_at,capabilities_json,credential_use_state,active_credential_generation,active_credential_scope_digest,active_credential_zone_digest,active_credential_public_proof,validation_status) VALUES ('workspace-local','cf-projection','cloudflare','Cloudflare',?1,'[\"dns\"]','active',1,?2,?3,?4,'valid')", rusqlite::params![TIMESTAMP,"a".repeat(64),"c".repeat(64),"b".repeat(64)]).unwrap();
+    let scope_digest = hex_digest(b"[\"cloudflare:dns:observe\"]");
+    connection.execute("INSERT INTO local_provider_connections (workspace_id,connection_id,connection_incarnation_id,provider_kind,display_label,active_credential_changed_at,capabilities_json,granted_capabilities_json,credential_use_state,credential_generation,account_fingerprint,credential_proof,validation_status) VALUES ('workspace-local','cf-projection','inc-cf-proj','cloudflare','Cloudflare',?1,'[\"dns\"]','[\"cloudflare:dns:observe\"]','active',1,?2,?3,'valid')", rusqlite::params![TIMESTAMP,"c".repeat(64),"b".repeat(64)]).unwrap();
     let _ = connection;
     let pending = database
         .commit_cloudflare_dns_observation(&CloudflareDnsObservationWrite {
@@ -84,7 +85,7 @@ fn cloudflare_projection_claim_reclaim_and_ack_are_exactly_fenced() {
             records: vec![],
             provider_version_token: "v1".into(),
             credential_generation: 1,
-            credential_scope_digest: "a".repeat(64),
+            credential_scope_digest: scope_digest,
             credential_zone_digest: "c".repeat(64),
             credential_public_proof: "b".repeat(64),
         })
@@ -181,7 +182,8 @@ fn cloudflare_projection_retry_deferral_persists_exact_deadline_and_error() {
     let mut database = database();
     let connection = database.store.fixture_connection();
     connection.execute("INSERT INTO domain_assets (workspace_id,entity_id,lifecycle_status,created_at,updated_at,local_commit_sequence) VALUES ('workspace-local','retry.test','active',?1,?1,1)", [TIMESTAMP]).unwrap();
-    connection.execute("INSERT INTO local_provider_connections (workspace_id,connection_id,provider_kind,display_label,active_credential_changed_at,capabilities_json,credential_use_state,active_credential_generation,active_credential_scope_digest,active_credential_zone_digest,active_credential_public_proof,validation_status) VALUES ('workspace-local','cf-retry','cloudflare','Cloudflare',?1,'[\"dns\"]','active',1,?2,?3,?4,'valid')", rusqlite::params![TIMESTAMP,"a".repeat(64),"c".repeat(64),"b".repeat(64)]).unwrap();
+    let scope_digest = hex_digest(b"[\"cloudflare:dns:observe\"]");
+    connection.execute("INSERT INTO local_provider_connections (workspace_id,connection_id,connection_incarnation_id,provider_kind,display_label,active_credential_changed_at,capabilities_json,granted_capabilities_json,credential_use_state,credential_generation,account_fingerprint,credential_proof,validation_status) VALUES ('workspace-local','cf-retry','inc-cf-retry','cloudflare','Cloudflare',?1,'[\"dns\"]','[\"cloudflare:dns:observe\"]','active',1,?2,?3,'valid')", rusqlite::params![TIMESTAMP,"c".repeat(64),"b".repeat(64)]).unwrap();
     let pending = database
         .commit_cloudflare_dns_observation(&CloudflareDnsObservationWrite {
             observation_id: "00000000-0000-4000-8000-000000000031".into(),
@@ -198,7 +200,7 @@ fn cloudflare_projection_retry_deferral_persists_exact_deadline_and_error() {
             records: vec![],
             provider_version_token: "v1".into(),
             credential_generation: 1,
-            credential_scope_digest: "a".repeat(64),
+            credential_scope_digest: scope_digest,
             credential_zone_digest: "c".repeat(64),
             credential_public_proof: "b".repeat(64),
         })
@@ -315,7 +317,8 @@ fn cloudflare_projection_commit_guard_rolls_back_claim_and_ack() {
     let mut database = database();
     let connection = database.store.fixture_connection();
     connection.execute("INSERT INTO domain_assets (workspace_id,entity_id,lifecycle_status,created_at,updated_at,local_commit_sequence) VALUES ('workspace-local','guard.test','active',?1,?1,1)", [TIMESTAMP]).unwrap();
-    connection.execute("INSERT INTO local_provider_connections (workspace_id,connection_id,provider_kind,display_label,active_credential_changed_at,capabilities_json,credential_use_state,active_credential_generation,active_credential_scope_digest,active_credential_zone_digest,active_credential_public_proof,validation_status) VALUES ('workspace-local','cf-guard','cloudflare','Cloudflare',?1,'[\"dns\"]','active',1,?2,?3,?4,'valid')", rusqlite::params![TIMESTAMP,"a".repeat(64),"c".repeat(64),"b".repeat(64)]).unwrap();
+    let scope_digest = hex_digest(b"[\"cloudflare:dns:observe\"]");
+    connection.execute("INSERT INTO local_provider_connections (workspace_id,connection_id,connection_incarnation_id,provider_kind,display_label,active_credential_changed_at,capabilities_json,granted_capabilities_json,credential_use_state,credential_generation,account_fingerprint,credential_proof,validation_status) VALUES ('workspace-local','cf-guard','inc-cf-guard','cloudflare','Cloudflare',?1,'[\"dns\"]','[\"cloudflare:dns:observe\"]','active',1,?2,?3,'valid')", rusqlite::params![TIMESTAMP,"c".repeat(64),"b".repeat(64)]).unwrap();
     let pending = database
         .commit_cloudflare_dns_observation(&CloudflareDnsObservationWrite {
             observation_id: "00000000-0000-4000-8000-000000000021".into(),
@@ -332,7 +335,7 @@ fn cloudflare_projection_commit_guard_rolls_back_claim_and_ack() {
             records: vec![],
             provider_version_token: "v1".into(),
             credential_generation: 1,
-            credential_scope_digest: "a".repeat(64),
+            credential_scope_digest: scope_digest,
             credential_zone_digest: "c".repeat(64),
             credential_public_proof: "b".repeat(64),
         })
@@ -399,7 +402,8 @@ fn a_rejected_zone_observation_is_quarantined_alone_and_counts_follow() {
     for entity in ["observed.test", "plain.test"] {
         connection.execute("INSERT INTO domain_assets (workspace_id,entity_id,lifecycle_status,created_at,updated_at,local_commit_sequence) VALUES ('workspace-local',?1,'active',?2,?2,1)", rusqlite::params![entity, TIMESTAMP]).unwrap();
     }
-    connection.execute("INSERT INTO local_provider_connections (workspace_id,connection_id,provider_kind,display_label,active_credential_changed_at,capabilities_json,credential_use_state,active_credential_generation,active_credential_scope_digest,active_credential_zone_digest,active_credential_public_proof,validation_status) VALUES ('workspace-local','cf-observe','cloudflare','Cloudflare',?1,'[\"dns\"]','active',1,?2,?3,?4,'valid')", rusqlite::params![TIMESTAMP,"a".repeat(64),"c".repeat(64),"b".repeat(64)]).unwrap();
+    let scope_digest = hex_digest(b"[\"cloudflare:dns:observe\"]");
+    connection.execute("INSERT INTO local_provider_connections (workspace_id,connection_id,connection_incarnation_id,provider_kind,display_label,active_credential_changed_at,capabilities_json,granted_capabilities_json,credential_use_state,credential_generation,account_fingerprint,credential_proof,validation_status) VALUES ('workspace-local','cf-observe','inc-cf-obs','cloudflare','Cloudflare',?1,'[\"dns\"]','[\"cloudflare:dns:observe\"]','active',1,?2,?3,'valid')", rusqlite::params![TIMESTAMP,"c".repeat(64),"b".repeat(64)]).unwrap();
     let _ = connection;
     database
         .commit_cloudflare_dns_observation(&CloudflareDnsObservationWrite {
@@ -436,7 +440,7 @@ fn a_rejected_zone_observation_is_quarantined_alone_and_counts_follow() {
             ],
             provider_version_token: "v1".into(),
             credential_generation: 1,
-            credential_scope_digest: "a".repeat(64),
+            credential_scope_digest: scope_digest,
             credential_zone_digest: "c".repeat(64),
             credential_public_proof: "b".repeat(64),
         })
@@ -515,7 +519,8 @@ fn dns_health_reports_observed_zone_facts_without_health_verdicts() {
     for entity in ["observed.test", "plain.test"] {
         connection.execute("INSERT INTO domain_assets (workspace_id,entity_id,lifecycle_status,created_at,updated_at,local_commit_sequence) VALUES ('workspace-local',?1,'active',?2,?2,1)", rusqlite::params![entity, TIMESTAMP]).unwrap();
     }
-    connection.execute("INSERT INTO local_provider_connections (workspace_id,connection_id,provider_kind,display_label,active_credential_changed_at,capabilities_json,credential_use_state,active_credential_generation,active_credential_scope_digest,active_credential_zone_digest,active_credential_public_proof,validation_status) VALUES ('workspace-local','cf-observe','cloudflare','Cloudflare',?1,'[\"dns\"]','active',1,?2,?3,?4,'valid')", rusqlite::params![TIMESTAMP,"a".repeat(64),"c".repeat(64),"b".repeat(64)]).unwrap();
+    let scope_digest = hex_digest(b"[\"cloudflare:dns:observe\"]");
+    connection.execute("INSERT INTO local_provider_connections (workspace_id,connection_id,connection_incarnation_id,provider_kind,display_label,active_credential_changed_at,capabilities_json,granted_capabilities_json,credential_use_state,credential_generation,account_fingerprint,credential_proof,validation_status) VALUES ('workspace-local','cf-observe','inc-cf-obs','cloudflare','Cloudflare',?1,'[\"dns\"]','[\"cloudflare:dns:observe\"]','active',1,?2,?3,'valid')", rusqlite::params![TIMESTAMP,"c".repeat(64),"b".repeat(64)]).unwrap();
     let _ = connection;
     database
         .commit_cloudflare_dns_observation(&CloudflareDnsObservationWrite {
@@ -552,7 +557,7 @@ fn dns_health_reports_observed_zone_facts_without_health_verdicts() {
             ],
             provider_version_token: "v1".into(),
             credential_generation: 1,
-            credential_scope_digest: "a".repeat(64),
+            credential_scope_digest: scope_digest,
             credential_zone_digest: "c".repeat(64),
             credential_public_proof: "b".repeat(64),
         })
@@ -856,7 +861,8 @@ fn cloudflare_dns_observation_atomically_writes_local_evidence_and_count_project
     let mut database = database();
     let connection = database.store.fixture_connection();
     connection.execute("INSERT INTO domain_assets (workspace_id,entity_id,lifecycle_status,created_at,updated_at,local_commit_sequence) VALUES ('workspace-local','observed.test','active',?1,?1,1)", [TIMESTAMP]).unwrap();
-    connection.execute("INSERT INTO local_provider_connections (workspace_id,connection_id,provider_kind,display_label,active_credential_changed_at,capabilities_json,credential_use_state,active_credential_generation,active_credential_scope_digest,active_credential_zone_digest,active_credential_public_proof,validation_status) VALUES ('workspace-local','cf-observe','cloudflare','Cloudflare',?1,'[\"dns\"]','active',1,?2,?3,?4,'valid')", rusqlite::params![TIMESTAMP,"a".repeat(64),"c".repeat(64),"b".repeat(64)]).unwrap();
+    let scope_digest = hex_digest(b"[\"cloudflare:dns:observe\"]");
+    connection.execute("INSERT INTO local_provider_connections (workspace_id,connection_id,connection_incarnation_id,provider_kind,display_label,active_credential_changed_at,capabilities_json,granted_capabilities_json,credential_use_state,credential_generation,account_fingerprint,credential_proof,validation_status) VALUES ('workspace-local','cf-observe','inc-cf-obs','cloudflare','Cloudflare',?1,'[\"dns\"]','[\"cloudflare:dns:observe\"]','active',1,?2,?3,'valid')", rusqlite::params![TIMESTAMP,"c".repeat(64),"b".repeat(64)]).unwrap();
     let _ = connection;
     let result = database
         .commit_cloudflare_dns_observation(&CloudflareDnsObservationWrite {
@@ -882,7 +888,7 @@ fn cloudflare_dns_observation_atomically_writes_local_evidence_and_count_project
             }],
             provider_version_token: "v1".into(),
             credential_generation: 1,
-            credential_scope_digest: "a".repeat(64),
+            credential_scope_digest: scope_digest.clone(),
             credential_zone_digest: "c".repeat(64),
             credential_public_proof: "b".repeat(64),
         })
@@ -916,7 +922,7 @@ fn cloudflare_dns_observation_atomically_writes_local_evidence_and_count_project
         1
     );
     let _ = connection;
-    database.store.fixture_connection().execute("INSERT INTO local_provider_connections (workspace_id,connection_id,provider_kind,display_label,active_credential_changed_at,capabilities_json,credential_use_state,active_credential_generation,active_credential_scope_digest,active_credential_zone_digest,active_credential_public_proof,validation_status) VALUES ('workspace-local','cf-observe-2','cloudflare','Cloudflare',?1,'[\"dns\"]','active',1,?2,?3,?4,'valid')", rusqlite::params![TIMESTAMP,"a".repeat(64),"c".repeat(64),"b".repeat(64)]).unwrap();
+    database.store.fixture_connection().execute("INSERT INTO local_provider_connections (workspace_id,connection_id,connection_incarnation_id,provider_kind,display_label,active_credential_changed_at,capabilities_json,granted_capabilities_json,credential_use_state,credential_generation,account_fingerprint,credential_proof,validation_status) VALUES ('workspace-local','cf-observe-2','inc-cf-obs-2','cloudflare','Cloudflare',?1,'[\"dns\"]','[\"cloudflare:dns:observe\"]','active',1,?2,?3,'valid')", rusqlite::params![TIMESTAMP,"c".repeat(64),"b".repeat(64)]).unwrap();
     let same_entity = database
         .commit_cloudflare_dns_observation(&CloudflareDnsObservationWrite {
             observation_id: "00000000-0000-4000-8000-000000000003".into(),
@@ -933,7 +939,7 @@ fn cloudflare_dns_observation_atomically_writes_local_evidence_and_count_project
             records: vec![],
             provider_version_token: "v2".into(),
             credential_generation: 1,
-            credential_scope_digest: "a".repeat(64),
+            credential_scope_digest: scope_digest.clone(),
             credential_zone_digest: "c".repeat(64),
             credential_public_proof: "b".repeat(64),
         })
@@ -958,7 +964,7 @@ fn cloudflare_dns_observation_atomically_writes_local_evidence_and_count_project
             records: vec![],
             provider_version_token: "v3".into(),
             credential_generation: 1,
-            credential_scope_digest: "a".repeat(64),
+            credential_scope_digest: scope_digest,
             credential_zone_digest: "c".repeat(64),
             credential_public_proof: "b".repeat(64),
         })
@@ -974,14 +980,15 @@ fn dns_health_offers_a_bind_exactly_when_the_bind_would_be_admitted() {
     // Every evidence refusal the bind makes: revoked or invalid credentials, a changed
     // credential generation or Zone, an archived asset, unavailable or uncommitted evidence.
     let refusals = [
-        "UPDATE cloudflare_dns_staged_batches SET observation_availability='unavailable'",
-        "UPDATE cloudflare_dns_staged_batches SET visibility='staged'",
+        "UPDATE dns_zone_observations SET observation_availability='unavailable'",
+        "UPDATE dns_zone_observations SET evidence_status='stale'",
         "UPDATE domain_assets SET lifecycle_status='archived' WHERE entity_id='example.com'",
         "UPDATE local_provider_connections SET lifecycle_status='invalid'",
-        "UPDATE local_provider_connections SET credential_use_state='revocation_pending'",
-        "UPDATE local_provider_connections SET credential_use_state='remediation_required'",
-        "UPDATE local_provider_connections SET active_credential_zone_digest='aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'",
-        "UPDATE cloudflare_credential_roots SET known_envelope_generation=2,highest_resolved_generation=2,head_ledger_generation=2",
+        "UPDATE local_provider_connections SET credential_use_state='revoking'",
+        "UPDATE local_provider_connections SET credential_use_state='revoked'",
+        "UPDATE local_provider_connections SET validation_status='invalid'",
+        "UPDATE provider_dns_zones SET zone_name_ascii='other.test'",
+        "UPDATE provider_role_scans SET scan_status='failed', error_code='err'",
     ];
     for mutation in refusals {
         let mut database = binding_database();
@@ -990,7 +997,10 @@ fn dns_health_offers_a_bind_exactly_when_the_bind_would_be_admitted() {
             .store
             .fixture_connection()
             .execute_batch(&format!(
-                "PRAGMA foreign_keys=OFF; DROP TRIGGER cloudflare_dns_staged_batch_immutable; {mutation}"
+                "PRAGMA foreign_keys=OFF;
+                 DROP TRIGGER dns_zone_observations_no_update;
+                 DROP TRIGGER provider_role_scans_no_update_after_completion;
+                 {mutation}"
             ))
             .unwrap();
         assert!(!bindable(&database), "{mutation}");
@@ -1036,11 +1046,11 @@ fn provider_binding_rejections_are_zero_write() {
     let cases = [
         (
             "unavailable observation",
-            "UPDATE cloudflare_dns_staged_batches SET observation_availability='unavailable'",
+            "UPDATE dns_zone_observations SET observation_availability='unavailable'",
         ),
         (
-            "uncommitted observation",
-            "UPDATE cloudflare_dns_staged_batches SET visibility='staged'",
+            "stale observation",
+            "UPDATE dns_zone_observations SET evidence_status='stale'",
         ),
         (
             "tombstoned asset",
@@ -1055,20 +1065,20 @@ fn provider_binding_rejections_are_zero_write() {
             "UPDATE local_provider_connections SET lifecycle_status='invalid'",
         ),
         (
-            "remediation credential",
-            "UPDATE local_provider_connections SET credential_use_state='remediation_required'",
+            "revoking credential",
+            "UPDATE local_provider_connections SET credential_use_state='revoking'",
         ),
         (
             "resource mismatch",
-            "UPDATE cloudflare_dns_staged_batches SET zone_name_ascii='other.test'",
+            "UPDATE provider_dns_zones SET zone_name_ascii='other.test'",
         ),
         (
-            "zone mismatch",
-            "UPDATE local_provider_connections SET active_credential_zone_digest='aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'",
+            "validation mismatch",
+            "UPDATE local_provider_connections SET validation_status='invalid'",
         ),
         (
-            "generation mismatch",
-            "UPDATE cloudflare_credential_roots SET known_envelope_generation=2,highest_resolved_generation=2,head_ledger_generation=2",
+            "failed scan",
+            "UPDATE provider_role_scans SET scan_status='failed', error_code='err'",
         ),
     ];
     for (label, mutation) in cases {
@@ -1078,7 +1088,9 @@ fn provider_binding_rejections_are_zero_write() {
             .store
             .fixture_connection()
             .execute_batch(
-                "PRAGMA foreign_keys=OFF; DROP TRIGGER cloudflare_dns_staged_batch_immutable;",
+                "PRAGMA foreign_keys=OFF;
+                 DROP TRIGGER dns_zone_observations_no_update;
+                 DROP TRIGGER provider_role_scans_no_update_after_completion;",
             )
             .unwrap();
         database
@@ -1124,77 +1136,114 @@ fn provider_binding_rejections_are_zero_write() {
     reason = "exercises end-to-end ADR-0033 delegation conflict, Porkbun succession, and Cloudflare revival"
 )]
 fn adr_0033_zone_binding_succession_and_delegation_ownership() {
-    use crate::active_workspace::business::{
-        DesktopPorkbunDnsRecord, PorkbunDelegationCommit, PorkbunDnsCommit, PorkbunInventoryCommit,
-        ZoneBindTarget,
-        registrar_inventory::{DesktopRegistrationFact, DesktopRegistrationStanding},
+    use crate::active_workspace::business::provider_connections::{
+        ConnectProviderInput, DelegationObservationInput, DnsRecordScanItem, DnsZoneScanItem,
+        RegistrarScanItem, RoleScanCommitInput, RoleScanPayload,
     };
     const T1: &str = "2026-09-20T00:00:00Z";
     const T2: &str = "2026-09-21T00:00:00Z";
     const T3: &str = "2026-09-22T00:00:00Z";
     const T4: &str = "2026-09-23T00:00:00Z";
+    const PB_ID: &str = "20202020-2020-4202-8202-202020202020";
 
     let mut database = binding_database();
     database
         .bind_latest_cloudflare_zone("example.com", true, true, T1, || Ok(()))
         .unwrap();
 
-    let pb_seed = database
-        .prepare_porkbun_connection("Porkbun Main", T1, ("device-1", 1), || Ok(()))
-        .unwrap();
-    let fact = DesktopRegistrationFact {
-        domain: "example.com".to_owned(),
-        registered_on: "2025-01-01".to_owned(),
-        expires_on: Some("2028-01-01".to_owned()),
-        auto_renew: Some(true),
-        locked: Some(true),
-        standing: DesktopRegistrationStanding::Active,
-    };
     database
-        .import_porkbun_inventory(
-            &PorkbunInventoryCommit {
-                seed: &pb_seed,
-                registrations: std::slice::from_ref(&fact),
+        .connect_provider_connection_guarded(
+            &ConnectProviderInput {
+                connection_id: PB_ID,
+                connection_incarnation_id: None,
+                platform: "porkbun",
+                display_label: "Porkbun Main",
+                roles: &["registrar".to_owned(), "dns".to_owned()],
+                granted_capabilities: &[
+                    "porkbun:registrar:observe".to_owned(),
+                    "porkbun:dns:observe".to_owned(),
+                ],
+                account_fingerprint: &"2".repeat(64),
+                credential_proof: Some(&"3".repeat(64)),
+                validation_status: "valid",
+                at: T1,
+            },
+            || Ok(()),
+        )
+        .unwrap();
+    database
+        .record_provider_role_scan_guarded(
+            &RoleScanCommitInput {
+                connection_id: PB_ID,
                 device_id: "device-1",
                 lease_epoch: 1,
-                at: T1,
+                observed_at: T1,
+                account_scope_digest: None,
+                payload: RoleScanPayload::Registrar(vec![RegistrarScanItem {
+                    domain: "example.com".to_owned(),
+                    registrar_name: Some("Porkbun".to_owned()),
+                    registered_on: Some("2025-01-01".to_owned()),
+                    expires_on: Some("2028-01-01".to_owned()),
+                    auto_renew: Some(true),
+                    registrar_lock: Some(true),
+                    authoritative_nameservers: vec!["ns1.example.test".to_owned()],
+                    provider_version_token: "pb-reg-1".to_owned(),
+                    is_active_registration: true,
+                }]),
             },
             || Ok(()),
         )
         .unwrap();
-    let pb_seed = database.porkbun_connection(&pb_seed.connection_id).unwrap();
 
     // Candidate DNS read through Porkbun preserves existing Cloudflare binding.
-    let dns_records = [DesktopPorkbunDnsRecord {
-        record_id: "1".to_owned(),
-        owner_name_ascii: "example.com".to_owned(),
-        record_type: "A".to_owned(),
-        content: "192.0.2.10".to_owned(),
-        ttl_seconds: 600,
-        priority: None,
-    }];
-    let read_receipt = database
-        .commit_porkbun_dns_observation(
-            &PorkbunDnsCommit {
-                seed: &pb_seed,
-                entity_id: "example.com",
-                records: &dns_records,
-                answered_elsewhere: false,
-                at: T1,
+    database
+        .record_provider_role_scan_guarded(
+            &RoleScanCommitInput {
+                connection_id: PB_ID,
+                device_id: "device-1",
+                lease_epoch: 1,
+                observed_at: T1,
+                account_scope_digest: None,
+                payload: RoleScanPayload::Dns(vec![DnsZoneScanItem {
+                    domain: "example.com".to_owned(),
+                    zone_status: "active".to_owned(),
+                    authoritative_nameservers: vec!["ns1.porkbun.com".to_owned()],
+                    dnssec_status: "inactive".to_owned(),
+                    availability: "available".to_owned(),
+                    records: vec![DnsRecordScanItem {
+                        record_key: "pb-1".to_owned(),
+                        record_type: "A".to_owned(),
+                        owner_name_ascii: "example.com".to_owned(),
+                        ttl_seconds: Some(600),
+                        priority: None,
+                        canonical_value: "192.0.2.10".to_owned(),
+                        proxied: None,
+                    }],
+                    provider_version_token: "pb-dns-1".to_owned(),
+                    external_zone_id: None,
+                }]),
             },
             || Ok(()),
         )
         .unwrap();
-    assert_eq!(read_receipt.binding_status, "unchanged");
+    let health_before = database.read_dns_health(0, 10, "").unwrap();
+    assert_eq!(
+        health_before.window.rows[0]
+            .zone_binding
+            .as_ref()
+            .unwrap()
+            .provider_kind,
+        "cloudflare"
+    );
 
     // While delegation matches Cloudflare's authoritative NS (`ns1.example.test`), Porkbun succession refuses even if user_confirmed = true.
     database
-        .commit_porkbun_delegation_observation(
-            &PorkbunDelegationCommit {
-                seed: &pb_seed,
+        .record_registrar_delegation_observation_guarded(
+            &DelegationObservationInput {
                 entity_id: "example.com",
+                connection_id: PB_ID,
                 nameservers: &["ns1.example.test".to_owned()],
-                at: T2,
+                observed_at: T2,
             },
             || Ok(()),
         )
@@ -1203,26 +1252,18 @@ fn adr_0033_zone_binding_succession_and_delegation_ownership() {
     assert_eq!(health_cf_ok.window.rows[0].delegation_status, "healthy");
     assert!(health_cf_ok.window.rows[0].zone_candidates.is_empty());
     assert_eq!(
-        database.bind_or_succeed_zone(
-            "example.com",
-            ZoneBindTarget::Porkbun,
-            true,
-            true,
-            true,
-            T2,
-            || Ok(()),
-        ),
+        database.bind_or_succeed_zone("example.com", "porkbun", true, true, true, T2, || Ok(())),
         Err(BusinessDatabaseError::MutationConflict)
     );
 
     // Switching registrar delegation away marks Cloudflare conflicted (without detaching) and unlocks Porkbun succession.
     database
-        .commit_porkbun_delegation_observation(
-            &PorkbunDelegationCommit {
-                seed: &pb_seed,
+        .record_registrar_delegation_observation_guarded(
+            &DelegationObservationInput {
                 entity_id: "example.com",
+                connection_id: PB_ID,
                 nameservers: &["ns1.porkbun.com".to_owned()],
-                at: T3,
+                observed_at: T3,
             },
             || Ok(()),
         )
@@ -1243,42 +1284,19 @@ fn adr_0033_zone_binding_succession_and_delegation_ownership() {
 
     // Cloudflare bind refuses against mismatching delegation even if user_confirmed = true.
     assert_eq!(
-        database.bind_or_succeed_zone(
-            "example.com",
-            ZoneBindTarget::Cloudflare,
-            true,
-            true,
-            true,
-            T3,
-            || Ok(()),
-        ),
+        database
+            .bind_or_succeed_zone("example.com", "cloudflare", true, true, true, T3, || Ok(()),),
         Err(BusinessDatabaseError::MutationConflict)
     );
     // Porkbun succession refuses without explicit user confirmation.
     assert_eq!(
-        database.bind_or_succeed_zone(
-            "example.com",
-            ZoneBindTarget::Porkbun,
-            false,
-            true,
-            true,
-            T3,
-            || Ok(()),
-        ),
+        database.bind_or_succeed_zone("example.com", "porkbun", false, true, true, T3, || Ok(())),
         Err(BusinessDatabaseError::MutationConflict)
     );
 
     // Confirmed Porkbun succession detaches Cloudflare (keeping row) and verifies Porkbun.
     let pb_receipt = database
-        .bind_or_succeed_zone(
-            "example.com",
-            ZoneBindTarget::Porkbun,
-            true,
-            true,
-            true,
-            T3,
-            || Ok(()),
-        )
+        .bind_or_succeed_zone("example.com", "porkbun", true, true, true, T3, || Ok(()))
         .unwrap();
     assert_eq!(pb_receipt.disposition, "committed");
     assert_eq!(pb_receipt.provider_kind, "porkbun");
@@ -1286,15 +1304,7 @@ fn adr_0033_zone_binding_succession_and_delegation_ownership() {
 
     // Replaying Porkbun verification returns replayed.
     let pb_replay = database
-        .bind_or_succeed_zone(
-            "example.com",
-            ZoneBindTarget::Porkbun,
-            true,
-            false,
-            false,
-            T3,
-            || Ok(()),
-        )
+        .bind_or_succeed_zone("example.com", "porkbun", true, false, false, T3, || Ok(()))
         .unwrap();
     assert_eq!(pb_replay.disposition, "replayed");
 
@@ -1309,17 +1319,20 @@ fn adr_0033_zone_binding_succession_and_delegation_ownership() {
         pb_row.zone_binding.as_ref().unwrap().validation_status,
         "verified"
     );
-    assert_eq!(pb_row.observation.as_ref().unwrap().provider_kind, "porkbun");
+    assert_eq!(
+        pb_row.observation.as_ref().unwrap().provider_kind,
+        "porkbun"
+    );
     assert!(pb_row.zone_candidates.is_empty());
 
     // Delegating back to Cloudflare's NS enables Cloudflare succession, reviving the detached Cloudflare row.
     database
-        .commit_porkbun_delegation_observation(
-            &PorkbunDelegationCommit {
-                seed: &pb_seed,
+        .record_registrar_delegation_observation_guarded(
+            &DelegationObservationInput {
                 entity_id: "example.com",
+                connection_id: PB_ID,
                 nameservers: &["ns1.example.test".to_owned()],
-                at: T4,
+                observed_at: T4,
             },
             || Ok(()),
         )
@@ -1336,15 +1349,7 @@ fn adr_0033_zone_binding_succession_and_delegation_ownership() {
     );
 
     let cf_back = database
-        .bind_or_succeed_zone(
-            "example.com",
-            ZoneBindTarget::Cloudflare,
-            true,
-            true,
-            true,
-            T4,
-            || Ok(()),
-        )
+        .bind_or_succeed_zone("example.com", "cloudflare", true, true, true, T4, || Ok(()))
         .unwrap();
     assert_eq!(cf_back.disposition, "committed");
     assert_eq!(cf_back.provider_kind, "cloudflare");

@@ -8,6 +8,7 @@ import {
 
 import {
   COMMERCIAL_PRO_BUNDLE_ENTITLEMENT,
+  type CommercialProviderErrorEvent,
 } from "../modules/licensing/index";
 import {
   createStripeTestProviderComposition,
@@ -20,6 +21,7 @@ const MAXIMUM_CONFIGURATION_BYTES = 32_768;
 /** Reads the root-managed Stripe test configuration without copying secrets into process.env. */
 export async function readStripeTestProviderComposition(
   path: string,
+  options?: { readonly onProviderError?: (event: CommercialProviderErrorEvent) => void },
 ): Promise<CommercialProviderComposition> {
   if (!path.startsWith("/") || path.includes("\u0000")) {
     throw new TypeError("commercial provider configuration path must be absolute");
@@ -29,7 +31,7 @@ export async function readStripeTestProviderComposition(
     throw new TypeError("commercial provider configuration is invalid");
   }
   const decoded = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  return createStripeTestProviderComposition(parseStripeTestProviderConfiguration(JSON.parse(decoded) as unknown));
+  return createStripeTestProviderComposition(parseStripeTestProviderConfiguration(JSON.parse(decoded) as unknown), options);
 }
 
 export function parseStripeTestProviderConfiguration(value: unknown): StripeTestProviderConfiguration {
@@ -85,7 +87,7 @@ export function parseStripeTestProviderConfiguration(value: unknown): StripeTest
     throw new TypeError("disabled capabilities leave an invalid Provider capability dependency");
   }
   return {
-    apiKey: secret(stripe.apiKey, /^(?:sk|rk)_test_[A-Za-z0-9_]+$/u, "Stripe test API key"),
+    apiKey: secret(stripe.apiKey, /^(?:sk|rk|rkcs)_test_[A-Za-z0-9_]+$/u, "Stripe test API key"),
     webhookSecret: secret(stripe.webhookSecret, /^whsec_[A-Za-z0-9_]+$/u, "Stripe webhook secret"),
     monthlyPriceId: identifier(stripe.monthlyPriceId, /^price_[A-Za-z0-9]+$/u, "monthly Stripe price"),
     annualPriceId: identifier(stripe.annualPriceId, /^price_[A-Za-z0-9]+$/u, "annual Stripe price"),

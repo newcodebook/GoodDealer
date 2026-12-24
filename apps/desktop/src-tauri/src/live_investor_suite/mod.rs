@@ -4,14 +4,18 @@
 mod stage1;
 mod stage2;
 mod stage3;
+mod stage4_dns_switch;
 
 use crate::{
     native_cloud_runtime::NativeCloudCoordinator,
     native_cloud_session::{NativeCloudSession, PRODUCTION_CLOUD_ORIGIN},
     oauth_runtime::{DesktopOAuthRuntime, PRODUCTION_ACCOUNT_ORIGIN},
-    provider_lane::{ProviderStatus, ProviderSubmission},
+    provider_lane::{ProviderOperation, ProviderOperationOutcome, ProviderStatus},
 };
-use gooddealer_local_storage::{DesktopApplicationRoot, DesktopDrainProgress, DesktopLocalHost};
+use gooddealer_local_storage::{
+    DesktopApplicationRoot, DesktopDrainProgress, DesktopLocalHost, WorkflowApprovalReceipt,
+    WorkflowIntentSpec, WorkflowPlanPreview, WorkflowPlanStatus,
+};
 use gooddealer_secure_host_core::{
     NativePowerGate, NativePowerMonitor, load_or_create_desktop_device_identity,
 };
@@ -40,9 +44,7 @@ pub(crate) fn assert_write_allowed(domain: &str) -> Result<(), String> {
 pub(crate) fn maybe_run_from_args() -> Option<i32> {
     let args: Vec<String> = std::env::args().collect();
     let position = args.iter().position(|arg| arg == "--live-investor-suite")?;
-    let command = args
-        .get(position + 1)
-        .map_or("stage1", String::as_str);
+    let command = args.get(position + 1).map_or("stage1", String::as_str);
     let extra = args.get(position + 2..).unwrap_or(&[]);
     let result = tauri::async_runtime::block_on(run_command(command, extra));
     match result {
@@ -77,8 +79,23 @@ async fn run_command(command: &str, extra: &[String]) -> Result<(), String> {
                 .ok_or_else(|| "stage3-settle requires <plan_id> argument".to_owned())?;
             stage3::settle_pending_aie_plan(&harness, plan_id).await
         }
+        "stage4" => stage4_dns_switch::run(&harness).await,
         "sync-diag" => run_sync_diag(&harness).await,
         "drain-evidence" => run_drain_evidence(&harness).await,
+        "export-backup" => {
+            let dir = extra.first().map_or(
+                "/home/sean/Programs/GoodDealer/.artifacts/pre-v2-backup-20261212",
+                String::as_str,
+            );
+            run_export_backup(&harness, dir)
+        }
+        "import-backup" => {
+            let dir = extra.first().map_or(
+                "/home/sean/Programs/GoodDealer/.artifacts/pre-v2-backup-20261212",
+                String::as_str,
+            );
+            run_import_backup(&harness, dir).await
+        }
         other => Err(format!("unknown --live-investor-suite subcommand: {other}")),
     };
     harness.shutdown().await;
@@ -154,10 +171,6 @@ async fn run_all_chain() -> Result<(), String> {
     stage3_res
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "diagnostic command inspects sync, outbox, and projection queues sequentially"
-)]
 async fn run_sync_diag(harness: &LiveHarness) -> Result<(), String> {
     let before = to_json(
         &harness
@@ -224,65 +237,11 @@ async fn run_sync_diag(harness: &LiveHarness) -> Result<(), String> {
         ));
     }
 
-    let pb = to_json(
-        &harness
-            .host
-            .read_porkbun_registrar_status()
-            .map_err(|err| format!("porkbun status failed: {err:?}"))?,
-    )?;
-    let pb_active = active_ids(pb["connections"].as_array());
-    let (pb_cid, pb_label) = pb_active
-        .first()
-        .cloned()
-        .ok_or_else(|| "no active Porkbun connection found for sync-diag".to_owned())?;
-    let (pb_ms, pb_out) = submit_and_wait(
-        harness,
-        "porkbun-diag",
-        NativeCloudCoordinator::porkbun_provider_status,
-        "porkbun_",
-        90,
-        || harness.cloud.submit_porkbun_inventory_refresh(&harness.host, &pb_cid),
-    )
-    .await?;
-    println!("[SYNC_DIAG][Porkbun] label={pb_label} ms={pb_ms} op={pb_out}");
+    let (pb_ms, pb_count) = refresh_platform(harness, "porkbun").await?;
+    println!("[SYNC_DIAG][Porkbun] ms={pb_ms} refreshed={pb_count}");
+    let (cf_ms, cf_count) = refresh_platform(harness, "cloudflare").await?;
+    println!("[SYNC_DIAG][Cloudflare] ms={cf_ms} refreshed={cf_count}");
     flush_stdout();
-    if !pb_out.ends_with(":confirmed") {
-        return Err(format!("Porkbun refresh not confirmed: op={pb_out}"));
-    }
-
-    let cf = to_json(
-        &harness
-            .host
-            .read_cloudflare_registrar_account_status()
-            .map_err(|err| format!("cloudflare account status failed: {err:?}"))?,
-    )?;
-    let cf_dns = cf["connections"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .find(|row| row["state"].as_str() == Some("active") && row["hasDns"].as_bool() == Some(true))
-        .and_then(|row| {
-            Some((
-                row["connectionId"].as_str()?.to_owned(),
-                row["displayLabel"].as_str().unwrap_or("?").to_owned(),
-            ))
-        })
-        .ok_or_else(|| "no active Cloudflare unified DNS connection found for sync-diag".to_owned())?;
-    let (cf_cid, cf_label) = cf_dns;
-    let (cf_ms, cf_out) = submit_and_wait(
-        harness,
-        "cf-dns-diag",
-        NativeCloudCoordinator::cloudflare_registrar_account_status,
-        "cloudflare_registrar_account_",
-        180,
-        || harness.cloud.submit_cloudflare_account_dns_refresh(&harness.host, &cf_cid),
-    )
-    .await?;
-    println!("[SYNC_DIAG][Cloudflare:DNS] label={cf_label} ms={cf_ms} op={cf_out}");
-    flush_stdout();
-    if !cf_out.ends_with(":confirmed") {
-        return Err(format!("Cloudflare DNS refresh not confirmed: op={cf_out}"));
-    }
     harness.cloud.wake();
     tokio::time::sleep(Duration::from_secs(15)).await;
     let final_snap = to_json(
@@ -291,8 +250,12 @@ async fn run_sync_diag(harness: &LiveHarness) -> Result<(), String> {
             .read_sync_snapshot()
             .map_err(|err| format!("read_sync_snapshot final failed: {err:?}"))?,
     )?;
-    let final_pending = final_snap["pendingMutationCount"].as_u64().unwrap_or(u64::MAX);
-    let final_rejected = final_snap["rejectedMutationCount"].as_u64().unwrap_or(u64::MAX);
+    let final_pending = final_snap["pendingMutationCount"]
+        .as_u64()
+        .unwrap_or(u64::MAX);
+    let final_rejected = final_snap["rejectedMutationCount"]
+        .as_u64()
+        .unwrap_or(u64::MAX);
     let final_conflicts = final_snap["openConflictCount"].as_u64().unwrap_or(u64::MAX);
     println!("[SYNC_DIAG][FINAL] sync={final_snap}");
     flush_stdout();
@@ -311,6 +274,418 @@ async fn run_drain_evidence(harness: &LiveHarness) -> Result<(), String> {
     let drained_ms = wait_execution_evidence_drained(harness, 3600).await?;
     println!("[DRAIN_EVIDENCE] drained_ms={drained_ms}");
     flush_stdout();
+    Ok(())
+}
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "exports complete non-secret business backup snapshot prior to ADR-0036 cutover"
+)]
+fn run_export_backup(harness: &LiveHarness, out_dir: &str) -> Result<(), String> {
+    let out_path = PathBuf::from(out_dir);
+    std::fs::create_dir_all(&out_path)
+        .map_err(|err| format!("create_dir_all({out_dir}) failed: {err}"))?;
+
+    let mut library_rows = Vec::new();
+    let mut start_index = 0u32;
+    loop {
+        let page = to_json(
+            &harness
+                .host
+                .read_asset_library(from_json(json!({
+                    "startIndex": start_index,
+                    "size": 200,
+                    "query": ""
+                }))?)
+                .map_err(|err| format!("read_asset_library failed: {err:?}"))?,
+        )?;
+        let rows = page["window"]["rows"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        let count = rows.len();
+        library_rows.extend(rows);
+        if count < 200 {
+            break;
+        }
+        start_index = start_index.saturating_add(u32::try_from(count).unwrap_or(200));
+    }
+
+    let mut details = Vec::with_capacity(library_rows.len());
+    let mut portable_assets = Vec::with_capacity(library_rows.len());
+    for row in &library_rows {
+        let Some(domain) = row["domain"].as_str() else {
+            continue;
+        };
+        let detail = read_detail_json(harness, domain)?;
+        let asset = &detail["asset"];
+        portable_assets.push(json!({
+            "entityId": domain,
+            "note": asset["note"],
+            "portfolioId": asset["portfolioId"],
+            "tags": asset["tags"],
+            "targetPrice": asset["targetPrice"],
+        }));
+        details.push(detail);
+    }
+
+    let settings = to_json(
+        &harness
+            .host
+            .read_settings()
+            .map_err(|err| format!("read_settings failed: {err:?}"))?,
+    )?;
+    let sync = to_json(
+        &harness
+            .host
+            .read_sync_snapshot()
+            .map_err(|err| format!("read_sync_snapshot failed: {err:?}"))?,
+    )?;
+
+    let mut sales_rows = Vec::new();
+    let mut sales_index = 0u32;
+    let mut sales_total = json!(0);
+    loop {
+        let page = to_json(
+            &harness
+                .host
+                .read_sales(from_json(
+                    json!({ "startIndex": sales_index, "size": 200 }),
+                )?)
+                .map_err(|err| format!("read_sales(start={sales_index}) failed: {err:?}"))?,
+        )?;
+        sales_total = page["totalRows"].clone();
+        let rows = page["window"]["rows"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        let count = rows.len();
+        sales_rows.extend(rows);
+        if count < 200 {
+            break;
+        }
+        sales_index = sales_index.saturating_add(u32::try_from(count).unwrap_or(200));
+    }
+
+    let mut dns_rows = Vec::new();
+    let mut dns_index = 0u32;
+    let mut dns_total = json!(0);
+    loop {
+        let page = to_json(
+            &harness
+                .host
+                .read_dns_health(from_json(
+                    json!({ "startIndex": dns_index, "size": 200, "query": "" }),
+                )?)
+                .map_err(|err| format!("read_dns_health(start={dns_index}) failed: {err:?}"))?,
+        )?;
+        dns_total = page["totalRows"].clone();
+        let rows = page["window"]["rows"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        let count = rows.len();
+        dns_rows.extend(rows);
+        if count < 200 {
+            break;
+        }
+        dns_index = dns_index.saturating_add(u32::try_from(count).unwrap_or(200));
+    }
+
+    let sales = json!({ "totalRows": sales_total, "rows": sales_rows });
+    let dns = json!({ "totalRows": dns_total, "rows": dns_rows });
+
+    let portable_doc = json!({
+        "schemaVersion": 1,
+        "kind": "gooddealer-pre-v2-nonsecret-portfolio-backup",
+        "assetCount": portable_assets.len(),
+        "assets": portable_assets,
+        "connectionsSummary": settings["providerConnections"],
+    });
+
+    let write_json = |name: &str, value: &Value| -> Result<(), String> {
+        let path = out_path.join(name);
+        let bytes = serde_json::to_vec_pretty(value)
+            .map_err(|err| format!("serialize {name} failed: {err}"))?;
+        std::fs::write(&path, bytes)
+            .map_err(|err| format!("write {} failed: {err}", path.display()))
+    };
+
+    write_json("portable-portfolio-backup.json", &portable_doc)?;
+    write_json("asset-library.json", &Value::Array(library_rows))?;
+    write_json("domain-details.json", &Value::Array(details))?;
+    write_json("settings-nonsecret.json", &settings)?;
+    write_json("sales-desk.json", &sales)?;
+    write_json("dns-health.json", &dns)?;
+    write_json("sync-snapshot.json", &sync)?;
+    println!(
+        "[EXPORT_BACKUP] dir={} assets={} sales={} dns={}",
+        out_path.display(),
+        portable_doc["assetCount"],
+        sales["totalRows"],
+        dns["totalRows"]
+    );
+    Ok(())
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BackupTargetPrice {
+    currency: String,
+    amount: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BackupAssetEntry {
+    entity_id: String,
+    #[serde(default)]
+    note: Option<String>,
+    #[serde(default)]
+    portfolio_id: Option<String>,
+    #[serde(default)]
+    tags: Vec<String>,
+    #[serde(default)]
+    target_price: Option<BackupTargetPrice>,
+}
+
+impl BackupAssetEntry {
+    fn has_user_metadata(&self) -> bool {
+        self.note.is_some()
+            || self.portfolio_id.is_some()
+            || !self.tags.is_empty()
+            || self.target_price.is_some()
+    }
+}
+
+fn load_backup_entries(dir: &std::path::Path) -> Result<Vec<BackupAssetEntry>, String> {
+    let portable_path = dir.join("portable-portfolio-backup.json");
+    if portable_path.is_file() {
+        let raw = std::fs::read(&portable_path)
+            .map_err(|err| format!("read {} failed: {err}", portable_path.display()))?;
+        let doc: Value = serde_json::from_slice(&raw)
+            .map_err(|err| format!("parse {} failed: {err}", portable_path.display()))?;
+        let arr = doc["assets"]
+            .as_array()
+            .ok_or_else(|| format!("{} missing assets array", portable_path.display()))?;
+        return arr
+            .iter()
+            .cloned()
+            .map(from_json::<BackupAssetEntry>)
+            .collect();
+    }
+    let details_path = dir.join("domain-details.json");
+    let raw = std::fs::read(&details_path)
+        .map_err(|err| format!("read {} failed: {err}", details_path.display()))?;
+    let arr: Vec<Value> = serde_json::from_slice(&raw)
+        .map_err(|err| format!("parse {} failed: {err}", details_path.display()))?;
+    arr.into_iter()
+        .map(|item| {
+            let asset = &item["asset"];
+            let entity_id = asset["domain"]
+                .as_str()
+                .ok_or("domain-details entry missing asset.domain")?
+                .to_owned();
+            let note = asset["note"].as_str().map(str::to_owned);
+            let portfolio_id = asset["portfolioId"].as_str().map(str::to_owned);
+            let tags = asset["tags"]
+                .as_array()
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(|v| v.as_str().map(str::to_owned))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let target_price = if asset["targetPrice"].is_null() {
+                None
+            } else {
+                Some(from_json::<BackupTargetPrice>(
+                    asset["targetPrice"].clone(),
+                )?)
+            };
+            Ok(BackupAssetEntry {
+                entity_id,
+                note,
+                portfolio_id,
+                tags,
+                target_price,
+            })
+        })
+        .collect()
+}
+
+fn backup_metadata_matches(existing_asset: &Value, entry: &BackupAssetEntry) -> bool {
+    let existing_note = existing_asset["note"].as_str().map(str::to_owned);
+    let existing_portfolio = existing_asset["portfolioId"].as_str().map(str::to_owned);
+    let existing_tags: Vec<String> = existing_asset["tags"]
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default();
+    let existing_price = if existing_asset["targetPrice"].is_null() {
+        None
+    } else {
+        serde_json::from_value::<BackupTargetPrice>(existing_asset["targetPrice"].clone()).ok()
+    };
+    existing_note == entry.note
+        && existing_portfolio == entry.portfolio_id
+        && existing_tags == entry.tags
+        && existing_price == entry.target_price
+}
+
+fn build_asset_write_json(entry: &BackupAssetEntry, include_portfolio: bool) -> Value {
+    let target_price = entry.target_price.as_ref().map(|tp| {
+        json!({
+            "currency": tp.currency,
+            "amount": tp.amount,
+        })
+    });
+    json!({
+        "entityId": entry.entity_id,
+        "note": entry.note,
+        "portfolioId": if include_portfolio { entry.portfolio_id.as_deref() } else { None },
+        "tags": entry.tags,
+        "targetPrice": target_price,
+    })
+}
+
+fn collect_existing_asset_ids(
+    harness: &LiveHarness,
+) -> Result<std::collections::HashSet<String>, String> {
+    let mut ids = std::collections::HashSet::new();
+    let mut start_index = 0u32;
+    loop {
+        let page = to_json(
+            &harness
+                .host
+                .read_asset_library(from_json(json!({
+                    "startIndex": start_index,
+                    "size": 200,
+                    "query": ""
+                }))?)
+                .map_err(|err| format!("read_asset_library failed: {err:?}"))?,
+        )?;
+        let rows = page["window"]["rows"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        let count = rows.len();
+        for row in rows {
+            if let Some(domain) = row["domain"].as_str() {
+                ids.insert(domain.to_owned());
+            }
+        }
+        if count < 200 {
+            break;
+        }
+        start_index = start_index.saturating_add(u32::try_from(count).unwrap_or(200));
+    }
+    Ok(ids)
+}
+
+fn apply_backup_create(harness: &LiveHarness, entry: &BackupAssetEntry) -> Result<(), String> {
+    for include_portfolio in [true, false] {
+        let read_gen = to_json(&harness.host.business_status())?["readGeneration"]
+            .as_u64()
+            .ok_or("missing readGeneration")?;
+        let req = from_json(json!({
+            "mutationId": gen_uuid_v4(),
+            "expectedReadGeneration": read_gen,
+            "asset": build_asset_write_json(entry, include_portfolio),
+        }))?;
+        match harness.host.create_domain_asset(req) {
+            Ok(_) => return Ok(()),
+            Err(err) if include_portfolio && entry.portfolio_id.is_some() => {
+                println!(
+                    "[IMPORT_BACKUP] retrying create for {} without missing portfolio_id ({err:?})",
+                    entry.entity_id
+                );
+            }
+            Err(err) => {
+                return Err(format!(
+                    "create_domain_asset({}) failed: {err:?}",
+                    entry.entity_id
+                ));
+            }
+        }
+    }
+    unreachable!("loop either returns Ok or Err")
+}
+
+fn apply_backup_edit(
+    harness: &LiveHarness,
+    entry: &BackupAssetEntry,
+    asset_version: u64,
+) -> Result<(), String> {
+    for include_portfolio in [true, false] {
+        let read_gen = to_json(&harness.host.business_status())?["readGeneration"]
+            .as_u64()
+            .ok_or("missing readGeneration")?;
+        let req = from_json(json!({
+            "mutationId": gen_uuid_v4(),
+            "expectedReadGeneration": read_gen,
+            "expectedAssetVersion": asset_version,
+            "asset": build_asset_write_json(entry, include_portfolio),
+        }))?;
+        match harness.host.edit_domain_asset(req) {
+            Ok(_) => return Ok(()),
+            Err(err) if include_portfolio && entry.portfolio_id.is_some() => {
+                println!(
+                    "[IMPORT_BACKUP] retrying edit for {} without missing portfolio_id ({err:?})",
+                    entry.entity_id
+                );
+            }
+            Err(err) => {
+                return Err(format!(
+                    "edit_domain_asset({}) failed: {err:?}",
+                    entry.entity_id
+                ));
+            }
+        }
+    }
+    unreachable!("loop either returns Ok or Err")
+}
+
+async fn run_import_backup(harness: &LiveHarness, in_dir: &str) -> Result<(), String> {
+    let entries = load_backup_entries(&PathBuf::from(in_dir))?;
+    let existing = collect_existing_asset_ids(harness)?;
+    let mut created = 0usize;
+    let mut updated = 0usize;
+    let mut unchanged = 0usize;
+
+    for entry in &entries {
+        if existing.contains(&entry.entity_id) {
+            if !entry.has_user_metadata() {
+                unchanged += 1;
+                continue;
+            }
+            let detail = read_detail_json(harness, &entry.entity_id)?;
+            if backup_metadata_matches(&detail["asset"], entry) {
+                unchanged += 1;
+                continue;
+            }
+            let asset_version = detail["asset"]["assetVersion"]
+                .as_u64()
+                .ok_or_else(|| format!("{} missing assetVersion", entry.entity_id))?;
+            apply_backup_edit(harness, entry, asset_version)?;
+            updated += 1;
+        } else {
+            apply_backup_create(harness, entry)?;
+            created += 1;
+        }
+    }
+
+    let sync = check_sync_postcondition(harness, "import-backup", 60).await?;
+    println!(
+        "[IMPORT_BACKUP] dir={in_dir} total={} created={created} updated={updated} unchanged={unchanged} pendingSync={}",
+        entries.len(),
+        sync["pendingMutationCount"]
+    );
     Ok(())
 }
 
@@ -340,8 +715,12 @@ impl LiveHarness {
         let power_ms = boot_start.elapsed().as_millis();
 
         let root_path = resolve_local_host_root()?;
-        let root = DesktopApplicationRoot::validate(&root_path)
-            .map_err(|err| format!("validate local-host root {} failed: {err:?}", root_path.display()))?;
+        let root = DesktopApplicationRoot::validate(&root_path).map_err(|err| {
+            format!(
+                "validate local-host root {} failed: {err:?}",
+                root_path.display()
+            )
+        })?;
         let identity = load_or_create_desktop_device_identity().ok().map(Arc::new);
         let host = Arc::new(
             crate::execution_context_native::production_host(root, identity.clone(), &power_gate)
@@ -360,13 +739,8 @@ impl LiveHarness {
             update_counter.fetch_add(1, Ordering::Relaxed);
         });
         let session = Arc::clone(oauth.session());
-        let cloud = NativeCloudCoordinator::start(
-            &host,
-            &session,
-            &power_gate,
-            &oauth,
-            &on_changed,
-        );
+        let cloud =
+            NativeCloudCoordinator::start(&host, &session, &power_gate, &oauth, &on_changed);
 
         let refresh_start = Instant::now();
         oauth
@@ -388,7 +762,11 @@ impl LiveHarness {
                 biz["state"], biz["readGeneration"]
             );
         }
-        if let Some(sync) = host.read_sync_snapshot().ok().and_then(|v| to_json(&v).ok()) {
+        if let Some(sync) = host
+            .read_sync_snapshot()
+            .ok()
+            .and_then(|v| to_json(&v).ok())
+        {
             println!(
                 "[BOOT] sync recoveryRequired={} blockedReason={} pendingMutationCount={} appliedRev={} lastReplicationAt={}",
                 sync["recoveryRequired"],
@@ -441,42 +819,22 @@ async fn wait_lanes_recovered(
     loop {
         let business = to_json(&host.business_status())?;
         let state = business["state"].as_str().unwrap_or("");
-        let statuses = [
-            ("provider", cloud.provider_status()),
-            ("cf_acct", cloud.cloudflare_registrar_account_status()),
-            ("afternic", cloud.afternic_provider_status()),
-            ("sellerhub", cloud.sellerhub_provider_status()),
-            ("porkbun", cloud.porkbun_provider_status()),
-            ("godaddy", cloud.godaddy_provider_status()),
-            ("aliyun", cloud.aliyun_provider_status()),
-        ];
-        if state == "active" && statuses.iter().all(|(_, st)| *st == ProviderStatus::Ready) {
+        let provider_status = cloud.provider_status();
+        if state == "active" && provider_status == ProviderStatus::Ready {
             return Ok(());
         }
         let elapsed = start.elapsed();
         if elapsed >= next_log {
-            let non_ready: Vec<String> = statuses
-                .iter()
-                .filter(|(_, st)| *st != ProviderStatus::Ready)
-                .map(|(name, st)| format!("{name}={st:?}"))
-                .collect();
             println!(
-                "[BOOT][+{:>3}s] waiting lanes: business_state={state} non_ready=[{}]",
-                elapsed.as_secs(),
-                non_ready.join(", ")
+                "[BOOT][+{:>3}s] waiting lane: business_state={state} provider={provider_status:?}",
+                elapsed.as_secs()
             );
             flush_stdout();
             next_log += Duration::from_secs(15);
         }
         if elapsed > Duration::from_secs(180) {
             return Err(format!(
-                "lanes did not recover within 180s (business={business} cf={:?} af={:?} sh={:?} pb={:?} gd={:?} al={:?})",
-                cloud.cloudflare_registrar_account_status(),
-                cloud.afternic_provider_status(),
-                cloud.sellerhub_provider_status(),
-                cloud.porkbun_provider_status(),
-                cloud.godaddy_provider_status(),
-                cloud.aliyun_provider_status(),
+                "lanes did not recover within 180s (business={business} provider={provider_status:?})"
             ));
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
@@ -510,7 +868,8 @@ pub(crate) fn gen_uuid_v4() -> String {
     let low_bits = u64::try_from(nanos & mask).unwrap_or(0);
     let high_bits = u64::try_from((nanos >> 64) & mask).unwrap_or(0);
     let rot_bits = u64::try_from(nanos.rotate_left(17) & mask).unwrap_or(0);
-    let lo = low_bits ^ (u64::from(std::process::id()) << 32) ^ seq.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    let lo =
+        low_bits ^ (u64::from(std::process::id()) << 32) ^ seq.wrapping_mul(0x9e37_79b9_7f4a_7c15);
     let hi = high_bits ^ rot_bits ^ seq.wrapping_mul(0xbf58_476d_1ce4_e5b9);
     let time_low = u32::try_from(hi >> 32).unwrap_or(0);
     let time_mid = u16::try_from((hi >> 16) & 0xffff).unwrap_or(0);
@@ -552,69 +911,135 @@ fn format_iso_utc(unix_secs: u64) -> String {
     format!("{year:04}-{m:02}-{d:02}T{hour:02}:{min:02}:{sec:02}Z")
 }
 
-pub(crate) async fn submit_and_wait(
+pub(crate) async fn refresh_platform(
     harness: &LiveHarness,
-    label: &str,
-    lane_fn: impl Fn(&NativeCloudCoordinator) -> ProviderStatus,
-    prefix: &str,
-    timeout_secs: u64,
-    submit: impl Fn() -> ProviderSubmission,
-) -> Result<(u128, String), String> {
-    let deadline = Instant::now() + Duration::from_secs(timeout_secs);
+    platform: &str,
+) -> Result<(u128, usize), String> {
     let start = Instant::now();
-    let mut next_log = Duration::from_secs(15);
-    loop {
-        match submit() {
-            ProviderSubmission::Accepted => break,
-            ProviderSubmission::Busy | ProviderSubmission::RateLimited
-                if Instant::now() < deadline =>
-            {
-                let elapsed = start.elapsed();
-                if elapsed >= next_log {
-                    println!(
-                        "[WAIT:{label}][+{:>3}s] queue waiting (lane={:?} provider={:?})",
-                        elapsed.as_secs(),
-                        lane_fn(&harness.cloud),
-                        harness.cloud.provider_status()
-                    );
-                    flush_stdout();
-                    next_log += Duration::from_secs(15);
-                }
-                tokio::time::sleep(Duration::from_millis(1_000)).await;
-            }
-            other => return Err(format!("{label} submit failed: {other:?}")),
+    match harness
+        .cloud
+        .execute_provider(ProviderOperation::Refresh {
+            connection_id: None,
+            platform: Some(platform.to_owned()),
+        })
+        .await
+    {
+        Ok(ProviderOperationOutcome::Refreshed { refreshed_count }) => {
+            Ok((start.elapsed().as_millis(), refreshed_count))
         }
+        Ok(other) => Err(format!(
+            "unexpected refresh outcome for {platform}: {other:?}"
+        )),
+        Err(code) => Err(format!("refresh {platform} failed: {code}")),
     }
-    let deadline = Instant::now() + Duration::from_secs(timeout_secs);
+}
+
+pub(crate) async fn observe_domain_on(
+    harness: &LiveHarness,
+    entity_id: &str,
+    platform: Option<&str>,
+) -> Result<u128, String> {
+    let start = Instant::now();
+    match harness
+        .cloud
+        .execute_provider(ProviderOperation::ObserveDomain {
+            entity_id: entity_id.to_owned(),
+            platform: platform.map(str::to_owned),
+        })
+        .await
+    {
+        Ok(ProviderOperationOutcome::DomainObserved) => Ok(start.elapsed().as_millis()),
+        Ok(other) => Err(format!(
+            "unexpected observe outcome for {entity_id}: {other:?}"
+        )),
+        Err(code) => Err(format!("observe {entity_id} failed: {code}")),
+    }
+}
+
+pub(crate) fn preview_workflow(
+    harness: &LiveHarness,
+    intent: &WorkflowIntentSpec,
+) -> Result<WorkflowPlanPreview, String> {
+    let adm = harness
+        .host
+        .begin_native_cloud_run()
+        .map_err(|e| format!("begin_native_cloud_run failed: {e:?}"))?;
+    harness
+        .host
+        .preview_workflow_plan(&adm, intent, 900)
+        .map_err(|e| format!("preview_workflow_plan failed: {e:?}"))
+}
+
+pub(crate) fn approve_workflow_no_wake(
+    harness: &LiveHarness,
+    preview: &WorkflowPlanPreview,
+    high_risk_acknowledged: bool,
+) -> Result<WorkflowApprovalReceipt, String> {
+    let _pwr = harness
+        .power_gate
+        .hold_write_epoch(harness.power_gate.snapshot().epoch)
+        .map_err(|e| format!("hold_write_epoch failed: {e:?}"))?;
+    let adm = harness
+        .host
+        .begin_native_cloud_run()
+        .map_err(|e| format!("begin_native_cloud_run failed: {e:?}"))?;
+    harness
+        .host
+        .approve_workflow_plan(
+            &adm,
+            &preview.plan_id,
+            &preview.plan_hash,
+            high_risk_acknowledged,
+        )
+        .map_err(|e| format!("approve_workflow_plan failed: {e:?}"))
+}
+
+pub(crate) fn approve_workflow(
+    harness: &LiveHarness,
+    preview: &WorkflowPlanPreview,
+    high_risk_acknowledged: bool,
+) -> Result<WorkflowApprovalReceipt, String> {
+    let receipt = approve_workflow_no_wake(harness, preview, high_risk_acknowledged)?;
+    harness.cloud.wake_workflows();
+    Ok(receipt)
+}
+
+pub(crate) async fn poll_workflow_settled(
+    harness: &LiveHarness,
+    plan_id: &str,
+    timeout_secs: u64,
+) -> Result<WorkflowPlanStatus, String> {
+    let start = Instant::now();
     loop {
-        tokio::time::sleep(Duration::from_millis(120)).await;
-        let lane_status = lane_fn(&harness.cloud);
-        if lane_status == ProviderStatus::Ready {
-            let outcome = harness
-                .cloud
-                .last_provider_operation(
-                    harness.host.authority_identity().as_ref(),
-                    harness.host.provider_connection_generation(),
-                )
-                .filter(|record| record.kind.starts_with(prefix))
-                .map_or_else(|| "none".to_owned(), |record| format!("{}:{}", record.kind, record.outcome));
-            return Ok((start.elapsed().as_millis(), outcome));
-        }
-        let elapsed = start.elapsed();
-        if elapsed >= next_log {
-            println!(
-                "[WAIT:{label}][+{:>3}s] in-flight (lane={lane_status:?} cf={:?})",
-                elapsed.as_secs(),
-                harness.cloud.provider_status()
-            );
-            flush_stdout();
-            next_log += Duration::from_secs(15);
-        }
-        if Instant::now() >= deadline {
+        harness.cloud.wake_workflows();
+        let status = harness
+            .host
+            .read_workflow_plan_status(plan_id)
+            .map_err(|e| format!("read_workflow_plan_status failed: {e:?}"))?
+            .ok_or_else(|| format!("workflow plan {plan_id} disappeared"))?;
+        if status.plan_phase == "completed" {
+            if status.operation_phase.as_deref() == Some("completed")
+                && status
+                    .steps
+                    .iter()
+                    .all(|s| s.effective_status == "succeeded")
+            {
+                return Ok(status);
+            }
             return Err(format!(
-                "{label} did not settle within {timeout_secs}s (lane={lane_status:?})"
+                "workflow plan {plan_id} finished with failures: {status:?}"
             ));
         }
+        if matches!(
+            status.plan_phase.as_str(),
+            "failed" | "cancelled" | "expired"
+        ) || start.elapsed() > Duration::from_secs(timeout_secs)
+        {
+            return Err(format!(
+                "workflow plan {plan_id} did not settle cleanly: {status:?}"
+            ));
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
     }
 }
 
@@ -638,7 +1063,11 @@ pub(crate) async fn wait_sync_drained(
         let conflicts = view["openConflictCount"].as_u64().unwrap_or(u64::MAX);
         let rev = view["appliedThroughServerRevision"].as_u64().unwrap_or(0);
         let recovery_required = view["recoveryRequired"].as_bool() == Some(true);
-        if pending == 0 && rejected == 0 && conflicts == 0 && (recovery_required || rev >= min_server_rev) {
+        if pending == 0
+            && rejected == 0
+            && conflicts == 0
+            && (recovery_required || rev >= min_server_rev)
+        {
             if recovery_required {
                 println!(
                     "[SYNC] pendingMutationCount=0 rejected=0 conflicts=0 (recoveryRequired=true due to retired 2026-11-19 cursor; Native production apply_rebootstrap_plan intentionally Unavailable per rebootstrap-production-policy.test.mjs & docs/CURRENT_IMPLEMENTATION.md)"
@@ -700,8 +1129,7 @@ async fn refresh_session_with_retry(
                 ));
             }
             Err(
-                err @ (NativeOAuthError::CredentialRejected
-                | NativeOAuthError::CallbackRejected),
+                err @ (NativeOAuthError::CredentialRejected | NativeOAuthError::CallbackRejected),
             ) => {
                 return Err(format!(
                     "session refresh during evidence drain rejected: {err:?}"
@@ -747,7 +1175,9 @@ pub(crate) async fn wait_execution_evidence_drained(
                 .session
                 .next_access_refresh_delay()
                 .map(|delay| delay.as_secs());
-            println!("[WAIT:evidence] refreshed OAuth access token next_refresh_s={next_refresh_s:?}");
+            println!(
+                "[WAIT:evidence] refreshed OAuth access token next_refresh_s={next_refresh_s:?}"
+            );
             flush_stdout();
             if let Some((count, _)) = last_unconfirmed {
                 last_unconfirmed = Some((count, Instant::now()));
@@ -768,10 +1198,9 @@ pub(crate) async fn wait_execution_evidence_drained(
                 if elapsed >= next_log {
                     let progress = read_drain_progress(&harness.host).await?;
                     let rate_per_min = match (initial_unconfirmed, &progress) {
-                        (
-                            Some(start_count),
-                            DesktopDrainProgress::Waiting { unconfirmed },
-                        ) if elapsed.as_secs_f64() > 0.0 && start_count >= *unconfirmed => {
+                        (Some(start_count), DesktopDrainProgress::Waiting { unconfirmed })
+                            if elapsed.as_secs_f64() > 0.0 && start_count >= *unconfirmed =>
+                        {
                             let drained = f64::from(
                                 u32::try_from(start_count - *unconfirmed).unwrap_or(u32::MAX),
                             );
@@ -871,15 +1300,21 @@ pub(crate) fn read_dns_health_json(
     to_json(&snap)
 }
 
-pub(crate) fn find_market_listing(detail: &Value, marketplace: &str) -> Option<(String, Option<String>)> {
-    detail["marketListings"].as_array()?.iter().find_map(|item| {
-        if item["marketplace"].as_str() != Some(marketplace) {
-            return None;
-        }
-        let conn = item["connectionId"].as_str()?.to_owned();
-        let amount = item["askingPrice"]["amount"].as_str().map(str::to_owned);
-        Some((conn, amount))
-    })
+pub(crate) fn find_market_listing(
+    detail: &Value,
+    marketplace: &str,
+) -> Option<(String, Option<String>)> {
+    detail["marketListings"]
+        .as_array()?
+        .iter()
+        .find_map(|item| {
+            if item["marketplace"].as_str() != Some(marketplace) {
+                return None;
+            }
+            let conn = item["connectionId"].as_str()?.to_owned();
+            let amount = item["askingPrice"]["amount"].as_str().map(str::to_owned);
+            Some((conn, amount))
+        })
 }
 
 pub(crate) fn market_actions(detail: &Value, marketplace: &str) -> Vec<String> {
@@ -895,16 +1330,66 @@ pub(crate) fn market_actions(detail: &Value, marketplace: &str) -> Vec<String> {
         .collect()
 }
 
-pub(crate) fn active_ids(connections: Option<&Vec<Value>>) -> Vec<(String, String)> {
-    connections
-        .into_iter()
-        .flatten()
-        .filter(|row| row["state"].as_str() == Some("active"))
-        .filter_map(|row| {
-            Some((
-                row["connectionId"].as_str()?.to_owned(),
-                row["displayLabel"].as_str().unwrap_or("?").to_owned(),
-            ))
-        })
-        .collect()
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn backup_entry_matching_is_idempotent() {
+        let entry = BackupAssetEntry {
+            entity_id: "biteyou.com".to_owned(),
+            note: Some("core hold".to_owned()),
+            portfolio_id: None,
+            tags: vec!["ai".to_owned()],
+            target_price: Some(BackupTargetPrice {
+                currency: "USD".to_owned(),
+                amount: "2500".to_owned(),
+            }),
+        };
+        let matching_asset = json!({
+            "domain": "biteyou.com",
+            "note": "core hold",
+            "portfolioId": null,
+            "tags": ["ai"],
+            "targetPrice": { "currency": "USD", "amount": "2500" }
+        });
+        assert!(backup_metadata_matches(&matching_asset, &entry));
+        let different_asset = json!({
+            "domain": "biteyou.com",
+            "note": null,
+            "portfolioId": null,
+            "tags": [],
+            "targetPrice": null
+        });
+        assert!(!backup_metadata_matches(&different_asset, &entry));
+    }
+
+    #[test]
+    fn loads_portable_backup_json_from_temp_dir() {
+        let unique = gen_uuid_v4();
+        let dir = std::env::temp_dir().join(format!("gd-backup-test-{unique}"));
+        std::fs::create_dir_all(&dir).expect("create temp dir");
+        let doc = json!({
+            "schemaVersion": 1,
+            "kind": "gooddealer-pre-v2-nonsecret-portfolio-backup",
+            "assetCount": 1,
+            "assets": [{
+                "entityId": "alpha.cc",
+                "note": "saved",
+                "portfolioId": null,
+                "tags": ["brand"],
+                "targetPrice": { "currency": "USD", "amount": "1999" }
+            }]
+        });
+        std::fs::write(
+            dir.join("portable-portfolio-backup.json"),
+            serde_json::to_vec(&doc).expect("serialize"),
+        )
+        .expect("write");
+        let entries = load_backup_entries(&dir).expect("load entries");
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].entity_id, "alpha.cc");
+        assert!(entries[0].has_user_metadata());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

@@ -28,7 +28,8 @@ mod spaceship;
 mod twenty_two_cn;
 
 pub(crate) use gooddealer_local_storage::{
-    ProviderAdmission, ProviderExecution, ProviderPlatform, ProviderRole, ProviderStoredCredentialBinding,
+    ProviderAdmission, ProviderExecution, ProviderPlatform, ProviderRole,
+    ProviderStoredCredentialBinding,
 };
 
 /// What running a capability does. Every financial capability needs the user's per-item
@@ -59,6 +60,7 @@ pub(crate) enum ProviderCapability {
     RegistrarGlueManage,
     RegistrarMonitor,
     ZoneObserve,
+    DnsZoneProvision,
     DnsRecordsObserve,
     DnsRecordsManage,
     DnssecManage,
@@ -101,6 +103,7 @@ const VARIANT_COUNT: usize = match ProviderCapability::AcquisitionMonitor {
     | C::RegistrarGlueManage
     | C::RegistrarMonitor
     | C::ZoneObserve
+    | C::DnsZoneProvision
     | C::DnsRecordsObserve
     | C::DnsRecordsManage
     | C::DnssecManage
@@ -193,6 +196,7 @@ const CATALOG: [(ProviderCapability, &str, ProviderRole, ProviderEffect); VARIAN
     ),
     (C::RegistrarMonitor, "registrar.monitor", Registrar, Read),
     (C::ZoneObserve, "zone.observe", Dns, Read),
+    (C::DnsZoneProvision, "dns.zone.provision", Dns, Write),
     (C::DnsRecordsObserve, "dns.records.observe", Dns, Read),
     (C::DnsRecordsManage, "dns.records.manage", Dns, Write),
     (C::DnssecManage, "dnssec.manage", Dns, Write),
@@ -360,7 +364,8 @@ trait PlatformService {
     const IMPLEMENTED: &'static [ProviderCapability];
 
     /// Manifest reason when a checked platform has no more specific override.
-    const DEFAULT_REASON: ProviderUnavailableReason = ProviderUnavailableReason::PlatformFactsPending;
+    const DEFAULT_REASON: ProviderUnavailableReason =
+        ProviderUnavailableReason::PlatformFactsPending;
 
     /// Checked official facts that differ from the platform default.
     const CHECKED_FACTS: &'static [(ProviderCapability, ProviderUnavailableReason)] = &[];
@@ -408,16 +413,25 @@ pub(crate) fn provider_capability_unavailable_reason(
 
 fn capability_for_execution(execution: ProviderExecution) -> ProviderCapability {
     match execution {
-        ProviderExecution::RegistrarObserve => C::RegistrarDomainObserve,
+        ProviderExecution::RegistrarObserve
+        | ProviderExecution::RegistrarDelegationRead
+        | ProviderExecution::RegistrarNameserverRead => C::RegistrarDomainObserve,
+        ProviderExecution::RegistrarNameserverWrite => C::NameserversManage,
         ProviderExecution::ZoneObserve => C::ZoneObserve,
         ProviderExecution::DnsObserve => C::DnsRecordsObserve,
-        ProviderExecution::DnsVerificationTxtWrite => C::DnsRecordsManage,
+        ProviderExecution::DnsVerificationTxtWrite | ProviderExecution::DnsRecordImport => {
+            C::DnsRecordsManage
+        }
+        ProviderExecution::DnsZoneProvision | ProviderExecution::DnsZoneDelete => {
+            C::DnsZoneProvision
+        }
         ProviderExecution::MarketplaceObserve => C::MarketplaceListingObserve,
         ProviderExecution::MarketplacePriceWrite => C::MarketplacePriceManage,
         ProviderExecution::MarketplaceListingCreate
         | ProviderExecution::MarketplaceListingDelist
         | ProviderExecution::MarketplaceListingWrite => C::MarketplaceListingManage,
-        ProviderExecution::MarketplaceOwnershipReview => C::MarketplaceOwnershipVerify,
+        ProviderExecution::MarketplaceOwnershipChallengeRead
+        | ProviderExecution::MarketplaceOwnershipReview => C::MarketplaceOwnershipVerify,
     }
 }
 
@@ -426,22 +440,33 @@ fn execution_unavailable_reason(
     execution: ProviderExecution,
 ) -> Option<ProviderUnavailableReason> {
     use ProviderExecution::{
-        DnsObserve, DnsVerificationTxtWrite, MarketplaceListingCreate, MarketplaceListingDelist,
-        MarketplaceListingWrite, MarketplaceObserve, MarketplaceOwnershipReview,
-        MarketplacePriceWrite, RegistrarObserve, ZoneObserve,
+        DnsObserve, DnsRecordImport, DnsVerificationTxtWrite, DnsZoneDelete, DnsZoneProvision,
+        MarketplaceListingCreate, MarketplaceListingDelist, MarketplaceListingWrite,
+        MarketplaceObserve, MarketplaceOwnershipChallengeRead, MarketplaceOwnershipReview,
+        MarketplacePriceWrite, RegistrarDelegationRead, RegistrarNameserverRead,
+        RegistrarNameserverWrite, RegistrarObserve, ZoneObserve,
     };
     let executable = match platform {
         ProviderPlatform::Cloudflare => matches!(
             execution,
-            RegistrarObserve | ZoneObserve | DnsObserve | DnsVerificationTxtWrite
+            RegistrarObserve
+                | ZoneObserve
+                | DnsObserve
+                | DnsVerificationTxtWrite
+                | DnsZoneProvision
+                | DnsRecordImport
+                | DnsZoneDelete
         ),
         ProviderPlatform::Spaceship => matches!(
             execution,
             RegistrarObserve
+                | RegistrarNameserverRead
+                | RegistrarNameserverWrite
                 | MarketplaceObserve
                 | MarketplacePriceWrite
                 | MarketplaceListingCreate
                 | MarketplaceListingDelist
+                | MarketplaceOwnershipChallengeRead
         ),
         ProviderPlatform::Afternic => matches!(
             execution,
@@ -457,9 +482,23 @@ fn execution_unavailable_reason(
             MarketplaceObserve | MarketplaceListingDelist | MarketplaceListingWrite
         ),
         ProviderPlatform::Sedo => matches!(execution, MarketplaceObserve | MarketplaceListingWrite),
-        ProviderPlatform::Aliyun => matches!(execution, RegistrarObserve),
-        ProviderPlatform::Godaddy => matches!(execution, RegistrarObserve | DnsObserve),
-        ProviderPlatform::Porkbun => matches!(execution, RegistrarObserve | DnsObserve),
+        ProviderPlatform::Aliyun => matches!(
+            execution,
+            RegistrarObserve | RegistrarNameserverRead | RegistrarNameserverWrite
+        ),
+        ProviderPlatform::Godaddy => matches!(
+            execution,
+            RegistrarObserve | RegistrarNameserverRead | RegistrarNameserverWrite | DnsObserve
+        ),
+        ProviderPlatform::Porkbun => matches!(
+            execution,
+            RegistrarObserve
+                | RegistrarDelegationRead
+                | RegistrarNameserverRead
+                | RegistrarNameserverWrite
+                | DnsObserve
+                | DnsVerificationTxtWrite
+        ),
         ProviderPlatform::TwentyTwoCn
         | ProviderPlatform::Dynadot
         | ProviderPlatform::Ename
@@ -528,11 +567,17 @@ mod tests {
             ProviderUnavailableReason::ImplementationPending
         );
         assert_eq!(
-            provider_capability_unavailable_reason(ProviderPlatform::Afternic, C::MarketplaceOwnershipVerify),
+            provider_capability_unavailable_reason(
+                ProviderPlatform::Afternic,
+                C::MarketplaceOwnershipVerify
+            ),
             ProviderUnavailableReason::OfficialApiAbsent
         );
         assert_eq!(
-            provider_capability_unavailable_reason(ProviderPlatform::Atom, C::MarketplaceListingObserve),
+            provider_capability_unavailable_reason(
+                ProviderPlatform::Atom,
+                C::MarketplaceListingObserve
+            ),
             ProviderUnavailableReason::QualificationPending
         );
     }
@@ -552,7 +597,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            provider_capability_unavailable_reason(ProviderPlatform::Cloudflare, C::DnsRecordsManage),
+            provider_capability_unavailable_reason(
+                ProviderPlatform::Cloudflare,
+                C::DnsRecordsManage
+            ),
             ProviderUnavailableReason::ImplementationPending
         );
     }

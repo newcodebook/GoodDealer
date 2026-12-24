@@ -1,109 +1,49 @@
-use crate::active_workspace::schema::{
-    AFTERNIC_DELIST_MIGRATION_ID, AFTERNIC_DELIST_MIGRATION_OWNER, AFTERNIC_DELIST_MIGRATION_SQL,
-};
-use crate::active_workspace::schema::{
-    AFTERNIC_LISTING_MIGRATION_ID, AFTERNIC_LISTING_MIGRATION_OWNER, AFTERNIC_LISTING_MIGRATION_SQL,
-};
-use crate::active_workspace::schema::{
-    AFTERNIC_LISTING_WRITE_MIGRATION_ID, AFTERNIC_LISTING_WRITE_MIGRATION_OWNER,
-    AFTERNIC_LISTING_WRITE_MIGRATION_SQL,
-};
-use crate::active_workspace::schema::{
-    ATOM_STANDARD_LISTING_APPROVAL_MIGRATION_ID, ATOM_STANDARD_LISTING_APPROVAL_MIGRATION_OWNER,
-    ATOM_STANDARD_LISTING_APPROVAL_MIGRATION_SQL, SEDO_LISTING_WRITE_APPROVAL_MIGRATION_ID,
-    SEDO_LISTING_WRITE_APPROVAL_MIGRATION_OWNER, SEDO_LISTING_WRITE_APPROVAL_MIGRATION_SQL,
-    SEDO_LISTING_WRITE_REJECTION_MIGRATION_ID, SEDO_LISTING_WRITE_REJECTION_MIGRATION_OWNER,
-    SEDO_LISTING_WRITE_REJECTION_MIGRATION_SQL,
-    SELLERHUB_BIN_PRICE_READ_FAILED_TERMINAL_MIGRATION_ID,
-    SELLERHUB_BIN_PRICE_READ_FAILED_TERMINAL_MIGRATION_OWNER,
-    SELLERHUB_BIN_PRICE_READ_FAILED_TERMINAL_MIGRATION_SQL,
-    SELLERHUB_BIN_PRICE_REJECTION_MIGRATION_ID,
-    SELLERHUB_BIN_PRICE_REJECTION_MIGRATION_OWNER, SELLERHUB_BIN_PRICE_REJECTION_MIGRATION_SQL,
-    SELLERHUB_CREATE_DNS_SCOPE_MIGRATION_ID, SELLERHUB_CREATE_DNS_SCOPE_MIGRATION_OWNER,
-    SELLERHUB_CREATE_DNS_SCOPE_MIGRATION_SQL, SELLERHUB_DNS_PARENT_GATE_MIGRATION_ID,
-    SELLERHUB_DNS_PARENT_GATE_MIGRATION_OWNER, SELLERHUB_DNS_PARENT_GATE_MIGRATION_SQL,
-    SELLERHUB_DNS_VERIFICATION_MIGRATION_ID, ZONE_PROVIDER_BINDING_SUCCESSION_MIGRATION_ID,
-    CLOUDFLARE_SHARED_ACCOUNT_MIGRATION_ID, CLOUDFLARE_SHARED_ACCOUNT_MIGRATION_OWNER,
-    CLOUDFLARE_SHARED_ACCOUNT_MIGRATION_SQL, SELLERHUB_BIN_IMMEDIATE_PROJECTION_MIGRATION_ID,
-    SELLERHUB_BIN_IMMEDIATE_PROJECTION_MIGRATION_OWNER,
-    SELLERHUB_BIN_IMMEDIATE_PROJECTION_MIGRATION_SQL,
-    SELLERHUB_CREATE_IMMEDIATE_PROJECTION_MIGRATION_ID,
-    SELLERHUB_CREATE_IMMEDIATE_PROJECTION_MIGRATION_OWNER,
-    SELLERHUB_CREATE_IMMEDIATE_PROJECTION_MIGRATION_SQL,
-    ZONE_PROVIDER_BINDING_SUCCESSION_MIGRATION_OWNER,
-    ZONE_PROVIDER_BINDING_SUCCESSION_MIGRATION_SQL,
-};
-use crate::active_workspace::schema::{
-    EXECUTION_EVIDENCE_DELIVERY_MIGRATION_ID, EXECUTION_EVIDENCE_DELIVERY_MIGRATION_OWNER,
-    EXECUTION_EVIDENCE_DELIVERY_MIGRATION_SQL,
-};
-use crate::active_workspace::schema::{
-    EXECUTION_EVIDENCE_MIGRATION_ID, EXECUTION_EVIDENCE_MIGRATION_OWNER,
-    EXECUTION_EVIDENCE_MIGRATION_SQL, EXECUTION_EVIDENCE_RESULTS_MIGRATION_ID,
-    EXECUTION_EVIDENCE_RESULTS_MIGRATION_OWNER, EXECUTION_EVIDENCE_RESULTS_MIGRATION_SQL,
-};
-use crate::active_workspace::schema::{
-    INITIAL_REPLICA_INSTALLATION_MIGRATION_ID, INITIAL_REPLICA_INSTALLATION_MIGRATION_OWNER,
-    INITIAL_REPLICA_INSTALLATION_MIGRATION_SQL,
-};
-use crate::active_workspace::schema::{
-    LISTING_PROVIDER_BINDING_MIGRATION_ID, LISTING_PROVIDER_BINDING_MIGRATION_OWNER,
-    LISTING_PROVIDER_BINDING_MIGRATION_SQL,
-};
-use crate::active_workspace::schema::{
-    NORMAL_HANDOFF_RECEIPT_MIGRATION_ID, NORMAL_HANDOFF_RECEIPT_MIGRATION_OWNER,
-    NORMAL_HANDOFF_RECEIPT_MIGRATION_SQL,
-};
-use crate::active_workspace::schema::{
-    NORMAL_HANDOFF_REQUEST_MIGRATION_ID, NORMAL_HANDOFF_REQUEST_MIGRATION_OWNER,
-    NORMAL_HANDOFF_REQUEST_MIGRATION_SQL,
-};
 use rusqlite::{Connection, TransactionBehavior, params};
 use sha2::{Digest, Sha256};
 
 use crate::active_workspace::schema::{
     ACTIVE_SCHEMA_MIGRATION_ID, ACTIVE_SCHEMA_MIGRATION_OWNER, ACTIVE_SCHEMA_MIGRATION_SQL,
-    CHECKPOINT_TOMBSTONE_PROVENANCE_MIGRATION_ID, CHECKPOINT_TOMBSTONE_PROVENANCE_MIGRATION_OWNER,
-    CHECKPOINT_TOMBSTONE_PROVENANCE_MIGRATION_SQL, CLOUDFLARE_RETIREMENT_MIGRATION_ID,
-    CLOUDFLARE_RETIREMENT_MIGRATION_OWNER, CLOUDFLARE_RETIREMENT_MIGRATION_SQL,
-    CLOUDFLARE_REVOKE_RETRY_MIGRATION_ID, CLOUDFLARE_REVOKE_RETRY_MIGRATION_OWNER,
-    CLOUDFLARE_REVOKE_RETRY_MIGRATION_SQL, CLOUDFLARE_V1_MIGRATION_ID,
-    CLOUDFLARE_V1_MIGRATION_OWNER, CLOUDFLARE_V1_MIGRATION_SQL, CLOUDFLARE_V2_MIGRATION_ID,
-    CLOUDFLARE_V2_MIGRATION_OWNER, CLOUDFLARE_V2_MIGRATION_SQL,
+    CHECKPOINT_GENERATION_ADVANCE_MIGRATION_ID, CHECKPOINT_GENERATION_ADVANCE_MIGRATION_OWNER,
+    CHECKPOINT_GENERATION_ADVANCE_MIGRATION_SQL, CHECKPOINT_TOMBSTONE_PROVENANCE_MIGRATION_ID,
+    CHECKPOINT_TOMBSTONE_PROVENANCE_MIGRATION_OWNER, CHECKPOINT_TOMBSTONE_PROVENANCE_MIGRATION_SQL,
+    CLOUDFLARE_V2_MIGRATION_ID, CLOUDFLARE_V2_MIGRATION_OWNER, CLOUDFLARE_V2_MIGRATION_SQL,
+    DEVICE_HANDOFF_BARRIER_EPOCH_MIGRATION_ID, DEVICE_HANDOFF_BARRIER_EPOCH_MIGRATION_OWNER,
+    DEVICE_HANDOFF_BARRIER_EPOCH_MIGRATION_SQL, DEVICE_HANDOFF_BARRIER_MIGRATION_ID,
+    DEVICE_HANDOFF_BARRIER_MIGRATION_OWNER, DEVICE_HANDOFF_BARRIER_MIGRATION_SQL,
     DOMAIN_PROVIDER_BINDING_MIGRATION_ID, DOMAIN_PROVIDER_BINDING_MIGRATION_OWNER,
     DOMAIN_PROVIDER_BINDING_MIGRATION_SQL, ENTITY_GENERATION_MIGRATION_ID,
-    ENTITY_GENERATION_MIGRATION_OWNER, ENTITY_GENERATION_MIGRATION_SQL,
-    OUTBOX_INTEGRITY_MIGRATION_ID, OUTBOX_INTEGRITY_MIGRATION_OWNER,
-    OUTBOX_INTEGRITY_MIGRATION_SQL, OUTBOX_LOCAL_CREATIONS_MIGRATION_ID,
-    OUTBOX_LOCAL_CREATIONS_MIGRATION_OWNER, OUTBOX_LOCAL_CREATIONS_MIGRATION_SQL,
+    ENTITY_GENERATION_MIGRATION_OWNER, ENTITY_GENERATION_MIGRATION_SQL, INBOX_RE_ADD_MIGRATION_ID,
+    INBOX_RE_ADD_MIGRATION_OWNER, INBOX_RE_ADD_MIGRATION_SQL,
+    INITIAL_REPLICA_INSTALLATION_MIGRATION_ID, INITIAL_REPLICA_INSTALLATION_MIGRATION_OWNER,
+    INITIAL_REPLICA_INSTALLATION_MIGRATION_SQL, LEGACY_CLOUDFLARE_V1_MIGRATION_ID,
+    LISTING_PROVIDER_BINDING_MIGRATION_ID, LISTING_PROVIDER_BINDING_MIGRATION_OWNER,
+    LISTING_PROVIDER_BINDING_MIGRATION_SQL, LOCAL_RE_ADD_MIGRATION_ID,
+    LOCAL_RE_ADD_MIGRATION_OWNER, LOCAL_RE_ADD_MIGRATION_SQL, NORMAL_HANDOFF_RECEIPT_MIGRATION_ID,
+    NORMAL_HANDOFF_RECEIPT_MIGRATION_OWNER, NORMAL_HANDOFF_RECEIPT_MIGRATION_SQL,
+    NORMAL_HANDOFF_REQUEST_MIGRATION_ID, NORMAL_HANDOFF_REQUEST_MIGRATION_OWNER,
+    NORMAL_HANDOFF_REQUEST_MIGRATION_SQL, OUTBOX_CLOUD_WIRE_VERSIONS_MIGRATION_ID,
+    OUTBOX_CLOUD_WIRE_VERSIONS_MIGRATION_OWNER, OUTBOX_CLOUD_WIRE_VERSIONS_MIGRATION_SQL,
+    OUTBOX_COMMIT_TIME_MARKS_MIGRATION_ID, OUTBOX_COMMIT_TIME_MARKS_MIGRATION_OWNER,
+    OUTBOX_COMMIT_TIME_MARKS_MIGRATION_SQL, OUTBOX_INTEGRITY_MIGRATION_ID,
+    OUTBOX_INTEGRITY_MIGRATION_OWNER, OUTBOX_INTEGRITY_MIGRATION_SQL,
+    OUTBOX_LOCAL_CREATIONS_MIGRATION_ID, OUTBOX_LOCAL_CREATIONS_MIGRATION_OWNER,
+    OUTBOX_LOCAL_CREATIONS_MIGRATION_SQL, PROVIDER_PLATFORM_V2_MIGRATION_ID,
+    PROVIDER_PLATFORM_V2_MIGRATION_OWNER, PROVIDER_PLATFORM_V2_MIGRATION_SQL,
     REJECTED_LOCAL_DELETE_MIGRATION_ID, REJECTED_LOCAL_DELETE_MIGRATION_OWNER,
     REJECTED_LOCAL_DELETE_MIGRATION_SQL, SALES_LISTING_CONFIRMATION_MIGRATION_ID,
     SALES_LISTING_CONFIRMATION_MIGRATION_OWNER, SALES_LISTING_CONFIRMATION_MIGRATION_SQL,
     SALES_LISTING_GENERATION_MIGRATION_ID, SALES_LISTING_GENERATION_MIGRATION_OWNER,
     SALES_LISTING_GENERATION_MIGRATION_SQL, STORAGE_INTEGRITY_MIGRATION_ID,
-    STORAGE_INTEGRITY_MIGRATION_OWNER, STORAGE_INTEGRITY_MIGRATION_SQL, SYNC_V2_MIGRATION_ID,
-    SYNC_V2_MIGRATION_OWNER, SYNC_V2_MIGRATION_SQL, SYNC_V3_MIGRATION_ID, SYNC_V3_MIGRATION_OWNER,
-    SYNC_V3_MIGRATION_SQL, SYNC_V4_MIGRATION_ID, SYNC_V4_MIGRATION_OWNER, SYNC_V4_MIGRATION_SQL,
-    SYNC_V5_MIGRATION_ID, SYNC_V5_MIGRATION_OWNER, SYNC_V5_MIGRATION_SQL,
+    STORAGE_INTEGRITY_MIGRATION_OWNER, STORAGE_INTEGRITY_MIGRATION_SQL,
+    STORAGE_REPAIR_MIGRATION_ID, STORAGE_REPAIR_MIGRATION_OWNER, STORAGE_REPAIR_MIGRATION_SQL,
+    SYNC_V2_MIGRATION_ID, SYNC_V2_MIGRATION_OWNER, SYNC_V2_MIGRATION_SQL, SYNC_V3_MIGRATION_ID,
+    SYNC_V3_MIGRATION_OWNER, SYNC_V3_MIGRATION_SQL, SYNC_V4_MIGRATION_ID, SYNC_V4_MIGRATION_OWNER,
+    SYNC_V4_MIGRATION_SQL, SYNC_V5_MIGRATION_ID, SYNC_V5_MIGRATION_OWNER, SYNC_V5_MIGRATION_SQL,
     SYNC_WIRE_V3_MIGRATION_ID, SYNC_WIRE_V3_MIGRATION_OWNER, SYNC_WIRE_V3_MIGRATION_SQL,
-};
-use crate::active_workspace::schema::{
-    CHECKPOINT_GENERATION_ADVANCE_MIGRATION_ID, CHECKPOINT_GENERATION_ADVANCE_MIGRATION_OWNER,
-    CHECKPOINT_GENERATION_ADVANCE_MIGRATION_SQL, INBOX_RE_ADD_MIGRATION_ID,
-    INBOX_RE_ADD_MIGRATION_OWNER, INBOX_RE_ADD_MIGRATION_SQL, LOCAL_RE_ADD_MIGRATION_ID,
-    LOCAL_RE_ADD_MIGRATION_OWNER, LOCAL_RE_ADD_MIGRATION_SQL, STORAGE_REPAIR_MIGRATION_ID,
-    STORAGE_REPAIR_MIGRATION_OWNER, STORAGE_REPAIR_MIGRATION_SQL,
-};
-use crate::active_workspace::schema::{
-    DEVICE_HANDOFF_BARRIER_EPOCH_MIGRATION_ID, DEVICE_HANDOFF_BARRIER_EPOCH_MIGRATION_OWNER,
-    DEVICE_HANDOFF_BARRIER_EPOCH_MIGRATION_SQL,
-};
-use crate::active_workspace::schema::{
-    DEVICE_HANDOFF_BARRIER_MIGRATION_ID, DEVICE_HANDOFF_BARRIER_MIGRATION_OWNER,
-    DEVICE_HANDOFF_BARRIER_MIGRATION_SQL, OUTBOX_CLOUD_WIRE_VERSIONS_MIGRATION_ID,
-    OUTBOX_CLOUD_WIRE_VERSIONS_MIGRATION_OWNER, OUTBOX_CLOUD_WIRE_VERSIONS_MIGRATION_SQL,
-    OUTBOX_COMMIT_TIME_MARKS_MIGRATION_ID, OUTBOX_COMMIT_TIME_MARKS_MIGRATION_OWNER,
-    OUTBOX_COMMIT_TIME_MARKS_MIGRATION_SQL,
+    WORKFLOW_AND_EVIDENCE_V2_MIGRATION_ID, WORKFLOW_AND_EVIDENCE_V2_MIGRATION_OWNER,
+    WORKFLOW_AND_EVIDENCE_V2_MIGRATION_SQL, ZONE_PROVIDER_BINDING_SUCCESSION_MIGRATION_ID,
+    ZONE_PROVIDER_BINDING_SUCCESSION_MIGRATION_OWNER,
+    ZONE_PROVIDER_BINDING_SUCCESSION_MIGRATION_SQL,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -141,11 +81,6 @@ const ACTIVE_MIGRATIONS: &[ActiveMigration] = &[
         sql: SYNC_V4_MIGRATION_SQL,
     },
     ActiveMigration {
-        id: CLOUDFLARE_V1_MIGRATION_ID,
-        owner: CLOUDFLARE_V1_MIGRATION_OWNER,
-        sql: CLOUDFLARE_V1_MIGRATION_SQL,
-    },
-    ActiveMigration {
         id: CLOUDFLARE_V2_MIGRATION_ID,
         owner: CLOUDFLARE_V2_MIGRATION_OWNER,
         sql: CLOUDFLARE_V2_MIGRATION_SQL,
@@ -179,16 +114,6 @@ const ACTIVE_MIGRATIONS: &[ActiveMigration] = &[
         id: SALES_LISTING_GENERATION_MIGRATION_ID,
         owner: SALES_LISTING_GENERATION_MIGRATION_OWNER,
         sql: SALES_LISTING_GENERATION_MIGRATION_SQL,
-    },
-    ActiveMigration {
-        id: CLOUDFLARE_REVOKE_RETRY_MIGRATION_ID,
-        owner: CLOUDFLARE_REVOKE_RETRY_MIGRATION_OWNER,
-        sql: CLOUDFLARE_REVOKE_RETRY_MIGRATION_SQL,
-    },
-    ActiveMigration {
-        id: CLOUDFLARE_RETIREMENT_MIGRATION_ID,
-        owner: CLOUDFLARE_RETIREMENT_MIGRATION_OWNER,
-        sql: CLOUDFLARE_RETIREMENT_MIGRATION_SQL,
     },
     ActiveMigration {
         id: SALES_LISTING_CONFIRMATION_MIGRATION_ID,
@@ -266,31 +191,6 @@ const ACTIVE_MIGRATIONS: &[ActiveMigration] = &[
         sql: NORMAL_HANDOFF_RECEIPT_MIGRATION_SQL,
     },
     ActiveMigration {
-        id: AFTERNIC_LISTING_MIGRATION_ID,
-        owner: AFTERNIC_LISTING_MIGRATION_OWNER,
-        sql: AFTERNIC_LISTING_MIGRATION_SQL,
-    },
-    ActiveMigration {
-        id: AFTERNIC_DELIST_MIGRATION_ID,
-        owner: AFTERNIC_DELIST_MIGRATION_OWNER,
-        sql: AFTERNIC_DELIST_MIGRATION_SQL,
-    },
-    ActiveMigration {
-        id: EXECUTION_EVIDENCE_MIGRATION_ID,
-        owner: EXECUTION_EVIDENCE_MIGRATION_OWNER,
-        sql: EXECUTION_EVIDENCE_MIGRATION_SQL,
-    },
-    ActiveMigration {
-        id: EXECUTION_EVIDENCE_RESULTS_MIGRATION_ID,
-        owner: EXECUTION_EVIDENCE_RESULTS_MIGRATION_OWNER,
-        sql: EXECUTION_EVIDENCE_RESULTS_MIGRATION_SQL,
-    },
-    ActiveMigration {
-        id: EXECUTION_EVIDENCE_DELIVERY_MIGRATION_ID,
-        owner: EXECUTION_EVIDENCE_DELIVERY_MIGRATION_OWNER,
-        sql: EXECUTION_EVIDENCE_DELIVERY_MIGRATION_SQL,
-    },
-    ActiveMigration {
         id: NORMAL_HANDOFF_REQUEST_MIGRATION_ID,
         owner: NORMAL_HANDOFF_REQUEST_MIGRATION_OWNER,
         sql: NORMAL_HANDOFF_REQUEST_MIGRATION_SQL,
@@ -301,194 +201,19 @@ const ACTIVE_MIGRATIONS: &[ActiveMigration] = &[
         sql: INITIAL_REPLICA_INSTALLATION_MIGRATION_SQL,
     },
     ActiveMigration {
-        id: AFTERNIC_LISTING_WRITE_MIGRATION_ID,
-        owner: AFTERNIC_LISTING_WRITE_MIGRATION_OWNER,
-        sql: AFTERNIC_LISTING_WRITE_MIGRATION_SQL,
-    },
-    ActiveMigration {
-        id: 202_611_190_007,
-        owner: "active-workspace/afternic-controlled-acceptance",
-        sql: include_str!("../active_workspace/afternic_controlled_acceptance.sql"),
-    },
-    ActiveMigration {
-        id: 202_611_190_008,
-        owner: "active-workspace/afternic-ownership-review",
-        sql: include_str!("../active_workspace/afternic_ownership_review.sql"),
-    },
-    ActiveMigration {
-        id: 202_611_190_009,
-        owner: "active-workspace/cloudflare-registrar-inventory",
-        sql: include_str!("../active_workspace/cloudflare_registrar_inventory.sql"),
-    },
-    ActiveMigration {
-        id: 202_611_190_010,
-        owner: "active-workspace/spaceship-registrar-inventory",
-        sql: include_str!("../active_workspace/spaceship_registrar_inventory.sql"),
-    },
-    ActiveMigration {
-        id: 202_611_190_011,
-        owner: "active-workspace/aliyun-registrar-inventory",
-        sql: include_str!("../active_workspace/aliyun_registrar_inventory.sql"),
-    },
-    ActiveMigration {
-        id: 202_611_190_012,
-        owner: "active-workspace/atom-marketplace-inventory",
-        sql: include_str!("../active_workspace/atom_marketplace_inventory.sql"),
-    },
-    ActiveMigration {
-        id: 202_611_200_001,
-        owner: "active-workspace/afternic-inventory-freshness",
-        sql: include_str!("../active_workspace/afternic_inventory_freshness.sql"),
-    },
-    ActiveMigration {
-        id: 202_611_200_002,
-        owner: "active-workspace/cloudflare-registrar-pending",
-        sql: include_str!("../active_workspace/cloudflare_registrar_pending.sql"),
-    },
-    ActiveMigration {
-        id: 202_611_200_003,
-        owner: "active-workspace/registrar-inventory-read-facts",
-        sql: include_str!("../active_workspace/registrar_inventory_read_facts.sql"),
-    },
-    ActiveMigration {
-        id: 202_611_200_004,
-        owner: "active-workspace/cloudflare-registrar-account",
-        sql: include_str!("../active_workspace/cloudflare_registrar_account.sql"),
-    },
-    ActiveMigration {
-        id: 202_611_200_005,
-        owner: "active-workspace/atom-marketplace-pending",
-        sql: include_str!("../active_workspace/atom_marketplace_pending.sql"),
-    },
-    ActiveMigration {
-        id: 202_611_200_006,
-        owner: "active-workspace/spaceship-registrar-pending",
-        sql: include_str!("../active_workspace/spaceship_registrar_pending.sql"),
-    },
-    ActiveMigration {
-        id: 202_611_200_007,
-        owner: "active-workspace/aliyun-registrar-pending",
-        sql: include_str!("../active_workspace/aliyun_registrar_pending.sql"),
-    },
-    ActiveMigration {
-        id: 202_611_200_008,
-        owner: "active-workspace/godaddy-registrar-inventory",
-        sql: include_str!("../active_workspace/godaddy_registrar_inventory.sql"),
-    },
-    ActiveMigration {
-        id: 202_611_200_009,
-        owner: "active-workspace/atom-standard-inventory",
-        sql: include_str!("../active_workspace/atom_standard_inventory.sql"),
-    },
-    ActiveMigration {
-        id: 202_611_200_010,
-        owner: "active-workspace/spaceship-sellerhub-inventory",
-        sql: include_str!("../active_workspace/spaceship_sellerhub_inventory.sql"),
-    },
-    ActiveMigration {
-        id: 202_611_200_011,
-        owner: "active-workspace/spaceship-sellerhub-bin-approval",
-        sql: include_str!("../active_workspace/spaceship_sellerhub_bin_approval.sql"),
-    },
-    ActiveMigration {
-        id: 202_611_200_012,
-        owner: "active-workspace/atom-standard-delist-approval",
-        sql: include_str!("../active_workspace/atom_standard_delist_approval.sql"),
-    },
-    ActiveMigration {
-        id: 202_611_200_013,
-        owner: "active-workspace/sedo-marketplace-inventory",
-        sql: include_str!("../active_workspace/sedo_marketplace_inventory.sql"),
-    },
-    ActiveMigration {
-        id: 202_611_200_014,
-        owner: "active-workspace/spaceship-sellerhub-listing-create-approval",
-        sql: include_str!("../active_workspace/spaceship_sellerhub_create_approval.sql"),
-    },
-    ActiveMigration {
-        id: 202_611_240_001,
-        owner: "active-workspace/porkbun-registrar-inventory",
-        sql: include_str!("../active_workspace/porkbun_registrar_inventory.sql"),
-    },
-    ActiveMigration {
-        id: 202_611_240_002,
-        owner: "active-workspace/porkbun-dns-observation",
-        sql: include_str!("../active_workspace/porkbun_dns_observation.sql"),
-    },
-    ActiveMigration {
-        id: 202_611_240_003,
-        owner: "active-workspace/registrar-delegation-observation",
-        sql: include_str!("../active_workspace/registrar_delegation_observation.sql"),
-    },
-    ActiveMigration {
-        id: 202_611_250_001,
-        owner: "active-workspace/spaceship-shared-connection",
-        sql: include_str!("../active_workspace/spaceship_shared_connection.sql"),
-    },
-    ActiveMigration {
-        id: SELLERHUB_DNS_VERIFICATION_MIGRATION_ID,
-        owner: "active-workspace/sellerhub-dns-verification",
-        sql: include_str!("../active_workspace/sellerhub_dns_verification.sql"),
-    },
-    ActiveMigration {
-        id: SELLERHUB_CREATE_DNS_SCOPE_MIGRATION_ID,
-        owner: SELLERHUB_CREATE_DNS_SCOPE_MIGRATION_OWNER,
-        sql: SELLERHUB_CREATE_DNS_SCOPE_MIGRATION_SQL,
-    },
-    ActiveMigration {
-        id: SELLERHUB_DNS_PARENT_GATE_MIGRATION_ID,
-        owner: SELLERHUB_DNS_PARENT_GATE_MIGRATION_OWNER,
-        sql: SELLERHUB_DNS_PARENT_GATE_MIGRATION_SQL,
-    },
-    ActiveMigration {
-        id: 202_611_250_005,
-        owner: "active-workspace/registrar-registration-date",
-        sql: include_str!("../active_workspace/registrar_registration_date.sql"),
-    },
-    ActiveMigration {
         id: ZONE_PROVIDER_BINDING_SUCCESSION_MIGRATION_ID,
         owner: ZONE_PROVIDER_BINDING_SUCCESSION_MIGRATION_OWNER,
         sql: ZONE_PROVIDER_BINDING_SUCCESSION_MIGRATION_SQL,
     },
     ActiveMigration {
-        id: ATOM_STANDARD_LISTING_APPROVAL_MIGRATION_ID,
-        owner: ATOM_STANDARD_LISTING_APPROVAL_MIGRATION_OWNER,
-        sql: ATOM_STANDARD_LISTING_APPROVAL_MIGRATION_SQL,
+        id: PROVIDER_PLATFORM_V2_MIGRATION_ID,
+        owner: PROVIDER_PLATFORM_V2_MIGRATION_OWNER,
+        sql: PROVIDER_PLATFORM_V2_MIGRATION_SQL,
     },
     ActiveMigration {
-        id: SEDO_LISTING_WRITE_APPROVAL_MIGRATION_ID,
-        owner: SEDO_LISTING_WRITE_APPROVAL_MIGRATION_OWNER,
-        sql: SEDO_LISTING_WRITE_APPROVAL_MIGRATION_SQL,
-    },
-    ActiveMigration {
-        id: SEDO_LISTING_WRITE_REJECTION_MIGRATION_ID,
-        owner: SEDO_LISTING_WRITE_REJECTION_MIGRATION_OWNER,
-        sql: SEDO_LISTING_WRITE_REJECTION_MIGRATION_SQL,
-    },
-    ActiveMigration {
-        id: SELLERHUB_BIN_PRICE_REJECTION_MIGRATION_ID,
-        owner: SELLERHUB_BIN_PRICE_REJECTION_MIGRATION_OWNER,
-        sql: SELLERHUB_BIN_PRICE_REJECTION_MIGRATION_SQL,
-    },
-    ActiveMigration {
-        id: SELLERHUB_BIN_PRICE_READ_FAILED_TERMINAL_MIGRATION_ID,
-        owner: SELLERHUB_BIN_PRICE_READ_FAILED_TERMINAL_MIGRATION_OWNER,
-        sql: SELLERHUB_BIN_PRICE_READ_FAILED_TERMINAL_MIGRATION_SQL,
-    },
-    ActiveMigration {
-        id: CLOUDFLARE_SHARED_ACCOUNT_MIGRATION_ID,
-        owner: CLOUDFLARE_SHARED_ACCOUNT_MIGRATION_OWNER,
-        sql: CLOUDFLARE_SHARED_ACCOUNT_MIGRATION_SQL,
-    },
-    ActiveMigration {
-        id: SELLERHUB_BIN_IMMEDIATE_PROJECTION_MIGRATION_ID,
-        owner: SELLERHUB_BIN_IMMEDIATE_PROJECTION_MIGRATION_OWNER,
-        sql: SELLERHUB_BIN_IMMEDIATE_PROJECTION_MIGRATION_SQL,
-    },
-    ActiveMigration {
-        id: SELLERHUB_CREATE_IMMEDIATE_PROJECTION_MIGRATION_ID,
-        owner: SELLERHUB_CREATE_IMMEDIATE_PROJECTION_MIGRATION_OWNER,
-        sql: SELLERHUB_CREATE_IMMEDIATE_PROJECTION_MIGRATION_SQL,
+        id: WORKFLOW_AND_EVIDENCE_V2_MIGRATION_ID,
+        owner: WORKFLOW_AND_EVIDENCE_V2_MIGRATION_OWNER,
+        sql: WORKFLOW_AND_EVIDENCE_V2_MIGRATION_SQL,
     },
 ];
 
@@ -497,17 +222,7 @@ const ACTIVE_MIGRATIONS: &[ActiveMigration] = &[
 /// actions would remove the children. These run with foreign keys disabled for their transaction
 /// only, as SQLite's documented table-rebuild procedure requires, and must leave
 /// `foreign_key_check` empty before they commit.
-const TABLE_REBUILD_MIGRATIONS: &[i64] = &[
-    SYNC_WIRE_V3_MIGRATION_ID,
-    202_611_190_008,
-    202_611_200_011,
-    202_611_200_012,
-    202_611_200_014,
-    SELLERHUB_DNS_VERIFICATION_MIGRATION_ID,
-    ATOM_STANDARD_LISTING_APPROVAL_MIGRATION_ID,
-    SEDO_LISTING_WRITE_APPROVAL_MIGRATION_ID,
-    SELLERHUB_CREATE_IMMEDIATE_PROJECTION_MIGRATION_ID,
-];
+const TABLE_REBUILD_MIGRATIONS: &[i64] = &[SYNC_WIRE_V3_MIGRATION_ID];
 
 // Test diagnostics identify backend failures without exposing SQL, paths, or database values.
 // Production retains its single closed rejection and emits no diagnostic output.
@@ -546,7 +261,7 @@ pub(crate) fn run_active_migrations(connection: &mut Connection) -> Result<(), M
     for (index, row) in applied.iter().enumerate() {
         let expected = &ACTIVE_MIGRATIONS[index];
         if row.0 != expected.id || row.1 != expected.owner || row.2 != checksum(expected.sql) {
-            if row.0 == CLOUDFLARE_V1_MIGRATION_ID || expected.id == CLOUDFLARE_V1_MIGRATION_ID {
+            if row.0 == LEGACY_CLOUDFLARE_V1_MIGRATION_ID {
                 return Err(MigrationError::RebuildRequiredP007CredentialSchema);
             }
             return Err(MigrationError::Rejected);
@@ -557,42 +272,6 @@ pub(crate) fn run_active_migrations(connection: &mut Connection) -> Result<(), M
             validate_sync_v3_legacy_rows(connection)?;
         } else if migration.id == SYNC_V4_MIGRATION_ID {
             validate_sync_v4_legacy_rows(connection)?;
-        } else if migration.id == CLOUDFLARE_REVOKE_RETRY_MIGRATION_ID {
-            // A forward migration must not launder an unrecognized custody schema guard.
-            let valid = connection
-                .query_row(
-                    "SELECT schema_epoch='P0_07_CREDENTIAL_SCHEMA_V2' AND schema_fingerprint=
-                 '0ada504c017543d9cc26b9e0832e7fdcf0ac29b329c8d1895c08cf1f517fe1ec'
-                 FROM cloudflare_credential_schema_guard WHERE singleton=1",
-                    [],
-                    |row| row.get::<_, bool>(0),
-                )
-                .unwrap_or(false);
-            if !valid {
-                return Err(MigrationError::RebuildRequiredP007CredentialSchema);
-            }
-        } else if migration.id == CLOUDFLARE_RETIREMENT_MIGRATION_ID {
-            let valid = connection
-                .query_row(
-                    "SELECT schema_epoch='P0_07_CREDENTIAL_SCHEMA_V3' AND schema_fingerprint=
-                 '3e267e4d530572b5cb4114d164068b1b619e1dec90752f5c52111bdbc2ac63b0'
-                 FROM cloudflare_credential_schema_guard WHERE singleton=1",
-                    [],
-                    |row| row.get::<_, bool>(0),
-                )
-                .unwrap_or(false);
-            if !valid {
-                return Err(MigrationError::RebuildRequiredP007CredentialSchema);
-            }
-        }
-        if migration.id == AFTERNIC_LISTING_MIGRATION_ID {
-            let valid = connection.query_row(
-                "SELECT schema_epoch='P0_07_CREDENTIAL_SCHEMA_V4' AND schema_fingerprint='933492cff345e017590e8f52fd421ecf27048fcf51561db65a061469ed0829ed' FROM cloudflare_credential_schema_guard WHERE singleton=1",
-                [], |row| row.get::<_, bool>(0),
-            ).unwrap_or(false);
-            if !valid {
-                return Err(MigrationError::RebuildRequiredP007CredentialSchema);
-            }
         }
         apply_migration(connection, migration)?;
     }
@@ -834,10 +513,9 @@ mod tests {
         connection
             .execute(
                 "INSERT INTO gooddealer_active_migrations(id,owner,checksum)
-                 VALUES (?1,?2,'old-credential-schema')",
+                 VALUES (?1,'active-workspace/cloudflare-credential','old-credential-schema')",
                 rusqlite::params![
-                    crate::active_workspace::schema::CLOUDFLARE_V1_MIGRATION_ID,
-                    crate::active_workspace::schema::CLOUDFLARE_V1_MIGRATION_OWNER,
+                    crate::active_workspace::schema::LEGACY_CLOUDFLARE_V1_MIGRATION_ID,
                 ],
             )
             .unwrap();
@@ -857,12 +535,8 @@ mod tests {
     }
 
     #[test]
-    #[expect(
-        clippy::too_many_lines,
-        reason = "the manifest test intentionally enumerates the complete schema in one proof"
-    )]
     fn complete_business_schema_matches_the_fail_closed_manifest() {
-        assert_eq!(super::ACTIVE_MIGRATIONS.len(), 74);
+        assert_eq!(super::ACTIVE_MIGRATIONS.len(), 31);
         assert!(!super::ACTIVE_MIGRATIONS[0].sql.contains("ALTER TABLE"));
         let mut connection = Connection::open_in_memory().unwrap();
         connection
@@ -887,7 +561,7 @@ mod tests {
                 |row| row.get(0),
             )
             .unwrap();
-        assert_eq!(table_count, 107);
+        assert_eq!(table_count, 66);
         assert!(business_index_count >= 24);
 
         connection
@@ -904,11 +578,20 @@ mod tests {
         connection
             .execute(
                 "INSERT INTO local_provider_connections
-                 (workspace_id,connection_id,provider_kind,display_label,active_credential_changed_at)
-                 VALUES ('workspace-local','connection-1','cloudflare','Primary','2026-09-29T00:00:00Z')",
-                [],
+                 (workspace_id,connection_id,provider_kind,display_label,active_credential_changed_at,account_fingerprint)
+                 VALUES ('workspace-local','connection-1','cloudflare','Primary','2026-09-29T00:00:00Z',?1)",
+                rusqlite::params!["c".repeat(64)],
             )
             .unwrap();
+        assert!(
+            connection
+                .execute(
+                    "UPDATE local_provider_connections SET account_fingerprint=?1
+                     WHERE workspace_id='workspace-local' AND connection_id='connection-1'",
+                    rusqlite::params!["d".repeat(64)],
+                )
+                .is_err()
+        );
         connection
             .execute(
                 "INSERT INTO domain_assets
@@ -953,236 +636,6 @@ mod tests {
                 [],
             )
             .is_err());
-
-        let cloudflare_credential_triggers = connection
-            .prepare(
-                "SELECT name FROM sqlite_schema
-                  WHERE type='trigger' AND name LIKE 'cloudflare_credential_%'
-                  ORDER BY name",
-            )
-            .unwrap()
-            .query_map([], |row| row.get::<_, String>(0))
-            .unwrap()
-            .collect::<Result<Vec<_>, _>>()
-            .unwrap();
-        assert_eq!(
-            cloudflare_credential_triggers,
-            crate::active_workspace::schema::CLOUDFLARE_CREDENTIAL_TRIGGER_MANIFEST
-        );
-    }
-
-    #[test]
-    #[expect(
-        clippy::too_many_lines,
-        reason = "the migration proof seeds, migrates and compares one exact pre-migration snapshot"
-    )]
-    fn credential_retry_migration_preserves_attempts_and_refuses_unknown_prior_guard() {
-        for corrupt_guard in [false, true] {
-            let mut connection = Connection::open_in_memory().unwrap();
-            connection
-                .pragma_update(None, "foreign_keys", true)
-                .unwrap();
-            connection
-                .execute_batch(
-                    "CREATE TABLE gooddealer_active_migrations (
-                id INTEGER PRIMARY KEY, owner TEXT NOT NULL, checksum TEXT NOT NULL,
-                applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP) STRICT;",
-                )
-                .unwrap();
-            let target = super::ACTIVE_MIGRATIONS
-                .iter()
-                .position(|migration| migration.id == super::CLOUDFLARE_REVOKE_RETRY_MIGRATION_ID)
-                .unwrap();
-            for migration in &super::ACTIVE_MIGRATIONS[..target] {
-                apply_migration(&mut connection, migration).unwrap();
-            }
-            connection.execute_batch(
-                "INSERT INTO active_workspace_metadata
-                 (singleton,storage_domain,workspace_id,workspace_schema_version,
-                  applied_through_server_revision,local_commit_sequence,next_device_mutation_sequence,
-                  created_at,updated_at)
-                 VALUES (1,'active_workspace','workspace-local',1,0,0,1,
-                         '2026-11-13T00:00:00Z','2026-11-13T00:00:00Z');
-                 INSERT INTO local_provider_connections
-                 (workspace_id,connection_id,provider_kind,display_label,active_credential_changed_at,
-                  capabilities_json,connection_incarnation_id,credential_use_state)
-                 VALUES ('workspace-local','connection','cloudflare','Cloudflare','2026-11-13T00:00:00Z',
-                         '[\"dns\"]','incarnation','inactive');
-                 INSERT INTO cloudflare_credential_roots
-                 (workspace_id,connection_incarnation_id,logical_connection_id,updated_at)
-                 VALUES ('workspace-local','incarnation','connection','2026-11-13T00:00:00Z');
-                 INSERT INTO cloudflare_credential_intents
-                 (workspace_id,connection_incarnation_id,intent_id,operation_kind,
-                  expected_head_generation,target_generation,target_envelope_kind,
-                  scope_digest,zone_digest,target_public_proof,prepared_authority_snapshot_digest,
-                  phase,terminal_reason,created_at,updated_at)
-                 VALUES ('workspace-local','incarnation','cancelled-attempt','revoke',0,1,'tombstone',
-                         printf('%064d',1),printf('%064d',2),printf('%064d',3),printf('%064d',4),
-                         'cancelled','cancelled_before_inspection','2026-11-13T00:00:00Z','2026-11-13T00:00:00Z');"
-            ).unwrap();
-            let snapshot = |connection: &Connection| {
-                let mut statement = connection
-                    .prepare("SELECT * FROM cloudflare_credential_intents")
-                    .unwrap();
-                let columns = statement.column_count();
-                statement
-                    .query_map([], |row| {
-                        (0..columns)
-                            .map(|index| row.get::<_, rusqlite::types::Value>(index))
-                            .collect::<Result<Vec<_>, _>>()
-                    })
-                    .unwrap()
-                    .collect::<Result<Vec<_>, _>>()
-                    .unwrap()
-            };
-            let before = snapshot(&connection);
-            if corrupt_guard {
-                connection
-                    .execute("DELETE FROM cloudflare_credential_schema_guard", [])
-                    .unwrap();
-                assert_eq!(
-                    run_active_migrations(&mut connection),
-                    Err(super::MigrationError::RebuildRequiredP007CredentialSchema)
-                );
-            } else {
-                run_active_migrations(&mut connection).unwrap();
-                run_active_migrations(&mut connection).unwrap();
-                assert!(
-                    connection
-                        .execute(
-                            "UPDATE cloudflare_credential_intents SET intent_id='rewritten'",
-                            []
-                        )
-                        .is_err()
-                );
-                assert!(connection.execute(
-                    "UPDATE cloudflare_credential_intents SET phase='prepared',terminal_reason=NULL", []).is_err());
-                let violations: i64 = connection
-                    .query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |row| {
-                        row.get(0)
-                    })
-                    .unwrap();
-                assert_eq!(violations, 0);
-            }
-            assert_eq!(snapshot(&connection), before);
-            let applied: i64 = connection
-                .query_row(
-                    "SELECT count(*) FROM gooddealer_active_migrations",
-                    [],
-                    |row| row.get(0),
-                )
-                .unwrap();
-            assert_eq!(
-                usize::try_from(applied).unwrap(),
-                if corrupt_guard {
-                    target
-                } else {
-                    super::ACTIVE_MIGRATIONS.len()
-                }
-            );
-        }
-    }
-
-    #[test]
-    fn cloudflare_retirement_migration_preserves_v3_rows_and_rejects_an_unknown_guard() {
-        for corrupt_guard in [false, true] {
-            let mut connection = Connection::open_in_memory().unwrap();
-            connection
-                .pragma_update(None, "foreign_keys", true)
-                .unwrap();
-            connection
-                .execute_batch(
-                    "CREATE TABLE gooddealer_active_migrations (
-                id INTEGER PRIMARY KEY, owner TEXT NOT NULL, checksum TEXT NOT NULL,
-                applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP) STRICT;",
-                )
-                .unwrap();
-            let target = super::ACTIVE_MIGRATIONS
-                .iter()
-                .position(|migration| migration.id == super::CLOUDFLARE_RETIREMENT_MIGRATION_ID)
-                .unwrap();
-            for migration in &super::ACTIVE_MIGRATIONS[..target] {
-                apply_migration(&mut connection, migration).unwrap();
-            }
-            connection.execute_batch(
-                "INSERT INTO active_workspace_metadata
-                 (singleton,storage_domain,workspace_id,workspace_schema_version,
-                  applied_through_server_revision,local_commit_sequence,next_device_mutation_sequence,
-                  created_at,updated_at)
-                 VALUES (1,'active_workspace','workspace-local',1,0,0,1,
-                         '2026-11-13T00:00:00Z','2026-11-13T00:00:00Z');
-                 INSERT INTO local_provider_connections
-                 (workspace_id,connection_id,provider_kind,display_label,active_credential_changed_at,
-                  capabilities_json,connection_incarnation_id,credential_use_state)
-                 VALUES ('workspace-local','connection','cloudflare','Cloudflare','2026-11-13T00:00:00Z',
-                         '[\"dns\"]','incarnation','remediation_required');
-                 INSERT INTO cloudflare_credential_roots
-                 (workspace_id,connection_incarnation_id,logical_connection_id,updated_at)
-                 VALUES ('workspace-local','incarnation','connection','2026-11-13T00:00:00Z');
-                 INSERT INTO cloudflare_credential_intents
-                 (workspace_id,connection_incarnation_id,intent_id,operation_kind,
-                  expected_head_generation,target_generation,target_envelope_kind,
-                  scope_digest,zone_digest,target_public_proof,prepared_authority_snapshot_digest,
-                  phase,marker_base_recorded,marker_base_envelope_kind,created_at,updated_at)
-                 VALUES ('workspace-local','incarnation','unresolved','revoke',0,1,'tombstone',
-                         printf('%064d',1),printf('%064d',2),printf('%064d',3),printf('%064d',4),
-                         'recovery_required',1,'absent','2026-11-13T00:00:00Z','2026-11-13T00:00:00Z');"
-            ).unwrap();
-            let snapshot = |connection: &Connection| {
-                let mut statement = connection
-                    .prepare("SELECT * FROM cloudflare_credential_intents")
-                    .unwrap();
-                let columns = statement.column_count();
-                statement
-                    .query_map([], |row| {
-                        (0..columns)
-                            .map(|column| row.get::<_, rusqlite::types::Value>(column))
-                            .collect::<Result<Vec<_>, _>>()
-                    })
-                    .unwrap()
-                    .collect::<Result<Vec<_>, _>>()
-                    .unwrap()
-            };
-            let before = snapshot(&connection);
-            if corrupt_guard {
-                connection
-                    .execute("DELETE FROM cloudflare_credential_schema_guard", [])
-                    .unwrap();
-                assert_eq!(
-                    run_active_migrations(&mut connection),
-                    Err(super::MigrationError::RebuildRequiredP007CredentialSchema)
-                );
-                let columns:i64=connection.query_row("SELECT count(*) FROM pragma_table_info('cloudflare_credential_roots') WHERE name='retirement_requested_at'",[],|row|row.get(0)).unwrap();
-                assert_eq!(columns, 0);
-            } else {
-                run_active_migrations(&mut connection).unwrap();
-                run_active_migrations(&mut connection).unwrap();
-                let state: String = connection
-                    .query_row(
-                        "SELECT credential_use_state FROM local_provider_connections",
-                        [],
-                        |row| row.get(0),
-                    )
-                    .unwrap();
-                assert_eq!(state, "remediation_required");
-                // Rebuilt CHECKs require the marker and the exact retirement reason together.
-                assert!(connection.execute("UPDATE cloudflare_credential_intents SET phase='abandoned_for_retirement'",[]).is_err());
-                assert!(connection.execute("UPDATE cloudflare_credential_roots SET retirement_requested_at='2026-11-13T00:00:00Z'",[]).is_err());
-                assert_eq!(snapshot(&connection), before);
-                connection.execute("UPDATE cloudflare_credential_intents SET phase='abandoned_for_retirement',terminal_reason='retired'",[]).unwrap();
-                connection.execute("UPDATE cloudflare_credential_roots SET retirement_requested_at='2026-11-13T00:00:00Z'",[]).unwrap();
-                assert!(connection.execute("UPDATE cloudflare_credential_intents SET phase='consumed',terminal_reason=NULL",[]).is_err());
-                let violations: i64 = connection
-                    .query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |row| {
-                        row.get(0)
-                    })
-                    .unwrap();
-                assert_eq!(violations, 0);
-            }
-            if corrupt_guard {
-                assert_eq!(snapshot(&connection), before);
-            }
-        }
     }
 
     #[test]
@@ -2042,29 +1495,4 @@ mod tests {
 mod listing_binding_tests;
 
 #[cfg(test)]
-mod afternic_listing_tests;
-
-#[cfg(test)]
-mod afternic_delist_tests;
-
-#[cfg(test)]
-mod sellerhub_inventory_tests;
-
-#[cfg(test)]
-mod porkbun_dns_tests;
-
-#[cfg(test)]
 mod zone_binding_tests;
-
-#[cfg(test)]
-pub(crate) fn test_pre_listing_write_connection() -> Connection {
-    let mut c = Connection::open_in_memory().unwrap();
-    c.execute_batch("PRAGMA foreign_keys=ON; CREATE TABLE gooddealer_active_migrations(id INTEGER PRIMARY KEY,owner TEXT NOT NULL,checksum TEXT NOT NULL,applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP) STRICT;").unwrap();
-    for migration in ACTIVE_MIGRATIONS
-        .iter()
-        .take_while(|m| m.id != AFTERNIC_LISTING_WRITE_MIGRATION_ID)
-    {
-        apply_migration(&mut c, migration).unwrap();
-    }
-    c
-}

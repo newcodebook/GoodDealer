@@ -1077,7 +1077,8 @@ mod tests {
 
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
-    fn portable_backup_roundtrip_exports_and_imports_aie_and_biteyou_metadata_into_fresh_workspace() {
+    fn portable_backup_roundtrip_exports_and_imports_aie_and_biteyou_metadata_into_fresh_workspace()
+    {
         let files = crate::test_tempdir::tempdir().unwrap();
         let artifact = SelectedPath::admit(&files.path().join("investor.gdbk")).unwrap();
         let key_file = SelectedPath::admit(&files.path().join("investor.gdkey")).unwrap();
@@ -1108,15 +1109,17 @@ mod tests {
             view_id
         };
         let call = |intent: Value| {
-            let wire =
-                serde_json::to_vec(&serde_json::json!({"schemaVersion":1,"intent":intent}))
-                    .unwrap();
+            let wire = serde_json::to_vec(&serde_json::json!({"schemaVersion":1,"intent":intent}))
+                .unwrap();
             target_host.portable_backup(&wire).unwrap()
         };
         let preview = call(serde_json::json!({"action":"preview_import","viewId":view_id}));
         assert_eq!(preview["additions"], 2);
         let applied = call(serde_json::json!({"action":"apply_import","planId":preview["planId"]}));
-        assert_eq!(applied, serde_json::json!({"state":"import_applied","additions":2}));
+        assert_eq!(
+            applied,
+            serde_json::json!({"state":"import_applied","additions":2})
+        );
 
         let lib = target_host
             .read_asset_library(crate::DesktopAssetLibraryReadRequest {

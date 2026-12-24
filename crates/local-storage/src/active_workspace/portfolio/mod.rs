@@ -121,23 +121,6 @@ impl<'a> ActivePortfolioReader<'a> {
         })
     }
 
-    #[cfg(test)]
-    pub(crate) fn read_asset_library(
-        &self,
-        requested_workspace_id: &str,
-        start_index: u32,
-        size: u16,
-        query: &str,
-    ) -> Result<AssetLibraryReadSnapshot, PortfolioReadError> {
-        self.read_asset_library_with_cache(
-            requested_workspace_id,
-            start_index,
-            size,
-            query,
-            &super::sales::SalesCache::default(),
-        )
-    }
-
     pub(crate) fn read_asset_library_with_cache(
         &self,
         requested_workspace_id: &str,

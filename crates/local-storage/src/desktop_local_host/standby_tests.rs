@@ -616,19 +616,18 @@ fn active_capabilities_survive_reopen_and_revocation_fences_provider_operations(
     let admission = host.begin_native_cloud_run().unwrap();
     assert!(require(&host, &admission, "cloudflare:dns:observe").is_err());
     assert!(require(&host, &admission, "afternic:marketplace:observe").is_err());
-    assert!(
-        host.begin_cloudflare_recovery_scan(host.begin_native_cloud_run().unwrap())
-            .is_ok()
-    );
     let _qualification =
         crate::active_workspace::capability_qualification::test_qualification::qualify(
             "cloudflare:dns:observe",
         );
     assert!(
-        host.create_cloudflare_connection(&crate::DesktopCloudflareConnectionCreateRequest {
-            schema_version: 1,
-            display_label: "Cloudflare".into(),
-        })
+        host.admit_provider_execution(
+            &admission,
+            crate::ProviderPlatform::Cloudflare,
+            crate::ProviderExecution::DnsObserve,
+            &[crate::ProviderRole::Dns],
+            None,
+        )
         .is_err()
     );
     let (_, afternic) = grant(

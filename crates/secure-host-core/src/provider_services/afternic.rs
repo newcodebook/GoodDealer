@@ -12,11 +12,29 @@ impl PlatformService for AfternicService {
     const IMPLEMENTED: &'static [ProviderCapability] = &[];
     const DEFAULT_REASON: Reason = Reason::OfficialApiAbsent;
     const CHECKED_FACTS: &'static [(ProviderCapability, Reason)] = &[
-        (ProviderCapability::MarketplaceListingObserve, Reason::ImplementationPending),
-        (ProviderCapability::MarketplaceListingManage, Reason::ImplementationPending),
-        (ProviderCapability::MarketplacePriceManage, Reason::ImplementationPending),
-        (ProviderCapability::MarketplaceSalesObserve, Reason::ImplementationPending),
-        (ProviderCapability::MarketplaceSaleAuthCodeDeliver, Reason::ImplementationPending),
-        (ProviderCapability::MarketplaceMonitor, Reason::ImplementationPending),
+        (
+            ProviderCapability::MarketplaceListingObserve,
+            Reason::ImplementationPending,
+        ),
+        (
+            ProviderCapability::MarketplaceListingManage,
+            Reason::ImplementationPending,
+        ),
+        (
+            ProviderCapability::MarketplacePriceManage,
+            Reason::ImplementationPending,
+        ),
+        (
+            ProviderCapability::MarketplaceSalesObserve,
+            Reason::ImplementationPending,
+        ),
+        (
+            ProviderCapability::MarketplaceSaleAuthCodeDeliver,
+            Reason::ImplementationPending,
+        ),
+        (
+            ProviderCapability::MarketplaceMonitor,
+            Reason::ImplementationPending,
+        ),
     ];
 }

@@ -126,91 +126,23 @@ impl DesktopExecutionSigningIdentity {
     }
 }
 pub trait DesktopExecutionContextNativePort: Send + Sync {
-    /// Signs only the fixed Afternic item approval transcript.
+    /// Signs any ADR-0036 v2 provider action approval transcript (`user_audit`).
+    ///
     /// # Errors
+    ///
     /// Refuses wrong purpose, device, key or malformed transcript.
-    fn sign_afternic_delist_approval(&self, transcript: &[u8]) -> Result<[u8; 64], Error>;
-    /// Signs only the listing-write item approval transcript.
-    /// # Errors
-    /// Rejects the wrong purpose or unavailable Native identity key.
-    fn sign_afternic_listing_write_approval(&self, transcript: &[u8]) -> Result<[u8; 64], Error>;
-    /// Signs only a v2 Listing plan item; older Native ports fail closed until upgraded.
-    /// # Errors
-    /// Rejects an unavailable purpose-specific signer.
-    fn sign_afternic_listing_plan_approval(&self, _transcript: &[u8]) -> Result<[u8; 64], Error> {
-        Err(Error::Unavailable)
-    }
-    /// Signs only an ownership review item; this is distinct from Listing writes.
-    /// # Errors
-    /// Rejects an unavailable purpose-specific signer.
-    fn sign_afternic_ownership_review_approval(
-        &self,
-        _transcript: &[u8],
-    ) -> Result<[u8; 64], Error> {
-        Err(Error::Unavailable)
-    }
-
-    /// Signs only a `SellerHub` BIN price item approval.
-    /// # Errors
-    /// Rejects an unavailable purpose-specific signer.
-    fn sign_sellerhub_bin_price_approval(&self, _transcript: &[u8]) -> Result<[u8; 64], Error> {
-        Err(Error::Unavailable)
-    }
-
-    /// Signs only a `SellerHub` fixed-price creation item approval.
-    /// # Errors
-    /// Rejects an unavailable purpose-specific signer.
-    fn sign_sellerhub_create_listing_approval(
-        &self,
-        _transcript: &[u8],
-    ) -> Result<[u8; 64], Error> {
-        Err(Error::Unavailable)
-    }
-
-    /// Signs only an exact `SellerHub` DNS verification item approval.
-    /// # Errors
-    /// Rejects an unavailable purpose-specific signer.
-    fn sign_sellerhub_dns_verification_approval(
-        &self,
-        _transcript: &[u8],
-    ) -> Result<[u8; 64], Error> {
-        Err(Error::Unavailable)
-    }
-
-    /// Signs only a `SellerHub` listing removal item approval.
-    /// # Errors
-    /// Rejects an unavailable purpose-specific signer.
-    fn sign_sellerhub_delist_approval(&self, _transcript: &[u8]) -> Result<[u8; 64], Error> {
-        Err(Error::Unavailable)
-    }
-
-    /// Signs only an Atom Standard removal item approval.
-    /// # Errors
-    /// Rejects an unavailable purpose-specific signer.
-    fn sign_atom_standard_delist_approval(&self, _transcript: &[u8]) -> Result<[u8; 64], Error> {
-        Err(Error::Unavailable)
-    }
-
-    /// Signs only an Atom Standard listing creation item approval.
-    /// # Errors
-    /// Rejects an unavailable purpose-specific signer.
-    fn sign_atom_standard_listing_approval(&self, _transcript: &[u8]) -> Result<[u8; 64], Error> {
-        Err(Error::Unavailable)
-    }
-
-    /// Signs only a Sedo listing write item approval.
-    /// # Errors
-    /// Rejects an unavailable purpose-specific signer.
-    fn sign_sedo_listing_write_approval(&self, _transcript: &[u8]) -> Result<[u8; 64], Error> {
-        Err(Error::Unavailable)
-    }
+    fn sign_provider_action_approval(&self, transcript: &[u8]) -> Result<[u8; 64], Error>;
 
     /// Signs only the fixed device audit transcript.
+    ///
     /// # Errors
+    ///
     /// Refuses wrong purpose, device, key or malformed transcript.
     fn sign_device_audit_event(&self, transcript: &[u8]) -> Result<[u8; 64], Error>;
     /// Signs only the fixed execution fact transcript.
+    ///
     /// # Errors
+    ///
     /// Refuses wrong purpose, device, key or malformed transcript.
     fn sign_execution_fact(&self, transcript: &[u8]) -> Result<[u8; 64], Error>;
     /// Reads only the Native continuous clock; must not acquire custody or power publication locks.
@@ -649,8 +581,10 @@ impl DesktopLocalHost {
             let mut database = installation_database
                 .map_or_else(|| custody.open_workspace(a.workspace_id()), Ok)
                 .map_err(|_| Error::StorageRejected)?;
-            database
-                .recover_cloudflare_credential_orphans_guarded(&format_timestamp(now), || Ok(()))
+            let _ = database
+                .recover_interrupted_workflows_on_cold_start_guarded(&format_timestamp(now), || {
+                    Ok(())
+                })
                 .map_err(|_| Error::StorageRejected)?;
             Some(database)
         } else {
@@ -870,7 +804,9 @@ impl DesktopLocalHost {
     ) -> Result<(), DesktopSyncError> {
         let Some(native) = self.execution_context_native.as_ref() else {
             #[cfg(all(debug_assertions, not(test)))]
-            eprintln!("[gooddealer::sync::evidence] require_execution_context failed reason=no_native");
+            eprintln!(
+                "[gooddealer::sync::evidence] require_execution_context failed reason=no_native"
+            );
             return Err(DesktopSyncError::StaleAuthority);
         };
         let state = self
@@ -962,38 +898,8 @@ impl DesktopLocalHost {
             .as_ref()
             .ok_or(BusinessDatabaseError::MutationStale)?;
         match purpose {
-            EvidenceSignaturePurpose::AfternicListingPlanApproval => {
-                native.sign_afternic_listing_plan_approval(transcript)
-            }
-            EvidenceSignaturePurpose::AfternicOwnershipReviewApproval => {
-                native.sign_afternic_ownership_review_approval(transcript)
-            }
-            EvidenceSignaturePurpose::AfternicListingWriteApproval => {
-                native.sign_afternic_listing_write_approval(transcript)
-            }
-            EvidenceSignaturePurpose::AfternicDelistApproval => {
-                native.sign_afternic_delist_approval(transcript)
-            }
-            EvidenceSignaturePurpose::SellerHubBinPriceApproval => {
-                native.sign_sellerhub_bin_price_approval(transcript)
-            }
-            EvidenceSignaturePurpose::SellerHubCreateListingApproval => {
-                native.sign_sellerhub_create_listing_approval(transcript)
-            }
-            EvidenceSignaturePurpose::SellerHubDnsVerificationApproval => {
-                native.sign_sellerhub_dns_verification_approval(transcript)
-            }
-            EvidenceSignaturePurpose::SellerHubDelistApproval => {
-                native.sign_sellerhub_delist_approval(transcript)
-            }
-            EvidenceSignaturePurpose::AtomStandardDelistApproval => {
-                native.sign_atom_standard_delist_approval(transcript)
-            }
-            EvidenceSignaturePurpose::AtomStandardListingApproval => {
-                native.sign_atom_standard_listing_approval(transcript)
-            }
-            EvidenceSignaturePurpose::SedoListingWriteApproval => {
-                native.sign_sedo_listing_write_approval(transcript)
+            EvidenceSignaturePurpose::ProviderActionApproval => {
+                native.sign_provider_action_approval(transcript)
             }
             EvidenceSignaturePurpose::DeviceAudit => native.sign_device_audit_event(transcript),
             EvidenceSignaturePurpose::ExecutionFact => native.sign_execution_fact(transcript),

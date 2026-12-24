@@ -335,6 +335,14 @@ describe("Domain detail presentation", () => {
       expect(failingCommit).toHaveBeenCalledOnce();
       expect(container.querySelector("textarea")?.value).toBe("未保存草稿");
 
+      const workflowsStub = {
+        readCapabilities: vi.fn(),
+        previewPlan: vi.fn(),
+        approvePlan: vi.fn(),
+        readStatus: vi.fn(),
+        cancelPlan: vi.fn(),
+        recheckManualTask: vi.fn(),
+      };
       const repriceHtml = renderToStaticMarkup(
         <ListingRepriceDialog
           locale="zh-CN"
@@ -356,7 +364,7 @@ describe("Domain detail presentation", () => {
             },
           ]}
           scope="all"
-          ports={{}}
+          ports={{ workflows: workflowsStub }}
           onClose={() => undefined}
           onSettled={() => undefined}
         />,

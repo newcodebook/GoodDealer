@@ -357,8 +357,8 @@ impl DesktopLocalHost {
                 DesktopLocalHostError::AuthorityRejected,
             )
         })?;
-        database
-            .recover_cloudflare_credential_orphans_guarded(&format_timestamp(now), || Ok(()))
+        let _ = database
+            .recover_interrupted_workflows_on_cold_start_guarded(&format_timestamp(now), || Ok(()))
             .map_err(|_| {
                 self.abort_transition(
                     &mut authority,

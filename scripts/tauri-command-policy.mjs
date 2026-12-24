@@ -4,40 +4,6 @@ import { extname, resolve } from "node:path";
 const commandName = "[a-z][a-z0-9_]*";
 const defaultRoot = resolve(import.meta.dirname, "..");
 const reviewedCommands = [
-  "afternic_connection_connect",
-  "afternic_connection_revoke",
-  "afternic_connection_status",
-  "afternic_delist_approve",
-  "afternic_delist_preview",
-  "afternic_delist_status",
-  "afternic_inventory_refresh",
-  "afternic_listing_plan_approve",
-  "afternic_listing_plan_preview",
-  "afternic_listing_plan_status",
-  "afternic_listing_write_approve",
-  "afternic_listing_write_preview",
-  "afternic_listing_write_status",
-  "aliyun_registrar_status",
-  "aliyun_registrar_submit",
-  "atom_marketplace_status",
-  "atom_marketplace_submit",
-  "atom_standard_delist_approve",
-  "atom_standard_delist_preview",
-  "atom_standard_delist_status",
-  "atom_standard_listing_approve",
-  "atom_standard_listing_preview",
-  "atom_standard_listing_status",
-  "cloudflare_connection_activate",
-  "cloudflare_connection_create",
-  "cloudflare_connection_purge",
-  "cloudflare_connection_revoke",
-  "cloudflare_connection_status",
-  "cloudflare_observation_read",
-  "cloudflare_registrar_account_status",
-  "cloudflare_registrar_account_submit",
-  "cloudflare_registrar_inventory_refresh",
-  "cloudflare_retirement_candidates",
-  "cloudflare_zone_observe",
   "desktop_authentication_begin",
   "desktop_authentication_refresh",
   "desktop_authentication_status",
@@ -52,8 +18,6 @@ const reviewedCommands = [
   "forced_takeover_preview",
   "forced_takeover_reauthenticate",
   "forced_takeover_status",
-  "godaddy_registrar_status",
-  "godaddy_registrar_submit",
   "local_asset_library_read",
   "local_backup_artifact_select",
   "local_backup_export",
@@ -78,33 +42,22 @@ const reviewedCommands = [
   "local_settings_read",
   "local_storage_repair",
   "local_sync_status",
-  "porkbun_registrar_status",
-  "porkbun_registrar_submit",
-  "sedo_listing_write_approve",
-  "sedo_listing_write_preview",
-  "sedo_listing_write_status",
-  "sedo_marketplace_status",
-  "sedo_marketplace_submit",
-  "sellerhub_bin_price_approve",
-  "sellerhub_bin_price_preview",
-  "sellerhub_bin_price_status",
-  "sellerhub_create_approve",
-  "sellerhub_create_preview",
-  "sellerhub_create_status",
-  "sellerhub_delist_approve",
-  "sellerhub_delist_preview",
-  "sellerhub_delist_status",
-  "sellerhub_dns_approve",
-  "sellerhub_dns_preview",
-  "sellerhub_dns_status",
-  "sellerhub_status",
-  "sellerhub_submit",
-  "spaceship_registrar_status",
-  "spaceship_registrar_submit",
+  "manual_task_recheck",
+  "provider_connection_connect",
+  "provider_connection_refresh",
+  "provider_connection_revoke",
+  "provider_connection_rotate",
+  "provider_connection_status",
+  "provider_domain_observe",
   "target_bootstrap_cancel",
   "target_bootstrap_status",
   "target_installation_start",
   "target_installation_status",
+  "workflow_capabilities_read",
+  "workflow_plan_approve",
+  "workflow_plan_cancel",
+  "workflow_plan_preview",
+  "workflow_plan_status",
 ];
 const reviewedAdapterCommands = reviewedCommands.filter(
   (command) => !command.startsWith("local_backup_"),
@@ -317,8 +270,6 @@ export function adapterCommands(source, { literalInvocationsOnly = false } = {})
     .map((match) => match[1])
     .filter((command) => command.startsWith("local_")
       || command.startsWith("desktop_authentication_")
-      || command.startsWith("cloudflare_")
-      || command.startsWith("afternic_")
       || command.startsWith("device_switch_")
       || command.startsWith("target_bootstrap_")
       || command.startsWith("device_directory_")
@@ -346,20 +297,10 @@ export function tauriCommandPolicyErrors({ root = defaultRoot } = {}) {
   );
   const adapterSources = [
     "apps/desktop/src/adapters/tauri/index.ts",
-    "apps/desktop/src/adapters/tauri/afternic.ts",
-    "apps/desktop/src/adapters/tauri/afternic-delist.ts",
     "apps/desktop/src/adapters/tauri/forced-takeover.ts",
-    "apps/desktop/src/adapters/tauri/afternic-listing-plan.ts",
-    "apps/desktop/src/adapters/tauri/afternic-listing-write.ts",
-    "apps/desktop/src/adapters/tauri/spaceship-registrar.ts",
-    "apps/desktop/src/adapters/tauri/sellerhub.ts",
-    "apps/desktop/src/adapters/tauri/aliyun-registrar.ts",
-    "apps/desktop/src/adapters/tauri/godaddy-registrar.ts",
-    "apps/desktop/src/adapters/tauri/porkbun-registrar.ts",
-    "apps/desktop/src/adapters/tauri/atom-marketplace.ts",
-    "apps/desktop/src/adapters/tauri/sedo-marketplace.ts",
-    "apps/desktop/src/adapters/tauri/cloudflare-registrar-account.ts",
     "apps/desktop/src/adapters/tauri/portable-backup.ts",
+    "apps/desktop/src/adapters/tauri/provider-connections.ts",
+    "apps/desktop/src/adapters/tauri/workflows.ts",
   ].map((path) => requiredRegularFile(root, path, errors));
   const desktopManifest = requiredRegularFile(root, "apps/desktop/src-tauri/Cargo.toml", errors);
   const backupIpcSource = requiredRegularFile(
@@ -403,7 +344,7 @@ export function tauriCommandPolicyErrors({ root = defaultRoot } = {}) {
     attributed: attributedCommands(sources),
     capability: capabilityCommands(capability),
     adapter: unique(adapterSources.flatMap((source, index) => adapterCommands(source, {
-      literalInvocationsOnly: index === 3 || index === 4 || index >= 6,
+      literalInvocationsOnly: index >= 1,
     }))),
   };
   for (const [name, commands] of Object.entries(sets)) {

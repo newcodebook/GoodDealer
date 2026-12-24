@@ -10,7 +10,11 @@ import { SelfHostedPeriodicScheduler } from "./self-hosted-periodic-scheduler";
 const commercialProviders = await readStripeTestProviderComposition(configurationPath(
   "GOODDEALER_COMMERCIAL_PROVIDER_FILE",
   join(homedir(), ".config", "gooddealer", "commercial-development.json"),
-));
+), {
+  onProviderError: (event) => {
+    process.stdout.write(`${JSON.stringify({ component: "commercial-provider-worker", event: "commercial_provider_dispatch_error", ...event })}\n`);
+  },
+});
 const pool = createCloudDatabasePool({
   connectionString: requiredEnvironment("GOODDEALER_POSTGRES_PROVIDER_WORKER_URL"),
   max: 12,

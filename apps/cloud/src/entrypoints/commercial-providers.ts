@@ -18,6 +18,7 @@ import {
   type CommercialCapabilityPolicy,
   type CommercialCheckoutDefinition,
   type CommercialCheckoutGateway,
+  type CommercialProviderErrorEvent,
   type CommercialReturnUrls,
   type CommercialProviderReader,
   type FixedTermEntitlementPolicy,
@@ -82,6 +83,7 @@ export interface CommercialProviderComposition {
  */
 export function createCommercialProviderComposition(
   config: CommercialProviderConfiguration,
+  options?: { readonly onProviderError?: (event: CommercialProviderErrorEvent) => void },
 ): CommercialProviderComposition {
   if (config.paypal === undefined && (
     config.checkouts.some((definition) => definition.provider === "paypal")
@@ -101,10 +103,15 @@ export function createCommercialProviderComposition(
   return {
     checkoutCatalog,
     checkoutGateways: [
-      new StripeCommercialCheckoutGateway(stripe, config.returnUrls),
+      new StripeCommercialCheckoutGateway(stripe, config.returnUrls, options?.onProviderError),
       paypal === null || config.paypal === undefined
         ? unavailableGateway("paypal")
-        : new PayPalCommercialCheckoutGateway(paypal, config.returnUrls, config.paypal.environment),
+        : new PayPalCommercialCheckoutGateway(
+          paypal,
+          config.returnUrls,
+          config.paypal.environment,
+          options?.onProviderError,
+        ),
     ],
     stripeWebhook: new StripePaymentWebhookAdapter({
       sdk: stripe,
@@ -138,6 +145,7 @@ export function createCommercialProviderComposition(
  */
 export function createStripeTestProviderComposition(
   config: StripeTestProviderConfiguration,
+  options?: { readonly onProviderError?: (event: CommercialProviderErrorEvent) => void },
 ): CommercialProviderComposition {
   const checkouts: CommercialCheckoutDefinition[] = [
     checkout("monthly", config.monthlyPriceId, 980),
@@ -189,7 +197,7 @@ export function createStripeTestProviderComposition(
   return {
     checkoutCatalog,
     checkoutGateways: [
-      new StripeCommercialCheckoutGateway(stripe, config.returnUrls),
+      new StripeCommercialCheckoutGateway(stripe, config.returnUrls, options?.onProviderError),
       unavailableGateway("paypal"),
     ],
     stripeWebhook: new StripePaymentWebhookAdapter({

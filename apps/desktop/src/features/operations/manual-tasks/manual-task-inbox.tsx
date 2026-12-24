@@ -1,4 +1,4 @@
-import type { ManualTaskInboxViewModel } from "@gooddealer/client-core";
+import type { ManualTaskInboxViewModel, OpenManualTaskRecord } from "@gooddealer/client-core";
 import { formatNumber, getPresentationCopy, type Locale } from "@gooddealer/i18n";
 import {
   Badge,
@@ -30,6 +30,8 @@ export interface ManualTaskInboxProps {
   readonly onAction?: (task: ManualTask, action: TaskAction) => void;
   readonly onAcceptRisk?: (task: ManualTask, reason: string) => void;
   readonly onOpenAsset?: (domain: string) => void;
+  readonly openWorkflowTasks?: readonly OpenManualTaskRecord[];
+  readonly onRecheckWorkflowTask?: (taskId: string) => Promise<boolean>;
   /** The local clock relative times are measured from; defaults to now. */
   readonly now?: Date;
 }
@@ -44,11 +46,22 @@ const terminal = new Set<ManualTask["status"]>(["confirmed_completed", "cancelle
  * Manual task inbox: steps a platform offers only in its own console. The person completes them in
  * their own browser; returning only asks the Host to re-observe the platform (ADR-0027).
  */
-export function ManualTaskInbox({ locale, view, onSelect, onAction, onAcceptRisk, onOpenAsset, now }: ManualTaskInboxProps) {
+export function ManualTaskInbox({
+  locale,
+  view,
+  onSelect,
+  onAction,
+  onAcceptRisk,
+  onOpenAsset,
+  openWorkflowTasks = [],
+  onRecheckWorkflowTask,
+  now,
+}: ManualTaskInboxProps) {
   const copy = getPresentationCopy(locale, "manualTaskInbox");
   const [riskTask, setRiskTask] = useState<ManualTask | null>(null);
   const [reason, setReason] = useState("");
   const [acknowledged, setAcknowledged] = useState(false);
+  const [recheckingId, setRecheckingId] = useState<string | null>(null);
   const readOnly = view.source === "standby_cloud" || view.commandAdmission !== "proven";
   const selected = view.tasks.find((task) => task.id === view.selectedTaskId) ?? view.tasks[0] ?? null;
   const open = view.tasks.filter((task) => !terminal.has(task.status)).length;
@@ -67,8 +80,55 @@ export function ManualTaskInbox({ locale, view, onSelect, onAction, onAcceptRisk
   };
   const can = (task: ManualTask, action: ManualTask["availableActions"][number]) => !readOnly && task.availableActions.includes(action);
 
+  const runLiveRecheck = async (taskId: string) => {
+    if (!onRecheckWorkflowTask || recheckingId !== null) return;
+    setRecheckingId(taskId);
+    try {
+      await onRecheckWorkflowTask(taskId);
+    } finally {
+      setRecheckingId(null);
+    }
+  };
+
   return (
     <section className="tasks" aria-label={copy.title}>
+      {openWorkflowTasks.length > 0 ? (
+        <Panel title={copy.openManualHeader}>
+          <div className="tasks-stack">
+            {openWorkflowTasks.map((task) => (
+              <div key={task.taskId} className="tasks-item">
+                <span className="tasks-item-title">
+                  {task.entityId} · {task.platform} ({task.taskKind})
+                </span>
+                <p className="gd-t-body-2">{task.instructionSummary}</p>
+                {task.verificationRecord ? (
+                  <p className="tasks-mono">
+                    {copy.txtRecordLabel}: {task.verificationRecord.name} = {task.verificationRecord.value}
+                  </p>
+                ) : null}
+                {task.targetNameservers.length > 0 ? (
+                  <p className="tasks-mono">
+                    {copy.nameserversTargetLabel}: {task.targetNameservers.join(", ")}
+                  </p>
+                ) : null}
+                {view.source !== "standby_cloud" && onRecheckWorkflowTask ? (
+                  <div className="tasks-actions">
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      disabled={recheckingId === task.taskId}
+                      icon={<RefreshCwIcon size={13} className={recheckingId === task.taskId ? "gd-spin-icon" : undefined} />}
+                      onClick={() => void runLiveRecheck(task.taskId)}
+                    >
+                      {copy.recheckLiveAction}
+                    </Button>
+                  </div>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        </Panel>
+      ) : null}
       <div className="tasks-content">
         <aside className="tasks-list">
           <span className="gd-t-section">{copy.manualTasks} <span className="tasks-count">· {formatNumber(locale, open)} {copy.pending}</span></span>

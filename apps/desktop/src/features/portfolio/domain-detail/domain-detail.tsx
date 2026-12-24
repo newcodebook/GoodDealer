@@ -48,6 +48,9 @@ export interface DomainDetailProps {
   readonly onList?: () => void;
   readonly onDelist?: () => void;
   readonly onChangeNameserver?: () => void;
+  readonly onSwitchDns?: () => void;
+  readonly onObserveDomain?: () => void | Promise<void>;
+  readonly observingDomain?: boolean;
   readonly onEditRecords?: () => void;
   readonly onOpenRegistrar?: () => void;
   readonly onOpenConflicts?: () => void;
@@ -72,6 +75,9 @@ export function DomainDetail({
   onList,
   onDelist,
   onChangeNameserver,
+  onSwitchDns,
+  onObserveDomain,
+  observingDomain = false,
   onEditRecords,
   onOpenRegistrar,
   onOpenConflicts,
@@ -238,6 +244,19 @@ export function DomainDetail({
           {asset.tags.map((tag) => <Tag key={tag} {...(tag.startsWith("portfolio") ? { color: "var(--gd-blue)" } : {})}>{tag}</Tag>)}
         </span>
         <span className="domain-detail-actions">
+          {canEdit && onObserveDomain !== undefined ? (
+            <Button
+              size="sm"
+              disabled={observingDomain}
+              icon={<RefreshCwIcon size={13} className={observingDomain ? "gd-spin-icon" : undefined} />}
+              onClick={() => void onObserveDomain()}
+            >
+              {copy.switchDnsObserveDomain}
+            </Button>
+          ) : null}
+          {canEdit && onSwitchDns !== undefined ? (
+            <Button size="sm" onClick={onSwitchDns}>{copy.switchDnsAction}</Button>
+          ) : null}
           {canEditPrice ? <Button size="sm" onClick={openPriceDialog}>{copy.editPrice}</Button> : null}
           {canEdit && listed && onDelist !== undefined ? <Button size="sm" onClick={() => setDialog("delist")}>{copy.delist}</Button> : null}
           {canEdit && status === "unlisted" && onList !== undefined ? <Button size="sm" variant="primary" onClick={onList}>{copy.list}</Button> : null}

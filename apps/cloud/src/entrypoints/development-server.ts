@@ -63,7 +63,11 @@ async function startDevelopmentServer(): Promise<void> {
   const commercialProviders = await readStripeTestProviderComposition(configurationPath(
     "GOODDEALER_COMMERCIAL_PROVIDER_FILE",
     join(homedir(), ".config", "gooddealer", "commercial-development.json"),
-  ));
+  ), {
+    onProviderError: (event) => {
+      process.stdout.write(`${JSON.stringify({ event: "commercial_provider_dispatch_error", ...event })}\n`);
+    },
+  });
   const publicKeys = await readPublicKeys(configurationPath(
     "GOODDEALER_OPENBAO_PUBLIC_KEYS_FILE",
     join(DEFAULT_OPENBAO_DIRECTORY, "public-keys.json"),

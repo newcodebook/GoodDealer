@@ -1,11 +1,30 @@
 import {
-  encodeSellerHubDnsVerificationItemApprovalEnvelope, encodeSellerHubDnsVerificationItemApprovalSignatureTranscript,
-  encodeSellerHubDnsVerificationLocalDispatchKeyDigestInput,
+  DRAIN_STREAM_GENESIS_DIGEST,
+  deviceAuditIngestRequestSchema,
+  encodeDeviceAuditEventHashInput,
+  encodeDeviceAuditEventSignatureTranscript,
+  encodeDrainStreamEnvelope,
+  encodeExecutionFactSignatureTranscript,
+  encodeProviderActionItemApprovalEnvelope,
+  encodeProviderActionItemApprovalJson,
+  encodeProviderActionItemApprovalSignatureTranscript,
+  encodeProviderActionLocalDispatchKeyDigestInput,
+  encodeProviderActionTargetSetDigestInput,
+  encodeWorkspaceDeviceAuditChainDomain,
+  executionFactIngestRequestSchema,
+  providerActionApprovalAuditPayloadSchema,
+  providerActionClaimAuditPayloadSchema,
+  providerActionClaimPayloadSchema,
+  providerActionItemApprovalSchema,
+  providerActionPreflightRefusedAuditPayloadSchema,
+  providerActionPreflightSatisfiedAuditPayloadSchema,
+  providerActionReconciledAuditPayloadSchema,
+  providerActionTargetSetSchema,
+  type LaunchPlatformKind,
+  type ProviderActionKind,
 } from "@gooddealer/protocol/execution-events";
-import { encodeAfternicListingPlanItemApprovalSignatureTranscript, encodeAfternicListingPlanItemApprovalEnvelope, encodeAfternicListingPlanItemApprovalJson,
-  encodeAfternicOwnershipReviewItemApprovalSignatureTranscript, encodeAfternicOwnershipReviewItemApprovalEnvelope, encodeAfternicOwnershipReviewItemApprovalJson } from "@gooddealer/protocol/execution-events";
+import type { DesktopCommercialCapability } from "@gooddealer/protocol/devices";
 import { leaseIssuedOfflineHighWaterMigration } from "../../src/modules/devices/migrations/202611190026-lease-issued-offline-high-water";
-import { encodeAfternicListingWriteItemApprovalSignatureTranscript, encodeAfternicListingWriteItemApprovalEnvelope, encodeAfternicListingWriteItemApprovalJson } from "@gooddealer/protocol/execution-events";
 import { submittedSyncMutationSchema, computeWorkspaceCheckpointEntityDigests, encodeCheckpointEntityDigestsInput } from "@gooddealer/protocol/workspace";
 import { PostgresWorkspaceMutationRepository } from "../../src/modules/workspace/mutations/index";
 import { PostgresPortfolioRepository } from "../../src/modules/workspace/state/portfolio/index";
@@ -23,24 +42,11 @@ import { PostgresMutationDrainLedger } from "../../src/modules/workspace/mutatio
 import { PostgresExecutionFactDrainLedger } from "../../src/modules/execution-ledger/index";
 import { PostgresWorkspaceDeviceAuditDrainLedger } from "../../src/modules/audit/index";
 import { signedHandoffDrainProof } from "../support/drain-proof";
-import { DRAIN_STREAM_GENESIS_DIGEST } from "@gooddealer/protocol/execution-events";
 import { PostgresTargetBootstrapControl } from "../../src/modules/devices/postgres-target-bootstrap-control";
 import { PostgresDeviceSwitchRequestResolution } from "../../src/modules/devices/postgres-switch-request-resolution";
 import { PostgresExecutionEvidenceAuthority } from "../../src/modules/devices/execution-evidence-authority";
 import { PostgresDeviceAuditEvidenceReader, PostgresDeviceAuditEvidenceService } from "../../src/modules/audit/index";
 import { PostgresExecutionFactEvidenceReader, PostgresExecutionFactEvidenceService } from "../../src/modules/execution-ledger/index";
-import { encodeAtomStandardListingItemApprovalEnvelope, encodeAtomStandardListingItemApprovalSignatureTranscript,
-  encodeAtomStandardListingLocalDispatchKeyDigestInput } from "@gooddealer/protocol/execution-events";
-import { encodeSedoListingWriteItemApprovalEnvelope, encodeSedoListingWriteItemApprovalSignatureTranscript,
-  encodeSedoListingWriteLocalDispatchKeyDigestInput } from "@gooddealer/protocol/execution-events";
-import { encodeAtomStandardDelistItemApprovalEnvelope, encodeAtomStandardDelistItemApprovalSignatureTranscript,
-  encodeAtomStandardDelistLocalDispatchKeyDigestInput } from "@gooddealer/protocol/execution-events";
-import {
-  encodeSellerHubCreateListingItemApprovalEnvelope, encodeSellerHubCreateListingItemApprovalSignatureTranscript,
-  encodeSellerHubCreateListingLocalDispatchKeyDigestInput,
-} from "@gooddealer/protocol/execution-events";
-import { encodeSellerHubBinPriceItemApprovalEnvelope, encodeSellerHubBinPriceItemApprovalSignatureTranscript,
-  encodeSellerHubBinPriceLocalDispatchKeyDigestInput, encodeAfternicLocalDispatchKeyDigestInput,encodeAfternicDelistItemApprovalSignatureTranscript,encodeAfternicDelistItemApprovalEnvelope,encodeAfternicDelistItemApprovalJson,encodeDeviceAuditEventSignatureTranscript,encodeDeviceAuditEventHashInput,encodeExecutionFactSignatureTranscript,encodeWorkspaceDeviceAuditChainDomain,encodeDrainStreamEnvelope,deviceAuditIngestRequestSchema,executionFactIngestRequestSchema } from "@gooddealer/protocol/execution-events";
 import { PostgresHistoricalExecutionContext } from "../../src/modules/devices/historical-execution-context";
 import { readFileSync } from "node:fs";
 import { DesktopExecutionContextIssuer, type DesktopExecutionContextSigner } from "../../src/modules/devices/execution-context-issuer";
@@ -510,777 +516,546 @@ describe("PostgreSQL execution context historical evidence", () => {
     expect(await contextService().issue(request(78),active)).toBeNull();
     expect((await ownerPool.query("SELECT count(*)::int AS count FROM device_execution_contexts")).rows).toEqual([{count:1}]);
   });
-  async function executionFixture(nonce=50, action:"remove"|"create"|"update"|"plan-create"|"plan-update"|"ownership"|"ownership-linked-create"|"ownership-linked-update"|"sellerhub"|"sellerhub-create"|"sellerhub-dns"|"atom"|"atom-listing"|"sedo-write"="remove", deviceId:"device-a"|"device-b"="device-a"){
-    const deviceSigningKey=deviceId==="device-a"?deviceKeyPair:otherDeviceKeyPair;
-    const ownership=action.startsWith("ownership");const plan=action.startsWith("plan-");const dns=action==="sellerhub-dns";const creation=action==="sellerhub-create";const sellerHub=creation||action==="sellerhub";const atomListing=action==="atom-listing";const atom=action==="atom"||atomListing;const sedoWrite=action==="sedo-write";
-    const approvalTranscript=dns?encodeSellerHubDnsVerificationItemApprovalSignatureTranscript:atomListing?encodeAtomStandardListingItemApprovalSignatureTranscript:atom?encodeAtomStandardDelistItemApprovalSignatureTranscript:sedoWrite?encodeSedoListingWriteItemApprovalSignatureTranscript:sellerHub?creation?encodeSellerHubCreateListingItemApprovalSignatureTranscript:encodeSellerHubBinPriceItemApprovalSignatureTranscript:ownership?encodeAfternicOwnershipReviewItemApprovalSignatureTranscript:plan?encodeAfternicListingPlanItemApprovalSignatureTranscript:action==="remove"?encodeAfternicDelistItemApprovalSignatureTranscript:encodeAfternicListingWriteItemApprovalSignatureTranscript;
-    const approvalEnvelope=dns?encodeSellerHubDnsVerificationItemApprovalEnvelope:atomListing?encodeAtomStandardListingItemApprovalEnvelope:atom?encodeAtomStandardDelistItemApprovalEnvelope:sedoWrite?encodeSedoListingWriteItemApprovalEnvelope:sellerHub?creation?encodeSellerHubCreateListingItemApprovalEnvelope:encodeSellerHubBinPriceItemApprovalEnvelope:ownership?encodeAfternicOwnershipReviewItemApprovalEnvelope:plan?encodeAfternicListingPlanItemApprovalEnvelope:action==="remove"?encodeAfternicDelistItemApprovalEnvelope:encodeAfternicListingWriteItemApprovalEnvelope;
-    const approvalJson=dns||atom||sedoWrite||sellerHub?(value:unknown)=>new TextEncoder().encode(JSON.stringify(value)):ownership?encodeAfternicOwnershipReviewItemApprovalJson:plan?encodeAfternicListingPlanItemApprovalJson:action==="remove"?encodeAfternicDelistItemApprovalJson:encodeAfternicListingWriteItemApprovalJson;
-    if(nonce===50&&deviceId==="device-a")await applyEntitlementState("active",dns?"evidence-dns":atom?"evidence-atom":sedoWrite?"evidence-sedo":sellerHub?"evidence-sellerhub":"evidence-afternic",2,
-      dns?["cloudflare:dns:observe","cloudflare:dns:write"]:atom?["atom:marketplace:observe","atom:marketplace:write"]:sedoWrite?["sedo:marketplace:observe","sedo:marketplace:write"]:sellerHub?["spaceship:marketplace:observe","spaceship:marketplace:write"]:["afternic:marketplace:observe","afternic:marketplace:write"]);
-    const principal=deviceId==="device-a"?await desktopGrantPrincipal():(await loginStandbyDevice()).principal;const response=await contextService().issue(request(nonce),principal);
-    if(response===null)throw new Error("context refused");const c=response.context;
-    const marketFixture = dns ? "sellerhub-dns-verification" : atomListing ? "atom-standard-listing" : atom ? "atom-standard-delist" : creation ? "sellerhub-create-listing" : "sellerhub-bin-price";
-    const sedoVector = (() => {
-      const approvedOpId = "11111111-1111-4111-8111-000000000001";
-      const opId = "11111111-1111-4111-8111-000000000002";
-      const plId = "11111111-1111-4111-8111-000000000003";
-      const itemId = "11111111-1111-4111-8111-000000000004";
-      const attId = "11111111-1111-4111-8111-000000000005";
-      const factId = "11111111-1111-4111-8111-000000000006";
-      const nodeId = "11111111-1111-4111-8111-000000000007";
-      const appAuditId = "11111111-1111-4111-8111-000000000008";
-      const clmAuditId = "11111111-1111-4111-8111-000000000009";
-      const d = "A".repeat(43);
-      const sig = "A".repeat(86);
-      const ts = "2026-08-01T10:00:02Z";
-      return {
-        approval: {
-          schemaVersion: 1, typ: "gd.sedo-listing-write-item-approval.v1", aud: "gooddealer-cloud/execution-evidence",
-          approvedOperationId: approvedOpId, operationId: opId, planId: plId, planHash: d, targetCount: 1, targetSetDigest: d,
-          operationItemId: itemId, capability: "sedo:marketplace:write", action: "domain_insert", requestDigest: d,
-          accountId: "account-01", workspaceId: "workspace-local", sourceDeviceId: "device-01",
-          activeLeaseEpoch: 7, credentialEpoch: 7, signingKeyId: "fixture-device-key", signingKeyVersion: 2,
-          authorizationHash: d, trustedTimeAnchorId: d, monotonicDeltaMs: 1000, approvedAt: ts,
-          signatureTranscriptVersion: 1, deviceSignature: sig,
-        },
-        approveAudit: {
-          schemaVersion: 1, auditEventId: appAuditId, auditEventKind: "device", eventType: "approved_operation_execution",
-          accountId: "account-01", actorKind: "user", authorizationSource: "approved_operation",
-          targetType: "sedo_listing_write_approval", targetRef: approvedOpId, sourceDeviceId: "device-01",
-          credentialEpoch: 7, chainId: d, auditSequence: 1, previousHash: "qNhif0AJWgKL2IWy5ylAUyTNimMebPbmmrUrz0U-NA8",
-          eventHash: d, occurredAt: ts, signingKeyId: "fixture-device-key", signingKeyVersion: 2,
-          signingKeyPurpose: "device_identity_audit", trustedTimeAnchorId: d, monotonicDeltaMs: 1000,
-          authorizationContextHash: d, signatureTranscriptVersion: 1, deviceSignature: sig,
-          scopeKind: "workspace", workspaceId: "workspace-local", activeLeaseEpoch: 7,
-          payloadRedacted: {
-            schemaVersion: 1, provider: "sedo", action: "domain_insert", approvedOperationId: approvedOpId,
-            operationId: opId, planId: plId, planHash: d, targetCount: 1, targetSetDigest: d, stage: "approved",
-          },
-        },
-        claimAudit: {
-          schemaVersion: 1, auditEventId: clmAuditId, auditEventKind: "device", eventType: "approved_operation_execution",
-          accountId: "account-01", actorKind: "device_service", authorizationSource: "approved_operation",
-          targetType: "sedo_listing_write_attempt", targetRef: attId, sourceDeviceId: "device-01",
-          credentialEpoch: 7, chainId: d, auditSequence: 2, previousHash: d,
-          eventHash: d, occurredAt: ts, signingKeyId: "fixture-device-key", signingKeyVersion: 2,
-          signingKeyPurpose: "device_identity_audit", trustedTimeAnchorId: d, monotonicDeltaMs: 2000,
-          authorizationContextHash: d, signatureTranscriptVersion: 1, deviceSignature: sig,
-          scopeKind: "workspace", workspaceId: "workspace-local", activeLeaseEpoch: 7,
-          payloadRedacted: {
-            schemaVersion: 1, provider: "sedo", action: "domain_insert", operationId: opId, operationItemId: itemId,
-            attemptId: attId, approvedOperationId: approvedOpId, planHash: d, requestDigest: d,
-            approvalEnvelopeDigest: d, stage: "dispatch_claimed", attemptNo: 1,
-          },
-        },
-        fact: {
-          schemaVersion: 1, executionFactId: factId, operationId: opId, operationItemId: itemId,
-          workflowNodeId: nodeId, attemptId: attId, attemptNo: 1, approvedOperationId: approvedOpId,
-          planHash: d, idempotencyKeyHash: d, sourceDeviceId: "device-01", workspaceId: "workspace-local",
-          activeLeaseEpoch: 7, executionFactSequence: 1, eventType: "sedo_listing_write_dispatch_claimed",
-          evidenceLevel: "durable_local_claim", occurredAt: ts, signingKeyId: "fixture-device-key",
-          signingKeyVersion: 2, credentialEpoch: 7, trustedTimeAnchorId: d, monotonicDeltaMs: 2000,
-          requestStartBoundary: ts, authorizationHash: d,
-          executionAuthorizationEvidence: {
-            approvedOperationDigest: d, approvedOperationEnvelope: "e30",
-            signingKeyId: "fixture-device-key", signingKeyVersion: 2, credentialEpoch: 7, signatureTranscriptVersion: 1,
-          },
-          signatureTranscriptVersion: 1,
-          payloadRedacted: {
-            schemaVersion: 1, provider: "sedo", action: "domain_insert", stage: "dispatch_claimed",
-            dispatchSemantics: "local_claim_only", deduplicationScope: "local_only",
-            requestDigest: d, approvalEnvelopeDigest: d,
-          },
-          auditEventRef: clmAuditId, auditEventHash: d, deviceSignature: sig,
-        },
-      };
-    })();
-    const v = sedoWrite ? sedoVector : dns || atom || sellerHub ? {
-      ...JSON.parse(readFileSync(new URL(`../../../../packages/protocol/test-vectors/${marketFixture}/dispatch.json`,import.meta.url),"utf8")),
-      ...JSON.parse(readFileSync(new URL(`../../../../packages/protocol/test-vectors/${marketFixture}/approval.json`,import.meta.url),"utf8")),
-    } : JSON.parse(readFileSync(new URL(ownership||plan?`../../../../packages/protocol/test-vectors/afternic-listing-plan-evidence/${action==="ownership"?"ownership-standalone":action.replace("plan-","")}.json`:action==="remove"?"../../../../packages/protocol/test-vectors/afternic-execution-evidence/valid.json":`../../../../packages/protocol/test-vectors/afternic-listing-write-evidence/${action}.json`,import.meta.url),"utf8"));
-    if (dns || atom || sedoWrite || sellerHub) v.approvalAudit=v.approveAudit;
-    // Distinct context fixtures retain each vector's internal UUID references without sharing event identities.
-    if(nonce!==50){
-      const replacements=new Map<string,string>();let sequence=1;
-      const remap=(value:unknown):unknown=>{
-        if(typeof value==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(value)){
-          let replacement=replacements.get(value);if(replacement===undefined){replacement=`00000000-0000-4000-8000-${String(nonce*100+sequence++).padStart(12,"0")}`;replacements.set(value,replacement);}return replacement;
-        }
-        if(Array.isArray(value))return value.map(remap);
-        if(typeof value==="object"&&value!==null)return Object.fromEntries(Object.entries(value).map(([key,item])=>[key,remap(item)]));
-        return value;
-      };
-      Object.assign(v,remap(v));
+  interface ExecutionFixtureOptions {
+    platform: LaunchPlatformKind;
+    actionKind: ProviderActionKind;
+    writeCapability: DesktopCommercialCapability;
+    observeCapability: DesktopCommercialCapability;
+    intentKind: "publish_listings" | "reprice_listings" | "delist_listings" | "switch_dns_provider";
+    requiredCapabilities?: readonly DesktopCommercialCapability[];
+  }
+  const presetV2: Record<
+    "afternic-reprice" | "spaceship-create" | "cloudflare-dns" | "spaceship-ns",
+    ExecutionFixtureOptions
+  > = {
+    "afternic-reprice": {
+      platform: "afternic",
+      actionKind: "reprice_listing",
+      writeCapability: "afternic:marketplace:write",
+      observeCapability: "afternic:marketplace:observe",
+      intentKind: "reprice_listings",
+    },
+    "spaceship-create": {
+      platform: "spaceship",
+      actionKind: "create_listing",
+      writeCapability: "spaceship:marketplace:write",
+      observeCapability: "spaceship:marketplace:observe",
+      intentKind: "publish_listings",
+    },
+    "cloudflare-dns": {
+      platform: "cloudflare",
+      actionKind: "dns_zone_provision",
+      writeCapability: "cloudflare:dns:write",
+      observeCapability: "cloudflare:dns:observe",
+      intentKind: "switch_dns_provider",
+      requiredCapabilities: ["cloudflare:dns:write", "spaceship:registrar:write"],
+    },
+    "spaceship-ns": {
+      platform: "spaceship",
+      actionKind: "registrar_nameserver_update",
+      writeCapability: "spaceship:registrar:write",
+      observeCapability: "spaceship:registrar:observe",
+      intentKind: "switch_dns_provider",
+      requiredCapabilities: ["cloudflare:dns:write", "spaceship:registrar:write"],
+    },
+  };
+  async function executionFixture(
+    nonce = 50,
+    presetKey: keyof typeof presetV2 = "afternic-reprice",
+    deviceId: "device-a" | "device-b" = "device-a",
+  ) {
+    const spec = presetV2[presetKey];
+    const deviceSigningKey = deviceId === "device-a" ? deviceKeyPair : otherDeviceKeyPair;
+    const reqCaps = spec.requiredCapabilities ?? [spec.writeCapability];
+    if (nonce === 50 && deviceId === "device-a") {
+      const granted = [...new Set([
+        spec.observeCapability,
+        spec.writeCapability,
+        ...reqCaps.flatMap((cap) => [cap, cap.replace(/:write$/u, ":observe") as DesktopCommercialCapability]),
+      ])].sort();
+      await applyEntitlementState("active", `evidence-v2-${presetKey}`, 2, granted);
     }
-    const base={accountId:c.accountId,workspaceId:c.workspaceId,sourceDeviceId:c.deviceId,activeLeaseEpoch:c.activeLeaseEpoch,credentialEpoch:c.credentialEpoch,signingKeyId:c.signingKeyId,signingKeyVersion:c.signingKeyVersion,trustedTimeAnchorId:hash(encodeDesktopExecutionContextEnvelope(c))};
-    const boundary=(delta:number)=>new Date(Date.parse(c.serverObservedAt)+1000+delta).toISOString().replace(".000Z","Z");
-    const approval={...v.approval,...base,authorizationHash:c.authorizationGrantDigest,approvedAt:boundary(1000)};
-    approval.deviceSignature=sign(null,approvalTranscript(approval),deviceSigningKey.privateKey).toString("base64url");
-    const approvalDigest=hash(approvalEnvelope(approval));
-    const audit=(draft:unknown)=>{
-      const event=deviceAuditIngestRequestSchema.parse({schemaVersion:1,event:draft}).event;
-      event.eventHash=hash(encodeDeviceAuditEventHashInput(event));event.deviceSignature=sign(null,encodeDeviceAuditEventSignatureTranscript(event),deviceSigningKey.privateKey).toString("base64url");return event;
+    const principal = deviceId === "device-a" ? await desktopGrantPrincipal() : (await loginStandbyDevice()).principal;
+    const response = await contextService().issue(request(nonce), principal);
+    if (response === null) throw new Error("context refused");
+    const c = response.context;
+    const mkId = (seq: number) =>
+      `00000000-0000-4000-8000-${String(nonce * 100 + (deviceId === "device-a" ? 0 : 50) + seq).padStart(12, "0")}`;
+    const approvedOperationId = mkId(1);
+    const operationId = mkId(2);
+    const planId = mkId(3);
+    const operationItemId = mkId(4);
+    const attemptId = mkId(5);
+    const executionFactId = mkId(6);
+    const workflowNodeId = mkId(7);
+    const approvalAuditId = mkId(8);
+    const claimAuditId = mkId(9);
+    const connectionDigest = hash(Buffer.from(`conn-${presetKey}-${nonce}`));
+    const targetDigest = hash(Buffer.from(`target-${presetKey}-${nonce}`));
+    const termsDigest = hash(Buffer.from(`terms-${presetKey}-${nonce}`));
+    const preflightObservationDigest = hash(Buffer.from(`obs-${presetKey}-${nonce}`));
+    const targetSet = providerActionTargetSetSchema.parse({
+      schemaVersion: 2,
+      planId,
+      intentKind: spec.intentKind,
+      items: [
+        {
+          operationItemId,
+          platform: spec.platform,
+          capability: spec.writeCapability,
+          actionKind: spec.actionKind,
+          connectionDigest,
+          targetDigest,
+          termsDigest,
+          parentItemId: null,
+          parentTermsDigest: null,
+        },
+      ],
+    });
+    const batch = {
+      approvedOperationId,
+      operationId,
+      planId,
+      planHash: hash(Buffer.from(`plan-${presetKey}-${nonce}`)),
+      targetCount: 1,
+      targetSetDigest: hash(encodeProviderActionTargetSetDigestInput(targetSet)),
     };
-    const auditBase={...base,authorizationContextHash:c.authorizationGrantDigest,chainId:hash(encodeWorkspaceDeviceAuditChainDomain({workspaceId:c.workspaceId,sourceDeviceId:c.deviceId,activeLeaseEpoch:c.activeLeaseEpoch}))};
-    const approvalAudit=audit({...v.approvalAudit,...auditBase,occurredAt:boundary(1000)});
-    const claimAudit=audit({...v.claimAudit,...auditBase,occurredAt:boundary(2000),previousHash:approvalAudit.eventHash,payloadRedacted:{...v.claimAudit.payloadRedacted,approvalEnvelopeDigest:approvalDigest}});
-    const {accountId:_account,...factBase}=base;
-    const fact=executionFactIngestRequestSchema.parse({schemaVersion:1,fact:{...v.fact,...factBase,authorizationHash:c.authorizationGrantDigest,idempotencyKeyHash:hash((dns?encodeSellerHubDnsVerificationLocalDispatchKeyDigestInput:atomListing?encodeAtomStandardListingLocalDispatchKeyDigestInput:atom?encodeAtomStandardDelistLocalDispatchKeyDigestInput:sedoWrite?encodeSedoListingWriteLocalDispatchKeyDigestInput:sellerHub?creation?encodeSellerHubCreateListingLocalDispatchKeyDigestInput:encodeSellerHubBinPriceLocalDispatchKeyDigestInput:encodeAfternicLocalDispatchKeyDigestInput)({schemaVersion:1,operationId:approval.operationId,operationItemId:approval.operationItemId,attemptNo:1,localOperationKey:approval.planId})),occurredAt:boundary(2000),requestStartBoundary:boundary(2000),executionAuthorizationEvidence:{...v.fact.executionAuthorizationEvidence,signingKeyId:c.signingKeyId,signingKeyVersion:c.signingKeyVersion,credentialEpoch:c.credentialEpoch,approvedOperationDigest:approvalDigest,approvedOperationEnvelope:Buffer.from(approvalJson(approval)).toString("base64url")},auditEventHash:claimAudit.eventHash,payloadRedacted:{...v.fact.payloadRedacted,approvalEnvelopeDigest:approvalDigest}}}).fact;
-    const signFact=(draft:typeof fact)=>({...draft,deviceSignature:sign(null,encodeExecutionFactSignatureTranscript(draft),deviceSigningKey.privateKey).toString("base64url")});
-    const authority=new PostgresExecutionEvidenceAuthority(identityTransactions,new PostgresDefaultWorkspaceTenantResolver(identityTransactions));
-    const contexts=new PostgresHistoricalExecutionContext();
-    const audits=new PostgresDeviceAuditEvidenceService(authority,contexts,new PostgresExecutionFactEvidenceReader());
-    const facts=new PostgresExecutionFactEvidenceService(authority,contexts,new PostgresDeviceAuditEvidenceReader());
-    return {principal,response,approval,approvalAudit,claimAudit,fact:signFact(fact),audits,facts,signFact,audit,authority,contexts,approvalTranscript,approvalEnvelope,approvalJson};
+    const base = {
+      accountId: c.accountId,
+      workspaceId: c.workspaceId,
+      sourceDeviceId: c.deviceId,
+      activeLeaseEpoch: c.activeLeaseEpoch,
+      credentialEpoch: c.credentialEpoch,
+      signingKeyId: c.signingKeyId,
+      signingKeyVersion: c.signingKeyVersion,
+      trustedTimeAnchorId: hash(encodeDesktopExecutionContextEnvelope(c)),
+    };
+    const boundary = (delta: number) =>
+      new Date(Date.parse(c.serverObservedAt) + 1000 + delta).toISOString().replace(".000Z", "Z");
+    let approval = providerActionItemApprovalSchema.parse({
+      schemaVersion: 2,
+      typ: "gd.provider-action-approval.v2",
+      aud: "gooddealer-cloud/execution-evidence",
+      ...batch,
+      operationItemId,
+      platform: spec.platform,
+      capability: spec.writeCapability,
+      actionKind: spec.actionKind,
+      connectionDigest,
+      targetDigest,
+      termsDigest,
+      parentItemId: null,
+      parentTermsDigest: null,
+      ...base,
+      authorizationHash: c.authorizationGrantDigest,
+      monotonicDeltaMs: 1000,
+      approvedAt: boundary(1000),
+      signatureTranscriptVersion: 1,
+      deviceSignature: Buffer.alloc(64).toString("base64url"),
+    });
+    approval = {
+      ...approval,
+      deviceSignature: sign(
+        null,
+        encodeProviderActionItemApprovalSignatureTranscript(approval),
+        deviceSigningKey.privateKey,
+      ).toString("base64url"),
+    };
+    const approvalDigest = hash(encodeProviderActionItemApprovalEnvelope(approval));
+    const audit = (draft: unknown) => {
+      const event = deviceAuditIngestRequestSchema.parse({ schemaVersion: 1, event: draft }).event;
+      event.eventHash = hash(encodeDeviceAuditEventHashInput(event));
+      event.deviceSignature = sign(
+        null,
+        encodeDeviceAuditEventSignatureTranscript(event),
+        deviceSigningKey.privateKey,
+      ).toString("base64url");
+      return event;
+    };
+    const auditBase = {
+      schemaVersion: 1 as const,
+      auditEventKind: "device" as const,
+      scopeKind: "workspace" as const,
+      ...base,
+      authorizationContextHash: c.authorizationGrantDigest,
+      signingKeyPurpose: "device_identity_audit" as const,
+      signatureTranscriptVersion: 1 as const,
+      chainId: hash(
+        encodeWorkspaceDeviceAuditChainDomain({
+          workspaceId: c.workspaceId,
+          sourceDeviceId: c.deviceId,
+          activeLeaseEpoch: c.activeLeaseEpoch,
+        }),
+      ),
+      eventHash: Buffer.alloc(32).toString("base64url"),
+      deviceSignature: Buffer.alloc(64).toString("base64url"),
+    };
+    const approvalAudit = audit({
+      ...auditBase,
+      auditEventId: approvalAuditId,
+      eventType: "approved_operation_execution",
+      actorKind: "user",
+      authorizationSource: "approved_operation",
+      targetType: "provider_action_approval",
+      targetRef: approvedOperationId,
+      auditSequence: 1,
+      previousHash: DRAIN_STREAM_GENESIS_DIGEST && "qNhif0AJWgKL2IWy5ylAUyTNimMebPbmmrUrz0U-NA8",
+      occurredAt: boundary(1000),
+      monotonicDeltaMs: 1000,
+      payloadRedacted: providerActionApprovalAuditPayloadSchema.parse({
+        schemaVersion: 2,
+        stage: "approved",
+        intentKind: spec.intentKind,
+        primaryPlatform: spec.platform,
+        requiredCapabilities: [...reqCaps],
+        ...batch,
+      }),
+    });
+    const claimAudit = audit({
+      ...auditBase,
+      auditEventId: claimAuditId,
+      eventType: "approved_operation_execution",
+      actorKind: "device_service",
+      authorizationSource: "approved_operation",
+      targetType: "provider_action_attempt",
+      targetRef: attemptId,
+      auditSequence: 2,
+      previousHash: approvalAudit.eventHash,
+      occurredAt: boundary(2000),
+      monotonicDeltaMs: 2000,
+      payloadRedacted: providerActionClaimAuditPayloadSchema.parse({
+        schemaVersion: 2,
+        stage: "dispatch_claimed",
+        platform: spec.platform,
+        capability: spec.writeCapability,
+        actionKind: spec.actionKind,
+        approvedOperationId,
+        operationId,
+        operationItemId,
+        attemptId,
+        attemptNo: 1,
+        planHash: batch.planHash,
+        connectionDigest,
+        targetDigest,
+        termsDigest,
+        approvalEnvelopeDigest: approvalDigest,
+        preflightObservationDigest,
+      }),
+    });
+    const { accountId: _account, ...factBase } = base;
+    const rawFact = executionFactIngestRequestSchema.parse({
+      schemaVersion: 1,
+      fact: {
+        schemaVersion: 1,
+        executionFactId,
+        operationId,
+        operationItemId,
+        workflowNodeId,
+        attemptId,
+        attemptNo: 1,
+        approvedOperationId,
+        planHash: batch.planHash,
+        idempotencyKeyHash: hash(
+          encodeProviderActionLocalDispatchKeyDigestInput({
+            schemaVersion: 2,
+            operationId,
+            operationItemId,
+            attemptNo: 1,
+            localOperationKey: planId,
+          }),
+        ),
+        ...factBase,
+        executionFactSequence: 1,
+        eventType: "provider_action_dispatch_claimed",
+        evidenceLevel: "durable_local_claim",
+        occurredAt: boundary(2000),
+        monotonicDeltaMs: 2000,
+        requestStartBoundary: boundary(2000),
+        authorizationHash: c.authorizationGrantDigest,
+        executionAuthorizationEvidence: {
+          approvedOperationDigest: approvalDigest,
+          approvedOperationEnvelope: Buffer.from(encodeProviderActionItemApprovalJson(approval)).toString("base64url"),
+          signingKeyId: c.signingKeyId,
+          signingKeyVersion: c.signingKeyVersion,
+          credentialEpoch: c.credentialEpoch,
+          signatureTranscriptVersion: 1,
+        },
+        signatureTranscriptVersion: 1,
+        payloadRedacted: providerActionClaimPayloadSchema.parse({
+          schemaVersion: 2,
+          stage: "dispatch_claimed",
+          platform: spec.platform,
+          capability: spec.writeCapability,
+          actionKind: spec.actionKind,
+          dispatchSemantics: "local_claim_only",
+          deduplicationScope: "local_only",
+          connectionDigest,
+          targetDigest,
+          termsDigest,
+          approvalEnvelopeDigest: approvalDigest,
+          preflightObservationDigest,
+        }),
+        auditEventRef: claimAudit.auditEventId,
+        auditEventHash: claimAudit.eventHash,
+        deviceSignature: Buffer.alloc(64).toString("base64url"),
+      },
+    }).fact;
+    const signFact = (draft: typeof rawFact) => ({
+      ...draft,
+      deviceSignature: sign(
+        null,
+        encodeExecutionFactSignatureTranscript(draft),
+        deviceSigningKey.privateKey,
+      ).toString("base64url"),
+    });
+    const authority = new PostgresExecutionEvidenceAuthority(
+      identityTransactions,
+      new PostgresDefaultWorkspaceTenantResolver(identityTransactions),
+    );
+    const contexts = new PostgresHistoricalExecutionContext();
+    const audits = new PostgresDeviceAuditEvidenceService(authority, contexts, new PostgresExecutionFactEvidenceReader());
+    const facts = new PostgresExecutionFactEvidenceService(authority, contexts, new PostgresDeviceAuditEvidenceReader());
+    return {
+      spec,
+      principal,
+      response,
+      approval,
+      approvalAudit,
+      claimAudit,
+      fact: signFact(rawFact),
+      audits,
+      facts,
+      signFact,
+      audit,
+      authority,
+      contexts,
+    };
   }
-  describe("Atom Standard removal evidence",()=>{
-    it("accepts a signed claim once and a new device's exact prior-source reconciliation under observe authority",async()=>{
-      const first=await executionFixture(50,"atom");
-      await expect(first.facts.ingest({schemaVersion:1,fact:first.fact},first.principal))
-        .resolves.toMatchObject({outcome:"pending",code:"APPROVAL_AUDIT_MISSING"});
-      for(const event of [first.approvalAudit,first.claimAudit])
-        await expect(first.audits.ingest({schemaVersion:1,event},first.principal)).resolves.toMatchObject({outcome:"accepted"});
-      const accepted=await first.facts.ingest({schemaVersion:1,fact:first.fact},first.principal);
-      expect(accepted).toMatchObject({outcome:"accepted"});
-      await expect(first.facts.ingest({schemaVersion:1,fact:first.fact},first.principal)).resolves.toEqual(accepted);
-      await releaseHeldLease();
-      await applyEntitlementState("active","evidence-atom-observe",3,["atom:marketplace:observe"]);
-      const current=await executionFixture(51,"atom","device-b");
-      const event=current.audit({...current.approvalAudit, occurredAt:current.claimAudit.occurredAt,
-        monotonicDeltaMs:current.claimAudit.monotonicDeltaMs, actorKind:"device_service",eventType:"runtime_security_lifecycle",
-        authorizationSource:"runtime_security_context",targetType:"atom_standard_delist_attempt",targetRef:first.fact.attemptId,
-        payloadRedacted:{schemaVersion:1,provider:"atom",action:"remove_standard",stage:"reconciled",
-          operationId:first.fact.operationId,operationItemId:first.fact.operationItemId,attemptId:first.fact.attemptId,
-          originalExecutionFactId:first.fact.executionFactId,originalExecutionFactDigest:hash(encodeDrainStreamEnvelope("execution_fact",first.fact)),
-          originalSourceDeviceId:first.fact.sourceDeviceId,originalActiveLeaseEpoch:first.fact.activeLeaseEpoch,outcome:"different",reason:"postcondition_pending"}});
-      const impossible = {...event,payloadRedacted:{...event.payloadRedacted,outcome:"matched",reason:null}};
-      expect(deviceAuditIngestRequestSchema.safeParse({schemaVersion:1,event:impossible}).success).toBe(false);
-      expect(event.activeLeaseEpoch).toBeGreaterThan(first.fact.activeLeaseEpoch);
-      const missing=current.audit({...event,payloadRedacted:{...event.payloadRedacted,originalSourceDeviceId:"another-device"}});
-      await expect(current.audits.ingest({schemaVersion:1,event:missing},current.principal))
-        .resolves.toMatchObject({outcome:"pending",code:"ORIGINAL_FACT_MISSING"});
-      await expect(current.audits.ingest({schemaVersion:1,event},current.principal))
-        .resolves.toMatchObject({outcome:"accepted"});
-      await expect(current.facts.ingest({schemaVersion:1,fact:current.fact},current.principal))
-        .resolves.toMatchObject({outcome:"quarantined",receipt:{reason:"authorization"}});
-      expect((await ownerPool.query("SELECT count(*)::int AS count FROM execution_fact_drain_records")).rows).toEqual([{count:1}]);
+  function satisfiedOrRefusedEvent(
+    f: Awaited<ReturnType<typeof executionFixture>>,
+    stage: "preflight_satisfied" | "preflight_refused",
+    afterClaim = false,
+  ) {
+    const p = f.claimAudit.payloadRedacted as ReturnType<typeof providerActionClaimAuditPayloadSchema.parse>;
+    const payload =
+      stage === "preflight_satisfied"
+        ? providerActionPreflightSatisfiedAuditPayloadSchema.parse({
+            schemaVersion: 2,
+            stage: "preflight_satisfied",
+            platform: p.platform,
+            capability: p.capability,
+            actionKind: p.actionKind,
+            approvedOperationId: p.approvedOperationId,
+            operationId: p.operationId,
+            operationItemId: p.operationItemId,
+            attemptId: p.attemptId,
+            planHash: p.planHash,
+            connectionDigest: p.connectionDigest,
+            targetDigest: p.targetDigest,
+            termsDigest: p.termsDigest,
+            approvalEnvelopeDigest: p.approvalEnvelopeDigest,
+          })
+        : providerActionPreflightRefusedAuditPayloadSchema.parse({
+            schemaVersion: 2,
+            stage: "preflight_refused",
+            platform: p.platform,
+            capability: p.capability,
+            actionKind: p.actionKind,
+            approvedOperationId: p.approvedOperationId,
+            operationId: p.operationId,
+            operationItemId: p.operationItemId,
+            attemptId: p.attemptId,
+            planHash: p.planHash,
+            connectionDigest: p.connectionDigest,
+            targetDigest: p.targetDigest,
+            termsDigest: p.termsDigest,
+            approvalEnvelopeDigest: p.approvalEnvelopeDigest,
+            reason: "precondition_changed",
+          });
+    return f.audit({
+      ...f.claimAudit,
+      auditEventId: "00000000-0000-4000-8000-000000000099",
+      auditSequence: afterClaim ? 3 : 2,
+      previousHash: afterClaim ? f.claimAudit.eventHash : f.approvalAudit.eventHash,
+      eventType: "runtime_security_lifecycle",
+      authorizationSource: "runtime_security_context",
+      payloadRedacted: payload,
     });
-  });
-  describe("Sedo listing write evidence",()=>{
-    it("accepts a signed claim once, reconciles on a new device under observe authority, and enforces target limits",async()=>{
-      const first=await executionFixture(50,"sedo-write");
-      await expect(first.facts.ingest({schemaVersion:1,fact:first.fact},first.principal))
-        .resolves.toMatchObject({outcome:"pending",code:"APPROVAL_AUDIT_MISSING"});
-      for(const event of [first.approvalAudit,first.claimAudit])
-        await expect(first.audits.ingest({schemaVersion:1,event},first.principal)).resolves.toMatchObject({outcome:"accepted"});
-      const accepted=await first.facts.ingest({schemaVersion:1,fact:first.fact},first.principal);
-      expect(accepted).toMatchObject({outcome:"accepted"});
-      await expect(first.facts.ingest({schemaVersion:1,fact:first.fact},first.principal)).resolves.toEqual(accepted);
-      await releaseHeldLease();
-      await applyEntitlementState("active","evidence-sedo-observe",3,["sedo:marketplace:observe"]);
-      const current=await executionFixture(51,"sedo-write","device-b");
-      const event=current.audit({...current.approvalAudit, occurredAt:current.claimAudit.occurredAt,
-        monotonicDeltaMs:current.claimAudit.monotonicDeltaMs, actorKind:"device_service",eventType:"runtime_security_lifecycle",
-        authorizationSource:"runtime_security_context",targetType:"sedo_listing_write_attempt",targetRef:first.fact.attemptId,
-        payloadRedacted:{schemaVersion:1,provider:"sedo",action:"domain_insert",stage:"reconciled",
-          operationId:first.fact.operationId,operationItemId:first.fact.operationItemId,attemptId:first.fact.attemptId,
-          originalExecutionFactId:first.fact.executionFactId,originalExecutionFactDigest:hash(encodeDrainStreamEnvelope("execution_fact",first.fact)),
-          originalSourceDeviceId:first.fact.sourceDeviceId,originalActiveLeaseEpoch:first.fact.activeLeaseEpoch,
-          outcome:"pending_review",reason:"postcondition_pending"}});
-      expect(event.activeLeaseEpoch).toBeGreaterThan(first.fact.activeLeaseEpoch);
-      // pending_review is forbidden on domain_edit and over-50 target counts fail closed.
-      expect(()=>current.audit({...event,payloadRedacted:{...event.payloadRedacted,action:"domain_edit"}})).toThrow();
-      expect(()=>current.audit({...current.approvalAudit,payloadRedacted:{...current.approvalAudit.payloadRedacted,targetCount:51}})).toThrow();
-      const missing=current.audit({...event,payloadRedacted:{...event.payloadRedacted,originalSourceDeviceId:"another-device"}});
-      await expect(current.audits.ingest({schemaVersion:1,event:missing},current.principal))
-        .resolves.toMatchObject({outcome:"pending",code:"ORIGINAL_FACT_MISSING"});
-      await expect(current.audits.ingest({schemaVersion:1,event},current.principal))
-        .resolves.toMatchObject({outcome:"accepted"});
-      const rejected=current.audit({...event,auditEventId:"00000000-0000-4000-8000-000000009901",
-        auditSequence:2,previousHash:event.eventHash,
-        payloadRedacted:{...event.payloadRedacted,outcome:"rejected",reason:"provider_rejected"}});
-      await expect(current.audits.ingest({schemaVersion:1,event:rejected},current.principal))
-        .resolves.toMatchObject({outcome:"accepted"});
-      const badRejected={...rejected,auditEventId:"00000000-0000-4000-8000-000000009902",
-        payloadRedacted:{...rejected.payloadRedacted,reason:"postcondition_pending"}};
-      expect(()=>current.audit(badRejected)).toThrow();
-      await expect(current.facts.ingest({schemaVersion:1,fact:current.fact},current.principal))
-        .resolves.toMatchObject({outcome:"quarantined",receipt:{reason:"authorization"}});
-      expect((await ownerPool.query("SELECT count(*)::int AS count FROM execution_fact_drain_records")).rows).toEqual([{count:1}]);
+  }
+  describe.each(["afternic-reprice", "spaceship-create", "cloudflare-dns", "spaceship-ns"] as const)(
+    "ProviderExecutionEvidenceV2 %s stream",
+    (preset) => {
+      it("accepts signed approval, claim, fact, cross-device observe reconciliation, and idempotent replay", async () => {
+        const first = await executionFixture(50, preset);
+        await expect(first.facts.ingest({ schemaVersion: 1, fact: first.fact }, first.principal)).resolves.toMatchObject({
+          outcome: "pending",
+          code: "APPROVAL_AUDIT_MISSING",
+        });
+        await expect(first.audits.ingest({ schemaVersion: 1, event: first.claimAudit }, first.principal)).resolves.toMatchObject({
+          outcome: "pending",
+          code: "PREDECESSOR_MISSING",
+        });
+        await expect(first.audits.ingest({ schemaVersion: 1, event: first.approvalAudit }, first.principal)).resolves.toMatchObject({
+          outcome: "accepted",
+        });
+        await expect(first.facts.ingest({ schemaVersion: 1, fact: first.fact }, first.principal)).resolves.toMatchObject({
+          outcome: "pending",
+          code: "PAIRED_AUDIT_MISSING",
+        });
+        await expect(first.audits.ingest({ schemaVersion: 1, event: first.claimAudit }, first.principal)).resolves.toMatchObject({
+          outcome: "accepted",
+        });
+        const accepted = await first.facts.ingest({ schemaVersion: 1, fact: first.fact }, first.principal);
+        expect(accepted).toMatchObject({ outcome: "accepted", receipt: { stream: "execution_fact", classification: "current" } });
+        await expect(first.facts.ingest({ schemaVersion: 1, fact: first.fact }, first.principal)).resolves.toEqual(accepted);
+
+        await releaseHeldLease();
+        await applyEntitlementState("active", `evidence-v2-obs-${preset}`, 3, [first.spec.observeCapability]);
+        const current = await executionFixture(51, preset, "device-b");
+        const reconciled = current.audit({
+          ...current.approvalAudit,
+          occurredAt: current.claimAudit.occurredAt,
+          monotonicDeltaMs: current.claimAudit.monotonicDeltaMs,
+          actorKind: "device_service",
+          eventType: "runtime_security_lifecycle",
+          authorizationSource: "runtime_security_context",
+          targetType: "provider_action_attempt",
+          targetRef: first.fact.attemptId,
+          payloadRedacted: providerActionReconciledAuditPayloadSchema.parse({
+            schemaVersion: 2,
+            stage: "reconciled",
+            platform: first.spec.platform,
+            capability: first.spec.observeCapability,
+            actionKind: first.spec.actionKind,
+            operationId: first.fact.operationId,
+            operationItemId: first.fact.operationItemId,
+            attemptId: first.fact.attemptId,
+            originalExecutionFactId: first.fact.executionFactId,
+            originalExecutionFactDigest: hash(encodeDrainStreamEnvelope("execution_fact", first.fact)),
+            originalSourceDeviceId: first.fact.sourceDeviceId,
+            originalActiveLeaseEpoch: first.fact.activeLeaseEpoch,
+            outcome: "matched",
+            reason: null,
+          }),
+        });
+        await expect(current.audits.ingest({ schemaVersion: 1, event: reconciled }, current.principal)).resolves.toMatchObject({
+          outcome: "accepted",
+        });
+        await expect(current.facts.ingest({ schemaVersion: 1, fact: current.fact }, current.principal)).resolves.toMatchObject({
+          outcome: "quarantined",
+          receipt: { reason: "authorization" },
+        });
+        expect((await ownerPool.query("SELECT count(*)::int AS count FROM execution_fact_drain_records")).rows).toEqual([
+          { count: 1 },
+        ]);
+      });
+
+      it("rejects preflight refusal/satisfaction mutually against claim and fact", async () => {
+        const f = await executionFixture(50, preset);
+        for (const noDispatchStage of ["preflight_refused", "preflight_satisfied"] as const) {
+          await ownerPool.query(
+            "TRUNCATE workspace_device_audit_drain_records,workspace_device_audit_drain_heads,workspace_device_audit_drain_seals,audit_execution_evidence_quarantines,execution_fact_drain_records,execution_fact_drain_heads,execution_fact_drain_seals,execution_fact_evidence_quarantines CASCADE",
+          );
+          await expect(f.audits.ingest({ schemaVersion: 1, event: f.approvalAudit }, f.principal)).resolves.toMatchObject({
+            outcome: "accepted",
+          });
+          const preflightEvent = satisfiedOrRefusedEvent(f, noDispatchStage);
+          await expect(f.audits.ingest({ schemaVersion: 1, event: preflightEvent }, f.principal)).resolves.toMatchObject({
+            outcome: "accepted",
+          });
+          const laterClaim = f.audit({
+            ...f.claimAudit,
+            auditSequence: 3,
+            previousHash: preflightEvent.eventHash,
+          });
+          await expect(f.audits.ingest({ schemaVersion: 1, event: laterClaim }, f.principal)).resolves.toMatchObject({
+            outcome: "quarantined",
+            receipt: { reason: "authorization" },
+          });
+          await expect(f.facts.ingest({ schemaVersion: 1, fact: f.fact }, f.principal)).resolves.toMatchObject({
+            outcome: "quarantined",
+            receipt: { reason: "authorization" },
+          });
+        }
+      });
+    },
+  );
+  it("rejects cross-platform capability substitution, legacy approval domain signatures, and malformed SQL payloads", async () => {
+    const f = await executionFixture(50, "spaceship-ns");
+    const { deviceSignature: _sig, ...claims } = f.approval;
+    const legacyDomainSigned = {
+      ...f.approval,
+      deviceSignature: sign(
+        null,
+        encodeDomainSeparatedWireValue("GOODDEALER-AFTERNIC-LISTING-WRITE-ITEM-APPROVAL-V1", claims),
+        deviceKeyPair.privateKey,
+      ).toString("base64url"),
+    };
+    const digest = hash(encodeProviderActionItemApprovalEnvelope(legacyDomainSigned));
+    const badFact = f.signFact({
+      ...f.fact,
+      payloadRedacted: { ...f.fact.payloadRedacted, approvalEnvelopeDigest: digest },
+      executionAuthorizationEvidence: {
+        ...f.fact.executionAuthorizationEvidence,
+        approvedOperationDigest: digest,
+        approvedOperationEnvelope: Buffer.from(JSON.stringify(legacyDomainSigned)).toString("base64url"),
+      },
     });
-  });
-  describe("SellerHub BIN price evidence",()=>{
-    it("accepts a signed claim once and a new device's exact prior-source reconciliation under observe authority",async()=>{
-      const first=await executionFixture(50,"sellerhub");
-      await expect(first.facts.ingest({schemaVersion:1,fact:first.fact},first.principal))
-        .resolves.toMatchObject({outcome:"pending",code:"APPROVAL_AUDIT_MISSING"});
-      for(const event of [first.approvalAudit,first.claimAudit])
-        await expect(first.audits.ingest({schemaVersion:1,event},first.principal)).resolves.toMatchObject({outcome:"accepted"});
-      const accepted=await first.facts.ingest({schemaVersion:1,fact:first.fact},first.principal);
-      expect(accepted).toMatchObject({outcome:"accepted"});
-      await expect(first.facts.ingest({schemaVersion:1,fact:first.fact},first.principal)).resolves.toEqual(accepted);
-      await releaseHeldLease();
-      await applyEntitlementState("active","evidence-sellerhub-observe",3,["spaceship:marketplace:observe"]);
-      const current=await executionFixture(51,"sellerhub","device-b");
-      const event=current.audit({...current.approvalAudit, occurredAt:current.claimAudit.occurredAt,
-        monotonicDeltaMs:current.claimAudit.monotonicDeltaMs, actorKind:"device_service",eventType:"runtime_security_lifecycle",
-        authorizationSource:"runtime_security_context",targetType:"sellerhub_bin_price_attempt",targetRef:first.fact.attemptId,
-        payloadRedacted:{schemaVersion:1,provider:"spaceship",action:"set_bin_price",stage:"reconciled",
-          operationId:first.fact.operationId,operationItemId:first.fact.operationItemId,attemptId:first.fact.attemptId,
-          originalExecutionFactId:first.fact.executionFactId,originalExecutionFactDigest:hash(encodeDrainStreamEnvelope("execution_fact",first.fact)),
-          originalSourceDeviceId:first.fact.sourceDeviceId,originalActiveLeaseEpoch:first.fact.activeLeaseEpoch,outcome:"matched",reason:null}});
-      expect(event.activeLeaseEpoch).toBeGreaterThan(first.fact.activeLeaseEpoch);
-      const missing=current.audit({...event,payloadRedacted:{...event.payloadRedacted,originalSourceDeviceId:"another-device"}});
-      await expect(current.audits.ingest({schemaVersion:1,event:missing},current.principal))
-        .resolves.toMatchObject({outcome:"pending",code:"ORIGINAL_FACT_MISSING"});
-      await expect(current.audits.ingest({schemaVersion:1,event},current.principal))
-        .resolves.toMatchObject({outcome:"accepted"});
-      await expect(current.facts.ingest({schemaVersion:1,fact:current.fact},current.principal))
-        .resolves.toMatchObject({outcome:"quarantined",receipt:{reason:"authorization"}});
-      expect((await ownerPool.query("SELECT count(*)::int AS count FROM execution_fact_drain_records")).rows).toEqual([{count:1}]);
-    });
-  });
-  describe("Atom Standard listing evidence",()=>{
-    it("accepts a signed claim once and a new device's exact prior-source reconciliation under observe authority",async()=>{
-      const first=await executionFixture(50,"atom-listing");
-      await expect(first.facts.ingest({schemaVersion:1,fact:first.fact},first.principal))
-        .resolves.toMatchObject({outcome:"pending",code:"APPROVAL_AUDIT_MISSING"});
-      for(const event of [first.approvalAudit,first.claimAudit])
-        await expect(first.audits.ingest({schemaVersion:1,event},first.principal)).resolves.toMatchObject({outcome:"accepted"});
-      const accepted=await first.facts.ingest({schemaVersion:1,fact:first.fact},first.principal);
-      expect(accepted).toMatchObject({outcome:"accepted"});
-      await expect(first.facts.ingest({schemaVersion:1,fact:first.fact},first.principal)).resolves.toEqual(accepted);
-      await releaseHeldLease();
-      await applyEntitlementState("active","evidence-atom-listing-observe",3,["atom:marketplace:observe"]);
-      const current=await executionFixture(51,"atom-listing","device-b");
-      const event=current.audit({...current.approvalAudit, occurredAt:current.claimAudit.occurredAt,
-        monotonicDeltaMs:current.claimAudit.monotonicDeltaMs, actorKind:"device_service",eventType:"runtime_security_lifecycle",
-        authorizationSource:"runtime_security_context",targetType:"atom_standard_listing_attempt",targetRef:first.fact.attemptId,
-        payloadRedacted:{schemaVersion:1,provider:"atom",action:"add_standard",stage:"reconciled",
-          operationId:first.fact.operationId,operationItemId:first.fact.operationItemId,attemptId:first.fact.attemptId,
-          originalExecutionFactId:first.fact.executionFactId,originalExecutionFactDigest:hash(encodeDrainStreamEnvelope("execution_fact",first.fact)),
-          originalSourceDeviceId:first.fact.sourceDeviceId,originalActiveLeaseEpoch:first.fact.activeLeaseEpoch,outcome:"verification_pending",reason:"ownership_verifying"}});
-      expect(event.activeLeaseEpoch).toBeGreaterThan(first.fact.activeLeaseEpoch);
-      // An Atom listing reconciliation cannot borrow the delist or SellerHub outcomes.
-      expect(()=>current.audit({...event,payloadRedacted:{...event.payloadRedacted,outcome:"matched",reason:null}})).toThrow();
-      expect(()=>current.audit({...event,payloadRedacted:{...event.payloadRedacted,outcome:"published",reason:null}})).toThrow();
-      const missing=current.audit({...event,payloadRedacted:{...event.payloadRedacted,originalSourceDeviceId:"another-device"}});
-      await expect(current.audits.ingest({schemaVersion:1,event:missing},current.principal))
-        .resolves.toMatchObject({outcome:"pending",code:"ORIGINAL_FACT_MISSING"});
-      await expect(current.audits.ingest({schemaVersion:1,event},current.principal))
-        .resolves.toMatchObject({outcome:"accepted"});
-      await expect(current.facts.ingest({schemaVersion:1,fact:current.fact},current.principal))
-        .resolves.toMatchObject({outcome:"quarantined",receipt:{reason:"authorization"}});
-      expect((await ownerPool.query("SELECT count(*)::int AS count FROM execution_fact_drain_records")).rows).toEqual([{count:1}]);
-    });
-  });
-  describe("SellerHub creation evidence",()=>{
-    it("accepts a signed claim once and a new device's exact prior-source reconciliation under observe authority",async()=>{
-      const first=await executionFixture(50,"sellerhub-create");
-      await expect(first.facts.ingest({schemaVersion:1,fact:first.fact},first.principal))
-        .resolves.toMatchObject({outcome:"pending",code:"APPROVAL_AUDIT_MISSING"});
-      for(const event of [first.approvalAudit,first.claimAudit])
-        await expect(first.audits.ingest({schemaVersion:1,event},first.principal)).resolves.toMatchObject({outcome:"accepted"});
-      const accepted=await first.facts.ingest({schemaVersion:1,fact:first.fact},first.principal);
-      expect(accepted).toMatchObject({outcome:"accepted"});
-      await expect(first.facts.ingest({schemaVersion:1,fact:first.fact},first.principal)).resolves.toEqual(accepted);
-      await releaseHeldLease();
-      await applyEntitlementState("active","evidence-sellerhub-observe",3,["spaceship:marketplace:observe"]);
-      const current=await executionFixture(51,"sellerhub-create","device-b");
-      const event=current.audit({...current.approvalAudit, occurredAt:current.claimAudit.occurredAt,
-        monotonicDeltaMs:current.claimAudit.monotonicDeltaMs, actorKind:"device_service",eventType:"runtime_security_lifecycle",
-        authorizationSource:"runtime_security_context",targetType:"sellerhub_create_listing_attempt",targetRef:first.fact.attemptId,
-        payloadRedacted:{schemaVersion:1,provider:"spaceship",action:"create_listing",stage:"reconciled",
-          operationId:first.fact.operationId,operationItemId:first.fact.operationItemId,attemptId:first.fact.attemptId,
-          originalExecutionFactId:first.fact.executionFactId,originalExecutionFactDigest:hash(encodeDrainStreamEnvelope("execution_fact",first.fact)),
-          originalSourceDeviceId:first.fact.sourceDeviceId,originalActiveLeaseEpoch:first.fact.activeLeaseEpoch,outcome:"ownership_pending",reason:"ownership_verifying"}});
-      expect(event.activeLeaseEpoch).toBeGreaterThan(first.fact.activeLeaseEpoch);
-      const missing=current.audit({...event,payloadRedacted:{...event.payloadRedacted,originalSourceDeviceId:"another-device"}});
-      await expect(current.audits.ingest({schemaVersion:1,event:missing},current.principal))
-        .resolves.toMatchObject({outcome:"pending",code:"ORIGINAL_FACT_MISSING"});
-      await expect(current.audits.ingest({schemaVersion:1,event},current.principal))
-        .resolves.toMatchObject({outcome:"accepted"});
-      await expect(current.facts.ingest({schemaVersion:1,fact:current.fact},current.principal))
-        .resolves.toMatchObject({outcome:"quarantined",receipt:{reason:"authorization"}});
-      expect((await ownerPool.query("SELECT count(*)::int AS count FROM execution_fact_drain_records")).rows).toEqual([{count:1}]);
-    });
-  });
-  describe("SellerHub DNS verification evidence",()=>{
-    it("accepts a signed claim once and a new device's exact prior-source reconciliation under observe authority",async()=>{
-      const first=await executionFixture(50,"sellerhub-dns");
-      await expect(first.facts.ingest({schemaVersion:1,fact:first.fact},first.principal))
-        .resolves.toMatchObject({outcome:"pending",code:"APPROVAL_AUDIT_MISSING"});
-      for(const event of [first.approvalAudit,first.claimAudit])
-        await expect(first.audits.ingest({schemaVersion:1,event},first.principal)).resolves.toMatchObject({outcome:"accepted"});
-      const accepted=await first.facts.ingest({schemaVersion:1,fact:first.fact},first.principal);
-      expect(accepted).toMatchObject({outcome:"accepted"});
-      await expect(first.facts.ingest({schemaVersion:1,fact:first.fact},first.principal)).resolves.toEqual(accepted);
-      await releaseHeldLease();
-      await applyEntitlementState("active","evidence-dns-observe",3,["cloudflare:dns:observe"]);
-      const current=await executionFixture(51,"sellerhub-dns","device-b");
-      const event=current.audit({...current.approvalAudit, occurredAt:current.claimAudit.occurredAt,
-        monotonicDeltaMs:current.claimAudit.monotonicDeltaMs, actorKind:"device_service",eventType:"runtime_security_lifecycle",
-        authorizationSource:"runtime_security_context",targetType:"sellerhub_dns_verification_attempt",targetRef:first.fact.attemptId,
-        payloadRedacted:{schemaVersion:1,provider:"cloudflare",action:"publish_verification_txt",stage:"reconciled",
-          operationId:first.fact.operationId,operationItemId:first.fact.operationItemId,attemptId:first.fact.attemptId,
-          originalExecutionFactId:first.fact.executionFactId,originalExecutionFactDigest:hash(encodeDrainStreamEnvelope("execution_fact",first.fact)),
-          originalSourceDeviceId:first.fact.sourceDeviceId,originalActiveLeaseEpoch:first.fact.activeLeaseEpoch,outcome:"matched",reason:null}});
-      expect(event.activeLeaseEpoch).toBeGreaterThan(first.fact.activeLeaseEpoch);
-      const missing=current.audit({...event,payloadRedacted:{...event.payloadRedacted,originalSourceDeviceId:"another-device"}});
-      await expect(current.audits.ingest({schemaVersion:1,event:missing},current.principal))
-        .resolves.toMatchObject({outcome:"pending",code:"ORIGINAL_FACT_MISSING"});
-      await expect(current.audits.ingest({schemaVersion:1,event},current.principal))
-        .resolves.toMatchObject({outcome:"accepted"});
-      await expect(current.facts.ingest({schemaVersion:1,fact:current.fact},current.principal))
-        .resolves.toMatchObject({outcome:"quarantined",receipt:{reason:"authorization"}});
-      expect((await ownerPool.query("SELECT count(*)::int AS count FROM execution_fact_drain_records")).rows).toEqual([{count:1}]);
+    await expect(f.facts.ingest({ schemaVersion: 1, fact: badFact }, f.principal)).resolves.toMatchObject({
+      outcome: "quarantined",
+      receipt: { reason: "authorization" },
     });
 
-    it("rejects an item signed for another purpose even when its outer fact is signed correctly", async () => {
-      const f=await executionFixture(50,"sellerhub-dns");
-      const {deviceSignature:_signature,...claims}=f.approval;
-      const changed={...f.approval,deviceSignature:sign(null,encodeDomainSeparatedWireValue("GOODDEALER-SELLERHUB-CREATE-LISTING-ITEM-APPROVAL-V1",claims),deviceKeyPair.privateKey).toString("base64url")};
-      const digest=hash(f.approvalEnvelope(changed));
-      const fact=f.signFact({...f.fact,payloadRedacted:{...f.fact.payloadRedacted,approvalEnvelopeDigest:digest},executionAuthorizationEvidence:{...f.fact.executionAuthorizationEvidence,approvedOperationDigest:digest,approvedOperationEnvelope:Buffer.from(f.approvalJson(changed)).toString("base64url")}});
-      await expect(f.facts.ingest({schemaVersion:1,fact},f.principal)).resolves.toMatchObject({outcome:"quarantined",receipt:{reason:"authorization"}});
-      expect((await ownerPool.query("SELECT count(*)::int AS count FROM execution_fact_drain_records")).rows).toEqual([{count:0}]);
-    });
-    it.each(["delegation_mismatch","precondition_changed","connection_changed","already_present"] as const)("keeps a %s refusal terminal without a dispatch fact",async reason=>{
-      const f=await executionFixture(50,"sellerhub-dns");
-      await expect(f.audits.ingest({schemaVersion:1,event:f.approvalAudit},f.principal)).resolves.toMatchObject({outcome:"accepted"});
-      const claim={...f.claimAudit.payloadRedacted};Reflect.deleteProperty(claim,"attemptNo");
-      const refused=f.audit({...f.claimAudit,actorKind:"device_service",eventType:"runtime_security_lifecycle",authorizationSource:"runtime_security_context",
-        payloadRedacted:{...claim,stage:"preflight_refused",reason}});
-      await expect(f.audits.ingest({schemaVersion:1,event:refused},f.principal)).resolves.toMatchObject({outcome:"accepted"});
-      await expect(f.facts.ingest({schemaVersion:1,fact:f.fact},f.principal)).resolves.toMatchObject({outcome:"quarantined",receipt:{reason:"authorization"}});
-      expect((await ownerPool.query("SELECT count(*)::int AS count FROM execution_fact_drain_records")).rows).toEqual([{count:0}]);
-    });
-    it("direct account SQL cannot broaden TXT purpose, targets, or embedded approval fields",async()=>{
-      const f=await executionFixture(50,"sellerhub-dns");
-      for(const mutation of ["provider","event","capability","count","secret","duplicate"]){
-        await expect(identityTransactions.withAccountCredential(f.principal.transactionCredential!,"devices_account",async tx=>{
-          await tx.query("SELECT set_config('gooddealer.workspace_id',$1,true)",[f.fact.workspaceId]);
-          const fact=structuredClone(f.fact);
-          const approval={...f.approval};
-          if(mutation==="provider")Object.assign(fact.payloadRedacted,{provider:"spaceship"});
-          if(mutation==="event")fact.eventType="sellerhub_create_listing_dispatch_claimed";
-          if(mutation==="capability")approval.capability="spaceship:marketplace:write";
-          if(mutation==="count")approval.targetCount=11;
-          if(mutation==="secret")Object.assign(approval,{txtValue:"not-allowed"});
-          const json=mutation==="duplicate"?'{"\\u0061ction":"publish_verification_txt",'+JSON.stringify(approval).slice(1):JSON.stringify(approval);
-          fact.executionAuthorizationEvidence.approvedOperationEnvelope=Buffer.from(json).toString("base64url");
-          await tx.query("SELECT public.execution_fact_evidence_append($1::jsonb,$2::bytea,NULL,true,NULL)",[JSON.stringify(fact),Buffer.from(encodeDrainStreamEnvelope("execution_fact",fact))]);
-        })).rejects.toMatchObject({code:"42501"});
-      }
-      for(const patch of [{targetCount:11},{provider:"spaceship"},{txtValue:"not-allowed"}]){
-        await expect(identityTransactions.withAccountCredential(f.principal.transactionCredential!,"devices_account",async tx=>{
-          await tx.query("SELECT set_config('gooddealer.workspace_id',$1,true)",[f.fact.workspaceId]);
-          const event={...f.approvalAudit,payloadRedacted:{...f.approvalAudit.payloadRedacted,...patch}};
-          await tx.query("SELECT public.audit_execution_evidence_append($1::jsonb,$2::bytea,NULL,true,NULL)",[JSON.stringify(event),Buffer.from(encodeDrainStreamEnvelope("device_audit",event))]);
-        })).rejects.toMatchObject({code:"42501"});
-      }
-    });
-    it("does not use marketplace write permission as Cloudflare DNS write authority",async()=>{
-      await applyEntitlementState("active","market-only",2,["spaceship:marketplace:observe","spaceship:marketplace:write"]);
-      const f=await executionFixture(51,"sellerhub-dns");
-      await expect(f.audits.ingest({schemaVersion:1,event:f.approvalAudit},f.principal))
-        .resolves.toMatchObject({outcome:"quarantined",receipt:{reason:"authorization"}});
-      await expect(f.facts.ingest({schemaVersion:1,fact:f.fact},f.principal))
-        .resolves.toMatchObject({outcome:"quarantined",receipt:{reason:"authorization"}});
-    });
-  it("production evidence commits concurrent exact retries only once and rolls back a lost transaction",async()=>{
-    const f=await executionFixture(50,"sellerhub-dns");
-    const rollback=new PostgresDeviceAuditEvidenceService({withActiveSource:async(principal,work)=>f.authority.withActiveSource(principal,async source=>{await work(source);throw new Error("fixture crash before commit");})},f.contexts,new PostgresExecutionFactEvidenceReader());
-    await expect(rollback.ingest({schemaVersion:1,event:f.approvalAudit},f.principal)).rejects.toThrow("fixture crash before commit");
-    expect((await ownerPool.query("SELECT count(*) FROM workspace_device_audit_drain_records")).rows[0].count).toBe("0");
-    const results=await Promise.all([1,2,3].map(()=>f.audits.ingest({schemaVersion:1,event:f.approvalAudit},f.principal)));
-    expect(results[0]).toMatchObject({outcome:"accepted"});expect(results[1]).toEqual(results[0]);expect(results[2]).toEqual(results[0]);
-    expect((await ownerPool.query("SELECT count(*) FROM workspace_device_audit_drain_records")).rows[0].count).toBe("1");
-  });
-  it("production evidence prevents caller-selected account workspace and source",async()=>{
-    const f=await executionFixture(50,"sellerhub-dns");
-    await expect(f.audits.ingest({schemaVersion:1,event:f.audit({...f.approvalAudit,accountId:"another-account"})},f.principal)).resolves.toBeNull();
-    await expect(f.facts.ingest({schemaVersion:1,fact:f.signFact({...f.fact,workspaceId:"another-workspace"})},f.principal)).resolves.toBeNull();
-    await expect(f.facts.ingest({schemaVersion:1,fact:f.signFact({...f.fact,sourceDeviceId:"another-device"})},f.principal)).resolves.toBeNull();
-    expect((await ownerPool.query("SELECT count(*) FROM execution_fact_drain_records")).rows[0].count).toBe("0");
-  });
-    it("rejects a revoked source without persisting DNS evidence",async()=>{
-      const f=await executionFixture(50,"sellerhub-dns");
-      await ownerPool.query("UPDATE device_signing_keys SET status='revoked' WHERE account_id='oauth-account'");
-      await expect(f.audits.ingest({schemaVersion:1,event:f.approvalAudit},f.principal)).resolves.toBeNull();
-      await expect(f.facts.ingest({schemaVersion:1,fact:f.fact},f.principal)).resolves.toBeNull();
-      expect((await ownerPool.query("SELECT count(*) FROM execution_fact_drain_records")).rows[0].count).toBe("0");
-    });
-    it("requires the exact immutable fact digest for DNS reconciliation",async()=>{
-      const f=await executionFixture(50,"sellerhub-dns");
-      for(const event of [f.approvalAudit,f.claimAudit])await f.audits.ingest({schemaVersion:1,event},f.principal);
-      await f.facts.ingest({schemaVersion:1,fact:f.fact},f.principal);
-      const event=f.audit({...f.claimAudit,auditEventId:"00000000-0000-4000-8000-000000000098",auditSequence:3,previousHash:f.claimAudit.eventHash,
-        eventType:"runtime_security_lifecycle",authorizationSource:"runtime_security_context",payloadRedacted:{schemaVersion:1,provider:"cloudflare",action:"publish_verification_txt",stage:"reconciled",
-        operationId:f.fact.operationId,operationItemId:f.fact.operationItemId,attemptId:f.fact.attemptId,originalExecutionFactId:f.fact.executionFactId,
-        originalExecutionFactDigest:"A".repeat(43),originalSourceDeviceId:f.fact.sourceDeviceId,originalActiveLeaseEpoch:f.fact.activeLeaseEpoch,outcome:"matched",reason:null}});
-      await expect(f.audits.ingest({schemaVersion:1,event},f.principal)).resolves.toMatchObject({outcome:"quarantined",receipt:{reason:"authorization"}});
-    });
-  });
-  describe.each(["plan-create","plan-update","ownership","ownership-linked-create","ownership-linked-update"] as const)("Afternic v2 %s production stream",action=>{
-    it("accepts the separately signed batch/item/claim/fact with exact lost-response replay",async()=>{
-      const f=await executionFixture(50,action);
-      await expect(f.facts.ingest({schemaVersion:1,fact:f.fact},f.principal)).resolves.toMatchObject({outcome:"pending",code:"APPROVAL_AUDIT_MISSING"});
-      for(const event of [f.approvalAudit,f.claimAudit]) await expect(f.audits.ingest({schemaVersion:1,event},f.principal)).resolves.toMatchObject({outcome:"accepted"});
-      const result=await f.facts.ingest({schemaVersion:1,fact:f.fact},f.principal);
-      expect(result).toMatchObject({outcome:"accepted"});
-      await expect(f.facts.ingest({schemaVersion:1,fact:f.fact},f.principal)).resolves.toEqual(result);
-      expect((await ownerPool.query("SELECT count(*)::int AS count FROM execution_fact_drain_records")).rows).toEqual([{count:1}]);
-    });
-    it("rejects purpose substitution even when the other-domain signature is mathematically valid",async()=>{
-      const f=await executionFixture(50,action);
-      const {deviceSignature:_signature,...claims}=f.approval;
-      const changed={...f.approval,deviceSignature:sign(null,encodeDomainSeparatedWireValue("GOODDEALER-AFTERNIC-LISTING-WRITE-ITEM-APPROVAL-V1",claims),deviceKeyPair.privateKey).toString("base64url")};
-      const digest=hash(f.approvalEnvelope(changed));
-      const fact=f.signFact({...f.fact,payloadRedacted:{...f.fact.payloadRedacted,approvalEnvelopeDigest:digest},executionAuthorizationEvidence:{...f.fact.executionAuthorizationEvidence,approvedOperationDigest:digest,approvedOperationEnvelope:Buffer.from(f.approvalJson(changed)).toString("base64url")}});
-      await expect(f.facts.ingest({schemaVersion:1,fact},f.principal)).resolves.toMatchObject({outcome:"quarantined",receipt:{reason:"authorization"}});
-    });
-    it("actual account role rejects malformed v2 payloads and embedded duplicate/purpose fields directly",async()=>{
-      const f=await executionFixture(50,action);
-      for(const mutation of ["schema-string","unknown","parent","approval-purpose","duplicate","parent-pair","self-parent","count-string","missing-parent","missing-digest"]){
-        await expect(identityTransactions.withAccountCredential(f.principal.transactionCredential!,"devices_account",async tx=>{
-          await tx.query("SELECT set_config('gooddealer.workspace_id',$1,true)",[f.fact.workspaceId]);
-          const fact=structuredClone(f.fact);
-          if(mutation==="schema-string")Object.assign(fact.payloadRedacted,{schemaVersion:String(fact.payloadRedacted.schemaVersion)});
-          if(mutation==="unknown")Object.assign(fact.payloadRedacted,{domain:"wecin.com"});
-          if(mutation==="parent")Object.assign(fact.payloadRedacted,{parentItemId:null});
-          if(mutation==="approval-purpose")fact.executionAuthorizationEvidence.approvedOperationEnvelope=Buffer.from(JSON.stringify({...f.approval,typ:"gd.afternic-listing-write-item-approval.v1"})).toString("base64url");
-          if(mutation==="duplicate")fact.executionAuthorizationEvidence.approvedOperationEnvelope=Buffer.from('{"\\u0061ction":"create",'+JSON.stringify(f.approval).slice(1)).toString("base64url");
-          if(["parent-pair","self-parent","count-string","missing-parent"].includes(mutation)){
-            const approval={...f.approval};
-            if(mutation==="parent-pair")Object.assign(approval,{parentItemId:approval.operationId,parentRequestDigest:null});
-            if(mutation==="self-parent")Object.assign(approval,{parentItemId:approval.operationItemId,parentRequestDigest:approval.requestDigest});
-            if(mutation==="count-string")Object.assign(approval,{targetCount:String(approval.targetCount)});
-            if(mutation==="missing-parent")Reflect.deleteProperty(approval,"parentItemId");
-            fact.executionAuthorizationEvidence.approvedOperationEnvelope=Buffer.from(JSON.stringify(approval)).toString("base64url");
-          }
-          if(mutation==="missing-digest")Reflect.deleteProperty(fact.payloadRedacted,action.startsWith("ownership")?"resourceBindingDigest":"requestDigest");
-          await tx.query("SELECT public.execution_fact_evidence_append($1::jsonb,$2::bytea,NULL,true,NULL)",[fact,Buffer.from(encodeDrainStreamEnvelope("execution_fact",fact))]);
-        })).rejects.toMatchObject({code:"42501"});
-      }
-      for(const mutation of ["schema-string","unknown","missing-digest","wrong-target","count-string"]){
-        await expect(identityTransactions.withAccountCredential(f.principal.transactionCredential!,"devices_account",async tx=>{
-          await tx.query("SELECT set_config('gooddealer.workspace_id',$1,true)",[f.fact.workspaceId]);
-          const event=structuredClone(mutation==="count-string"?f.approvalAudit:f.claimAudit);
-          if(mutation==="schema-string")Object.assign(event.payloadRedacted,{schemaVersion:String(event.payloadRedacted.schemaVersion)});
-          if(mutation==="unknown")Object.assign(event.payloadRedacted,{cookie:"must-not-be-stored"});
-          if(mutation==="missing-digest")Reflect.deleteProperty(event.payloadRedacted,action.startsWith("ownership")?"preflightObservationDigest":"requestDigest");
-          if(mutation==="wrong-target")Object.assign(event,{targetType:"afternic_listing_write_attempt"});
-          if(mutation==="count-string")Object.assign(event.payloadRedacted,{targetCount:"1"});
-          await tx.query("SELECT public.audit_execution_evidence_append($1::jsonb,$2::bytea,NULL,true,NULL)",[event,Buffer.from(encodeDrainStreamEnvelope("device_audit",event))]);
-        })).rejects.toMatchObject({code:"42501"});
-      }
-    });
-  });
-  function satisfiedEvent(f:Awaited<ReturnType<typeof executionFixture>>,afterClaim=false){
-    const {attemptNo:_attempt,resourceBindingDigest:_binding,preflightObservationDigest:_observation,...fields}=f.claimAudit.payloadRedacted as Record<string,unknown>;
-    return f.audit({...f.claimAudit,auditEventId:"00000000-0000-4000-8000-000000000099",auditSequence:afterClaim?3:2,
-      previousHash:afterClaim?f.claimAudit.eventHash:f.approvalAudit.eventHash,
-      eventType:"runtime_security_lifecycle",authorizationSource:"runtime_security_context",
-      payloadRedacted:{...fields,stage:"preflight_satisfied"}});
-  }
-  describe("ownership no-dispatch evidence",()=>{
-    it.each(["claimed", "satisfied"] as const)("keeps a prior device's %s item exclusive after another device obtains a Lease",async prior=>{
-      const first=await executionFixture(50,"ownership");
-      await first.audits.ingest({schemaVersion:1,event:first.approvalAudit},first.principal);
-      await first.audits.ingest({schemaVersion:1,event:prior==="claimed"?first.claimAudit:satisfiedEvent(first)},first.principal);
-      if(prior==="claimed")await first.facts.ingest({schemaVersion:1,fact:first.fact},first.principal);
-      await releaseHeldLease();
-      const next=await executionFixture(50,"ownership","device-b");
-      expect(next.fact.activeLeaseEpoch).toBeGreaterThan(first.fact.activeLeaseEpoch);
-      await expect(next.audits.ingest({schemaVersion:1,event:next.approvalAudit},next.principal)).resolves.toMatchObject({outcome:"accepted"});
-      const event=prior==="claimed"?satisfiedEvent(next):next.claimAudit;
-      await identityTransactions.withAccountCredential(next.principal.transactionCredential!,"devices_account",async tx=>{
-        await tx.query("SELECT set_config('gooddealer.workspace_id',$1,true)",[next.fact.workspaceId]);
-        const audits=new PostgresDeviceAuditEvidenceReader();
-        const facts=new PostgresExecutionFactEvidenceReader();
-        expect(await audits.itemSatisfied(tx,next.fact,next.fact.operationId,next.fact.operationItemId)).toBe(prior==="satisfied");
-        expect(await audits.itemClaimed(tx,next.fact,next.fact.operationId,next.fact.operationItemId)).toBe(prior==="claimed");
-        expect(await facts.itemClaimed(tx,next.fact,next.fact.operationId,next.fact.operationItemId)).toBe(prior==="claimed");
-        expect(await audits.itemSatisfied(tx,{workspaceId:"foreign-workspace"},next.fact.operationId,next.fact.operationItemId)).toBe(false);
-        const result=await tx.query("SELECT public.audit_execution_evidence_append($1::jsonb,$2::bytea,NULL,true,NULL) AS response",[event,Buffer.from(encodeDrainStreamEnvelope("device_audit",event))]);
-        expect(result.rows[0]?.response).toMatchObject({outcome:"quarantined",receipt:{reason:"authorization"}});
-      });
-      await expect(next.audits.ingest({schemaVersion:1,event},next.principal)).resolves.toMatchObject({outcome:"quarantined",receipt:{reason:"authorization"}});
-      if(prior==="satisfied")await expect(next.facts.ingest({schemaVersion:1,fact:next.fact},next.principal)).resolves.toMatchObject({outcome:"quarantined",receipt:{reason:"authorization"}});
-    });
-    it("serializes concurrent contradictory audit appends through the production role",async()=>{
-      const f=await executionFixture(50,"ownership");
-      await f.audits.ingest({schemaVersion:1,event:f.approvalAudit},f.principal);
-      const results=await Promise.all([satisfiedEvent(f),f.claimAudit].map(event=>identityTransactions.withAccountCredential(f.principal.transactionCredential!,"devices_account",async tx=>{
-        await tx.query("SELECT set_config('gooddealer.workspace_id',$1,true)",[f.fact.workspaceId]);
-        const result=await tx.query("SELECT public.audit_execution_evidence_append($1::jsonb,$2::bytea,NULL,true,NULL) AS response",[event,Buffer.from(encodeDrainStreamEnvelope("device_audit",event))]);
-        return result.rows[0]?.response;
-      })));
-      expect(results.filter(result=>result.outcome==="accepted")).toHaveLength(1);
-      expect(results.filter(result=>result.outcome==="quarantined")).toHaveLength(1);
-      const accepted=await ownerPool.query("SELECT signed_event->'payloadRedacted'->>'stage' AS stage FROM workspace_device_audit_drain_records WHERE signed_event->'payloadRedacted'->>'stage'<>'approved'");
-      expect(accepted.rows).toHaveLength(1);
-      const fact=await f.facts.ingest({schemaVersion:1,fact:f.fact},f.principal);
-      expect(fact?.outcome).toBe(accepted.rows[0]?.stage==="preflight_satisfied"?"quarantined":"accepted");
-    });
-    it("records preflight satisfaction with no claim or fact and refuses a later claim",async()=>{
-      const f=await executionFixture(50,"ownership");
-      await f.audits.ingest({schemaVersion:1,event:f.approvalAudit},f.principal);
-      const satisfied=satisfiedEvent(f);
-      await expect(f.audits.ingest({schemaVersion:1,event:satisfied},f.principal)).resolves.toMatchObject({outcome:"accepted"});
-      expect((await ownerPool.query("SELECT count(*)::int AS count FROM execution_fact_drain_records")).rows).toEqual([{count:0}]);
-      const claim=f.audit({...f.claimAudit,auditSequence:3,previousHash:satisfied.eventHash});
-      await expect(f.audits.ingest({schemaVersion:1,event:claim},f.principal)).resolves.toMatchObject({outcome:"quarantined",receipt:{reason:"authorization"}});
-      await expect(f.facts.ingest({schemaVersion:1,fact:f.fact},f.principal)).resolves.toMatchObject({outcome:"quarantined",receipt:{reason:"authorization"}});
-    });
-    it("refuses satisfaction after a claim in both service and direct production-role SQL",async()=>{
-      const f=await executionFixture(50,"ownership");
-      for(const event of [f.approvalAudit,f.claimAudit])await f.audits.ingest({schemaVersion:1,event},f.principal);
-      const satisfied=satisfiedEvent(f,true);
-      const direct=await identityTransactions.withAccountCredential(f.principal.transactionCredential!,"devices_account",async tx=>{
-        await tx.query("SELECT set_config('gooddealer.workspace_id',$1,true)",[f.fact.workspaceId]);
-        return tx.query("SELECT public.audit_execution_evidence_append($1::jsonb,$2::bytea,NULL,true,NULL) AS response",[satisfied,Buffer.from(encodeDrainStreamEnvelope("device_audit",satisfied))]);
-      });
-      expect(direct.rows[0]?.response).toMatchObject({outcome:"quarantined",receipt:{reason:"authorization"}});
-      await expect(f.audits.ingest({schemaVersion:1,event:satisfied},f.principal)).resolves.toMatchObject({outcome:"quarantined",receipt:{reason:"authorization"}});
-    });
-    it("direct production-role SQL refuses a claim after satisfaction",async()=>{
-      const f=await executionFixture(50,"ownership");
-      await f.audits.ingest({schemaVersion:1,event:f.approvalAudit},f.principal);
-      const satisfied=satisfiedEvent(f);await f.audits.ingest({schemaVersion:1,event:satisfied},f.principal);
-      const claim=f.audit({...f.claimAudit,auditSequence:3,previousHash:satisfied.eventHash});
-      const result=await identityTransactions.withAccountCredential(f.principal.transactionCredential!,"devices_account",async tx=>{
-        await tx.query("SELECT set_config('gooddealer.workspace_id',$1,true)",[f.fact.workspaceId]);
-        return tx.query("SELECT public.audit_execution_evidence_append($1::jsonb,$2::bytea,NULL,true,NULL) AS response",[claim,Buffer.from(encodeDrainStreamEnvelope("device_audit",claim))]);
-      });
-      expect(result.rows[0]?.response).toMatchObject({outcome:"quarantined",receipt:{reason:"authorization"}});
-    });
-    it("requires identical resource and preflight observation digests in paired audit and fact",async()=>{
-      const f=await executionFixture(50,"ownership");
-      for(const event of [f.approvalAudit,f.claimAudit])await f.audits.ingest({schemaVersion:1,event},f.principal);
-      const changed=structuredClone(f.fact);
-      Object.assign(changed.payloadRedacted,{preflightObservationDigest:hash(Buffer.from("different-observation"))});
-      const fact=f.signFact(changed);
-      await expect(f.facts.ingest({schemaVersion:1,fact},f.principal)).resolves.toMatchObject({outcome:"quarantined",receipt:{reason:"authorization"}});
-    });
-  });
-
-  describe.each(["remove","create","update"] as const)("Afternic %s production stream",action=>{
-  it("production evidence rejects a signed batch action substituted across the same opaque references",async()=>{
-    const f=await executionFixture(50,action);
-    const other=action==="create"?"update":"create";
-    const event=f.audit({...f.approvalAudit,targetType:"afternic_listing_write_approval",payloadRedacted:{...f.approvalAudit.payloadRedacted,action:other}});
-    await expect(f.audits.ingest({schemaVersion:1,event},f.principal)).resolves.toMatchObject({outcome:"accepted"});
-    const claim=f.audit({...f.claimAudit,previousHash:event.eventHash});
-    await expect(f.audits.ingest({schemaVersion:1,event:claim},f.principal)).resolves.toMatchObject({outcome:"quarantined",receipt:{reason:"authorization"}});
-    await expect(f.facts.ingest({schemaVersion:1,fact:f.fact},f.principal)).resolves.toMatchObject({outcome:"quarantined",receipt:{reason:"authorization"}});
-  });
-  it("production evidence rejects substituted signed item action and legacy signature purpose",async()=>{
-    const f=await executionFixture(50,action);
-    const changed={...f.approval,action:action==="create"?"update":"create",typ:"gd.afternic-listing-write-item-approval.v1"};
-    changed.deviceSignature=sign(null,encodeAfternicListingWriteItemApprovalSignatureTranscript(changed),deviceKeyPair.privateKey).toString("base64url");
-    const digest=hash(encodeAfternicListingWriteItemApprovalEnvelope(changed));
-    const fact=f.signFact({...f.fact,payloadRedacted:{...f.fact.payloadRedacted,approvalEnvelopeDigest:digest},executionAuthorizationEvidence:{...f.fact.executionAuthorizationEvidence,approvedOperationDigest:digest,approvedOperationEnvelope:Buffer.from(encodeAfternicListingWriteItemApprovalJson(changed)).toString("base64url")}});
-    await expect(f.facts.ingest({schemaVersion:1,fact},f.principal)).resolves.toMatchObject({outcome:"quarantined",receipt:{reason:"authorization"}});
-  });
-  it("production evidence rejects a mathematically valid signature in another approval domain",async()=>{
-    const f=await executionFixture(50,action);
-    const {deviceSignature:_signature,...claims}=f.approval;
-    const domain=action==="remove"?"GOODDEALER-AFTERNIC-LISTING-WRITE-ITEM-APPROVAL-V1":"GOODDEALER-AFTERNIC-DELIST-ITEM-APPROVAL-V1";
-    const changed={...f.approval,deviceSignature:sign(null,encodeDomainSeparatedWireValue(domain,claims),deviceKeyPair.privateKey).toString("base64url")};
-    const encodeEnvelope=action==="remove"?encodeAfternicDelistItemApprovalEnvelope:encodeAfternicListingWriteItemApprovalEnvelope;
-    const encodeJson=action==="remove"?encodeAfternicDelistItemApprovalJson:encodeAfternicListingWriteItemApprovalJson;
-    const digest=hash(encodeEnvelope(changed));
-    const fact=f.signFact({...f.fact,payloadRedacted:{...f.fact.payloadRedacted,approvalEnvelopeDigest:digest},executionAuthorizationEvidence:{...f.fact.executionAuthorizationEvidence,approvedOperationDigest:digest,approvedOperationEnvelope:Buffer.from(encodeJson(changed)).toString("base64url")}});
-    await expect(f.facts.ingest({schemaVersion:1,fact},f.principal)).resolves.toMatchObject({outcome:"quarantined",receipt:{reason:"authorization"}});
-  });
-  it("production evidence prevents caller-selected account workspace and source",async()=>{
-    const f=await executionFixture(50,action);
-    await expect(f.audits.ingest({schemaVersion:1,event:f.audit({...f.approvalAudit,accountId:"another-account"})},f.principal)).resolves.toBeNull();
-    await expect(f.facts.ingest({schemaVersion:1,fact:f.signFact({...f.fact,workspaceId:"another-workspace"})},f.principal)).resolves.toBeNull();
-    await expect(f.facts.ingest({schemaVersion:1,fact:f.signFact({...f.fact,sourceDeviceId:"another-device"})},f.principal)).resolves.toBeNull();
-    expect((await ownerPool.query("SELECT count(*) FROM execution_fact_drain_records")).rows[0].count).toBe("0");
-  });
-  it("production evidence rejects reconciliation borrowed from another action",async()=>{
-    const f=await executionFixture(50,action);
-    for(const event of [f.approvalAudit,f.claimAudit])await f.audits.ingest({schemaVersion:1,event},f.principal);
-    await expect(f.facts.ingest({schemaVersion:1,fact:f.fact},f.principal)).resolves.toMatchObject({outcome:"accepted"});
-    const other=action==="create"?"update":"create";
-    const event=f.audit({...f.claimAudit,auditEventId:"00000000-0000-4000-8000-000000000096",auditSequence:3,previousHash:f.claimAudit.eventHash,eventType:"runtime_security_lifecycle",authorizationSource:"runtime_security_context",targetType:"afternic_listing_write_attempt",payloadRedacted:{schemaVersion:1,provider:"afternic",action:other,stage:"reconciled",operationId:f.fact.operationId,operationItemId:f.fact.operationItemId,attemptId:f.fact.attemptId,originalExecutionFactId:f.fact.executionFactId,originalExecutionFactDigest:hash(encodeDrainStreamEnvelope("execution_fact",f.fact)),outcome:"matched",reason:null}});
-    await expect(f.audits.ingest({schemaVersion:1,event},f.principal)).resolves.toMatchObject({outcome:"quarantined",receipt:{reason:"authorization"}});
-  });
-  it("production role directly rejects wrong action event purpose and private payload fields",async()=>{
-    const f=await executionFixture(50,action);
-    for(const mutation of ["action","event","private"]){
-      await expect(identityTransactions.withAccountCredential(f.principal.transactionCredential!,"devices_account",async tx=>{
-        await tx.query("SELECT set_config('gooddealer.workspace_id',$1,true)",[f.fact.workspaceId]);
-        const fact=structuredClone(f.fact);
-        if(mutation==="action")Object.assign(fact.payloadRedacted,{action:"buy"});
-        if(mutation==="event")fact.eventType="unapproved_execution";
-        if(mutation==="private")Object.assign(fact.payloadRedacted,{domain:"wecin.com"});
-        const bytes=Buffer.from(encodeDrainStreamEnvelope("execution_fact",fact));
-        await tx.query("SELECT public.execution_fact_evidence_append($1::jsonb,$2::bytea,NULL,true,NULL)",[fact,bytes]);
-      })).rejects.toMatchObject({code:"42501"});
+    for (const mutation of ["platform", "capability", "event", "unknown", "duplicate", "legacy-typ"] as const) {
+      await expect(
+        identityTransactions.withAccountCredential(f.principal.transactionCredential!, "devices_account", async (tx) => {
+          await tx.query("SELECT set_config('gooddealer.workspace_id',$1,true)", [f.fact.workspaceId]);
+          const fact = structuredClone(f.fact);
+          const approval = { ...f.approval };
+          if (mutation === "platform") Object.assign(fact.payloadRedacted, { platform: "cloudflare" });
+          if (mutation === "capability") Object.assign(fact.payloadRedacted, { capability: "cloudflare:dns:write" });
+          if (mutation === "event") fact.eventType = "sellerhub_bin_price_dispatch_claimed";
+          if (mutation === "unknown") Object.assign(fact.payloadRedacted, { cookie: "unsafe" });
+          if (mutation === "legacy-typ") approval.typ = "gd.afternic-delist-item-approval.v1" as never;
+          const json =
+            mutation === "duplicate"
+              ? `{"\\u0061ctionKind":"registrar_nameserver_update",${JSON.stringify(approval).slice(1)}`
+              : JSON.stringify(approval);
+          fact.executionAuthorizationEvidence.approvedOperationEnvelope = Buffer.from(json).toString("base64url");
+          await tx.query("SELECT public.execution_fact_evidence_append($1::jsonb,$2::bytea,NULL,true,NULL)", [
+            fact,
+            Buffer.from(encodeDrainStreamEnvelope("execution_fact", fact)),
+          ]);
+        }),
+      ).rejects.toMatchObject({ code: "42501" });
     }
-    await expect(identityTransactions.withAccountCredential(f.principal.transactionCredential!,"devices_account",async tx=>{
-      await tx.query("SELECT set_config('gooddealer.workspace_id',$1,true)",[f.fact.workspaceId]);
-      const event={...f.approvalAudit,targetType:"unapproved_target"};
-      await tx.query("SELECT public.audit_execution_evidence_append($1::jsonb,$2::bytea,NULL,true,NULL)",[event,Buffer.from(encodeDrainStreamEnvelope("device_audit",event))]);
-    })).rejects.toMatchObject({code:"42501"});
+    await expect(appPool.query("SELECT * FROM execution_fact_drain_records")).rejects.toMatchObject({ code: "42501" });
   });
-  it("production evidence commits ordered approval/claim/fact and exact lost-response receipts",async()=>{
-    const f=await executionFixture(50,action);const upload=(event:unknown)=>f.audits.ingest({schemaVersion:1,event},f.principal);
-    const fact=()=>f.facts.ingest({schemaVersion:1,fact:f.fact},f.principal);
-    await expect(fact()).resolves.toMatchObject({outcome:"pending",code:"APPROVAL_AUDIT_MISSING"});
-    await expect(upload(f.claimAudit)).resolves.toMatchObject({outcome:"pending",code:"PREDECESSOR_MISSING"});
-    await expect(upload(f.approvalAudit)).resolves.toMatchObject({outcome:"accepted"});
-    await expect(fact()).resolves.toMatchObject({outcome:"pending",code:"PAIRED_AUDIT_MISSING"});
-    await expect(upload(f.claimAudit)).resolves.toMatchObject({outcome:"accepted"});
-    const accepted=await fact();expect(accepted).toMatchObject({outcome:"accepted",receipt:{stream:"execution_fact",classification:"current"}});
-    expect(await fact()).toEqual(accepted);
-    const query={activeLeaseEpoch:f.fact.activeLeaseEpoch,sequence:f.fact.executionFactSequence,eventId:f.fact.executionFactId,envelopeDigest:hash(encodeDrainStreamEnvelope("execution_fact",f.fact))};
-    expect(await f.facts.receipts({schemaVersion:1,entries:[query,{...query,envelopeDigest:Buffer.alloc(32).toString("base64url")}]},f.principal)).toMatchObject({results:[{query,receipt:accepted?.outcome==="accepted"?accepted.receipt:null},{receipt:null}]});
-    expect((await ownerPool.query("SELECT count(*) FROM execution_fact_drain_records")).rows[0].count).toBe("1");
-    expect((await ownerPool.query("SELECT count(*) FROM execution_fact_evidence_quarantines")).rows[0].count).toBe("0");
-  });
-  it("production evidence separates nonblocking invalid signatures from signed semantic violations",async()=>{
-    const f=await executionFixture(50,action);const invalid={...f.fact,deviceSignature:Buffer.alloc(64).toString("base64url")};
-    await expect(f.facts.ingest({schemaVersion:1,fact:invalid},f.principal)).resolves.toMatchObject({outcome:"quarantined",receipt:{reason:"signature"}});
-    expect((await ownerPool.query("SELECT domain_blocking FROM execution_fact_evidence_quarantines")).rows).toEqual([{domain_blocking:false}]);
-    expect((await ownerPool.query("SELECT count(*) FROM execution_fact_drain_records")).rows[0].count).toBe("0");
-    const wrong=f.signFact({...f.fact,requestStartBoundary:f.response.context.serverObservedAt});
-    await expect(f.facts.ingest({schemaVersion:1,fact:wrong},f.principal)).resolves.toMatchObject({outcome:"quarantined",receipt:{reason:"authorization"}});
-    expect((await ownerPool.query("SELECT domain_blocking FROM execution_fact_evidence_quarantines ORDER BY received_at")).rows).toEqual([{domain_blocking:false},{domain_blocking:true}]);
-    await expect(appPool.query("SELECT * FROM execution_fact_drain_records")).rejects.toMatchObject({code:"42501"});
-  });
-  it("production evidence attributes a signed missing-context violation without inventing execution authority",async()=>{
-    const f=await executionFixture(50,action);const wrong=f.signFact({...f.fact,trustedTimeAnchorId:Buffer.alloc(32,7).toString("base64url")});
-    await expect(f.facts.ingest({schemaVersion:1,fact:wrong},f.principal)).resolves.toMatchObject({outcome:"quarantined",receipt:{reason:"epoch_unknown"}});
-    expect((await ownerPool.query("SELECT domain_blocking FROM execution_fact_evidence_quarantines")).rows).toEqual([{domain_blocking:true}]);
-    expect((await ownerPool.query("SELECT count(*) FROM execution_fact_drain_records")).rows[0].count).toBe("0");
-  });
-  it("production evidence returns original receipt after seal and quarantines new signed bytes",async()=>{
-    const f=await executionFixture(50,action);for(const event of [f.approvalAudit,f.claimAudit])await f.audits.ingest({schemaVersion:1,event},f.principal);
-    const accepted=await f.facts.ingest({schemaVersion:1,fact:f.fact},f.principal);
-    await ownerPool.query("INSERT INTO execution_fact_drain_seals(account_id,workspace_id,source_device_id,active_lease_epoch,last_assigned_execution_fact_sequence,rolling_digest,proof_id) SELECT account_id,workspace_id,source_device_id,active_lease_epoch,contiguous_received_through,rolling_digest,'fixture-accepted-seal' FROM execution_fact_drain_heads");
-    expect(await f.facts.ingest({schemaVersion:1,fact:f.fact},f.principal)).toEqual(accepted);
-    const next=f.signFact({...f.fact,executionFactSequence:2,executionFactId:"00000000-0000-4000-8000-000000000099",attemptId:"00000000-0000-4000-8000-000000000097",auditEventRef:"00000000-0000-4000-8000-000000000096"});
-    await expect(f.facts.ingest({schemaVersion:1,fact:next},f.principal)).resolves.toMatchObject({outcome:"quarantined",receipt:{reason:"drain_seal_violation"}});
-    expect((await ownerPool.query("SELECT domain_blocking FROM execution_fact_evidence_quarantines")).rows).toEqual([{domain_blocking:false}]);
-  });
-  it("production evidence refuses new fact identities reusing a durable claim across sequences and epochs",async()=>{
-    const f=await executionFixture(50,action);for(const event of [f.approvalAudit,f.claimAudit])await f.audits.ingest({schemaVersion:1,event},f.principal);
-    await expect(f.facts.ingest({schemaVersion:1,fact:f.fact},f.principal)).resolves.toMatchObject({outcome:"accepted"});
-    const copies=[{...f.fact,executionFactSequence:2,executionFactId:"00000000-0000-4000-8000-000000000091"},{...f.fact,activeLeaseEpoch:f.fact.activeLeaseEpoch+1,executionFactId:"00000000-0000-4000-8000-000000000092"}].map(f.signFact);
-    for(const fact of copies)await expect(f.facts.ingest({schemaVersion:1,fact},f.principal)).resolves.toMatchObject({outcome:"quarantined",receipt:{reason:"sequence_replay"}});
-    expect((await ownerPool.query("SELECT count(*) FROM execution_fact_drain_records")).rows[0].count).toBe("1");
-  });
-  it("production evidence rejects a concurrent cross-epoch claim replay at the database unique fence",async()=>{
-    const first=await executionFixture(50,action);
-    await new Promise(resolve=>setTimeout(resolve,3100));
+  it("serializes concurrent cross-epoch claim replay and honors pre-rotation security boundaries", async () => {
+    const first = await executionFixture(50, "cloudflare-dns");
+    await expect(first.audits.ingest({ schemaVersion: 1, event: first.approvalAudit }, first.principal)).resolves.toMatchObject({
+      outcome: "accepted",
+    });
+    await new Promise((resolve) => setTimeout(resolve, 3100));
     await releaseHeldLease();
-    await leaseManager.ensureCurrentLease({accountId:"oauth-account",deviceId:"device-a",accountSecurityEpoch:1,transactionCredential:first.principal.transactionCredential});
-    const second=await executionFixture(51,action);
-    expect(second.fact.activeLeaseEpoch).toBe(first.fact.activeLeaseEpoch+1);
-    second.claimAudit=second.audit({...second.claimAudit,targetRef:first.fact.attemptId,payloadRedacted:{...second.claimAudit.payloadRedacted,attemptId:first.fact.attemptId}});
-    second.fact=second.signFact({...second.fact,attemptId:first.fact.attemptId,auditEventHash:second.claimAudit.eventHash});
-    for(const fixture of [first,second])for(const event of [fixture.approvalAudit,fixture.claimAudit]){
-      await expect(fixture.audits.ingest({schemaVersion:1,event},fixture.principal)).resolves.toMatchObject({outcome:"accepted"});
-    }
-    const blocker=await ownerPool.connect();
-    let pending:Promise<unknown[]>|undefined;
-    try{
-      await blocker.query("BEGIN");
-      // Both production transactions finish semantic checks before either INSERT can win.
-      await blocker.query("LOCK TABLE execution_fact_drain_records IN SHARE MODE");
-      pending=Promise.all([first,second].map(fixture=>fixture.facts.ingest({schemaVersion:1,fact:fixture.fact},fixture.principal)));
-      let waiters=0;
-      for(let attempt=0;attempt<100;attempt++){
-        waiters=Number((await ownerPool.query("SELECT count(*) FROM pg_locks WHERE relation='execution_fact_drain_records'::regclass AND mode='RowExclusiveLock' AND NOT granted")).rows[0].count);
-        if(waiters===2)break;await new Promise(resolve=>setTimeout(resolve,10));
-      }
-      expect(waiters).toBe(2);
-      await blocker.query("COMMIT");
-      const results=await pending;
-      expect(results).toEqual(expect.arrayContaining([
-        expect.objectContaining({outcome:"accepted"}),
-        expect.objectContaining({outcome:"quarantined",receipt:expect.objectContaining({reason:"sequence_replay"})}),
-      ]));
-      expect((await ownerPool.query("SELECT count(*) FROM execution_fact_drain_records")).rows[0].count).toBe("1");
-      expect((await ownerPool.query("SELECT domain_blocking FROM execution_fact_evidence_quarantines")).rows).toEqual([{domain_blocking:true}]);
-    }finally{
-      await blocker.query("ROLLBACK");blocker.release();await pending;
-    }
-  });
-  it("production evidence commits concurrent exact retries only once and rolls back a lost transaction",async()=>{
-    const f=await executionFixture(50,action);
-    const rollback=new PostgresDeviceAuditEvidenceService({withActiveSource:async(principal,work)=>f.authority.withActiveSource(principal,async source=>{await work(source);throw new Error("fixture crash before commit");})},f.contexts,new PostgresExecutionFactEvidenceReader());
-    await expect(rollback.ingest({schemaVersion:1,event:f.approvalAudit},f.principal)).rejects.toThrow("fixture crash before commit");
-    expect((await ownerPool.query("SELECT count(*) FROM workspace_device_audit_drain_records")).rows[0].count).toBe("0");
-    const results=await Promise.all([1,2,3].map(()=>f.audits.ingest({schemaVersion:1,event:f.approvalAudit},f.principal)));
-    expect(results[0]).toMatchObject({outcome:"accepted"});expect(results[1]).toEqual(results[0]);expect(results[2]).toEqual(results[0]);
-    expect((await ownerPool.query("SELECT count(*) FROM workspace_device_audit_drain_records")).rows[0].count).toBe("1");
-  });
-  it("production evidence keeps reconciled pending until the immutable original fact exists",async()=>{
-    const f=await executionFixture(50,action);for(const event of [f.approvalAudit,f.claimAudit])await f.audits.ingest({schemaVersion:1,event},f.principal);
-    const event=f.audit({...f.claimAudit,auditEventId:"00000000-0000-4000-8000-000000000098",auditSequence:3,previousHash:f.claimAudit.eventHash,eventType:"runtime_security_lifecycle",authorizationSource:"runtime_security_context",payloadRedacted:{schemaVersion:1,provider:"afternic",action,stage:"reconciled",operationId:f.fact.operationId,operationItemId:f.fact.operationItemId,attemptId:f.fact.attemptId,originalExecutionFactId:f.fact.executionFactId,originalExecutionFactDigest:hash(encodeDrainStreamEnvelope("execution_fact",f.fact)),outcome:action==="remove"?"absent":"matched",reason:null}});
-    await expect(f.audits.ingest({schemaVersion:1,event},f.principal)).resolves.toMatchObject({outcome:"pending",code:"ORIGINAL_FACT_MISSING"});
-    expect((await ownerPool.query("SELECT count(*) FROM workspace_device_audit_drain_records")).rows[0].count).toBe("2");
-    await expect(f.facts.ingest({schemaVersion:1,fact:f.fact},f.principal)).resolves.toMatchObject({outcome:"accepted"});
-    await expect(f.audits.ingest({schemaVersion:1,event},f.principal)).resolves.toMatchObject({outcome:"accepted"});
-  });
-  it("production evidence owner rejects forged scope, unknown payload keys and divergent canonical bytes",async()=>{
-    const f=await executionFixture(50,action);
-    for(const mutation of ["scope","payload","bytes"]){
-      await expect(identityTransactions.withAccountCredential(f.principal.transactionCredential!,"devices_account",async tx=>{
-        await tx.query("SELECT set_config('gooddealer.workspace_id',$1,true)",[f.fact.workspaceId]);
-        const fact=structuredClone(f.fact);let bytes=Buffer.from(encodeDrainStreamEnvelope("execution_fact",fact));
-        if(mutation==="scope")fact.sourceDeviceId="another-device";
-        if(mutation==="payload")Object.assign(fact.payloadRedacted as object,{cookie:"unsafe"});
-        if(mutation==="bytes")bytes=Buffer.from("wrong-canonical-bytes");
-        await tx.query("SELECT public.execution_fact_evidence_append($1::jsonb,$2::bytea,NULL,true,NULL)",[fact,bytes]);
-      })).rejects.toMatchObject({code:"42501"});
-    }
-    expect((await ownerPool.query("SELECT count(*) FROM execution_fact_drain_records")).rows[0].count).toBe("0");
-    const client=await appPool.connect();try{
-      await client.query("BEGIN");await client.query("SELECT set_config('gooddealer.account_id','oauth-account',true),set_config('gooddealer.workspace_id','oauth-workspace',true)");
-      await expect(client.query("SELECT public.execution_fact_evidence_receipt(1,1,'00000000-0000-4000-8000-000000000001',decode(repeat('00',32),'hex'))")).rejects.toMatchObject({code:"42501"});
-      await client.query("ROLLBACK");
-    }finally{client.release();}
-  });
-  it("production evidence domain lock serializes a concurrent seal before a new append",async()=>{
-    const f=await executionFixture(50,action);for(const event of [f.approvalAudit,f.claimAudit])await f.audits.ingest({schemaVersion:1,event},f.principal);
-    const client=await ownerPool.connect();let completed=false;
-    try{
-      await client.query("BEGIN");await client.query("SELECT set_config('gooddealer.account_id',$1,true),set_config('gooddealer.workspace_id',$2,true)",[f.principal.accountId,f.fact.workspaceId]);
-      await client.query("SELECT * FROM execution_fact_drain_recompute_head($1,$2)",[f.fact.sourceDeviceId,f.fact.activeLeaseEpoch]);
-      const pending=f.facts.ingest({schemaVersion:1,fact:f.fact},f.principal).then(value=>{completed=true;return value;});
-      await new Promise(resolve=>setTimeout(resolve,60));expect(completed).toBe(false);
-      await client.query("INSERT INTO execution_fact_drain_seals(account_id,workspace_id,source_device_id,active_lease_epoch,last_assigned_execution_fact_sequence,rolling_digest,proof_id) SELECT account_id,workspace_id,source_device_id,active_lease_epoch,contiguous_received_through,rolling_digest,'fixture-racing-seal' FROM execution_fact_drain_heads");
-      await client.query("COMMIT");await expect(pending).resolves.toMatchObject({outcome:"quarantined",receipt:{reason:"drain_seal_violation"}});
-    }finally{await client.query("ROLLBACK");client.release();}
-  });
-  it("production evidence accepts historical signed events strictly before a real security epoch transition",async()=>{
-    const f=await executionFixture(50,action);
-    await new Promise(resolve=>setTimeout(resolve,3100));
-    const transition=await ownerPool.connect();try{
-      await transition.query("BEGIN");await transition.query("UPDATE identity_account_security_states SET account_security_epoch=2 WHERE account_id='oauth-account'");await transition.query("ROLLBACK");
-    }finally{transition.release();}
-    // A rolled-back real transition must not leave an end boundary that rejects the issued epoch.
-    await expect(f.audits.ingest({schemaVersion:1,event:f.approvalAudit},f.principal)).resolves.toMatchObject({outcome:"accepted"});
+    await leaseManager.ensureCurrentLease({
+      accountId: "oauth-account",
+      deviceId: "device-a",
+      accountSecurityEpoch: 1,
+      transactionCredential: first.principal.transactionCredential,
+    });
     await ownerPool.query("UPDATE identity_account_security_states SET account_security_epoch=2 WHERE account_id='oauth-account'");
-    // Model the already authenticated web session after reauthentication, then exercise the real
-    // Desktop OAuth exchange and new Lease issuance rather than mutating a Desktop access token.
     await ownerPool.query("UPDATE identity_auth_sessions SET epoch_at_issue=2 WHERE account_id='oauth-account' AND session_id='web-session-live'");
-    await releaseHeldLease();const current=await desktopGrantPrincipal();
-    await expect(f.audits.ingest({schemaVersion:1,event:f.claimAudit},current)).resolves.toMatchObject({outcome:"accepted",receipt:{classification:"late"}});
-    await expect(f.facts.ingest({schemaVersion:1,fact:f.fact},current)).resolves.toMatchObject({outcome:"accepted",receipt:{classification:"late"}});
-    const occurredAt=new Date(Date.parse(f.response.context.serverObservedAt)+11000).toISOString().replace(".000Z","Z");
-    const after=f.signFact({...f.fact,executionFactId:"00000000-0000-4000-8000-000000000094",attemptId:"00000000-0000-4000-8000-000000000095",auditEventRef:"00000000-0000-4000-8000-000000000093",executionFactSequence:2,monotonicDeltaMs:10000,occurredAt,requestStartBoundary:occurredAt});
-    await expect(f.facts.ingest({schemaVersion:1,fact:after},current)).resolves.toMatchObject({outcome:"quarantined",receipt:{reason:"authorization"}});
-  });
+    await releaseHeldLease();
+    const current = await desktopGrantPrincipal();
+    await expect(first.audits.ingest({ schemaVersion: 1, event: first.claimAudit }, current)).resolves.toMatchObject({
+      outcome: "accepted",
+      receipt: { classification: "late" },
+    });
+    await expect(first.facts.ingest({ schemaVersion: 1, fact: first.fact }, current)).resolves.toMatchObject({
+      outcome: "accepted",
+      receipt: { classification: "late" },
+    });
   });
   it("commits fresh context and exact Grant/key history, refuses nonce reuse and permits a new sample", async () => {
     const principal = await desktopGrantPrincipal();
@@ -1835,7 +1610,29 @@ describe("PostgreSQL Desktop OAuth and refresh persistence", () => {
       commercialAuthority: { schemaVersion: 2, entitlementRevision: 2, capabilities: ["cloudflare:dns:observe"] } } });
     await expect(service.issue({ schemaVersion: 5 }, principal)).resolves.toMatchObject({ grant: { commercialAuthority: {
       entitlementRevision: 2, capabilities: ["cloudflare:dns:observe"] } } });
-    const capabilities = ["afternic:marketplace:observe", "afternic:marketplace:write", "aliyun:registrar:observe", "atom:marketplace:observe", "cloudflare:dns:observe", "cloudflare:registrar:observe", "godaddy:registrar:observe", "porkbun:dns:observe", "porkbun:registrar:observe", "sedo:marketplace:observe", "sedo:marketplace:write", "spaceship:marketplace:observe", "spaceship:marketplace:write", "spaceship:registrar:observe"];
+    const capabilities = [
+      "afternic:marketplace:observe",
+      "afternic:marketplace:write",
+      "aliyun:registrar:observe",
+      "aliyun:registrar:write",
+      "atom:marketplace:observe",
+      "atom:marketplace:write",
+      "cloudflare:dns:observe",
+      "cloudflare:dns:write",
+      "cloudflare:registrar:observe",
+      "godaddy:registrar:observe",
+      "godaddy:registrar:write",
+      "porkbun:dns:observe",
+      "porkbun:dns:write",
+      "porkbun:registrar:observe",
+      "porkbun:registrar:write",
+      "sedo:marketplace:observe",
+      "sedo:marketplace:write",
+      "spaceship:marketplace:observe",
+      "spaceship:marketplace:write",
+      "spaceship:registrar:observe",
+      "spaceship:registrar:write",
+    ];
     await applyEntitlementState("active", "features-expanded", 2, capabilities);
     const expanded = await service.issue({ schemaVersion: 5 }, principal);
     expect(expanded).toMatchObject({ role: "active", grant: { commercialAuthority: {

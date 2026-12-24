@@ -60,36 +60,39 @@ Desired State 与 Observed State 永远分离。Provider 观察不能直接覆�
 
 | 表 | 职责 | 是否允许同步 |
 | --- | --- | --- |
-| `local_provider_connections` | Provider 类型、本机显示标签、能力和连接生命周期。Provider 账户身份由 Native 持有。 | 否 |
-| `cloudflare_credential_roots` / `cloudflare_credential_intents` / `cloudflare_credential_generation_ledger` / `cloudflare_credential_schema_guard` | 仅保存非秘密的凭据根、`prepared → prewrite_inspection_started → keychain_write_started → consumed` 主路径，以及 `cancelled` 和 `recovery_required → consumed` 闭合路径；同时保存单调 generation ledger、schema guard、授权快照摘要与激活证明。Cloudflare token 只保存在操作系统 Keychain。 | 否 |
-| `cloudflare_dns_staged_batches` / `cloudflare_dns_staged_records` | 保存凭据切换期间的非秘密 DNS 观察 custody：batch 绑定 workspace/connection incarnation、来源 intent、observation/run/entity、Lease Epoch、scope/Zone/observation digest、观察时间、Zone/Nameserver/DNSSEC/可用性/Provider version 事实及规范化记录；`visibility` 仅允许 `staged`、`committed`、`discarded`，credential intent 通过 batch ID 与完整 observation digest 精确绑定后才可提交或丢弃。 | 否；仅成功提交后另行产生 count-only Cloud 投影 |
+| `local_provider_connections` | ADR-0036 统一多角色连接表（经 `provider_platform_v2.sql` 演进）：包含不可变 `connection_incarnation_id`、单调 `credential_generation`、只可升级不可跨账号切换的 `account_fingerprint`、`credential_proof`、`credential_use_state`、`granted_capabilities_json`、本机显示标签及连接生命周期。Provider 账户凭据仅由 Native 保存在 OS Keychain。 | 否 |
+| `provider_role_scans` | 各平台角色（`registrar`/`dns`/`marketplace`）的扫描状态、持久恢复游标、绑定当前设备与 Lease 的刷新请求与脱敏回执。 | 否；新域名走通常的资产 Outbox |
+| `provider_dns_zones` | 统一托管区域清单及权威 nameserver、DNSSEC 与区域状态观察索引。 | 否 |
+| `registrar_delegation_observations` | 注册局委派 nameserver 只追加观测记录（规范 FQDN 集合）。 | 否 |
+| `marketplace_immediate_anchors` | 创建/改价/下架落库后驱动 `0ms` 资产/销售投影的立即锚点覆盖表，后台完整扫描到达后按代次自然收敛。 | 否 |
+| `dns_verification_txt_digests` | SellerHub 等市场所有权 TXT 摘要登记，供 DNS 扫描脱敏过滤与跨平台自动校验对照。 | 否 |
 | `cloudflare_dns_source_heads` / `cloudflare_dns_projection_outbox` / `cloudflare_dns_projection_heads` | 保存 Cloudflare DNS 观察的单调来源序列、count-only Cloud 投影及其 durable delivery lease、重试截止时间和 ACK 头。 | 仅同步 count-only 投影；不含凭据或 Provider 原始记录 |
 | `provider_observation_runs` | 一次本地 Provider 读取的状态、`observation_capability`、Connector 版本和错误。 | 否；含本地连接 FK |
-| `spaceship_registrar_connections` | 本地 Spaceship Registrar 连接 incarnation、随机托管见证、待扫描、撤销和清理状态。 | 否；凭据保存在 Native |
-| `spaceship_registrar_scans` | 同一连接完整扫描的导入数量、时间及本地观察运行引用。 | 否；新域名走通常的资产 Outbox |
-| `aliyun_registrar_connections` / `aliyun_registrar_scans` | 阿里云连接代次、托管见证、待扫描与撤销状态、已完成扫描的脱敏回执。注册事实沿用原注册商观察，新域名走原资产 Outbox。 | 否；AccessKey 只在 Native |
-| `atom_marketplace_connections` / `atom_marketplace_pending_scans` / `atom_marketplace_scans` | Atom 连接 incarnation、托管见证、绑定当前设备与 Lease 的扫描请求及完成回执。Listing 归属使用现有连接作用域的绑定，新增资产使用原 Outbox。 | 否，卖家用户 ID 和 API token 仅留 Native |
 | `provider_observation_targets` | 每次读取的逐资产 requested/succeeded/failed/missing 结果，用于部分失败和有界重试。 | 否；含本地运行 FK |
 | `registrar_observations` / `registrar_inventory_read_facts` | Registrar、注册/到期、续费、锁定和置信状态。账户归集记录资产代次，读取按同一代次和当前连接的最后完整扫描生成字段。冲突、缺席或撤销时保留历史并显示未知。 | 归集观察和读取事实留在本机。新增资产通过普通 Outbox 同步 |
-| `cloudflare_registrar_pending_scans` | 设置受理前保存的请求，与当前连接、凭据代次、设备和 Lease 绑定。完整导入消费请求。撤销移除待执行记录。 | 否 |
-| `cloudflare_registrar_account_slots` / `cloudflare_registrar_account_scans` | 独立 Registrar 槽位的不可变 incarnation 和 proof、当前设备和 Lease 的持久请求、撤销确认和完整账户扫描回执。回执仅保存槽位专用账户承诺。 | 否；Account ID 与用户 API Token 留在 Native |
+| `domain_asset_provider_bindings` | 域名在注册商（单例）和 DNS Zone（允许单活 + `detached` 历史）及各市场连接作用域下的绑定关系。 | 否 |
 | `dns_zone_observations` | Zone、NS、DNSSEC、Provider 修改时间和证据状态。 | 仅显式脱敏字段 |
 | `dns_record_observations` | 规范化 DNS RR 观察。 | 仅显式脱敏字段 |
-| `marketplace_listing_observations` | 市场状态和价格观察，不保存第三方账号身份。 | 仅显式脱敏字段 |
+| `marketplace_listing_observations` | 市场状态、价格、`for_sale` / `fixed_price` 与价格观察，不保存第三方账号身份。 | 仅显式脱敏字段 |
 | `asset_valuation_observations` | 手工、Provider 或可比交易估值。 | 仅显式脱敏字段 |
 
 任何可同步观察都必须从本地观察重新构造为无连接 ID、无账号别名、无 Provider Account ID、无秘密
 的值对象；不得直接序列化本地观察行。
 
-### Plan、Operation、Result 和 History
+### Plan、Operation、Result、Workflow 和 History
 
 | 表 | 职责 |
 | --- | --- |
 | `operation_plans` | 经用户审阅的不可变意图摘要、规范哈希、风险和批准生命周期。 |
 | `operation_plan_items` | 每个目标、字段差异、前置条件、能力和执行模式。 |
+| `operation_plan_steps` | ADR-0036 DAG 工作流节点（`depends_on_step_id`、顺序、`step_kind`、`action_kind`、能力需求、自动/人工/阻断模式及 NS/迁移摘要）。 |
 | `operations` | 一次获准执行的幂等实例和总体阶段。 |
 | `operation_attempts` | 每项每次尝试、请求 digest、重试和 `outcome_unknown`。 |
 | `operation_results` | 版本化结果和证据 digest；不得把未知结果当失败后自动重试。 |
+| `workflow_step_reconciliations` | 只追加的步骤远端对账与有效状态跃迁事实。 |
+| `workflow_effective_attempts`（视图） | 基于 `operation_attempts` 与最新 `workflow_step_reconciliations` 派生的统一步骤实时有效状态视图。 |
+| `manual_tasks` | 当自动 API 缺失或不可用时生成的结构化人工步骤记录，支持在线状态重查自动完结并解锁下游工作流。 |
+| `provider_action_approvals` / `provider_action_item_authorizations` | ADR-0036 `ProviderExecutionEvidenceV2` 签名批准转录与逐项执行授权凭据。 |
 | `business_history_events` | 本地 append-only 业务历史，按 aggregate 和 sequence 查询。 |
 
 表结构覆盖只读观察、未来受限写入、批量计划、部分失败、人工处理、远端等待、未知结果和回滚；

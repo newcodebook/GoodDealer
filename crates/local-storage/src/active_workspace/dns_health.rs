@@ -15,8 +15,8 @@ use crate::portfolio_projection::{
 };
 
 use super::business::{
-    cloudflare_projection_authoritative_nameservers, latest_bindable_porkbun_zone,
-    latest_bindable_zone, live_zone_authoritative_nameservers,
+    BindableZone, cloudflare_projection_authoritative_nameservers, latest_bindable_provider_zone,
+    live_zone_authoritative_nameservers,
 };
 use super::launch_platforms::LAUNCH_PLATFORMS;
 use super::portfolio::{read_freshness, validate_workspace};
@@ -344,8 +344,12 @@ fn page_row(
     row.delegation = row_delegation(connection, workspace_id, &row.entity_id)?;
     row.delegation_status =
         delegation_status(row.delegation.as_ref(), row.observation.as_ref()).to_owned();
-    let (bindable, zone_candidates) =
-        row_zone_admission(connection, workspace_id, &row.entity_id, row.delegation.as_ref())?;
+    let (bindable, zone_candidates) = row_zone_admission(
+        connection,
+        workspace_id,
+        &row.entity_id,
+        row.delegation.as_ref(),
+    )?;
     row.bindable = bindable;
     row.zone_candidates = zone_candidates;
     Ok(row)
@@ -792,21 +796,52 @@ fn has_other_zone_binding(
         .map_err(|_| PortfolioReadError::StorageRejected)
 }
 
-fn cloudflare_zone_candidate(
+fn provider_zone_candidate(
     connection: &Connection,
     workspace_id: &str,
     entity_id: &str,
+    platform: &str,
     delegated: Option<&BTreeSet<String>>,
     live: Option<&LiveZoneRow>,
 ) -> Result<Option<DnsZoneBindingCandidate>, PortfolioReadError> {
-    let Some(zone) = latest_bindable_zone(connection, workspace_id, entity_id)
-        .map_err(|_| PortfolioReadError::ProjectionRejected)?
+    let Some(zone) =
+        latest_bindable_provider_zone(connection, workspace_id, entity_id, Some(platform), None)
+            .map_err(|_| PortfolioReadError::ProjectionRejected)?
     else {
         return Ok(None);
     };
     if zone.resource_label != entity_id {
         return Ok(None);
     }
+    if platform == "cloudflare" {
+        return cloudflare_zone_candidate(
+            connection,
+            workspace_id,
+            entity_id,
+            zone,
+            delegated,
+            live,
+        );
+    }
+    external_zone_candidate(
+        connection,
+        workspace_id,
+        entity_id,
+        platform,
+        zone,
+        delegated,
+        live,
+    )
+}
+
+fn cloudflare_zone_candidate(
+    connection: &Connection,
+    workspace_id: &str,
+    entity_id: &str,
+    zone: BindableZone,
+    delegated: Option<&BTreeSet<String>>,
+    live: Option<&LiveZoneRow>,
+) -> Result<Option<DnsZoneBindingCandidate>, PortfolioReadError> {
     let zone_ns: BTreeSet<String> = zone.authoritative_nameservers.iter().cloned().collect();
     let delegation_matches =
         delegated.is_some_and(|d| !d.is_empty() && !zone_ns.is_empty() && *d == zone_ns);
@@ -830,6 +865,14 @@ fn cloudflare_zone_candidate(
         if zone.admits_existing(conn, prov, dig, lbl, generation) {
             if status == "verified" {
                 return Ok(None);
+            }
+            if status == "unverified" {
+                return Ok(Some(DnsZoneBindingCandidate {
+                    provider_kind: "cloudflare".to_owned(),
+                    connection_label: zone.connection_label,
+                    action: "bind".to_owned(),
+                    requires_confirmation: false,
+                }));
             }
             return Ok(Some(DnsZoneBindingCandidate {
                 provider_kind: "cloudflare".to_owned(),
@@ -867,37 +910,31 @@ fn cloudflare_zone_candidate(
     }))
 }
 
-fn porkbun_zone_candidate(
+fn external_zone_candidate(
     connection: &Connection,
     workspace_id: &str,
     entity_id: &str,
+    platform: &str,
+    zone: BindableZone,
     delegated: Option<&BTreeSet<String>>,
     live: Option<&LiveZoneRow>,
 ) -> Result<Option<DnsZoneBindingCandidate>, PortfolioReadError> {
-    let Some(pb) = latest_bindable_porkbun_zone(connection, workspace_id, entity_id)
-        .map_err(|_| PortfolioReadError::ProjectionRejected)?
-    else {
-        return Ok(None);
-    };
-    if pb.resource_label != entity_id {
-        return Ok(None);
-    }
     if !exact_zone_row_compatible(
         connection,
         workspace_id,
         entity_id,
-        &pb.connection_id,
-        &pb.resource_binding_digest,
-        "porkbun",
-        1,
+        &zone.connection_id,
+        &zone.resource_binding_digest,
+        platform,
+        zone.generation,
     )? {
         return Ok(None);
     }
     let same_live = live.is_some_and(|(conn, prov, dig, _, lbl, _, _)| {
-        conn == &pb.connection_id
-            && prov == "porkbun"
-            && dig == &pb.resource_binding_digest
-            && lbl == &pb.resource_label
+        conn == &zone.connection_id
+            && prov == platform
+            && dig == &zone.resource_binding_digest
+            && lbl == &zone.resource_label
     });
     if let Some(d) = delegated
         && !d.is_empty()
@@ -905,19 +942,22 @@ fn porkbun_zone_candidate(
         let matches_live_other = if let Some((old_conn, old_prov, ..)) = live
             && !same_live
         {
-            live_zone_authoritative_nameservers(connection, workspace_id, entity_id, old_prov, old_conn)
-                .map_err(|_| PortfolioReadError::ProjectionRejected)?
-                .is_some_and(|ns| *d == ns)
+            live_zone_authoritative_nameservers(
+                connection,
+                workspace_id,
+                entity_id,
+                old_prov,
+                old_conn,
+            )
+            .map_err(|_| PortfolioReadError::ProjectionRejected)?
+            .is_some_and(|ns| *d == ns)
         } else {
             false
         };
-        let matches_unbound_cf = if same_live {
-            false
-        } else {
+        let matches_unbound_cf =
             cloudflare_projection_authoritative_nameservers(connection, workspace_id, entity_id)
                 .map_err(|_| PortfolioReadError::ProjectionRejected)?
-                .is_some_and(|ns| *d == ns)
-        };
+                .is_some_and(|ns| *d == ns);
         if matches_live_other || matches_unbound_cf {
             return Ok(None);
         }
@@ -928,15 +968,15 @@ fn porkbun_zone_candidate(
                 return Ok(None);
             }
             return Ok(Some(DnsZoneBindingCandidate {
-                provider_kind: "porkbun".to_owned(),
-                connection_label: pb.connection_label,
+                provider_kind: platform.to_owned(),
+                connection_label: zone.connection_label,
                 action: "confirm".to_owned(),
                 requires_confirmation: true,
             }));
         }
         return Ok(Some(DnsZoneBindingCandidate {
-            provider_kind: "porkbun".to_owned(),
-            connection_label: pb.connection_label,
+            provider_kind: platform.to_owned(),
+            connection_label: zone.connection_label,
             action: "succeed".to_owned(),
             requires_confirmation: true,
         }));
@@ -945,16 +985,16 @@ fn porkbun_zone_candidate(
         connection,
         workspace_id,
         entity_id,
-        &pb.connection_id,
-        &pb.resource_binding_digest,
+        &zone.connection_id,
+        &zone.resource_binding_digest,
     )? {
         "succeed"
     } else {
         "confirm"
     };
     Ok(Some(DnsZoneBindingCandidate {
-        provider_kind: "porkbun".to_owned(),
-        connection_label: pb.connection_label,
+        provider_kind: platform.to_owned(),
+        connection_label: zone.connection_label,
         action: action.to_owned(),
         requires_confirmation: true,
     }))
@@ -992,24 +1032,30 @@ fn row_zone_admission(
         .map_err(|_| PortfolioReadError::StorageRejected)?;
     let delegated: Option<BTreeSet<String>> =
         delegation.map(|value| value.nameservers.iter().cloned().collect());
+    let mut stmt = connection
+        .prepare(
+            "SELECT DISTINCT platform FROM provider_dns_zones
+              WHERE workspace_id=?1 AND entity_id=?2
+              ORDER BY CASE WHEN platform='cloudflare' THEN 0 ELSE 1 END, platform ASC",
+        )
+        .map_err(|_| PortfolioReadError::SchemaRejected)?;
+    let platforms: Vec<String> = stmt
+        .query_map(params![workspace_id, entity_id], |r| r.get(0))
+        .map_err(|_| PortfolioReadError::ProjectionRejected)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| PortfolioReadError::ProjectionRejected)?;
     let mut candidates = Vec::new();
-    if let Some(cf) = cloudflare_zone_candidate(
-        connection,
-        workspace_id,
-        entity_id,
-        delegated.as_ref(),
-        live.as_ref(),
-    )? {
-        candidates.push(cf);
-    }
-    if let Some(pb) = porkbun_zone_candidate(
-        connection,
-        workspace_id,
-        entity_id,
-        delegated.as_ref(),
-        live.as_ref(),
-    )? {
-        candidates.push(pb);
+    for platform in platforms {
+        if let Some(candidate) = provider_zone_candidate(
+            connection,
+            workspace_id,
+            entity_id,
+            &platform,
+            delegated.as_ref(),
+            live.as_ref(),
+        )? {
+            candidates.push(candidate);
+        }
     }
     let bindable = candidates.iter().any(|candidate| {
         candidate.provider_kind == "cloudflare"

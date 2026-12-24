@@ -13,13 +13,41 @@ impl PlatformService for AtomService {
         &[ProviderCapability::MarketplaceListingObserve];
     const DEFAULT_REASON: Reason = Reason::ImplementationPending;
     const CHECKED_FACTS: &'static [(ProviderCapability, Reason)] = &[
-        (ProviderCapability::RegistrarRestore, Reason::OfficialApiAbsent),
-        (ProviderCapability::RegistrarTransferOut, Reason::OfficialApiAbsent),
-        (ProviderCapability::RegistrarAuthCodeRequest, Reason::OfficialApiAbsent),
-        (ProviderCapability::RegistrarGlueManage, Reason::OfficialApiAbsent),
-        (ProviderCapability::MarketplaceSaleAuthCodeDeliver, Reason::OfficialApiAbsent),
-        (ProviderCapability::AcquisitionBid, Reason::OfficialApiAbsent),
-        (ProviderCapability::AcquisitionBackorder, Reason::OfficialApiAbsent),
-        (ProviderCapability::AcquisitionMonitor, Reason::OfficialApiAbsent),
+        (
+            ProviderCapability::RegistrarRestore,
+            Reason::OfficialApiAbsent,
+        ),
+        (
+            ProviderCapability::RegistrarTransferOut,
+            Reason::OfficialApiAbsent,
+        ),
+        (
+            ProviderCapability::RegistrarAuthCodeRequest,
+            Reason::OfficialApiAbsent,
+        ),
+        (
+            ProviderCapability::RegistrarGlueManage,
+            Reason::OfficialApiAbsent,
+        ),
+        (
+            ProviderCapability::DnsZoneProvision,
+            Reason::OfficialApiAbsent,
+        ),
+        (
+            ProviderCapability::MarketplaceSaleAuthCodeDeliver,
+            Reason::OfficialApiAbsent,
+        ),
+        (
+            ProviderCapability::AcquisitionBid,
+            Reason::OfficialApiAbsent,
+        ),
+        (
+            ProviderCapability::AcquisitionBackorder,
+            Reason::OfficialApiAbsent,
+        ),
+        (
+            ProviderCapability::AcquisitionMonitor,
+            Reason::OfficialApiAbsent,
+        ),
     ];
 }

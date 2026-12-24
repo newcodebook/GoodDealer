@@ -38,12 +38,19 @@ describe("Stripe test provider configuration", () => {
       monthlyPriceId: "price_monthly",
       policy: { subscriptionPlan: "pro", offlineGraceSeconds: 259_200 },
     });
+    for (const apiKey of ["rk_test_fixture", "rkcs_test_fixture"]) {
+      expect(parseStripeTestProviderConfiguration({
+        ...configuration(), stripe: { ...configuration().stripe, apiKey },
+      }).apiKey).toBe(apiKey);
+    }
   });
 
-  it("rejects live keys, unexpected fields, unsafe return URLs, and unordered features", () => {
-    expect(() => parseStripeTestProviderConfiguration({
-      ...configuration(), stripe: { ...configuration().stripe, apiKey: "sk_live_fixture" },
-    })).toThrow(/test API key/u);
+  it("rejects live keys, publishable keys, unexpected fields, unsafe return URLs, and unordered features", () => {
+    for (const apiKey of ["sk_live_fixture", "rk_live_fixture", "rkcs_live_fixture", "pk_test_fixture"]) {
+      expect(() => parseStripeTestProviderConfiguration({
+        ...configuration(), stripe: { ...configuration().stripe, apiKey },
+      })).toThrow(/test API key/u);
+    }
     expect(() => parseStripeTestProviderConfiguration({ ...configuration(), unexpected: true })).toThrow(/invalid/u);
     expect(() => parseStripeTestProviderConfiguration({
       ...configuration(), returnUrls: { ...configuration().returnUrls, successUrl: "https://evil.example/billing/success" },

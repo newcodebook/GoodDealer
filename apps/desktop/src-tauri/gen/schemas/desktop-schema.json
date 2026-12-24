@@ -345,210 +345,6 @@
       "description": "Permission identifier",
       "oneOf": [
         {
-          "description": "Enables the afternic_connection_connect command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-afternic-connection-connect",
-          "markdownDescription": "Enables the afternic_connection_connect command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the afternic_connection_revoke command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-afternic-connection-revoke",
-          "markdownDescription": "Enables the afternic_connection_revoke command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the afternic_connection_status command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-afternic-connection-status",
-          "markdownDescription": "Enables the afternic_connection_status command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the afternic_delist_approve command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-afternic-delist-approve",
-          "markdownDescription": "Enables the afternic_delist_approve command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the afternic_delist_preview command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-afternic-delist-preview",
-          "markdownDescription": "Enables the afternic_delist_preview command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the afternic_delist_status command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-afternic-delist-status",
-          "markdownDescription": "Enables the afternic_delist_status command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the afternic_inventory_refresh command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-afternic-inventory-refresh",
-          "markdownDescription": "Enables the afternic_inventory_refresh command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the afternic_listing_plan_approve command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-afternic-listing-plan-approve",
-          "markdownDescription": "Enables the afternic_listing_plan_approve command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the afternic_listing_plan_preview command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-afternic-listing-plan-preview",
-          "markdownDescription": "Enables the afternic_listing_plan_preview command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the afternic_listing_plan_status command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-afternic-listing-plan-status",
-          "markdownDescription": "Enables the afternic_listing_plan_status command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the afternic_listing_write_approve command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-afternic-listing-write-approve",
-          "markdownDescription": "Enables the afternic_listing_write_approve command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the afternic_listing_write_preview command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-afternic-listing-write-preview",
-          "markdownDescription": "Enables the afternic_listing_write_preview command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the afternic_listing_write_status command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-afternic-listing-write-status",
-          "markdownDescription": "Enables the afternic_listing_write_status command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the aliyun_registrar_status command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-aliyun-registrar-status",
-          "markdownDescription": "Enables the aliyun_registrar_status command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the aliyun_registrar_submit command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-aliyun-registrar-submit",
-          "markdownDescription": "Enables the aliyun_registrar_submit command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the atom_marketplace_status command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-atom-marketplace-status",
-          "markdownDescription": "Enables the atom_marketplace_status command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the atom_marketplace_submit command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-atom-marketplace-submit",
-          "markdownDescription": "Enables the atom_marketplace_submit command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the atom_standard_delist_approve command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-atom-standard-delist-approve",
-          "markdownDescription": "Enables the atom_standard_delist_approve command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the atom_standard_delist_preview command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-atom-standard-delist-preview",
-          "markdownDescription": "Enables the atom_standard_delist_preview command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the atom_standard_delist_status command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-atom-standard-delist-status",
-          "markdownDescription": "Enables the atom_standard_delist_status command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the atom_standard_listing_approve command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-atom-standard-listing-approve",
-          "markdownDescription": "Enables the atom_standard_listing_approve command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the atom_standard_listing_preview command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-atom-standard-listing-preview",
-          "markdownDescription": "Enables the atom_standard_listing_preview command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the atom_standard_listing_status command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-atom-standard-listing-status",
-          "markdownDescription": "Enables the atom_standard_listing_status command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the cloudflare_connection_activate command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-cloudflare-connection-activate",
-          "markdownDescription": "Enables the cloudflare_connection_activate command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the cloudflare_connection_create command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-cloudflare-connection-create",
-          "markdownDescription": "Enables the cloudflare_connection_create command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the cloudflare_connection_purge command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-cloudflare-connection-purge",
-          "markdownDescription": "Enables the cloudflare_connection_purge command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the cloudflare_connection_revoke command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-cloudflare-connection-revoke",
-          "markdownDescription": "Enables the cloudflare_connection_revoke command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the cloudflare_connection_status command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-cloudflare-connection-status",
-          "markdownDescription": "Enables the cloudflare_connection_status command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the cloudflare_observation_read command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-cloudflare-observation-read",
-          "markdownDescription": "Enables the cloudflare_observation_read command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the cloudflare_registrar_account_status command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-cloudflare-registrar-account-status",
-          "markdownDescription": "Enables the cloudflare_registrar_account_status command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the cloudflare_registrar_account_submit command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-cloudflare-registrar-account-submit",
-          "markdownDescription": "Enables the cloudflare_registrar_account_submit command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the cloudflare_registrar_inventory_refresh command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-cloudflare-registrar-inventory-refresh",
-          "markdownDescription": "Enables the cloudflare_registrar_inventory_refresh command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the cloudflare_retirement_candidates command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-cloudflare-retirement-candidates",
-          "markdownDescription": "Enables the cloudflare_retirement_candidates command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the cloudflare_zone_observe command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-cloudflare-zone-observe",
-          "markdownDescription": "Enables the cloudflare_zone_observe command without any pre-configured scope."
-        },
-        {
           "description": "Enables the desktop_authentication_begin command without any pre-configured scope.",
           "type": "string",
           "const": "allow-desktop-authentication-begin",
@@ -631,18 +427,6 @@
           "type": "string",
           "const": "allow-forced-takeover-status",
           "markdownDescription": "Enables the forced_takeover_status command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the godaddy_registrar_status command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-godaddy-registrar-status",
-          "markdownDescription": "Enables the godaddy_registrar_status command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the godaddy_registrar_submit command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-godaddy-registrar-submit",
-          "markdownDescription": "Enables the godaddy_registrar_submit command without any pre-configured scope."
         },
         {
           "description": "Enables the local_asset_library_read command without any pre-configured scope.",
@@ -789,142 +573,46 @@
           "markdownDescription": "Enables the local_sync_status command without any pre-configured scope."
         },
         {
-          "description": "Enables the porkbun_registrar_status command without any pre-configured scope.",
+          "description": "Enables the manual_task_recheck command without any pre-configured scope.",
           "type": "string",
-          "const": "allow-porkbun-registrar-status",
-          "markdownDescription": "Enables the porkbun_registrar_status command without any pre-configured scope."
+          "const": "allow-manual-task-recheck",
+          "markdownDescription": "Enables the manual_task_recheck command without any pre-configured scope."
         },
         {
-          "description": "Enables the porkbun_registrar_submit command without any pre-configured scope.",
+          "description": "Enables the provider_connection_connect command without any pre-configured scope.",
           "type": "string",
-          "const": "allow-porkbun-registrar-submit",
-          "markdownDescription": "Enables the porkbun_registrar_submit command without any pre-configured scope."
+          "const": "allow-provider-connection-connect",
+          "markdownDescription": "Enables the provider_connection_connect command without any pre-configured scope."
         },
         {
-          "description": "Enables the sedo_listing_write_approve command without any pre-configured scope.",
+          "description": "Enables the provider_connection_refresh command without any pre-configured scope.",
           "type": "string",
-          "const": "allow-sedo-listing-write-approve",
-          "markdownDescription": "Enables the sedo_listing_write_approve command without any pre-configured scope."
+          "const": "allow-provider-connection-refresh",
+          "markdownDescription": "Enables the provider_connection_refresh command without any pre-configured scope."
         },
         {
-          "description": "Enables the sedo_listing_write_preview command without any pre-configured scope.",
+          "description": "Enables the provider_connection_revoke command without any pre-configured scope.",
           "type": "string",
-          "const": "allow-sedo-listing-write-preview",
-          "markdownDescription": "Enables the sedo_listing_write_preview command without any pre-configured scope."
+          "const": "allow-provider-connection-revoke",
+          "markdownDescription": "Enables the provider_connection_revoke command without any pre-configured scope."
         },
         {
-          "description": "Enables the sedo_listing_write_status command without any pre-configured scope.",
+          "description": "Enables the provider_connection_rotate command without any pre-configured scope.",
           "type": "string",
-          "const": "allow-sedo-listing-write-status",
-          "markdownDescription": "Enables the sedo_listing_write_status command without any pre-configured scope."
+          "const": "allow-provider-connection-rotate",
+          "markdownDescription": "Enables the provider_connection_rotate command without any pre-configured scope."
         },
         {
-          "description": "Enables the sedo_marketplace_status command without any pre-configured scope.",
+          "description": "Enables the provider_connection_status command without any pre-configured scope.",
           "type": "string",
-          "const": "allow-sedo-marketplace-status",
-          "markdownDescription": "Enables the sedo_marketplace_status command without any pre-configured scope."
+          "const": "allow-provider-connection-status",
+          "markdownDescription": "Enables the provider_connection_status command without any pre-configured scope."
         },
         {
-          "description": "Enables the sedo_marketplace_submit command without any pre-configured scope.",
+          "description": "Enables the provider_domain_observe command without any pre-configured scope.",
           "type": "string",
-          "const": "allow-sedo-marketplace-submit",
-          "markdownDescription": "Enables the sedo_marketplace_submit command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the sellerhub_bin_price_approve command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-sellerhub-bin-price-approve",
-          "markdownDescription": "Enables the sellerhub_bin_price_approve command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the sellerhub_bin_price_preview command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-sellerhub-bin-price-preview",
-          "markdownDescription": "Enables the sellerhub_bin_price_preview command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the sellerhub_bin_price_status command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-sellerhub-bin-price-status",
-          "markdownDescription": "Enables the sellerhub_bin_price_status command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the sellerhub_create_approve command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-sellerhub-create-approve",
-          "markdownDescription": "Enables the sellerhub_create_approve command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the sellerhub_create_preview command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-sellerhub-create-preview",
-          "markdownDescription": "Enables the sellerhub_create_preview command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the sellerhub_create_status command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-sellerhub-create-status",
-          "markdownDescription": "Enables the sellerhub_create_status command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the sellerhub_delist_approve command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-sellerhub-delist-approve",
-          "markdownDescription": "Enables the sellerhub_delist_approve command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the sellerhub_delist_preview command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-sellerhub-delist-preview",
-          "markdownDescription": "Enables the sellerhub_delist_preview command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the sellerhub_delist_status command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-sellerhub-delist-status",
-          "markdownDescription": "Enables the sellerhub_delist_status command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the sellerhub_dns_approve command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-sellerhub-dns-approve",
-          "markdownDescription": "Enables the sellerhub_dns_approve command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the sellerhub_dns_preview command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-sellerhub-dns-preview",
-          "markdownDescription": "Enables the sellerhub_dns_preview command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the sellerhub_dns_status command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-sellerhub-dns-status",
-          "markdownDescription": "Enables the sellerhub_dns_status command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the sellerhub_status command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-sellerhub-status",
-          "markdownDescription": "Enables the sellerhub_status command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the sellerhub_submit command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-sellerhub-submit",
-          "markdownDescription": "Enables the sellerhub_submit command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the spaceship_registrar_status command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-spaceship-registrar-status",
-          "markdownDescription": "Enables the spaceship_registrar_status command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the spaceship_registrar_submit command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-spaceship-registrar-submit",
-          "markdownDescription": "Enables the spaceship_registrar_submit command without any pre-configured scope."
+          "const": "allow-provider-domain-observe",
+          "markdownDescription": "Enables the provider_domain_observe command without any pre-configured scope."
         },
         {
           "description": "Enables the target_bootstrap_cancel command without any pre-configured scope.",
@@ -951,208 +639,34 @@
           "markdownDescription": "Enables the target_installation_status command without any pre-configured scope."
         },
         {
-          "description": "Denies the afternic_connection_connect command without any pre-configured scope.",
+          "description": "Enables the workflow_capabilities_read command without any pre-configured scope.",
           "type": "string",
-          "const": "deny-afternic-connection-connect",
-          "markdownDescription": "Denies the afternic_connection_connect command without any pre-configured scope."
+          "const": "allow-workflow-capabilities-read",
+          "markdownDescription": "Enables the workflow_capabilities_read command without any pre-configured scope."
         },
         {
-          "description": "Denies the afternic_connection_revoke command without any pre-configured scope.",
+          "description": "Enables the workflow_plan_approve command without any pre-configured scope.",
           "type": "string",
-          "const": "deny-afternic-connection-revoke",
-          "markdownDescription": "Denies the afternic_connection_revoke command without any pre-configured scope."
+          "const": "allow-workflow-plan-approve",
+          "markdownDescription": "Enables the workflow_plan_approve command without any pre-configured scope."
         },
         {
-          "description": "Denies the afternic_connection_status command without any pre-configured scope.",
+          "description": "Enables the workflow_plan_cancel command without any pre-configured scope.",
           "type": "string",
-          "const": "deny-afternic-connection-status",
-          "markdownDescription": "Denies the afternic_connection_status command without any pre-configured scope."
+          "const": "allow-workflow-plan-cancel",
+          "markdownDescription": "Enables the workflow_plan_cancel command without any pre-configured scope."
         },
         {
-          "description": "Denies the afternic_delist_approve command without any pre-configured scope.",
+          "description": "Enables the workflow_plan_preview command without any pre-configured scope.",
           "type": "string",
-          "const": "deny-afternic-delist-approve",
-          "markdownDescription": "Denies the afternic_delist_approve command without any pre-configured scope."
+          "const": "allow-workflow-plan-preview",
+          "markdownDescription": "Enables the workflow_plan_preview command without any pre-configured scope."
         },
         {
-          "description": "Denies the afternic_delist_preview command without any pre-configured scope.",
+          "description": "Enables the workflow_plan_status command without any pre-configured scope.",
           "type": "string",
-          "const": "deny-afternic-delist-preview",
-          "markdownDescription": "Denies the afternic_delist_preview command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the afternic_delist_status command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-afternic-delist-status",
-          "markdownDescription": "Denies the afternic_delist_status command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the afternic_inventory_refresh command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-afternic-inventory-refresh",
-          "markdownDescription": "Denies the afternic_inventory_refresh command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the afternic_listing_plan_approve command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-afternic-listing-plan-approve",
-          "markdownDescription": "Denies the afternic_listing_plan_approve command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the afternic_listing_plan_preview command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-afternic-listing-plan-preview",
-          "markdownDescription": "Denies the afternic_listing_plan_preview command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the afternic_listing_plan_status command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-afternic-listing-plan-status",
-          "markdownDescription": "Denies the afternic_listing_plan_status command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the afternic_listing_write_approve command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-afternic-listing-write-approve",
-          "markdownDescription": "Denies the afternic_listing_write_approve command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the afternic_listing_write_preview command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-afternic-listing-write-preview",
-          "markdownDescription": "Denies the afternic_listing_write_preview command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the afternic_listing_write_status command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-afternic-listing-write-status",
-          "markdownDescription": "Denies the afternic_listing_write_status command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the aliyun_registrar_status command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-aliyun-registrar-status",
-          "markdownDescription": "Denies the aliyun_registrar_status command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the aliyun_registrar_submit command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-aliyun-registrar-submit",
-          "markdownDescription": "Denies the aliyun_registrar_submit command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the atom_marketplace_status command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-atom-marketplace-status",
-          "markdownDescription": "Denies the atom_marketplace_status command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the atom_marketplace_submit command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-atom-marketplace-submit",
-          "markdownDescription": "Denies the atom_marketplace_submit command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the atom_standard_delist_approve command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-atom-standard-delist-approve",
-          "markdownDescription": "Denies the atom_standard_delist_approve command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the atom_standard_delist_preview command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-atom-standard-delist-preview",
-          "markdownDescription": "Denies the atom_standard_delist_preview command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the atom_standard_delist_status command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-atom-standard-delist-status",
-          "markdownDescription": "Denies the atom_standard_delist_status command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the atom_standard_listing_approve command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-atom-standard-listing-approve",
-          "markdownDescription": "Denies the atom_standard_listing_approve command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the atom_standard_listing_preview command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-atom-standard-listing-preview",
-          "markdownDescription": "Denies the atom_standard_listing_preview command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the atom_standard_listing_status command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-atom-standard-listing-status",
-          "markdownDescription": "Denies the atom_standard_listing_status command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the cloudflare_connection_activate command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-cloudflare-connection-activate",
-          "markdownDescription": "Denies the cloudflare_connection_activate command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the cloudflare_connection_create command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-cloudflare-connection-create",
-          "markdownDescription": "Denies the cloudflare_connection_create command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the cloudflare_connection_purge command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-cloudflare-connection-purge",
-          "markdownDescription": "Denies the cloudflare_connection_purge command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the cloudflare_connection_revoke command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-cloudflare-connection-revoke",
-          "markdownDescription": "Denies the cloudflare_connection_revoke command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the cloudflare_connection_status command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-cloudflare-connection-status",
-          "markdownDescription": "Denies the cloudflare_connection_status command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the cloudflare_observation_read command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-cloudflare-observation-read",
-          "markdownDescription": "Denies the cloudflare_observation_read command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the cloudflare_registrar_account_status command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-cloudflare-registrar-account-status",
-          "markdownDescription": "Denies the cloudflare_registrar_account_status command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the cloudflare_registrar_account_submit command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-cloudflare-registrar-account-submit",
-          "markdownDescription": "Denies the cloudflare_registrar_account_submit command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the cloudflare_registrar_inventory_refresh command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-cloudflare-registrar-inventory-refresh",
-          "markdownDescription": "Denies the cloudflare_registrar_inventory_refresh command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the cloudflare_retirement_candidates command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-cloudflare-retirement-candidates",
-          "markdownDescription": "Denies the cloudflare_retirement_candidates command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the cloudflare_zone_observe command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-cloudflare-zone-observe",
-          "markdownDescription": "Denies the cloudflare_zone_observe command without any pre-configured scope."
+          "const": "allow-workflow-plan-status",
+          "markdownDescription": "Enables the workflow_plan_status command without any pre-configured scope."
         },
         {
           "description": "Denies the desktop_authentication_begin command without any pre-configured scope.",
@@ -1237,18 +751,6 @@
           "type": "string",
           "const": "deny-forced-takeover-status",
           "markdownDescription": "Denies the forced_takeover_status command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the godaddy_registrar_status command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-godaddy-registrar-status",
-          "markdownDescription": "Denies the godaddy_registrar_status command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the godaddy_registrar_submit command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-godaddy-registrar-submit",
-          "markdownDescription": "Denies the godaddy_registrar_submit command without any pre-configured scope."
         },
         {
           "description": "Denies the local_asset_library_read command without any pre-configured scope.",
@@ -1395,142 +897,46 @@
           "markdownDescription": "Denies the local_sync_status command without any pre-configured scope."
         },
         {
-          "description": "Denies the porkbun_registrar_status command without any pre-configured scope.",
+          "description": "Denies the manual_task_recheck command without any pre-configured scope.",
           "type": "string",
-          "const": "deny-porkbun-registrar-status",
-          "markdownDescription": "Denies the porkbun_registrar_status command without any pre-configured scope."
+          "const": "deny-manual-task-recheck",
+          "markdownDescription": "Denies the manual_task_recheck command without any pre-configured scope."
         },
         {
-          "description": "Denies the porkbun_registrar_submit command without any pre-configured scope.",
+          "description": "Denies the provider_connection_connect command without any pre-configured scope.",
           "type": "string",
-          "const": "deny-porkbun-registrar-submit",
-          "markdownDescription": "Denies the porkbun_registrar_submit command without any pre-configured scope."
+          "const": "deny-provider-connection-connect",
+          "markdownDescription": "Denies the provider_connection_connect command without any pre-configured scope."
         },
         {
-          "description": "Denies the sedo_listing_write_approve command without any pre-configured scope.",
+          "description": "Denies the provider_connection_refresh command without any pre-configured scope.",
           "type": "string",
-          "const": "deny-sedo-listing-write-approve",
-          "markdownDescription": "Denies the sedo_listing_write_approve command without any pre-configured scope."
+          "const": "deny-provider-connection-refresh",
+          "markdownDescription": "Denies the provider_connection_refresh command without any pre-configured scope."
         },
         {
-          "description": "Denies the sedo_listing_write_preview command without any pre-configured scope.",
+          "description": "Denies the provider_connection_revoke command without any pre-configured scope.",
           "type": "string",
-          "const": "deny-sedo-listing-write-preview",
-          "markdownDescription": "Denies the sedo_listing_write_preview command without any pre-configured scope."
+          "const": "deny-provider-connection-revoke",
+          "markdownDescription": "Denies the provider_connection_revoke command without any pre-configured scope."
         },
         {
-          "description": "Denies the sedo_listing_write_status command without any pre-configured scope.",
+          "description": "Denies the provider_connection_rotate command without any pre-configured scope.",
           "type": "string",
-          "const": "deny-sedo-listing-write-status",
-          "markdownDescription": "Denies the sedo_listing_write_status command without any pre-configured scope."
+          "const": "deny-provider-connection-rotate",
+          "markdownDescription": "Denies the provider_connection_rotate command without any pre-configured scope."
         },
         {
-          "description": "Denies the sedo_marketplace_status command without any pre-configured scope.",
+          "description": "Denies the provider_connection_status command without any pre-configured scope.",
           "type": "string",
-          "const": "deny-sedo-marketplace-status",
-          "markdownDescription": "Denies the sedo_marketplace_status command without any pre-configured scope."
+          "const": "deny-provider-connection-status",
+          "markdownDescription": "Denies the provider_connection_status command without any pre-configured scope."
         },
         {
-          "description": "Denies the sedo_marketplace_submit command without any pre-configured scope.",
+          "description": "Denies the provider_domain_observe command without any pre-configured scope.",
           "type": "string",
-          "const": "deny-sedo-marketplace-submit",
-          "markdownDescription": "Denies the sedo_marketplace_submit command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the sellerhub_bin_price_approve command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-sellerhub-bin-price-approve",
-          "markdownDescription": "Denies the sellerhub_bin_price_approve command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the sellerhub_bin_price_preview command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-sellerhub-bin-price-preview",
-          "markdownDescription": "Denies the sellerhub_bin_price_preview command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the sellerhub_bin_price_status command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-sellerhub-bin-price-status",
-          "markdownDescription": "Denies the sellerhub_bin_price_status command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the sellerhub_create_approve command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-sellerhub-create-approve",
-          "markdownDescription": "Denies the sellerhub_create_approve command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the sellerhub_create_preview command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-sellerhub-create-preview",
-          "markdownDescription": "Denies the sellerhub_create_preview command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the sellerhub_create_status command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-sellerhub-create-status",
-          "markdownDescription": "Denies the sellerhub_create_status command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the sellerhub_delist_approve command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-sellerhub-delist-approve",
-          "markdownDescription": "Denies the sellerhub_delist_approve command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the sellerhub_delist_preview command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-sellerhub-delist-preview",
-          "markdownDescription": "Denies the sellerhub_delist_preview command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the sellerhub_delist_status command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-sellerhub-delist-status",
-          "markdownDescription": "Denies the sellerhub_delist_status command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the sellerhub_dns_approve command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-sellerhub-dns-approve",
-          "markdownDescription": "Denies the sellerhub_dns_approve command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the sellerhub_dns_preview command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-sellerhub-dns-preview",
-          "markdownDescription": "Denies the sellerhub_dns_preview command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the sellerhub_dns_status command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-sellerhub-dns-status",
-          "markdownDescription": "Denies the sellerhub_dns_status command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the sellerhub_status command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-sellerhub-status",
-          "markdownDescription": "Denies the sellerhub_status command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the sellerhub_submit command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-sellerhub-submit",
-          "markdownDescription": "Denies the sellerhub_submit command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the spaceship_registrar_status command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-spaceship-registrar-status",
-          "markdownDescription": "Denies the spaceship_registrar_status command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the spaceship_registrar_submit command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-spaceship-registrar-submit",
-          "markdownDescription": "Denies the spaceship_registrar_submit command without any pre-configured scope."
+          "const": "deny-provider-domain-observe",
+          "markdownDescription": "Denies the provider_domain_observe command without any pre-configured scope."
         },
         {
           "description": "Denies the target_bootstrap_cancel command without any pre-configured scope.",
@@ -1555,6 +961,36 @@
           "type": "string",
           "const": "deny-target-installation-status",
           "markdownDescription": "Denies the target_installation_status command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the workflow_capabilities_read command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-workflow-capabilities-read",
+          "markdownDescription": "Denies the workflow_capabilities_read command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the workflow_plan_approve command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-workflow-plan-approve",
+          "markdownDescription": "Denies the workflow_plan_approve command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the workflow_plan_cancel command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-workflow-plan-cancel",
+          "markdownDescription": "Denies the workflow_plan_cancel command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the workflow_plan_preview command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-workflow-plan-preview",
+          "markdownDescription": "Denies the workflow_plan_preview command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the workflow_plan_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-workflow-plan-status",
+          "markdownDescription": "Denies the workflow_plan_status command without any pre-configured scope."
         },
         {
           "description": "Default core plugins set.\n#### This default permission set includes:\n\n- `core:path:default`\n- `core:event:default`\n- `core:window:default`\n- `core:webview:default`\n- `core:app:default`\n- `core:image:default`\n- `core:resources:default`\n- `core:menu:default`\n- `core:tray:default`",

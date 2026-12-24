@@ -84,7 +84,7 @@ describe("domain Provider coverage and financial confirmation", () => {
     expect(porkbun.filter(({ reason }) => reason === "platform_facts_pending")).toEqual([]);
     expect(porkbun.filter(({ reason }) => reason === "official_api_absent").map(({ capabilityId }) => capabilityId)).toEqual([
       "registrar.restore", "registrar.transfer.out", "registrar.auth-code.request", "registrar.lock.manage",
-      "registrar.privacy.manage", "marketplace.listing.observe", "marketplace.listing.manage", "marketplace.price.manage",
+      "registrar.privacy.manage", "dns.zone.provision", "marketplace.listing.observe", "marketplace.listing.manage", "marketplace.price.manage",
       "marketplace.sales.observe", "marketplace.sale.auth-code.deliver", "marketplace.ownership.verify",
       "marketplace.monitor", "acquisition.bid", "acquisition.backorder", "acquisition.monitor",
     ]);
@@ -92,13 +92,13 @@ describe("domain Provider coverage and financial confirmation", () => {
     const spaceship = domainProviderCapabilityManifest.filter(({ platform }) => platform === "spaceship");
     expect(spaceship.filter(({ reason }) => reason === "platform_facts_pending")).toEqual([]);
     expect(spaceship.filter(({ reason }) => reason === "official_api_absent").map(({ capabilityId }) => capabilityId)).toEqual([
-      "dnssec.manage", "marketplace.sale.auth-code.deliver", "acquisition.bid", "acquisition.backorder", "acquisition.monitor",
+      "dns.zone.provision", "dnssec.manage", "marketplace.sale.auth-code.deliver", "acquisition.bid", "acquisition.backorder", "acquisition.monitor",
     ]);
     const cloudflare = domainProviderCapabilityManifest.filter(({ platform }) => platform === "cloudflare");
     expect(cloudflare.filter(({ reason }) => reason === "platform_facts_pending")).toEqual([]);
     expect(cloudflare.filter(({ reason }) => reason === "implementation_pending").map(({ capabilityId }) => capabilityId)).toEqual([
       "registrar.register", "registrar.transfer.in", "registrar.auto-renew.manage", "registrar.monitor",
-      "dns.records.manage", "dnssec.manage", "dns.monitor",
+      "dns.zone.provision", "dns.records.manage", "dnssec.manage", "dns.monitor",
       "acquisition.search", "acquisition.offer.observe", "acquisition.arrival.reconcile",
     ]);
     const afternic = domainProviderCapabilityManifest.filter(({ platform }) => platform === "afternic");
@@ -112,7 +112,7 @@ describe("domain Provider coverage and financial confirmation", () => {
     expect(atom.filter(({ reason }) => reason === "platform_facts_pending")).toEqual([]);
     expect(atom.filter(({ reason }) => reason === "official_api_absent").map(({ capabilityId }) => capabilityId)).toEqual([
       "registrar.restore", "registrar.transfer.out", "registrar.auth-code.request", "registrar.glue.manage",
-      "marketplace.sale.auth-code.deliver", "acquisition.bid", "acquisition.backorder", "acquisition.monitor",
+      "dns.zone.provision", "marketplace.sale.auth-code.deliver", "acquisition.bid", "acquisition.backorder", "acquisition.monitor",
     ]);
     const sedo = domainProviderCapabilityManifest.filter(({ platform }) => platform === "sedo");
     expect(sedo.filter(({ reason }) => reason === "platform_facts_pending")).toEqual([]);

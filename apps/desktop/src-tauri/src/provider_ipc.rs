@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use serde::Deserialize;
 use serde::de::{DeserializeOwned, Deserializer, Error as _, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Value};
-use tauri::ipc::{InvokeBody, Request};
+use tauri::ipc::InvokeBody;
 
 /// Deserializes an explicit `"displayLabel"` string while preserving omission as `None` via
 /// `#[serde(default)]` and rejecting explicit JSON `null`.
@@ -74,11 +74,50 @@ pub(crate) fn is_provider_connection_uuid(value: &str) -> bool {
         })
 }
 
-pub(crate) fn decode_provider_request<T: DeserializeOwned>(
-    request: &Request<'_>,
-    maximum_wire_bytes: usize,
-) -> Result<T, String> {
-    decode_provider_body(request.body(), maximum_wire_bytes)
+pub(crate) fn validate_schema_version_v2(version: u8) -> Result<(), String> {
+    if version == 2 {
+        Ok(())
+    } else {
+        Err(input_rejected())
+    }
+}
+
+pub(crate) fn validate_uuid_v4(value: &str) -> Result<(), String> {
+    if is_provider_connection_uuid(value) {
+        Ok(())
+    } else {
+        Err(input_rejected())
+    }
+}
+
+pub(crate) fn validate_sha256_hex(value: &str) -> Result<(), String> {
+    if value.len() == 64
+        && value
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+    {
+        Ok(())
+    } else {
+        Err(input_rejected())
+    }
+}
+
+pub(crate) fn validate_domain_id(value: &str) -> Result<(), String> {
+    if value.len() > 253 || value != value.to_ascii_lowercase() || !value.contains('.') {
+        return Err(input_rejected());
+    }
+    if value.split('.').any(|label| {
+        label.is_empty()
+            || label.len() > 63
+            || label.starts_with('-')
+            || label.ends_with('-')
+            || !label
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+    }) {
+        return Err(input_rejected());
+    }
+    Ok(())
 }
 
 pub(crate) fn decode_provider_body<T: DeserializeOwned>(
@@ -179,7 +218,7 @@ impl<'de> serde::de::DeserializeSeed<'de> for UniqueValueSeed {
 }
 
 fn input_rejected() -> String {
-    "CLOUDFLARE_INPUT_REJECTED".to_owned()
+    "PROVIDER_INPUT_REJECTED".to_owned()
 }
 
 #[cfg(test)]
@@ -220,7 +259,7 @@ mod tests {
         ] {
             assert_eq!(
                 decode_provider_body::<RequestFixture>(&InvokeBody::Raw(invalid), 512),
-                Err("CLOUDFLARE_INPUT_REJECTED".to_owned())
+                Err("PROVIDER_INPUT_REJECTED".to_owned())
             );
         }
         assert_eq!(
@@ -230,38 +269,37 @@ mod tests {
                 })),
                 512
             ),
-            Err("CLOUDFLARE_INPUT_REJECTED".to_owned())
+            Err("PROVIDER_INPUT_REJECTED".to_owned())
         );
     }
 
     #[test]
-    fn retirement_requires_a_closed_action_and_rejects_duplicate_confirmation() {
-        use crate::command_handlers::CloudflareConnectionPurgeRequest;
-        for action in ["confirm_retirement", "retry_pending"] {
-            let wire = format!(
-                r#"{{"schemaVersion":1,"connectionId":"connection-1","action":"{action}"}}"#
-            );
-            assert!(
-                decode_provider_body::<CloudflareConnectionPurgeRequest>(
-                    &InvokeBody::Raw(wire.into_bytes()),
-                    512
-                )
-                .is_ok()
-            );
+    fn provider_revoke_wire_rejects_missing_duplicate_unknown_and_wrong_flag_types() {
+        #[derive(Debug, Deserialize, PartialEq, Eq)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        struct RevokeFixture {
+            schema_version: u8,
+            connection_id: String,
+            purge_secret: bool,
         }
+
+        let valid = r#"{"schemaVersion":2,"connectionId":"connection-1","purgeSecret":true}"#;
+        assert!(
+            decode_provider_body::<RevokeFixture>(&InvokeBody::Raw(valid.as_bytes().to_vec()), 512)
+                .is_ok()
+        );
         for wire in [
-            r#"{"schemaVersion":1,"connectionId":"a"}"#,
-            r#"{"schemaVersion":1,"connectionId":"a","action":true}"#,
-            r#"{"schemaVersion":1,"connectionId":"a","action":"force"}"#,
-            r#"{"schemaVersion":1,"connectionId":"a","action":"retry_pending","action":"confirm_retirement"}"#,
-            r#"{"schemaVersion":1,"connectionId":"a","action":"confirm_retirement","digest":"caller-slot"}"#,
+            r#"{"schemaVersion":2,"connectionId":"a"}"#,
+            r#"{"schemaVersion":2,"connectionId":"a","purgeSecret":"yes"}"#,
+            r#"{"schemaVersion":2,"connectionId":"a","purgeSecret":true,"purgeSecret":false}"#,
+            r#"{"schemaVersion":2,"connectionId":"a","purgeSecret":true,"digest":"caller-slot"}"#,
         ] {
-            assert!(
-                decode_provider_body::<CloudflareConnectionPurgeRequest>(
+            assert_eq!(
+                decode_provider_body::<RevokeFixture>(
                     &InvokeBody::Raw(wire.as_bytes().to_vec()),
                     512
-                )
-                .is_err()
+                ),
+                Err("PROVIDER_INPUT_REJECTED".to_owned())
             );
         }
     }
@@ -307,10 +345,15 @@ mod tests {
         )
         .unwrap();
         assert_eq!(omitted.display_label, None);
-        assert_eq!(resolve_display_label(omitted.display_label, "Porkbun"), Ok("Porkbun".to_owned()));
+        assert_eq!(
+            resolve_display_label(omitted.display_label, "Porkbun"),
+            Ok("Porkbun".to_owned())
+        );
 
         let custom = decode_provider_body::<LabelFixture>(
-            &InvokeBody::Raw(r#"{"schemaVersion":1,"displayLabel":"主力账号"}"#.as_bytes().to_vec()),
+            &InvokeBody::Raw(
+                r#"{"schemaVersion":1,"displayLabel":"主力账号"}"#.as_bytes().to_vec(),
+            ),
             1_024,
         )
         .unwrap();
@@ -327,7 +370,10 @@ mod tests {
             .is_err()
         );
         for bad in ["", "bad\nline", "hide\u{200b}char", &"a".repeat(121)] {
-            assert_eq!(resolve_display_label(Some(bad.to_owned()), "Porkbun"), Err(()));
+            assert_eq!(
+                resolve_display_label(Some(bad.to_owned()), "Porkbun"),
+                Err(())
+            );
         }
     }
 }

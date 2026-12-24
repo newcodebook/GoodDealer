@@ -15,8 +15,12 @@ use tauri::async_runtime::JoinHandle;
 use crate::native_cloud_session::{NativeCloudRequestError, NativeCloudSession};
 use crate::projection_lane::{ProjectionCycleResult, ProjectionLane, ProjectionLaneHandle};
 use crate::provider_lane::{
-    ProviderLane, ProviderLaneHandle, ProviderOperation, ProviderRecoveryOutcome, ProviderStatus,
-    ProviderSubmission,
+    ProviderLane, ProviderLaneHandle, ProviderOperation, ProviderOperationOutcome, ProviderRequest,
+    ProviderStatus,
+};
+use crate::provider_runtime::{
+    ProviderRuntimeError, connections, verify_and_resolve_manual_task,
+    workflow_runner::{self, StepAdvance, WorkflowRunnerState},
 };
 use crate::sync_lane::{
     SyncCyclePlan, SyncCycleResult, SyncLane, SyncLaneHandle, SyncStageOutcome,
@@ -57,7 +61,6 @@ pub(crate) struct NativeCloudCoordinator {
     forced_takeover: Arc<crate::forced_takeover::DesktopForcedTakeover>,
     projection: ProjectionLaneHandle,
     provider: ProviderLaneHandle,
-    power: gooddealer_secure_host_core::NativePowerGate,
     cancel_fence: Arc<NativeCloudCancelFence>,
     session: Arc<NativeCloudSession>,
     tasks: Mutex<Option<[JoinHandle<()>; 3]>>,
@@ -74,62 +77,13 @@ pub(crate) struct ProviderOperationRecord {
 }
 
 impl ProviderOperationRecord {
-    fn of(
+    pub(crate) fn of(
         kind: &'static str,
-        result: Result<
-            &'static str,
-            &crate::provider_credential_orchestrator::ProviderCredentialError,
-        >,
+        result: Result<&'static str, &ProviderRuntimeError>,
     ) -> Self {
-        use crate::provider_credential_orchestrator::ProviderCredentialError;
         let outcome = match result {
             Ok(outcome) => outcome,
-            // The refusals a person can act on stay apart; every other failure is one closed
-            // outcome. None of them carries Provider or Host text.
-            Err(ProviderCredentialError::Unqualified) => "unqualified",
-            Err(ProviderCredentialError::ZoneUnimportable) => "zone_unimportable",
-            Err(ProviderCredentialError::ProviderUnreachable) => "unreachable",
-            Err(ProviderCredentialError::ProviderRetryLater) => "retry_later",
-            Err(ProviderCredentialError::CredentialRejected) => "credential_rejected",
-            Err(ProviderCredentialError::ProviderResponseRejected) => "provider_response_rejected",
-            Err(ProviderCredentialError::Keychain)
-                if kind.starts_with("afternic_")
-                    || kind.starts_with("spaceship_")
-                    || kind.starts_with("sellerhub_")
-                    || kind.starts_with("aliyun_")
-                    || kind.starts_with("godaddy_")
-                    || kind.starts_with("porkbun_")
-                    || kind.starts_with("atom_")
-                    || kind.starts_with("sedo_") =>
-            {
-                "credential_store_unavailable"
-            }
-            Err(ProviderCredentialError::Host)
-                if kind.starts_with("afternic_")
-                    || kind.starts_with("spaceship_")
-                    || kind.starts_with("sellerhub_")
-                    || kind.starts_with("aliyun_")
-                    || kind.starts_with("godaddy_")
-                    || kind.starts_with("porkbun_")
-                    || kind.starts_with("atom_")
-                    || kind.starts_with("sedo_") =>
-            {
-                "local_operation_blocked"
-            }
-            Err(ProviderCredentialError::Capture)
-                if matches!(
-                    kind,
-                    "spaceship_connect"
-                        | "aliyun_connect"
-                        | "atom_connect"
-                        | "sedo_connect"
-                        | "godaddy_connect"
-                        | "porkbun_connect"
-                ) =>
-            {
-                "capture_incomplete"
-            }
-            Err(_) => "failed",
+            Err(error) => error.code(),
         };
         Self { kind, outcome }
     }
@@ -201,7 +155,8 @@ impl NativeCloudCoordinator {
             Arc::new(AtomicU64::new(host.business_status().read_generation()));
         let (sync_handle, sync_lane) = SyncLane::production();
         let (projection_handle, projection_lane) = ProjectionLane::new();
-        let (provider_handle, provider_lane) = ProviderLane::new();
+        let (provider_handle, provider_lane) =
+            ProviderLane::with_status_notifier(Arc::clone(on_workspace_changed));
         let session_sync = sync_handle.clone();
         let session_projection = projection_handle.clone();
         let session_provider = provider_handle.clone();
@@ -309,7 +264,7 @@ impl NativeCloudCoordinator {
                             result.installation_more =
                                 advance.as_ref().is_ok_and(|value| value.more);
                         }
-                        publish_sync_cycle_observation(
+                        let transport_changed = publish_sync_cycle_observation(
                             &fence,
                             &observation,
                             result,
@@ -319,11 +274,12 @@ impl NativeCloudCoordinator {
                                 .map(|duration| duration.as_secs()),
                         );
                         if !fence.is_cancelled() {
-                            notify_if_read_generation_changed(
-                                &notify_host,
-                                &notified_gen,
-                                &*notifier,
-                            );
+                            let current_gen = notify_host.business_status().read_generation();
+                            let gen_changed =
+                                advance_notified_generation(&notified_gen, current_gen);
+                            if transport_changed || gen_changed {
+                                notifier();
+                            }
                         }
                         result
                     }
@@ -345,12 +301,9 @@ impl NativeCloudCoordinator {
                     let notified_gen = Arc::clone(&projection_notified_gen);
                     let notifier = Arc::clone(&projection_notifier);
                     async move {
-                        let result = run_projection_cycle(
-                            Arc::clone(&host),
-                            session,
-                            Arc::clone(&fence),
-                        )
-                        .await;
+                        let result =
+                            run_projection_cycle(Arc::clone(&host), session, Arc::clone(&fence))
+                                .await;
                         if !fence.is_cancelled() {
                             notify_if_read_generation_changed(&host, &notified_gen, &*notifier);
                         }
@@ -370,264 +323,86 @@ impl NativeCloudCoordinator {
         let provider_operations: Arc<ProviderOperationLog> = Arc::new(Mutex::new(None));
         let provider_record = Arc::clone(&provider_operations);
         let provider_power = power.clone();
-        let provider_recovery_power = power.clone();
         let lane_power = power.clone();
-        let durable_waker = provider_handle.clone();
+        let provider_registry = Arc::new(
+            gooddealer_secure_host_core::AdapterRegistry::production()
+                .expect("failed to construct AdapterRegistry"),
+        );
+        let workflow_state = Arc::new(tokio::sync::Mutex::new(WorkflowRunnerState::default()));
         let provider_task = tauri::async_runtime::spawn(async move {
-            let mut listing_turn = crate::provider_credential_orchestrator::afternic_listing_write::ListingTurn::default();
-            Box::pin(provider_lane
-                .run_with_power(
-                    move || {
-                        let host = Arc::clone(&provider_recovery_host);
-                        let cancel_fence = Arc::clone(&provider_recovery_cancel_fence);
-                        let power = provider_recovery_power.clone();
-                        let notified_gen = Arc::clone(&provider_recovery_notified_gen);
-                        let notifier = Arc::clone(&provider_recovery_notifier);
-                        async move {
-                            let spaceship_host = Arc::clone(&host);
-                            let spaceship_fence = Arc::clone(&cancel_fence);
-                            let spaceship_power = power.clone();
-                            let (
-                                cloudflare,
-                                cloudflare_registrar_account,
-                                afternic,
-                                (spaceship, sellerhub),
-                                aliyun,
-                                godaddy,
-                                porkbun,
-                                sedo,
-                                atom,
-                            ) = tokio::join!(
-                                async {
-                                    crate::provider_credential_orchestrator::recover(
-                                        Arc::clone(&host),
-                                        Arc::clone(&cancel_fence),
-                                        power.clone(),
-                                    )
-                                    .await
-                                    .is_ok()
-                                },
-                                async {
-                                    Arc::new(
-                                        crate::provider_credential_orchestrator::cloudflare_registrar_account::Run::new(
-                                            Arc::clone(&host), Arc::clone(&cancel_fence), power.clone(), true,
-                                        ),
-                                    )
-                                    .recover()
-                                    .await
-                                    .is_ok()
-                                },
-                                async {
-                                    crate::provider_credential_orchestrator::afternic::recover(
-                                        Arc::clone(&host),
-                                        Arc::clone(&cancel_fence),
-                                        power.clone(),
-                                    )
-                                    .await
-                                    .is_ok()
-                                },
-                                async {
-                                    let spaceship_run = Arc::new(
-                                        crate::provider_credential_orchestrator::spaceship::Run::new(
-                                            spaceship_host, spaceship_fence, spaceship_power, true,
-                                        ),
-                                    );
-                                    let spaceship = spaceship_run.recover().await.is_ok();
-                                    let sellerhub = spaceship_run.sellerhub_recover().await.is_ok();
-                                    (spaceship, sellerhub)
-                                },
-                                async {
-                                    Arc::new(
-                                        crate::provider_credential_orchestrator::aliyun::Run::new(
-                                            Arc::clone(&host), Arc::clone(&cancel_fence), power.clone(), true,
-                                        ),
-                                    )
-                                    .recover()
-                                    .await
-                                    .is_ok()
-                                },
-                                async {
-                                    Arc::new(
-                                        crate::provider_credential_orchestrator::godaddy::Run::new(
-                                            Arc::clone(&host), Arc::clone(&cancel_fence), power.clone(), true,
-                                        ),
-                                    )
-                                    .recover()
-                                    .await
-                                    .is_ok()
-                                },
-                                async {
-                                    Arc::new(
-                                        crate::provider_credential_orchestrator::porkbun::Run::new(
-                                            Arc::clone(&host), Arc::clone(&cancel_fence), power.clone(), true,
-                                        ),
-                                    )
-                                    .recover()
-                                    .await
-                                    .is_ok()
-                                },
-                                async {
-                                    Arc::new(
-                                        crate::provider_credential_orchestrator::sedo::Run::new(
-                                            Arc::clone(&host), Arc::clone(&cancel_fence), power.clone(), true,
-                                        ),
-                                    )
-                                    .recover()
-                                    .await
-                                    .is_ok()
-                                },
-                                async {
-                                    Arc::new(
-                                        crate::provider_credential_orchestrator::atom::Run::new(
-                                            Arc::clone(&host), Arc::clone(&cancel_fence), power.clone(), true,
-                                        ),
-                                    )
-                                    .recover()
-                                    .await
-                                    .is_ok()
-                                },
-                            );
+            Box::pin(provider_lane.run_with_power(
+                move || {
+                    let host = Arc::clone(&provider_recovery_host);
+                    let cancel_fence = Arc::clone(&provider_recovery_cancel_fence);
+                    let notified_gen = Arc::clone(&provider_recovery_notified_gen);
+                    let notifier = Arc::clone(&provider_recovery_notifier);
+                    async move {
+                        let on_progress = || {
                             if !cancel_fence.is_cancelled() {
+                                notify_if_read_generation_changed(&host, &notified_gen, &*notifier);
+                            }
+                        };
+                        let ok =
+                            workflow_runner::recover_on_start(&host, &cancel_fence, &on_progress);
+                        if !cancel_fence.is_cancelled() {
+                            notify_if_read_generation_changed(&host, &notified_gen, &*notifier);
+                        }
+                        ok
+                    }
+                },
+                move |request| {
+                    let host = Arc::clone(&provider_host);
+                    let cancel = Arc::clone(&provider_cancel_fence);
+                    let projection = provider_projection.clone();
+                    let record = Arc::clone(&provider_record);
+                    let power = provider_power.clone();
+                    let registry = Arc::clone(&provider_registry);
+                    let workflow_state = Arc::clone(&workflow_state);
+                    let notified_gen = Arc::clone(&provider_op_notified_gen);
+                    let notifier = Arc::clone(&provider_op_notifier);
+                    async move {
+                        let notify_host = Arc::clone(&host);
+                        let notify_cancel = Arc::clone(&cancel);
+                        let on_progress_host = Arc::clone(&host);
+                        let on_progress_cancel = Arc::clone(&cancel);
+                        let on_progress_gen = Arc::clone(&notified_gen);
+                        let on_progress_notifier = Arc::clone(&notifier);
+                        let on_progress = move || {
+                            if !on_progress_cancel.is_cancelled() {
                                 notify_if_read_generation_changed(
-                                    &host,
-                                    &notified_gen,
-                                    &*notifier,
+                                    &on_progress_host,
+                                    &on_progress_gen,
+                                    &*on_progress_notifier,
                                 );
                             }
-                            ProviderRecoveryOutcome {
-                                cloudflare: cloudflare.into(),
-                                cloudflare_registrar_account: cloudflare_registrar_account.into(),
-                                afternic: afternic.into(),
-                                spaceship: spaceship.into(),
-                                sellerhub: sellerhub.into(),
-                                aliyun: aliyun.into(),
-                                godaddy: godaddy.into(),
-                                porkbun: porkbun.into(),
-                                atom: atom.into(),
-                                sedo: sedo.into(),
-                            }
+                        };
+                        let advance = run_provider_operation(
+                            ProviderExecutionContext {
+                                host,
+                                registry,
+                                cancel_fence: cancel,
+                                projection,
+                                record,
+                                power,
+                                workflow_state,
+                            },
+                            request,
+                            &on_progress,
+                        )
+                        .await;
+                        if !notify_cancel.is_cancelled() {
+                            notify_if_read_generation_changed(
+                                &notify_host,
+                                &notified_gen,
+                                &*notifier,
+                            );
                         }
-                    },
-                    move |operation| {
-                        let host = Arc::clone(&provider_host);
-                        let cancel = Arc::clone(&provider_cancel_fence);
-                        let projection = provider_projection.clone();
-                        let record = Arc::clone(&provider_record);
-                        let power = provider_power.clone();
-                        let wake = durable_waker.clone();
-                        let notified_gen = Arc::clone(&provider_op_notified_gen);
-                        let notifier = Arc::clone(&provider_op_notifier);
-                        let turn = matches!(operation, ProviderOperation::AfternicListingWriteStep)
-                            .then(|| listing_turn.take());
-                        async move {
-                            let notify_host = Arc::clone(&host);
-                            let notify_cancel = Arc::clone(&cancel);
-                            if matches!(operation, ProviderOperation::AfternicDelistStep) {
-                                if crate::provider_credential_orchestrator::afternic_delist::step(
-                                    host, cancel, power,
-                                )
-                                .await
-                                .unwrap_or(false)
-                                {
-                                    wake.wake_durable_operations();
-                                }
-                            } else if let Some(turn) = turn {
-                                if crate::provider_credential_orchestrator::afternic_listing_write::step(
-                                    host, cancel, power, turn,
-                                ).await.unwrap_or(false) {
-                                    wake.wake_durable_operations();
-                                }
-                            } else if matches!(operation, ProviderOperation::AtomStandardDelistStep) {
-                                let run = Arc::new(crate::provider_credential_orchestrator::atom::Run::new(
-                                    host, cancel, power, true,
-                                ));
-                                if run.standard_delist_step().await.unwrap_or(false) {
-                                    wake.wake_durable_operations();
-                                }
-                                projection.wake();
-                            } else if matches!(operation, ProviderOperation::AtomStandardListingStep) {
-                                let run = Arc::new(crate::provider_credential_orchestrator::atom::Run::new(
-                                    host, cancel, power, true,
-                                ));
-                                if run.standard_listing_step().await.unwrap_or(false) {
-                                    wake.wake_durable_operations();
-                                }
-                                projection.wake();
-                            } else if matches!(operation, ProviderOperation::SedoListingWriteStep) {
-                                let run = Arc::new(crate::provider_credential_orchestrator::sedo::Run::new(
-                                    host, cancel, power, true,
-                                ));
-                                if run.listing_write_step().await.unwrap_or(false) {
-                                    wake.wake_durable_operations();
-                                }
-                                projection.wake();
-                            } else if matches!(operation, ProviderOperation::SellerHubDelistStep) {
-                                let run = Arc::new(crate::provider_credential_orchestrator::spaceship::Run::new(
-                                    host, cancel, power, true,
-                                ));
-                                if run.sellerhub_delist_step().await.unwrap_or(false) {
-                                    wake.wake_durable_operations();
-                                }
-                                projection.wake();
-                            } else if let ProviderOperation::SellerHubDnsPreview(preview) = &operation {
-                                let run = Arc::new(crate::provider_credential_orchestrator::spaceship::Run::new(
-                                    host, cancel, power, false,
-                                ));
-                                preview.finish(run.sellerhub_dns_preview(preview.request().clone()).await.map_err(|_| "SELLERHUB_DNS_REJECTED"));
-                                projection.wake();
-                            } else if matches!(operation, ProviderOperation::SellerHubDnsStep) {
-                                let run = Arc::new(crate::provider_credential_orchestrator::spaceship::Run::new(
-                                    host, cancel, power, true,
-                                ));
-                                if run.sellerhub_dns_step().await.unwrap_or(false) {
-                                    wake.wake_durable_operations();
-                                }
-                                projection.wake();
-                            } else if matches!(operation, ProviderOperation::SellerHubCreateStep) {
-                                let run = Arc::new(crate::provider_credential_orchestrator::spaceship::Run::new(
-                                    host, cancel, power, true,
-                                ));
-                                if run.sellerhub_create_step().await.unwrap_or(false) {
-                                    wake.wake_durable_operations();
-                                }
-                                projection.wake();
-                            } else if matches!(operation, ProviderOperation::SellerHubBinStep) {
-                                let run = Arc::new(crate::provider_credential_orchestrator::spaceship::Run::new(
-                                    host, cancel, power, true,
-                                ));
-                                let progress_host = Arc::clone(&notify_host);
-                                let progress_gen = Arc::clone(&notified_gen);
-                                let progress_notifier = Arc::clone(&notifier);
-                                let progress_cancel = Arc::clone(&notify_cancel);
-                                let on_progress = move || {
-                                    if !progress_cancel.is_cancelled() {
-                                        notify_if_read_generation_changed(
-                                            &progress_host,
-                                            &progress_gen,
-                                            &*progress_notifier,
-                                        );
-                                    }
-                                };
-                                if run.sellerhub_bin_step(&on_progress).await.unwrap_or(false) {
-                                    wake.wake_durable_operations();
-                                }
-                                projection.wake();
-                            } else {
-                                run_provider_operation(host, cancel, projection, record, operation, power)
-                                    .await;
-                            }
-                            if !notify_cancel.is_cancelled() {
-                                notify_if_read_generation_changed(
-                                    &notify_host,
-                                    &notified_gen,
-                                    &*notifier,
-                                );
-                            }
-                        }
-                    },
-                    Some(lane_power),
-                ))
-                .await;
+                        advance
+                    }
+                },
+                Some(lane_power),
+            ))
+            .await;
         });
         let coordinator = Arc::new(Self {
             device_switch,
@@ -637,7 +412,6 @@ impl NativeCloudCoordinator {
             sync: sync_handle,
             projection: projection_handle,
             provider: provider_handle,
-            power: power.clone(),
             cancel_fence,
             session: Arc::clone(session),
             tasks: Mutex::new(Some([sync_task, projection_task, provider_task])),
@@ -679,11 +453,6 @@ impl NativeCloudCoordinator {
         Arc::clone(&self.target_installation)
     }
 
-    /// Shutdown and final business commits share this fence.
-    pub(crate) fn cancel_fence(&self) -> Arc<NativeCloudCancelFence> {
-        Arc::clone(&self.cancel_fence)
-    }
-
     pub(crate) fn cancel(&self) {
         self.session.close_mutation_admission();
         self.cancel_fence.cancel();
@@ -692,357 +461,22 @@ impl NativeCloudCoordinator {
         self.provider.cancel();
     }
 
-    pub(crate) fn power_gate(&self) -> gooddealer_secure_host_core::NativePowerGate {
-        self.power.clone()
-    }
-    pub(crate) fn wake_afternic_delist(&self) {
+    pub(crate) fn wake_workflows(&self) {
         self.provider.wake_durable_operations();
     }
-    pub(crate) fn wake_afternic_listing_write(&self) {
-        self.provider.wake_durable_operations();
-    }
-    fn lane_execution_ready(&self, recovered: bool) -> bool {
-        let power = self.power.snapshot();
-        !self.cancel_fence.is_cancelled() && power.ready && !power.paused && recovered
-    }
 
-    pub(crate) fn sellerhub_write_lane_available(&self) -> bool {
-        self.lane_execution_ready(self.provider.sellerhub_recovered())
-    }
-
-    pub(crate) fn sellerhub_dns_lane_available(&self) -> bool {
-        self.sellerhub_write_lane_available()
-            && self.provider.cloudflare_recovered()
-            && self.provider.cloudflare_registrar_account_recovered()
-    }
-
-    pub(crate) fn wake_sellerhub_operations(&self) {
-        self.provider.wake_durable_operations();
-        self.sync.wake();
-        self.projection.wake();
-    }
-
-    pub(crate) fn sellerhub_delist_execution_available(&self) -> bool {
-        self.sellerhub_write_lane_available()
-    }
-
-    pub(crate) fn wake_sellerhub_delist(&self) {
-        self.wake_sellerhub_operations();
-    }
-
-    pub(crate) fn atom_standard_delist_execution_available(&self) -> bool {
-        self.lane_execution_ready(self.provider.atom_recovered())
-    }
-
-    pub(crate) fn wake_atom_standard_delist(&self) {
-        self.provider.wake_durable_operations();
-        self.wake();
-    }
-
-    pub(crate) fn atom_standard_listing_execution_available(&self) -> bool {
-        self.atom_standard_delist_execution_available()
-    }
-
-    pub(crate) fn wake_atom_standard_listing(&self) {
-        self.wake_atom_standard_delist();
-    }
-
-    pub(crate) fn sedo_listing_write_execution_available(&self) -> bool {
-        self.lane_execution_ready(self.provider.sedo_recovered())
-    }
-
-    pub(crate) fn wake_sedo_listing_write(&self) {
-        self.provider.wake_durable_operations();
-        self.wake();
-    }
-
-    pub(crate) fn afternic_execution_available(&self) -> bool {
-        self.lane_execution_ready(self.provider.afternic_recovered())
-    }
-
-    pub(crate) fn submit_provider(&self, operation: &ProviderOperation) -> ProviderSubmission {
-        if self.cancel_fence.is_cancelled() {
-            return ProviderSubmission::Unavailable;
-        }
-        self.provider.submit(operation)
-    }
-
-    pub(crate) fn submit_cloudflare_registrar_refresh(
+    pub(crate) async fn execute_provider(
         &self,
-        host: &DesktopLocalHost,
-        connection_id: &str,
-    ) -> ProviderSubmission {
+        operation: ProviderOperation,
+    ) -> Result<ProviderOperationOutcome, &'static str> {
         if self.cancel_fence.is_cancelled() {
-            return ProviderSubmission::Unavailable;
+            return Err("local_operation_blocked");
         }
-        let epoch = self.power.snapshot().epoch;
-        self.provider
-            .submit_registrar_after(connection_id.to_owned(), || {
-                let Ok(_power) = self.power.hold_write_epoch(epoch) else {
-                    return false;
-                };
-                self.cancel_fence
-                    .commit(|| {
-                        host.begin_native_cloud_run().and_then(|admission| {
-                            host.queue_cloudflare_registrar_inventory(&admission, connection_id)
-                        })
-                    })
-                    .is_some_and(|result| result.is_ok())
-            })
-    }
-
-    pub(crate) fn submit_cloudflare_registrar_account_refresh(
-        &self,
-        host: &DesktopLocalHost,
-        connection_id: &str,
-    ) -> ProviderSubmission {
-        if self.cancel_fence.is_cancelled() {
-            return ProviderSubmission::Unavailable;
-        }
-        let epoch = self.power.snapshot().epoch;
-        self.provider
-            .submit_registrar_account_after(connection_id.to_owned(), || {
-                let Ok(_power) = self.power.hold_write_epoch(epoch) else {
-                    return false;
-                };
-                self.cancel_fence
-                    .commit(|| {
-                        host.begin_native_cloud_run().and_then(|admission| {
-                            host.queue_cloudflare_registrar_account_scan(&admission, connection_id)
-                        })
-                    })
-                    .is_some_and(|result| result.is_ok())
-            })
-    }
-
-    pub(crate) fn submit_cloudflare_account_dns_refresh(
-        &self,
-        host: &DesktopLocalHost,
-        connection_id: &str,
-    ) -> ProviderSubmission {
-        if self.cancel_fence.is_cancelled() {
-            return ProviderSubmission::Unavailable;
-        }
-        let epoch = self.power.snapshot().epoch;
-        self.provider
-            .submit_cloudflare_account_dns_refresh_after(connection_id.to_owned(), || {
-                let Ok(_power) = self.power.hold_write_epoch(epoch) else {
-                    return false;
-                };
-                self.cancel_fence
-                    .commit(|| {
-                        host.begin_native_cloud_run().and_then(|admission| {
-                            host.queue_cloudflare_account_dns_scan(&admission, connection_id)
-                        })
-                    })
-                    .is_some_and(|result| result.is_ok())
-            })
-    }
-
-    pub(crate) fn cloudflare_registrar_account_status(&self) -> ProviderStatus {
-        self.provider.cloudflare_registrar_account_status()
-    }
-
-    pub(crate) fn submit_atom_inventory_refresh(
-        &self,
-        host: &DesktopLocalHost,
-        connection_id: &str,
-    ) -> ProviderSubmission {
-        if self.cancel_fence.is_cancelled() {
-            return ProviderSubmission::Unavailable;
-        }
-        let epoch = self.power.snapshot().epoch;
-        self.provider
-            .submit_atom_refresh_after(connection_id.to_owned(), || {
-                let Ok(_power) = self.power.hold_write_epoch(epoch) else {
-                    return false;
-                };
-                self.cancel_fence
-                    .commit(|| {
-                        host.begin_native_cloud_run().and_then(|admission| {
-                            host.queue_atom_inventory_refresh(&admission, connection_id)
-                        })
-                    })
-                    .is_some_and(|result| result.is_ok())
-            })
-    }
-
-    pub(crate) fn submit_sedo_inventory_refresh(
-        &self,
-        host: &DesktopLocalHost,
-        connection_id: &str,
-    ) -> ProviderSubmission {
-        if self.cancel_fence.is_cancelled() {
-            return ProviderSubmission::Unavailable;
-        }
-        let epoch = self.power.snapshot().epoch;
-        self.provider
-            .submit_sedo_refresh_after(connection_id.to_owned(), || {
-                let Ok(_power) = self.power.hold_write_epoch(epoch) else {
-                    return false;
-                };
-                self.cancel_fence
-                    .commit(|| {
-                        host.begin_native_cloud_run().and_then(|admission| {
-                            host.queue_sedo_inventory_refresh(&admission, connection_id)
-                        })
-                    })
-                    .is_some_and(|result| result.is_ok())
-            })
-    }
-
-    pub(crate) fn submit_spaceship_inventory_refresh(
-        &self,
-        host: &DesktopLocalHost,
-        connection_id: &str,
-    ) -> ProviderSubmission {
-        if self.cancel_fence.is_cancelled() {
-            return ProviderSubmission::Unavailable;
-        }
-        let epoch = self.power.snapshot().epoch;
-        self.provider
-            .submit_spaceship_refresh_after(connection_id.to_owned(), || {
-                let Ok(_power) = self.power.hold_write_epoch(epoch) else {
-                    return false;
-                };
-                self.cancel_fence
-                    .commit(|| {
-                        host.begin_native_cloud_run().and_then(|admission| {
-                            host.queue_spaceship_inventory_refresh(&admission, connection_id)
-                        })
-                    })
-                    .is_some_and(|result| result.is_ok())
-            })
-    }
-
-    pub(crate) fn submit_sellerhub_inventory_refresh(
-        &self,
-        host: &DesktopLocalHost,
-        connection_id: &str,
-    ) -> ProviderSubmission {
-        if self.cancel_fence.is_cancelled() {
-            return ProviderSubmission::Unavailable;
-        }
-        let epoch = self.power.snapshot().epoch;
-        self.provider
-            .submit_sellerhub_refresh_after(connection_id.to_owned(), || {
-                let Ok(_power) = self.power.hold_write_epoch(epoch) else {
-                    return false;
-                };
-                self.cancel_fence
-                    .commit(|| {
-                        host.begin_native_cloud_run().and_then(|admission| {
-                            host.queue_sellerhub_inventory_refresh(&admission, connection_id)
-                        })
-                    })
-                    .is_some_and(|result| result.is_ok())
-            })
-    }
-
-    pub(crate) fn submit_aliyun_inventory_refresh(
-        &self,
-        host: &DesktopLocalHost,
-        connection_id: &str,
-    ) -> ProviderSubmission {
-        if self.cancel_fence.is_cancelled() {
-            return ProviderSubmission::Unavailable;
-        }
-        let epoch = self.power.snapshot().epoch;
-        self.provider
-            .submit_aliyun_refresh_after(connection_id.to_owned(), || {
-                let Ok(_power) = self.power.hold_write_epoch(epoch) else {
-                    return false;
-                };
-                self.cancel_fence
-                    .commit(|| {
-                        host.begin_native_cloud_run().and_then(|admission| {
-                            host.queue_aliyun_inventory_refresh(&admission, connection_id)
-                        })
-                    })
-                    .is_some_and(|result| result.is_ok())
-            })
-    }
-
-    pub(crate) fn submit_godaddy_inventory_refresh(
-        &self,
-        host: &DesktopLocalHost,
-        connection_id: &str,
-    ) -> ProviderSubmission {
-        if self.cancel_fence.is_cancelled() {
-            return ProviderSubmission::Unavailable;
-        }
-        let epoch = self.power.snapshot().epoch;
-        self.provider
-            .submit_godaddy_refresh_after(connection_id.to_owned(), || {
-                let Ok(_power) = self.power.hold_write_epoch(epoch) else {
-                    return false;
-                };
-                self.cancel_fence
-                    .commit(|| {
-                        host.begin_native_cloud_run().and_then(|admission| {
-                            host.queue_godaddy_inventory_refresh(&admission, connection_id)
-                        })
-                    })
-                    .is_some_and(|result| result.is_ok())
-            })
-    }
-
-    pub(crate) fn submit_porkbun_inventory_refresh(
-        &self,
-        host: &DesktopLocalHost,
-        connection_id: &str,
-    ) -> ProviderSubmission {
-        if self.cancel_fence.is_cancelled() {
-            return ProviderSubmission::Unavailable;
-        }
-        let epoch = self.power.snapshot().epoch;
-        self.provider
-            .submit_porkbun_refresh_after(connection_id.to_owned(), || {
-                let Ok(_power) = self.power.hold_write_epoch(epoch) else {
-                    return false;
-                };
-                self.cancel_fence
-                    .commit(|| {
-                        host.begin_native_cloud_run().and_then(|admission| {
-                            host.queue_porkbun_inventory_refresh(&admission, connection_id)
-                        })
-                    })
-                    .is_some_and(|result| result.is_ok())
-            })
+        self.provider.execute(operation).await
     }
 
     pub(crate) fn provider_status(&self) -> ProviderStatus {
         self.provider.status()
-    }
-    pub(crate) fn afternic_provider_status(&self) -> ProviderStatus {
-        self.provider.afternic_status()
-    }
-    pub(crate) fn spaceship_provider_status(&self) -> ProviderStatus {
-        self.provider.spaceship_status()
-    }
-
-    pub(crate) fn sellerhub_provider_status(&self) -> ProviderStatus {
-        self.provider.sellerhub_status()
-    }
-
-    pub(crate) fn aliyun_provider_status(&self) -> ProviderStatus {
-        self.provider.aliyun_status()
-    }
-
-    pub(crate) fn godaddy_provider_status(&self) -> ProviderStatus {
-        self.provider.godaddy_status()
-    }
-
-    pub(crate) fn porkbun_provider_status(&self) -> ProviderStatus {
-        self.provider.porkbun_status()
-    }
-
-    pub(crate) fn atom_provider_status(&self) -> ProviderStatus {
-        self.provider.atom_status()
-    }
-
-    pub(crate) fn sedo_provider_status(&self) -> ProviderStatus {
-        self.provider.sedo_status()
     }
 
     /// The latest Provider operation's closed outcome; none after the session is cancelled.
@@ -1129,454 +563,230 @@ fn publish_sync_cycle_observation(
     observation: &Mutex<TransportObservation>,
     result: SyncCycleResult,
     observed_at_unix_seconds: Option<u64>,
-) {
-    let _ = cancel_fence.commit(|| {
-        let Ok(mut current) = observation.lock() else {
-            return;
-        };
-        current.syncing = false;
-        if let Some(state) = aggregate_transport_state([
-            result.push,
-            result.pull,
-            result.checkpoint,
-            result.evidence,
-            result.handoff,
-            result.bootstrap,
-            result.installation,
-            result.forced,
-        ]) {
-            current.state = state;
-            current.observed_at_unix_seconds = observed_at_unix_seconds;
-        }
-    });
+) -> bool {
+    cancel_fence
+        .commit(|| {
+            let Ok(mut current) = observation.lock() else {
+                return false;
+            };
+            let prev_state = current.state;
+            current.syncing = false;
+            if let Some(state) = aggregate_transport_state([
+                result.push,
+                result.pull,
+                result.checkpoint,
+                result.evidence,
+                result.handoff,
+                result.bootstrap,
+                result.installation,
+                result.forced,
+            ]) {
+                current.state = state;
+                current.observed_at_unix_seconds = observed_at_unix_seconds;
+                return prev_state != state;
+            }
+            false
+        })
+        .unwrap_or(false)
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "the closed operation dispatch shares one result publication path"
-)]
-async fn run_provider_operation(
+struct ProviderExecutionContext {
     host: Arc<DesktopLocalHost>,
+    registry: Arc<gooddealer_secure_host_core::AdapterRegistry>,
     cancel_fence: Arc<NativeCloudCancelFence>,
     projection: ProjectionLaneHandle,
     record: Arc<ProviderOperationLog>,
-    operation: ProviderOperation,
     power: gooddealer_secure_host_core::NativePowerGate,
-) {
-    use crate::provider_credential_orchestrator::{
-        RevocationOutcome, afternic, aliyun, atom, cloudflare_registrar_account, godaddy, porkbun,
-        sedo, spaceship,
+    workflow_state: Arc<tokio::sync::Mutex<WorkflowRunnerState>>,
+}
+
+struct OperationOutcomeSummary {
+    record: Option<ProviderOperationRecord>,
+    cf_touched: bool,
+    step_advance: Option<StepAdvance>,
+}
+
+async fn run_provider_operation(
+    ctx: ProviderExecutionContext,
+    request: ProviderRequest,
+    on_progress: &(dyn Fn() + Send + Sync),
+) -> Option<StepAdvance> {
+    let authority = ctx.host.authority_identity();
+    let connection_generation = ctx.host.provider_connection_generation();
+    let summary = match request.operation {
+        ProviderOperation::WorkflowStep => {
+            let mut state = ctx.workflow_state.lock().await;
+            let (advance, cf_touched) = workflow_runner::step_once(
+                &ctx.host,
+                &ctx.registry,
+                &ctx.cancel_fence,
+                &ctx.power,
+                &mut state,
+                on_progress,
+            )
+            .await;
+            if let Some(reply) = request.reply {
+                let _ = reply.send(Ok(ProviderOperationOutcome::WorkflowStep(advance)));
+            }
+            OperationOutcomeSummary {
+                record: None,
+                cf_touched,
+                step_advance: Some(advance),
+            }
+        }
+        ProviderOperation::ManualTaskRecheck { task_id } => {
+            let res = verify_and_resolve_manual_task(
+                &ctx.host,
+                &ctx.registry,
+                &ctx.cancel_fence,
+                &task_id,
+            )
+            .await;
+            let resolved_ok = res.as_ref().is_ok_and(|&resolved| resolved);
+            let record = Some(ProviderOperationRecord::of(
+                "manual_task_recheck",
+                res.as_ref()
+                    .map(|&resolved| if resolved { "confirmed" } else { "unconfirmed" }),
+            ));
+            if let Some(reply) = request.reply {
+                let _ = reply.send(
+                    res.map(|resolved| ProviderOperationOutcome::ManualRecheck { resolved })
+                        .map_err(|e| e.code()),
+                );
+            }
+            OperationOutcomeSummary {
+                record,
+                cf_touched: resolved_ok,
+                step_advance: resolved_ok.then_some(StepAdvance::ContinueImmediately),
+            }
+        }
+        other => run_connection_operation(&ctx, other, request.reply).await,
     };
-    // The outcome is recorded for the connection status as a closed value only. Every operation
-    // may have committed before it ended, whatever it returned: activation imports the Zone and
-    // records its prewrite state, revocation commits the denial when it is prepared, and a
-    // non-confirmed resolution still changes the connection. So projections are always re-read;
-    // a re-read is idempotent and cheap next to a rate-limited Provider call.
-    let confirmed = |done: bool| if done { "confirmed" } else { "unconfirmed" };
-    let authority = host.authority_identity();
-    let connection_generation = host.provider_connection_generation();
-    let outcome = match operation {
-        ProviderOperation::AfternicDelistStep
-        | ProviderOperation::AfternicListingWriteStep
-        | ProviderOperation::AtomStandardDelistStep
-        | ProviderOperation::AtomStandardListingStep
-        | ProviderOperation::SedoListingWriteStep
-        | ProviderOperation::SellerHubDelistStep
-        | ProviderOperation::SellerHubBinStep
-        | ProviderOperation::SellerHubCreateStep
-        | ProviderOperation::SellerHubDnsStep
-        | ProviderOperation::SellerHubDnsPreview(_) => None,
-        ProviderOperation::AfternicConnect { display_label } => {
-            let result = afternic::connect(host, display_label, cancel_fence, power).await;
-            Some(ProviderOperationRecord::of(
-                "afternic_connect",
-                result.as_ref().map(|()| "confirmed"),
-            ))
-        }
-        ProviderOperation::AfternicRefresh { connection_id } => {
-            let result = afternic::refresh(host, connection_id, cancel_fence, power).await;
-            Some(ProviderOperationRecord::of(
-                "afternic_refresh",
-                result.as_ref().map(|()| "confirmed"),
-            ))
-        }
-        ProviderOperation::AfternicRevoke { connection_id } => {
-            let result = afternic::revoke(host, connection_id, cancel_fence).await;
-            Some(ProviderOperationRecord::of(
-                "afternic_revoke",
-                result.as_ref().map(|()| "confirmed"),
-            ))
-        }
-        ProviderOperation::SpaceshipConnect { display_label } => {
-            let run = Arc::new(spaceship::Run::new(host, cancel_fence, power, false));
-            Some(ProviderOperationRecord::of(
-                "spaceship_connect",
-                run.connect(display_label)
-                    .await
-                    .as_ref()
-                    .map(|()| "confirmed"),
-            ))
-        }
-        ProviderOperation::SpaceshipRefresh { connection_id } => {
-            let run = Arc::new(spaceship::Run::new(host, cancel_fence, power, false));
-            Some(ProviderOperationRecord::of(
-                "spaceship_refresh",
-                run.refresh(connection_id)
-                    .await
-                    .as_ref()
-                    .map(|()| "confirmed"),
-            ))
-        }
-        ProviderOperation::SpaceshipRevoke { connection_id } => {
-            let run = Arc::new(spaceship::Run::new(host, cancel_fence, power, false));
-            Some(ProviderOperationRecord::of(
-                "spaceship_revoke",
-                run.revoke(connection_id)
-                    .await
-                    .as_ref()
-                    .map(|()| "confirmed"),
-            ))
-        }
-        ProviderOperation::SellerHubRefresh { connection_id } => {
-            let run = Arc::new(spaceship::Run::new(host, cancel_fence, power, false));
-            Some(ProviderOperationRecord::of(
-                "sellerhub_refresh",
-                run.sellerhub_refresh(connection_id)
-                    .await
-                    .as_ref()
-                    .map(|()| "confirmed"),
-            ))
-        }
-        ProviderOperation::SellerHubRevoke { connection_id } => {
-            let run = Arc::new(spaceship::Run::new(host, cancel_fence, power, false));
-            Some(ProviderOperationRecord::of(
-                "sellerhub_revoke",
-                run.revoke(connection_id)
-                    .await
-                    .as_ref()
-                    .map(|()| "confirmed"),
-            ))
-        }
-        ProviderOperation::AliyunConnect { display_label } => {
-            let run = Arc::new(aliyun::Run::new(host, cancel_fence, power, false));
-            Some(ProviderOperationRecord::of(
-                "aliyun_connect",
-                run.connect(display_label)
-                    .await
-                    .as_ref()
-                    .map(|()| "confirmed"),
-            ))
-        }
-        ProviderOperation::AliyunRefresh { connection_id } => {
-            let run = Arc::new(aliyun::Run::new(host, cancel_fence, power, false));
-            Some(ProviderOperationRecord::of(
-                "aliyun_refresh",
-                run.refresh(connection_id)
-                    .await
-                    .as_ref()
-                    .map(|()| "confirmed"),
-            ))
-        }
-        ProviderOperation::AliyunRevoke { connection_id } => {
-            let run = Arc::new(aliyun::Run::new(host, cancel_fence, power, false));
-            Some(ProviderOperationRecord::of(
-                "aliyun_revoke",
-                run.revoke(connection_id)
-                    .await
-                    .as_ref()
-                    .map(|()| "confirmed"),
-            ))
-        }
-        ProviderOperation::GoDaddyConnect { display_label } => {
-            let run = Arc::new(godaddy::Run::new(host, cancel_fence, power, false));
-            Some(ProviderOperationRecord::of(
-                "godaddy_connect",
-                run.connect(display_label)
-                    .await
-                    .as_ref()
-                    .map(|()| "confirmed"),
-            ))
-        }
-        ProviderOperation::GoDaddyRefresh { connection_id } => {
-            let run = Arc::new(godaddy::Run::new(host, cancel_fence, power, false));
-            Some(ProviderOperationRecord::of(
-                "godaddy_refresh",
-                run.refresh(connection_id)
-                    .await
-                    .as_ref()
-                    .map(|()| "confirmed"),
-            ))
-        }
-        ProviderOperation::GoDaddyRevoke { connection_id } => {
-            let run = Arc::new(godaddy::Run::new(host, cancel_fence, power, false));
-            Some(ProviderOperationRecord::of(
-                "godaddy_revoke",
-                run.revoke(connection_id)
-                    .await
-                    .as_ref()
-                    .map(|()| "confirmed"),
-            ))
-        }
-        ProviderOperation::PorkbunConnect { display_label } => {
-            let run = Arc::new(porkbun::Run::new(host, cancel_fence, power, false));
-            Some(ProviderOperationRecord::of(
-                "porkbun_connect",
-                run.connect(display_label)
-                    .await
-                    .as_ref()
-                    .map(|()| "confirmed"),
-            ))
-        }
-        ProviderOperation::PorkbunRefresh { connection_id } => {
-            let run = Arc::new(porkbun::Run::new(host, cancel_fence, power, false));
-            Some(ProviderOperationRecord::of(
-                "porkbun_refresh",
-                run.refresh(connection_id)
-                    .await
-                    .as_ref()
-                    .map(|()| "confirmed"),
-            ))
-        }
-        ProviderOperation::PorkbunDnsObserve {
-            connection_id,
-            entity_id,
-        } => {
-            let run = Arc::new(porkbun::Run::new(host, cancel_fence, power, false));
-            Some(ProviderOperationRecord::of(
-                "porkbun_dns_observe",
-                run.observe_dns(connection_id, entity_id)
-                    .await
-                    .as_ref()
-                    .copied(),
-            ))
-        }
-        ProviderOperation::PorkbunDelegationObserve {
-            connection_id,
-            entity_id,
-        } => {
-            let run = Arc::new(porkbun::Run::new(host, cancel_fence, power, false));
-            Some(ProviderOperationRecord::of(
-                "porkbun_delegation_observe",
-                run.observe_delegation(connection_id, entity_id)
-                    .await
-                    .as_ref()
-                    .copied(),
-            ))
-        }
-        ProviderOperation::PorkbunRevoke { connection_id } => {
-            let run = Arc::new(porkbun::Run::new(host, cancel_fence, power, false));
-            Some(ProviderOperationRecord::of(
-                "porkbun_revoke",
-                run.revoke(connection_id)
-                    .await
-                    .as_ref()
-                    .map(|()| "confirmed"),
-            ))
-        }
-        ProviderOperation::AtomConnect { display_label } => {
-            let run = Arc::new(atom::Run::new(host, cancel_fence, power, false));
-            Some(ProviderOperationRecord::of(
-                "atom_connect",
-                run.connect(display_label)
-                    .await
-                    .as_ref()
-                    .map(|()| "confirmed"),
-            ))
-        }
-        ProviderOperation::AtomRefresh { connection_id } => {
-            let run = Arc::new(atom::Run::new(host, cancel_fence, power, false));
-            Some(ProviderOperationRecord::of(
-                "atom_refresh",
-                run.refresh(connection_id)
-                    .await
-                    .as_ref()
-                    .map(|()| "confirmed"),
-            ))
-        }
-        ProviderOperation::AtomRevoke { connection_id } => {
-            let run = Arc::new(atom::Run::new(host, cancel_fence, power, false));
-            Some(ProviderOperationRecord::of(
-                "atom_revoke",
-                run.revoke(connection_id)
-                    .await
-                    .as_ref()
-                    .map(|()| "confirmed"),
-            ))
-        }
-        ProviderOperation::SedoConnect { display_label } => {
-            let run = Arc::new(sedo::Run::new(host, cancel_fence, power, false));
-            Some(ProviderOperationRecord::of(
-                "sedo_connect",
-                run.connect(display_label)
-                    .await
-                    .as_ref()
-                    .map(|()| "confirmed"),
-            ))
-        }
-        ProviderOperation::SedoRefresh { connection_id } => {
-            let run = Arc::new(sedo::Run::new(host, cancel_fence, power, false));
-            Some(ProviderOperationRecord::of(
-                "sedo_refresh",
-                run.refresh(connection_id)
-                    .await
-                    .as_ref()
-                    .map(|()| "confirmed"),
-            ))
-        }
-        ProviderOperation::SedoRevoke { connection_id } => {
-            let run = Arc::new(sedo::Run::new(host, cancel_fence, power, false));
-            Some(ProviderOperationRecord::of(
-                "sedo_revoke",
-                run.revoke(connection_id)
-                    .await
-                    .as_ref()
-                    .map(|()| "confirmed"),
-            ))
-        }
-        ProviderOperation::CloudflareRegistrarRefresh { connection_id } => {
-            let result = crate::provider_credential_orchestrator::refresh_registrar_inventory(
-                host,
-                connection_id,
-                cancel_fence,
-                power,
-                false,
-            )
-            .await;
-            Some(ProviderOperationRecord::of(
-                "registrar_refresh",
-                result.as_ref().map(|()| "confirmed"),
-            ))
-        }
-        ProviderOperation::CloudflareRegistrarAccountConnect { display_label } => {
-            let run = Arc::new(cloudflare_registrar_account::Run::new(
-                host,
-                cancel_fence,
-                power,
-                false,
-            ));
-            Some(ProviderOperationRecord::of(
-                "cloudflare_registrar_account_connect",
-                run.connect(display_label)
-                    .await
-                    .as_ref()
-                    .map(|()| "confirmed"),
-            ))
-        }
-        ProviderOperation::CloudflareRegistrarAccountRefresh { connection_id } => {
-            let run = Arc::new(cloudflare_registrar_account::Run::new(
-                host,
-                cancel_fence,
-                power,
-                false,
-            ));
-            Some(ProviderOperationRecord::of(
-                "cloudflare_registrar_account_refresh",
-                run.refresh(connection_id)
-                    .await
-                    .as_ref()
-                    .map(|()| "confirmed"),
-            ))
-        }
-        ProviderOperation::CloudflareRegistrarAccountRefreshDns { connection_id } => {
-            let run = Arc::new(cloudflare_registrar_account::Run::new(
-                host,
-                cancel_fence,
-                power,
-                false,
-            ));
-            Some(ProviderOperationRecord::of(
-                "cloudflare_registrar_account_refresh_dns",
-                run.refresh_dns(connection_id)
-                    .await
-                    .as_ref()
-                    .map(|()| "confirmed"),
-            ))
-        }
-        ProviderOperation::CloudflareRegistrarAccountRevoke { connection_id } => {
-            let run = Arc::new(cloudflare_registrar_account::Run::new(
-                host,
-                cancel_fence,
-                power,
-                false,
-            ));
-            Some(ProviderOperationRecord::of(
-                "cloudflare_registrar_account_revoke",
-                run.revoke(connection_id)
-                    .await
-                    .as_ref()
-                    .map(|()| "confirmed"),
-            ))
-        }
-        ProviderOperation::Activate { connection_id } => {
-            let result = crate::provider_credential_orchestrator::activate(
-                host,
-                connection_id,
-                cancel_fence,
-                power,
-            )
-            .await;
-            Some(ProviderOperationRecord::of(
-                "activate",
-                result.as_ref().map(|done| confirmed(*done)),
-            ))
-        }
-        ProviderOperation::Revoke { connection_id } => {
-            let result =
-                crate::provider_credential_orchestrator::revoke(host, connection_id, cancel_fence)
-                    .await;
-            Some(ProviderOperationRecord::of(
-                "revoke",
-                result.as_ref().map(|outcome| match outcome {
-                    RevocationOutcome::Revoked => "confirmed",
-                    RevocationOutcome::NothingToRevoke => "nothing_to_revoke",
-                    RevocationOutcome::PrewriteRemediated
-                    | RevocationOutcome::NotObservedBurned
-                    | RevocationOutcome::AuthorityStaleBurned
-                    | RevocationOutcome::RecoveryRequired => "unconfirmed",
-                }),
-            ))
-        }
-        ProviderOperation::Purge {
-            connection_id,
-            action,
-        } => {
-            let result = crate::provider_credential_orchestrator::purge(
-                host,
-                connection_id,
-                action,
-                cancel_fence,
-            )
-            .await;
-            Some(ProviderOperationRecord::of(
-                "purge",
-                result.as_ref().map(|done| confirmed(*done)),
-            ))
-        }
-        ProviderOperation::Observe {
-            connection_id,
-            entity_id,
-        } => {
-            let result = crate::provider_credential_orchestrator::observe(
-                host,
-                connection_id,
-                entity_id,
-                cancel_fence,
-            )
-            .await;
-            Some(ProviderOperationRecord::of(
-                "observe",
-                result.as_ref().map(|done| confirmed(*done)),
-            ))
-        }
-    };
-    if let (Some(outcome), Ok(mut current)) = (outcome, record.lock()) {
+
+    if let (Some(outcome), Ok(mut current)) = (summary.record, ctx.record.lock()) {
         *current = Some(StampedProviderOperation {
             record: outcome,
             authority,
             connection_generation,
         });
     }
-    projection.wake();
+    if summary.cf_touched {
+        ctx.projection.wake();
+    }
+    summary.step_advance
+}
+
+fn map_conn_outcome<T>(
+    kind: &'static str,
+    res: Result<T, ProviderRuntimeError>,
+    cf_touched: bool,
+    wrap: impl FnOnce(T) -> ProviderOperationOutcome,
+) -> (
+    ProviderOperationRecord,
+    bool,
+    Result<ProviderOperationOutcome, &'static str>,
+) {
+    let rec = ProviderOperationRecord::of(kind, res.as_ref().map(|_| "confirmed"));
+    (rec, cf_touched, res.map(wrap).map_err(|e| e.code()))
+}
+
+async fn run_connection_operation(
+    ctx: &ProviderExecutionContext,
+    operation: ProviderOperation,
+    reply: Option<tokio::sync::oneshot::Sender<Result<ProviderOperationOutcome, &'static str>>>,
+) -> OperationOutcomeSummary {
+    let (record, cf_touched, outcome_res) = match operation {
+        ProviderOperation::Connect {
+            platform,
+            display_label,
+        } => {
+            let res = connections::connect(
+                &ctx.host,
+                &ctx.registry,
+                &ctx.cancel_fence,
+                &platform,
+                display_label.as_deref(),
+            )
+            .await;
+            let cf = res.as_ref().is_ok_and(|r| r.platform == "cloudflare");
+            map_conn_outcome("connect", res, cf, |r| {
+                ProviderOperationOutcome::Connected(Box::new(r))
+            })
+        }
+        ProviderOperation::Rotate {
+            connection_id,
+            display_label,
+        } => {
+            let res = connections::rotate(
+                &ctx.host,
+                &ctx.registry,
+                &ctx.cancel_fence,
+                &connection_id,
+                display_label.as_deref(),
+            )
+            .await;
+            let cf = res.as_ref().is_ok_and(|r| r.platform == "cloudflare");
+            map_conn_outcome("rotate", res, cf, |r| {
+                ProviderOperationOutcome::Rotated(Box::new(r))
+            })
+        }
+        ProviderOperation::Refresh {
+            connection_id,
+            platform,
+        } => {
+            let res = connections::refresh(
+                &ctx.host,
+                &ctx.registry,
+                &ctx.cancel_fence,
+                connection_id.as_deref(),
+                platform.as_deref(),
+            )
+            .await;
+            let cf = res.as_ref().is_ok_and(|&(_, touched)| touched);
+            map_conn_outcome("refresh", res, cf, |(refreshed_count, _)| {
+                ProviderOperationOutcome::Refreshed { refreshed_count }
+            })
+        }
+        ProviderOperation::Revoke {
+            connection_id,
+            purge_secret,
+        } => {
+            let res =
+                connections::revoke(&ctx.host, &ctx.cancel_fence, &connection_id, purge_secret);
+            let cf = res.as_ref().is_ok_and(|r| r.platform == "cloudflare");
+            map_conn_outcome("revoke", res, cf, |r| {
+                ProviderOperationOutcome::Revoked(Box::new(r))
+            })
+        }
+        ProviderOperation::ObserveDomain {
+            entity_id,
+            platform,
+        } => {
+            let res = connections::observe_domain(
+                &ctx.host,
+                &ctx.registry,
+                &ctx.cancel_fence,
+                &entity_id,
+                platform.as_deref(),
+            )
+            .await;
+            let cf = res.as_ref().copied().unwrap_or(false);
+            map_conn_outcome("observe_domain", res, cf, |_| {
+                ProviderOperationOutcome::DomainObserved
+            })
+        }
+        ProviderOperation::WorkflowStep | ProviderOperation::ManualTaskRecheck { .. } => {
+            unreachable!("handled before run_connection_operation")
+        }
+    };
+    if let Some(reply_tx) = reply {
+        let _ = reply_tx.send(outcome_res);
+    }
+    OperationOutcomeSummary {
+        record: Some(record),
+        cf_touched,
+        step_advance: None,
+    }
 }
 
 fn bootstrap_stage(
@@ -1812,25 +1022,23 @@ async fn run_push(
             .await
         {
             Ok(response) => response,
-            Err(error) => {
-                match durable_wake_from_request_error(error) {
-                    DurableWakeDisposition::Defer => {
-                        let wake =
-                            defer_push_claim(host, cancel_fence, unresolved, claim, retained_until)
-                                .await;
-                        return PushCycleResult::new(push_stage_from_request_error(error), wake);
-                    }
-                    DurableWakeDisposition::RetainLease => {
-                        return PushCycleResult::new(
-                            push_stage_from_request_error(error),
-                            Some(retained_until),
-                        );
-                    }
-                    DurableWakeDisposition::None => {
-                        return PushCycleResult::new(push_stage_from_request_error(error), None);
-                    }
+            Err(error) => match durable_wake_from_request_error(error) {
+                DurableWakeDisposition::Defer => {
+                    let wake =
+                        defer_push_claim(host, cancel_fence, unresolved, claim, retained_until)
+                            .await;
+                    return PushCycleResult::new(push_stage_from_request_error(error), wake);
                 }
-            }
+                DurableWakeDisposition::RetainLease => {
+                    return PushCycleResult::new(
+                        push_stage_from_request_error(error),
+                        Some(retained_until),
+                    );
+                }
+                DurableWakeDisposition::None => {
+                    return PushCycleResult::new(push_stage_from_request_error(error), None);
+                }
+            },
         };
         let (response_admission, body, credential_instance) = response.into_parts();
         let commit_host = Arc::clone(&host);
@@ -1871,14 +1079,8 @@ async fn run_push(
                 unresolved.push(left);
             }
             Ok(DesktopSyncPushDisposition::Retryable) => {
-                let wake = defer_push_claim(
-                    host,
-                    cancel_fence,
-                    unresolved,
-                    claim,
-                    retained_until,
-                )
-                .await;
+                let wake =
+                    defer_push_claim(host, cancel_fence, unresolved, claim, retained_until).await;
                 return PushCycleResult::new(SyncStageOutcome::Retryable, wake);
             }
             Ok(DesktopSyncPushDisposition::AuthorizationBlocked) => {
@@ -1887,19 +1089,17 @@ async fn run_push(
             Ok(DesktopSyncPushDisposition::SecurityBlocked) => {
                 return PushCycleResult::new(SyncStageOutcome::SecurityBlocked, None);
             }
-            Err(error) => {
-                match durable_wake_from_completion_error(error) {
-                    DurableWakeDisposition::Defer | DurableWakeDisposition::None => {
-                        return PushCycleResult::new(push_stage_from_request_error(error), None);
-                    }
-                    DurableWakeDisposition::RetainLease => {
-                        return PushCycleResult::new(
-                            push_stage_from_request_error(error),
-                            Some(retained_until),
-                        );
-                    }
+            Err(error) => match durable_wake_from_completion_error(error) {
+                DurableWakeDisposition::Defer | DurableWakeDisposition::None => {
+                    return PushCycleResult::new(push_stage_from_request_error(error), None);
                 }
-            }
+                DurableWakeDisposition::RetainLease => {
+                    return PushCycleResult::new(
+                        push_stage_from_request_error(error),
+                        Some(retained_until),
+                    );
+                }
+            },
         }
     }
     PushCycleResult::new(SyncStageOutcome::Valid, None)
@@ -2259,7 +1459,7 @@ async fn run_projection_cycle(
                     next_durable_attempt: None,
                 };
             }
-        }
+        },
     };
     let (admission, body, credential_instance) = response.into_parts();
     let commit_session = Arc::clone(&session);
@@ -2400,75 +1600,56 @@ mod tests {
     #[test]
     fn provider_operation_record_keeps_only_closed_outcomes() {
         use super::ProviderOperationRecord;
-        use crate::provider_credential_orchestrator::ProviderCredentialError;
+        use crate::provider_runtime::ProviderRuntimeError;
         assert_eq!(
-            ProviderOperationRecord::of("activate", Ok("confirmed")),
+            ProviderOperationRecord::of("connect", Ok("confirmed")),
             ProviderOperationRecord {
-                kind: "activate",
+                kind: "connect",
                 outcome: "confirmed"
             }
         );
-        // The unqualified refusal stays distinct; every other failure is one closed outcome.
-        assert_eq!(
-            ProviderOperationRecord::of("observe", Err(&ProviderCredentialError::Unqualified))
-                .outcome,
-            "unqualified"
-        );
         for (error, outcome) in [
-            (ProviderCredentialError::ProviderUnreachable, "unreachable"),
-            (ProviderCredentialError::ProviderRetryLater, "retry_later"),
+            (ProviderRuntimeError::AuthorityStale, "authority_stale"),
+            (ProviderRuntimeError::InputRejected, "input_rejected"),
+            (ProviderRuntimeError::CaptureCancelled, "capture_cancelled"),
             (
-                ProviderCredentialError::CredentialRejected,
+                ProviderRuntimeError::KeychainUnavailable,
+                "credential_store_unavailable",
+            ),
+            (
+                ProviderRuntimeError::CredentialAccountMismatch,
+                "credential_account_mismatch",
+            ),
+            (
+                ProviderRuntimeError::CredentialRejected,
                 "credential_rejected",
             ),
             (
-                ProviderCredentialError::ZoneUnimportable,
-                "zone_unimportable",
+                ProviderRuntimeError::InsufficientScope,
+                "insufficient_scope",
             ),
-        ] {
-            assert_eq!(
-                ProviderOperationRecord::of("observe", Err(&error)).outcome,
-                outcome
-            );
-        }
-        for (error, outcome) in [
+            (ProviderRuntimeError::Unqualified, "unqualified"),
+            (ProviderRuntimeError::NotFound, "not_found"),
+            (ProviderRuntimeError::RateLimited(60), "retry_later"),
+            (ProviderRuntimeError::Unreachable, "unreachable"),
             (
-                ProviderCredentialError::Keychain,
-                "credential_store_unavailable",
-            ),
-            (ProviderCredentialError::Host, "local_operation_blocked"),
-            (
-                ProviderCredentialError::ProviderResponseRejected,
+                ProviderRuntimeError::ProtocolRejected,
                 "provider_response_rejected",
             ),
+            (ProviderRuntimeError::ProviderRejected, "provider_rejected"),
+            (ProviderRuntimeError::OutcomeUnknown, "outcome_unknown"),
+            (
+                ProviderRuntimeError::OfficialApiAbsent,
+                "official_api_absent",
+            ),
+            (
+                ProviderRuntimeError::HostRejected,
+                "local_operation_blocked",
+            ),
         ] {
             assert_eq!(
-                ProviderOperationRecord::of("afternic_refresh", Err(&error)).outcome,
+                ProviderOperationRecord::of("refresh", Err(&error)).outcome,
                 outcome
-            );
-            assert_eq!(
-                ProviderOperationRecord::of("sellerhub_refresh", Err(&error)).outcome,
-                outcome
-            );
-        }
-        assert_eq!(
-            ProviderOperationRecord::of(
-                "spaceship_connect",
-                Err(&ProviderCredentialError::Capture)
-            )
-            .outcome,
-            "capture_incomplete"
-        );
-        for error in [
-            ProviderCredentialError::Host,
-            ProviderCredentialError::Capture,
-            ProviderCredentialError::Provider,
-            ProviderCredentialError::Keychain,
-            ProviderCredentialError::Unavailable,
-        ] {
-            assert_eq!(
-                ProviderOperationRecord::of("revoke", Err(&error)).outcome,
-                "failed"
             );
         }
     }
@@ -2904,7 +2085,7 @@ mod tests {
                 let recovered = Arc::clone(&provider_recovered_for_cycle);
                 async move {
                     recovered.notify_one();
-                    true.into()
+                    true
                 }
             },
             move |_| {
@@ -2918,9 +2099,9 @@ mod tests {
         provider_recovered.notified().await;
         sync_admitted.notified().await;
         assert_eq!(
-            provider_handle.submit(&ProviderOperation::Observe {
-                connection_id: "connection-a".to_owned(),
+            provider_handle.submit(&ProviderOperation::ObserveDomain {
                 entity_id: "example.com".to_owned(),
+                platform: None,
             }),
             ProviderSubmission::Accepted
         );
@@ -2946,10 +2127,7 @@ mod tests {
         assert!(super::advance_notified_generation(&last_notified, 5));
         assert!(!super::advance_notified_generation(&last_notified, 3));
         assert!(!super::advance_notified_generation(&last_notified, 5));
-        assert_eq!(
-            last_notified.load(std::sync::atomic::Ordering::Acquire),
-            5
-        );
+        assert_eq!(last_notified.load(std::sync::atomic::Ordering::Acquire), 5);
         assert!(super::advance_notified_generation(&last_notified, 6));
     }
 }

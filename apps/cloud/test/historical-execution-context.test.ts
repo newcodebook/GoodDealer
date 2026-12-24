@@ -3,7 +3,7 @@ import { describe,it,expect } from "vitest";
 import type { AccountTransaction } from "../src/db/index";
 import { PostgresHistoricalExecutionContext, type HistoricalExecutionContextReference } from "../src/modules/devices/historical-execution-context";
 const v=JSON.parse(readFileSync(new URL("../../../packages/protocol/test-vectors/execution-context/valid.json",import.meta.url),"utf8"));
-const evidence=JSON.parse(readFileSync(new URL("../../../packages/protocol/test-vectors/afternic-execution-evidence/valid.json",import.meta.url),"utf8"));
+const evidence=JSON.parse(readFileSync(new URL("../../../packages/protocol/test-vectors/provider-action-evidence/valid.json",import.meta.url),"utf8"));
 const c=v.response.context;
 const spki=(key:string)=>Buffer.concat([Buffer.from("302a300506032b6570032100","hex"),Buffer.from(key,"base64url")]);
 const reference:HistoricalExecutionContextReference={requiredCapability:"afternic:marketplace:write",workspaceId:c.workspaceId,sourceDeviceId:c.deviceId,activeLeaseEpoch:c.activeLeaseEpoch,credentialEpoch:c.credentialEpoch,signingKeyId:c.signingKeyId,signingKeyVersion:c.signingKeyVersion,trustedTimeAnchorId:v.trustedTimeAnchorId,authorizationHash:c.authorizationGrantDigest,monotonicDeltaMs:1000,occurredAt:"2026-08-01T10:00:02Z"};

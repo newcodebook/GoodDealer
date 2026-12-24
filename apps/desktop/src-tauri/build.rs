@@ -1,85 +1,19 @@
-#[expect(
-    clippy::too_many_lines,
-    reason = "the production IPC manifest enumerates each reviewed command at its declaration"
-)]
 fn main() {
-    println!("cargo:rustc-check-cfg=cfg(afternic_controlled_debug_linux)");
-    // PROFILE collapses every custom dev-derived profile to "debug". OUT_DIR retains
-    // Cargo's actual artifact profile: <profile>/build/<package-hash>/out, including
-    // cross-target builds. Both must identify the standard debug profile.
-    let out_dir = std::env::var_os("OUT_DIR").expect("Cargo must provide OUT_DIR");
-    let artifact_profile = std::path::Path::new(&out_dir)
-        .ancestors()
-        .nth(3)
-        .and_then(std::path::Path::file_name);
-    if artifact_profile == Some(std::ffi::OsStr::new("debug"))
-        && std::env::var("PROFILE").as_deref() == Ok("debug")
-        && std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux")
-    {
-        println!("cargo:rustc-cfg=afternic_controlled_debug_linux");
-    }
     // This manifest is the complete production IPC permission source.
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
         tauri_build::AppManifest::new().commands(&[
-            "afternic_connection_connect",
-            "afternic_connection_revoke",
-            "afternic_connection_status",
-            "afternic_delist_approve",
-            "afternic_delist_preview",
-            "afternic_delist_status",
-            "afternic_listing_plan_approve",
-            "afternic_listing_plan_preview",
-            "afternic_listing_plan_status",
-            "afternic_listing_write_approve",
-            "afternic_listing_write_preview",
-            "afternic_listing_write_status",
-            "afternic_inventory_refresh",
-            "cloudflare_connection_activate",
-            "cloudflare_connection_create",
-            "cloudflare_connection_revoke",
-            "cloudflare_connection_purge",
-            "cloudflare_retirement_candidates",
-            "cloudflare_zone_observe",
-            "cloudflare_connection_status",
-            "cloudflare_observation_read",
-            "cloudflare_registrar_inventory_refresh",
-            "spaceship_registrar_status",
-            "spaceship_registrar_submit",
-            "sellerhub_bin_price_approve",
-            "sellerhub_bin_price_preview",
-            "sellerhub_bin_price_status",
-            "sellerhub_create_approve",
-            "sellerhub_dns_approve",
-            "sellerhub_create_preview",
-            "sellerhub_dns_preview",
-            "sellerhub_create_status",
-            "sellerhub_delist_approve",
-            "sellerhub_delist_preview",
-            "sellerhub_delist_status",
-            "sellerhub_dns_status",
-            "atom_standard_delist_approve",
-            "atom_standard_delist_preview",
-            "atom_standard_delist_status",
-            "atom_standard_listing_approve",
-            "atom_standard_listing_preview",
-            "atom_standard_listing_status",
-            "sellerhub_status",
-            "sellerhub_submit",
-            "aliyun_registrar_status",
-            "aliyun_registrar_submit",
-            "godaddy_registrar_status",
-            "porkbun_registrar_status",
-            "godaddy_registrar_submit",
-            "porkbun_registrar_submit",
-            "cloudflare_registrar_account_status",
-            "cloudflare_registrar_account_submit",
-            "atom_marketplace_status",
-            "atom_marketplace_submit",
-            "sedo_listing_write_approve",
-            "sedo_listing_write_preview",
-            "sedo_listing_write_status",
-            "sedo_marketplace_status",
-            "sedo_marketplace_submit",
+            "provider_connection_connect",
+            "provider_connection_rotate",
+            "provider_connection_refresh",
+            "provider_connection_revoke",
+            "provider_connection_status",
+            "provider_domain_observe",
+            "workflow_capabilities_read",
+            "workflow_plan_preview",
+            "workflow_plan_approve",
+            "workflow_plan_status",
+            "workflow_plan_cancel",
+            "manual_task_recheck",
             "local_business_status",
             "local_device_lease_read",
             "device_directory_read",

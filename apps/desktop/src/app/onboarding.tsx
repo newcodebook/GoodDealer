@@ -2,17 +2,11 @@ import {
   projectActivationWizardViewModel,
   type ActivationAction,
   type ActivationWizardViewModel,
-  type AfternicConnectionsStatus,
-  type AliyunRegistrarStatus,
-  type AtomMarketplaceStatus,
   type CanonicalDomainName,
-  type CloudflareRegistrarAccountStatus,
   type DomainProviderRole,
-  type GoDaddyRegistrarStatus,
+  type ImplementedProviderPlatform,
   type LaunchPlatformKind,
-  type PorkbunRegistrarStatus,
-  type SedoMarketplaceStatus,
-  type SpaceshipRegistrarStatus,
+  type ProviderConnectionStatusResponse,
 } from "@gooddealer/client-core";
 import { formatNumber, getPresentationCopy, type Locale } from "@gooddealer/i18n";
 import { Button } from "@gooddealer/ui";
@@ -148,135 +142,53 @@ export function onboardingView(
   return projected.ok ? projected.value : null;
 }
 
-interface ProviderReads {
-  readonly spaceship: SpaceshipRegistrarStatus | null;
-  readonly porkbun: PorkbunRegistrarStatus | null;
-  readonly godaddy: GoDaddyRegistrarStatus | null;
-  readonly aliyun: AliyunRegistrarStatus | null;
-  readonly cloudflareRegistrarAccount: CloudflareRegistrarAccountStatus | null;
-  readonly afternic: AfternicConnectionsStatus | null;
-  readonly atom: AtomMarketplaceStatus | null;
-  readonly sedo: SedoMarketplaceStatus | null;
-}
-
-const emptyReads: ProviderReads = {
-  spaceship: null,
-  porkbun: null,
-  godaddy: null,
-  aliyun: null,
-  cloudflareRegistrarAccount: null,
-  afternic: null,
-  atom: null,
-  sedo: null,
-};
-
-function standardProviderItem(
-  providerId: string,
-  displayName: string,
-  metadata: string,
-  category: DomainProviderRole,
-  status: {
-    readonly observeQualified: boolean;
-    readonly observeEntitled: boolean;
-    readonly capturable: boolean;
-    readonly laneState: string;
-    readonly connections: readonly { readonly state: string }[];
-    readonly lastOperation: { readonly kind: string; readonly outcome: string } | null;
-  } | null,
-  writable: boolean,
-  pendingId: string | null,
-  overrideConnectable?: boolean,
-): OnboardingProviderItem {
-  if (pendingId === providerId || status?.laneState === "busy" || status?.laneState === "recovering") {
-    return { providerId, displayName, metadata, category, connectionState: "connecting", admittedActions: [] };
-  }
-  if (status === null) {
-    return { providerId, displayName, metadata, category, connectionState: "unavailable", admittedActions: [] };
-  }
-  if (status.connections.some((conn) => conn.state === "active")) {
-    return { providerId, displayName, metadata, category, connectionState: "connected", admittedActions: [] };
-  }
-  const connectable = writable
-    && status.laneState === "ready"
-    && status.capturable
-    && (overrideConnectable ?? (status.observeQualified && status.observeEntitled));
-  if (!connectable) {
-    return { providerId, displayName, metadata, category, connectionState: "unavailable", admittedActions: [] };
-  }
-  const failed = status.lastOperation !== null
-    && status.lastOperation.kind.endsWith("_connect")
-    && status.lastOperation.outcome !== "confirmed";
-  return {
-    providerId,
-    displayName,
-    metadata,
-    category,
-    connectionState: failed ? "failed" : "disconnected",
-    admittedActions: ["connect"],
-  };
+function providerCatalogEntries(aliyunName: string): readonly {
+  readonly providerId: ImplementedProviderPlatform;
+  readonly displayName: string;
+  readonly metadata: string;
+  readonly category: DomainProviderRole;
+}[] {
+  return [
+    { providerId: "cloudflare", displayName: "Cloudflare", metadata: "Registrar + DNS", category: "dns" },
+    { providerId: "spaceship", displayName: "Spaceship", metadata: "Registrar + SellerHub", category: "registrar" },
+    { providerId: "porkbun", displayName: "Porkbun", metadata: "Registrar + DNS", category: "registrar" },
+    { providerId: "godaddy", displayName: "GoDaddy", metadata: "Personal Access Token", category: "registrar" },
+    { providerId: "aliyun", displayName: aliyunName, metadata: "AccessKey", category: "registrar" },
+    { providerId: "afternic", displayName: "Afternic", metadata: "Portfolio API Key", category: "marketplace" },
+    { providerId: "atom", displayName: "Atom", metadata: "Seller API Token", category: "marketplace" },
+    { providerId: "sedo", displayName: "Sedo", metadata: "Basic API", category: "marketplace" },
+  ];
 }
 
 function buildProviders(
-  ports: AuthoritativeWorkspacePorts,
-  reads: ProviderReads,
+  status: ProviderConnectionStatusResponse | null,
   writable: boolean,
   pendingId: string | null,
+  lastFailedId: string | null,
   aliyunName: string,
 ): readonly OnboardingProviderItem[] {
-  const items: OnboardingProviderItem[] = [
-    standardProviderItem(
-      "cloudflare",
-      "Cloudflare",
-      "Registrar + DNS",
-      "dns",
-      ports.cloudflareRegistrarAccount === undefined ? null : reads.cloudflareRegistrarAccount,
-      writable,
-      pendingId,
-      reads.cloudflareRegistrarAccount?.connectAvailable ?? false,
-    ),
-  ];
-  if (ports.spaceship !== undefined) {
-    items.push(standardProviderItem(
-      "spaceship",
-      "Spaceship",
-      "Registrar + SellerHub",
-      "registrar",
-      reads.spaceship,
-      writable,
-      pendingId,
-      reads.spaceship?.connectAvailable ?? false,
-    ));
-  }
-  if (ports.porkbun !== undefined) {
-    items.push(standardProviderItem("porkbun", "Porkbun", "API Key (Read-only)", "registrar", reads.porkbun, writable, pendingId));
-  }
-  if (ports.godaddy !== undefined) {
-    items.push(standardProviderItem("godaddy", "GoDaddy", "Personal Access Token", "registrar", reads.godaddy, writable, pendingId));
-  }
-  if (ports.aliyun !== undefined) {
-    items.push(standardProviderItem("aliyun", aliyunName, "AccessKey", "registrar", reads.aliyun, writable, pendingId));
-  }
-  if (ports.afternic !== undefined) {
-    const af = reads.afternic;
-    items.push(standardProviderItem(
-      "afternic",
-      "Afternic",
-      "Portfolio API Key",
-      "marketplace",
-      af,
-      writable,
-      pendingId,
-      af !== null && af.observeEntitled && (af.observeQualified || af.controlledAcceptance !== null)
-        && (af.controlledAcceptance === null || af.controlledAcceptance.connectionId === null),
-    ));
-  }
-  if (ports.atom !== undefined) {
-    items.push(standardProviderItem("atom", "Atom", "Seller API Token", "marketplace", reads.atom, writable, pendingId));
-  }
-  if (ports.sedo !== undefined) {
-    items.push(standardProviderItem("sedo", "Sedo", "Basic API", "marketplace", reads.sedo, writable, pendingId));
-  }
-  return items;
+  return providerCatalogEntries(aliyunName).map(({ providerId, displayName, metadata, category }) => {
+    if (pendingId === providerId || status?.laneState === "busy" || status?.laneState === "recovering") {
+      return { providerId, displayName, metadata, category, connectionState: "connecting", admittedActions: [] };
+    }
+    if (status === null) {
+      return { providerId, displayName, metadata, category, connectionState: "unavailable", admittedActions: [] };
+    }
+    if (status.connections.some((conn) => conn.platform === providerId && conn.lifecycleStatus === "active")) {
+      return { providerId, displayName, metadata, category, connectionState: "connected", admittedActions: [] };
+    }
+    if (!writable || status.laneState !== "ready" || !status.captureSupported) {
+      return { providerId, displayName, metadata, category, connectionState: "unavailable", admittedActions: [] };
+    }
+    return {
+      providerId,
+      displayName,
+      metadata,
+      category,
+      connectionState: lastFailedId === providerId ? "failed" : "disconnected",
+      admittedActions: ["connect"],
+    };
+  });
 }
 
 const providerIdToPlatform: Readonly<Record<string, LaunchPlatformKind>> = {
@@ -313,8 +225,9 @@ export function Onboarding({ locale, windowFrame, lease, publication, ports, onP
   const mutations = useRef(createPortfolioMutationController(ports.business)).current;
   useEffect(() => { mutations.mount(); return () => mutations.unmount(); }, [mutations]);
 
-  const [reads, setReads] = useState<ProviderReads>(emptyReads);
+  const [providerStatus, setProviderStatus] = useState<ProviderConnectionStatusResponse | null>(null);
   const [pendingProviderId, setPendingProviderId] = useState<string | null>(null);
+  const [lastFailedId, setLastFailedId] = useState<string | null>(null);
   const [prepDialog, setPrepDialog] = useState<{
     readonly providerId: string;
     readonly platform: LaunchPlatformKind;
@@ -325,31 +238,40 @@ export function Onboarding({ locale, windowFrame, lease, publication, ports, onP
   const mounted = useRef(true);
   useEffect(() => () => { mounted.current = false; }, []);
 
-  const readAll = useCallback(async (): Promise<ProviderReads> => {
-    const safe = <T,>(port: { status(): Promise<T> } | undefined): Promise<T | null> =>
-      port === undefined ? Promise.resolve(null) : port.status().catch(() => null);
-    const [spaceship, porkbun, godaddy, aliyun, cloudflareRegistrarAccount, afternic, atom, sedo] = await Promise.all([
-      safe(ports.spaceship),
-      safe(ports.porkbun),
-      safe(ports.godaddy),
-      safe(ports.aliyun),
-      safe(ports.cloudflareRegistrarAccount),
-      safe(ports.afternic),
-      safe(ports.atom),
-      safe(ports.sedo),
-    ]);
-    return { spaceship, porkbun, godaddy, aliyun, cloudflareRegistrarAccount, afternic, atom, sedo };
-  }, [ports]);
+  const readProviderStatus = useCallback(async (): Promise<ProviderConnectionStatusResponse | null> => {
+    try {
+      return await ports.providerConnections.status();
+    } catch {
+      return null;
+    }
+  }, [ports.providerConnections]);
 
   useEffect(() => {
     if (step !== "connections" && step !== "initial_import") return undefined;
     let current = true;
-    void readAll().then((next) => { if (current) setReads(next); });
+    void readProviderStatus().then((next) => { if (current) setProviderStatus(next); });
     return () => { current = false; };
-  }, [step, readAll]);
+  }, [step, readProviderStatus]);
+
+  useEffect(() => {
+    if (
+      (step !== "connections" && step !== "initial_import")
+      || (providerStatus?.laneState !== "recovering" && providerStatus?.laneState !== "busy")
+    ) {
+      return undefined;
+    }
+    let current = true;
+    const timer = globalThis.setInterval(() => {
+      void readProviderStatus().then((next) => { if (current) setProviderStatus(next); });
+    }, 1500);
+    return () => {
+      current = false;
+      globalThis.clearInterval(timer);
+    };
+  }, [step, providerStatus?.laneState, readProviderStatus]);
 
   const writable = onboardingWritable(publication);
-  const providers = buildProviders(ports, reads, writable, pendingProviderId, settingsCopy.aliyunRegistrarName);
+  const providers = buildProviders(providerStatus, writable, pendingProviderId, lastFailedId, settingsCopy.aliyunRegistrarName);
   const view = onboardingView(step, lease, publication, locale, providers);
 
   const refreshWorkspaceAfterProvider = useCallback(() => {
@@ -371,56 +293,37 @@ export function Onboarding({ locale, windowFrame, lease, publication, ports, onP
 
   const submitProviderConnect = (request: ConnectPrepareSubmit) => {
     if (prepDialog === null || pendingProviderId !== null) return;
-    const targetId = prepDialog.providerId;
+    const targetId = prepDialog.providerId as ImplementedProviderPlatform;
     setPendingProviderId(targetId);
+    setLastFailedId((prev) => (prev === targetId ? null : prev));
     setPrepDialog((cur) => cur ? { ...cur, stage: "working", outcome: null } : cur);
 
     void (async () => {
       let rejected = false;
       try {
-        if (targetId === "afternic") {
-          await ports.afternic.connect(request.displayLabel);
-        } else if (targetId === "cloudflare" && ports.cloudflareRegistrarAccount) {
-          await ports.cloudflareRegistrarAccount.submit({ schemaVersion: 1, action: "connect", displayLabel: request.displayLabel });
-        } else if (targetId === "spaceship" && ports.spaceship) {
-          await ports.spaceship.submit({ schemaVersion: 1, action: "connect", displayLabel: request.displayLabel });
-        } else if (targetId === "porkbun" && ports.porkbun) {
-          await ports.porkbun.submit({ schemaVersion: 1, action: "connect", displayLabel: request.displayLabel });
-        } else if (targetId === "godaddy" && ports.godaddy) {
-          await ports.godaddy.submit({ schemaVersion: 1, action: "connect", displayLabel: request.displayLabel });
-        } else if (targetId === "aliyun" && ports.aliyun) {
-          await ports.aliyun.submit({ schemaVersion: 1, action: "connect", displayLabel: request.displayLabel });
-        } else if (targetId === "atom" && ports.atom) {
-          await ports.atom.submit({ schemaVersion: 1, action: "connect", displayLabel: request.displayLabel });
-        } else if (targetId === "sedo" && ports.sedo) {
-          await ports.sedo.submit({ schemaVersion: 1, action: "connect", displayLabel: request.displayLabel });
-        }
+        await ports.providerConnections.connect({
+          platform: targetId,
+          displayLabel: request.displayLabel,
+        });
       } catch {
         rejected = true;
       }
 
-      let settled = await readAll();
+      let settled = await readProviderStatus();
       for (let attempt = 0; attempt < 120 && mounted.current; attempt += 1) {
-        const lane = targetId === "cloudflare" ? settled.cloudflareRegistrarAccount?.laneState
-          : targetId === "spaceship" ? settled.spaceship?.laneState
-            : targetId === "porkbun" ? settled.porkbun?.laneState
-              : targetId === "godaddy" ? settled.godaddy?.laneState
-                : targetId === "aliyun" ? settled.aliyun?.laneState
-                  : targetId === "afternic" ? settled.afternic?.laneState
-                    : targetId === "atom" ? settled.atom?.laneState
-                      : targetId === "sedo" ? settled.sedo?.laneState
-                        : "ready";
+        const lane = settled?.laneState;
         if (lane !== "busy" && lane !== "recovering") break;
         await new Promise<void>((resolve) => setTimeout(resolve, 500));
-        settled = await readAll();
+        settled = await readProviderStatus();
       }
       if (!mounted.current) return;
-      setReads(settled);
+      setProviderStatus(settled);
       setPendingProviderId(null);
 
-      const activeNow = buildProviders(ports, settled, writable, null, settingsCopy.aliyunRegistrarName)
-        .some((item) => item.providerId === targetId && item.connectionState === "connected");
+      const activeNow = (settled?.connections ?? [])
+        .some((conn) => conn.platform === targetId && conn.lifecycleStatus === "active");
       const succeeded = !rejected && activeNow;
+      if (!succeeded) setLastFailedId(targetId);
       setPrepDialog((cur) => cur ? {
         ...cur,
         stage: "result",

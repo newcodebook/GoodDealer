@@ -20,19 +20,24 @@ export const DESKTOP_COMMERCIAL_CAPABILITIES = [
   "afternic:marketplace:observe",
   "afternic:marketplace:write",
   "aliyun:registrar:observe",
+  "aliyun:registrar:write",
   "atom:marketplace:observe",
   "atom:marketplace:write",
   "cloudflare:dns:observe",
   "cloudflare:dns:write",
   "cloudflare:registrar:observe",
   "godaddy:registrar:observe",
+  "godaddy:registrar:write",
   "porkbun:dns:observe",
+  "porkbun:dns:write",
   "porkbun:registrar:observe",
+  "porkbun:registrar:write",
   "sedo:marketplace:observe",
   "sedo:marketplace:write",
   "spaceship:marketplace:observe",
   "spaceship:marketplace:write",
   "spaceship:registrar:observe",
+  "spaceship:registrar:write",
 ] as const;
 export const desktopCommercialCapabilitySchema = z.enum(DESKTOP_COMMERCIAL_CAPABILITIES);
 export const desktopCommercialCapabilitiesSchema = z.array(desktopCommercialCapabilitySchema)
@@ -50,11 +55,25 @@ export const desktopCommercialCapabilitiesSchema = z.array(desktopCommercialCapa
     if (capabilities.includes("cloudflare:dns:write") && !capabilities.includes("cloudflare:dns:observe")) {
       context.addIssue({ code: "custom", message: "Cloudflare DNS writes require observation for reconciliation" });
     }
+    if (capabilities.includes("porkbun:dns:write") && !capabilities.includes("porkbun:dns:observe")) {
+      context.addIssue({ code: "custom", message: "Porkbun DNS writes require observation for reconciliation" });
+    }
     if (capabilities.includes("sedo:marketplace:write") && !capabilities.includes("sedo:marketplace:observe")) {
       context.addIssue({ code: "custom", message: "Sedo writes require observation for reconciliation" });
     }
     if (capabilities.includes("spaceship:marketplace:write") && !capabilities.includes("spaceship:marketplace:observe")) {
       context.addIssue({ code: "custom", message: "SellerHub writes require observation for reconciliation" });
+    }
+    for (const platform of ["aliyun", "godaddy", "porkbun", "spaceship"] as const) {
+      if (
+        capabilities.includes(`${platform}:registrar:write`) &&
+        !capabilities.includes(`${platform}:registrar:observe`)
+      ) {
+        context.addIssue({
+          code: "custom",
+          message: `${platform} registrar writes require registrar observation for reconciliation`,
+        });
+      }
     }
   });
 export type DesktopCommercialCapability = z.infer<typeof desktopCommercialCapabilitySchema>;

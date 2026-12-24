@@ -308,6 +308,31 @@ export class AccountController {
       this.#update({ billingStatus: result.status, evaluatedAtMs: this.#host.now() });
     } catch (error) {
       if (!this.#isCurrentContext(context) || this.#expireOn401(error)) return;
+      if (error instanceof HttpFailure && isDeterministicCheckoutRejection(error.payload)) {
+        let sealed = false;
+        try {
+          sealed = await context.recovery.markPendingDeterministicallyRejected(error.payload);
+        } catch {
+          // Custody mismatch leaves stored record untouched until recovery reconciles it.
+        }
+        if (!this.#isCurrentContext(context)) return;
+        if (sealed) {
+          try {
+            const status = await this.#billing.readStatus();
+            if (!this.#isCurrentContext(context)) return;
+            this.#update({
+              billingStatus: status,
+              evaluatedAtMs: this.#host.now(),
+              licenseNotice: { key: "noticeCheckoutRejected", tone: "error" },
+            });
+            return;
+          } catch (readError) {
+            if (!this.#isCurrentContext(context) || this.#expireOn401(readError)) return;
+          }
+        }
+        this.#update({ licenseNotice: { key: "noticeCheckoutRejected", tone: "error" } });
+        return;
+      }
       this.#update({ licenseNotice: { key: "noticeCheckoutUnconfirmed", tone: "error" } });
     } finally {
       this.#endBusy(context);
@@ -434,6 +459,27 @@ export class AccountController {
       }
     } catch (error) {
       if (generation !== this.#generation || this.#expireOn401(error)) return;
+      if (this.#isCurrent(generation, context)
+        && error instanceof HttpFailure
+        && isDeterministicCheckoutRejection(error.payload)) {
+        try {
+          if (await context.recovery.markPendingDeterministicallyRejected(error.payload)) {
+            if (!this.#isCurrent(generation, context)) return;
+            const status = await this.#billing.readStatus();
+            if (!this.#isCurrent(generation, context)) return;
+            this.#update({
+              billingStatus: status,
+              refreshing: false,
+              evaluatedAtMs: this.#host.now(),
+              licenseNotice: { key: "noticeCheckoutRejected", tone: "error" },
+            });
+            return;
+          }
+        } catch (recoveryError) {
+          if (generation !== this.#generation || this.#expireOn401(recoveryError)) return;
+        }
+      }
+      if (generation !== this.#generation) return;
       this.#update({ billingStatus: null, refreshing: false, licenseNotice: { key: "noticeStatusUnavailable", tone: "error" } });
     }
   }

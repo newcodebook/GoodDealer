@@ -326,16 +326,4 @@ export class ValidatingConnectionSettingsPort implements ConnectionSettingsPort 
 }
 
 export { deviceDirectoryViewSchema, deviceSelfNameIntentSchema, parseDeviceDirectoryView, type DeviceDirectoryView, type DeviceSelfNameIntent, type DeviceDirectorySettingsPort } from "./device-directory";
-export { afternicConnectIntentSchema, afternicConnectionIntentSchema, afternicConnectionsStatusSchema, parseAfternicConnectionsStatus, type AfternicConnectionsStatus, type AfternicConnectionPort } from "./afternic";
-
-export { afternicControlledAcceptanceSchema, type AfternicControlledAcceptance } from "./afternic-controlled-acceptance";
-export { parseSpaceshipRegistrarStatus, spaceshipRegistrarIntentSchema, type SpaceshipRegistrarIntent, type SpaceshipRegistrarPort, type SpaceshipRegistrarStatus } from "./spaceship-registrar";
-export { parseAliyunRegistrarStatus, aliyunRegistrarIntentSchema, type AliyunRegistrarIntent, type AliyunRegistrarPort, type AliyunRegistrarStatus } from "./aliyun-registrar";
-export { parseGoDaddyRegistrarStatus, godaddyRegistrarIntentSchema, type GoDaddyRegistrarIntent, type GoDaddyRegistrarPort, type GoDaddyRegistrarStatus } from "./godaddy-registrar";
-export { parsePorkbunRegistrarStatus, porkbunRegistrarIntentSchema, type PorkbunRegistrarIntent, type PorkbunRegistrarPort, type PorkbunRegistrarStatus } from "./porkbun-registrar";
-export { parseAtomMarketplaceStatus, atomMarketplaceIntentSchema, type AtomMarketplaceIntent, type AtomMarketplacePort, type AtomMarketplaceStatus } from "./atom-marketplace";
-
-export { parseCloudflareRegistrarAccountStatus, cloudflareRegistrarAccountIntentSchema, type CloudflareRegistrarAccountIntent, type CloudflareRegistrarAccountPort, type CloudflareRegistrarAccountStatus } from "./cloudflare-registrar-account";
-export { parseSellerHubStatus, sellerHubIntentSchema, type SellerHubIntent, type SellerHubPort, type SellerHubStatus } from "./sellerhub";
-
-export { parseSedoMarketplaceStatus, sedoMarketplaceIntentSchema, type SedoMarketplaceIntent, type SedoMarketplacePort, type SedoMarketplaceStatus } from "./sedo-marketplace";
+export * from "./provider-connections";

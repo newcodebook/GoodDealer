@@ -1,6 +1,20 @@
-import { afternicConnectIntentSchema, connectionLabelSchema, type DomainProviderRole, type LaunchPlatformKind } from "@gooddealer/client-core";
+import {
+  connectionLabelSchema,
+  type DomainProviderRole,
+  type LaunchPlatformKind,
+} from "@gooddealer/client-core";
 import { getPresentationCopy, type Locale } from "@gooddealer/i18n";
-import { Badge, Banner, Button, CheckIcon, Dialog, Input, RefreshCwIcon, ShieldIcon, Tag } from "@gooddealer/ui";
+import {
+  Badge,
+  Banner,
+  Button,
+  CheckIcon,
+  Dialog,
+  Input,
+  RefreshCwIcon,
+  ShieldIcon,
+  Tag,
+} from "@gooddealer/ui";
 import { useEffect, useId, useState } from "react";
 
 import { catalogEntryForPlatform } from "./platform-catalog";
@@ -10,18 +24,26 @@ export type ConnectDialogStage = "prepare" | "working" | "result";
 export interface ConnectDialogOutcome {
   readonly succeeded: boolean;
   readonly summary: string;
-  readonly roleBadges?: readonly { readonly label: string; readonly tone: "success" | "warning" | "neutral" }[];
+  readonly roleBadges?: readonly {
+    readonly label: string;
+    readonly tone: "success" | "warning" | "neutral";
+  }[];
   readonly detail?: string;
 }
 
 export interface ConnectPrepareSubmit {
+  readonly mode: "connect" | "rotate";
   readonly platform: LaunchPlatformKind;
+  readonly connectionId?: string | undefined;
   readonly displayLabel: string;
 }
 
 export interface ConnectPrepareDialogProps {
   readonly locale: Locale;
   readonly platform: LaunchPlatformKind | null;
+  readonly mode?: "connect" | "rotate";
+  readonly connectionId?: string | null;
+  readonly initialDisplayLabel?: string;
   readonly stage: ConnectDialogStage;
   readonly outcome: ConnectDialogOutcome | null;
   readonly onSubmit: (request: ConnectPrepareSubmit) => void;
@@ -29,7 +51,10 @@ export interface ConnectPrepareDialogProps {
   readonly onClose: () => void;
 }
 
-function roleLabel(copy: ReturnType<typeof getPresentationCopy<"settings">>, role: DomainProviderRole): string {
+function roleLabel(
+  copy: ReturnType<typeof getPresentationCopy<"settings">>,
+  role: DomainProviderRole,
+): string {
   switch (role) {
     case "registrar":
       return copy.roleRegistrarShort;
@@ -47,13 +72,15 @@ function fill(template: string, values: Readonly<Record<string, string>>): strin
 }
 
 /**
- * Shared 4-step preparation, wait, and receipt dialog (ADR-0035).
- * No secret input ever lives inside this WebView dialog: clicking the primary action delegates
- * secret capture to the Native OS prompt via Host ports.
+ * Shared 4-step preparation, wait, and receipt dialog for connecting or rotating a Provider credential.
+ * No secret ever enters the WebView: submission invokes Native OS secure capture via Host ports.
  */
 export function ConnectPrepareDialog({
   locale,
   platform,
+  mode = "connect",
+  connectionId = null,
+  initialDisplayLabel = "",
   stage,
   outcome,
   onSubmit,
@@ -68,18 +95,20 @@ export function ConnectPrepareDialog({
 
   useEffect(() => {
     if (platform === null) return;
-    setLabel("");
+    setLabel(initialDisplayLabel);
     setLabelInvalid(false);
     setCopiedScope(null);
-    // Re-initialize form only when switching platforms so background polling never clears typed labels.
-  }, [platform]);
+  }, [platform, mode, connectionId, initialDisplayLabel]);
 
   const entry = platform === null ? null : catalogEntryForPlatform(platform);
-  const title = entry === null
-    ? ""
-    : stage === "result"
-      ? fill(copy.connectPrepResultTitle, { platform: entry.displayName })
-      : fill(copy.connectPrepTitle, { platform: entry.displayName });
+  const title =
+    entry === null
+      ? ""
+      : stage === "result"
+        ? fill(copy.connectPrepResultTitle, { platform: entry.displayName })
+        : mode === "rotate"
+          ? fill(copy.rotateCredentialTitle, { platform: entry.displayName })
+          : fill(copy.connectPrepTitle, { platform: entry.displayName });
 
   const displayedRoles: readonly DomainProviderRole[] = entry?.productRoles ?? [];
   const displayedScopes: readonly string[] = entry?.minimalScopes ?? [];
@@ -92,50 +121,66 @@ export function ConnectPrepareDialog({
   const handleConfirm = () => {
     if (platform === null) return;
     const trimmed = label.trim();
-    if (platform === "afternic") {
-      const parsed = afternicConnectIntentSchema.safeParse({ schemaVersion: 1, displayLabel: trimmed });
-      if (!parsed.success || !connectionLabelSchema.safeParse(trimmed).success) {
-        setLabelInvalid(true);
-        document.getElementById(labelId)?.focus();
-        return;
-      }
-      onSubmit({ platform, displayLabel: parsed.data.displayLabel });
-      return;
-    }
-    const defaultLabel = entry?.displayName ?? platform;
+    const fallbackLabel = entry?.displayName ?? platform;
     if (trimmed !== "") {
       if (trimmed.length > 80 || !connectionLabelSchema.safeParse(trimmed).success) {
         setLabelInvalid(true);
         document.getElementById(labelId)?.focus();
         return;
       }
-      onSubmit({ platform, displayLabel: trimmed });
+      onSubmit({
+        mode,
+        platform,
+        connectionId: connectionId ?? undefined,
+        displayLabel: trimmed,
+      });
       return;
     }
-    onSubmit({ platform, displayLabel: defaultLabel });
+    if (mode === "connect" && platform === "afternic") {
+      setLabelInvalid(true);
+      document.getElementById(labelId)?.focus();
+      return;
+    }
+    onSubmit({
+      mode,
+      platform,
+      connectionId: connectionId ?? undefined,
+      displayLabel: fallbackLabel,
+    });
   };
 
-  const footer = entry === null ? null : stage === "prepare" ? (
-    <>
-      <Button type="button" onClick={onClose}>{copy.cancel}</Button>
-      <Button
-        type="button"
-        variant="primary"
-        onClick={handleConfirm}
-      >
-        {copy.connectPrepOpenCapture}
-      </Button>
-    </>
-  ) : stage === "working" ? (
-    <Button type="button" onClick={onClose}>{copy.connectPrepHide}</Button>
-  ) : (
-    <>
-      {outcome && !outcome.succeeded ? (
-        <Button type="button" onClick={onRetry}>{copy.connectPrepRetry}</Button>
-      ) : null}
-      <Button type="button" variant="primary" onClick={onClose}>{copy.connectPrepDone}</Button>
-    </>
-  );
+  const footer =
+    entry === null
+      ? null
+      : stage === "prepare"
+        ? (
+          <>
+            <Button type="button" onClick={onClose}>
+              {copy.cancel}
+            </Button>
+            <Button type="button" variant="primary" onClick={handleConfirm}>
+              {copy.connectPrepOpenCapture}
+            </Button>
+          </>
+        )
+        : stage === "working"
+          ? (
+            <Button type="button" onClick={onClose}>
+              {copy.connectPrepHide}
+            </Button>
+          )
+          : (
+            <>
+              {outcome && !outcome.succeeded ? (
+                <Button type="button" onClick={onRetry}>
+                  {copy.connectPrepRetry}
+                </Button>
+              ) : null}
+              <Button type="button" variant="primary" onClick={onClose}>
+                {copy.connectPrepDone}
+              </Button>
+            </>
+          );
 
   return (
     <Dialog
@@ -153,7 +198,9 @@ export function ConnectPrepareDialog({
               <Tag key={role}>{roleLabel(copy, role)}</Tag>
             ))}
           </div>
-          <p className="gd-t-body-2">{copy[entry.caveatKey]}</p>
+          <p className="gd-t-body-2">
+            {mode === "rotate" ? copy.rotateCredentialSubtitle : copy[entry.caveatKey]}
+          </p>
           <p className="gd-t-meta">{copy.connectPrepStepsNote}</p>
 
           {displayedScopes.length > 0 ? (
@@ -179,16 +226,20 @@ export function ConnectPrepareDialog({
 
           <div className="conn-prep-block">
             <label htmlFor={labelId} className="gd-t-label">
-              {platform === "afternic" ? `${copy.afternicLabel} *` : copy.platformsAccountLabel}
+              {mode === "connect" && platform === "afternic"
+                ? `${copy.afternicLabel} *`
+                : copy.platformsAccountLabel}
             </label>
             <p id={`${labelId}-help`} className="gd-t-meta">
-              {platform === "afternic" ? copy.afternicCaptureHelp : copy.platformsAccountLabelHelp}
+              {mode === "connect" && platform === "afternic"
+                ? copy.afternicCaptureHelp
+                : copy.platformsAccountLabelHelp}
             </p>
             <Input
               id={labelId}
               name="displayLabel"
               value={label}
-              required={platform === "afternic"}
+              required={mode === "connect" && platform === "afternic"}
               maxLength={80}
               placeholder={copy.platformsAccountLabelPlaceholder}
               aria-invalid={labelInvalid}

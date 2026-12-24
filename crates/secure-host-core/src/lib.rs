@@ -28,112 +28,47 @@ mod windows_private_files;
 #[path = "windows_private_files/protected_acl.rs"]
 mod windows_protected_acl_tests;
 
-mod afternic_credentials;
-mod afternic_provider;
-mod afternic_wire;
-mod aliyun;
-mod atom;
-mod cloudflare_capture;
-mod cloudflare_keychain;
-mod cloudflare_provider;
+mod adapters;
+mod credentials;
 mod desktop_authorization_verifier;
 mod desktop_device_directory;
 mod desktop_device_identity;
 mod desktop_oauth;
-mod godaddy;
 #[cfg(target_os = "linux")]
 mod linux_credential_capture;
 mod local_workspace_binding;
 #[cfg(target_os = "macos")]
 mod macos_pair_capture;
-mod porkbun;
 mod provider_credential_slot;
-// ADR-0027 per-platform Service skeleton. Crate-private: nothing outside the crate reaches a
-// Service, and it admits nothing until a capability gains an executable manifest state.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "no capability is admitted through a Service yet")
-)]
+// ADR-0027 / ADR-0036 platform capability manifest and admission boundary. Crate-private: nothing
+// outside the crate reaches `provider_services`, while the protocol mirror test inspects `CATALOG`.
+#[allow(dead_code)]
 mod provider_services;
 #[cfg(target_os = "linux")]
 mod secret_service_custody;
-mod sedo;
-mod spaceship;
 
-pub use aliyun::{
-    AliyunCapture, AliyunCredential, AliyunCredentialPlan, AliyunError, AliyunGuard,
-    AliyunRegistrarClient, AliyunRegistration, load_aliyun_credential_guarded,
-    publish_aliyun_credential_guarded, purge_aliyun_credential_guarded,
+pub use adapters::{
+    AdapterContext, AdapterError, AdapterGuard, AdapterRegistry, AliyunTaskStatus, BoxFuture,
+    DnsImportReceipt, DnsImportRecord, DnsRecordReadAdapter, DnsVerificationTxtAdapter,
+    DnsZoneInventoryAdapter, DnsZoneProvisionAdapter, MarketplaceInventoryAdapter,
+    MarketplaceListingWriteAdapter, MarketplaceOwnershipChallengeAdapter, MarketplaceWriteReceipt,
+    NameserverUpdateReceipt, ProvisionedDnsZone, PublicDelegationProbe, RegistrarInventoryAdapter,
+    RegistrarNameserverAdapter, VerificationTxtSpec,
 };
-
-pub use atom::{
-    AtomCapture, AtomCredential, AtomCredentialPlan, AtomError, AtomGuard, AtomListing,
-    AtomListingState, AtomPortfolioClient, AtomSellerInventory, load_atom_credential_guarded,
-    publish_atom_credential_guarded, purge_atom_credential_guarded,
-};
-
-pub use godaddy::{
-    GoDaddyCapture, GoDaddyCredential, GoDaddyCredentialPlan, GoDaddyDnsClient, GoDaddyDnsRecord,
-    GoDaddyDnsRecordType, GoDaddyDnsZone, GoDaddyError, GoDaddyGuard, GoDaddyRegistrarClient,
-    GoDaddyRegistration, GoDaddyRegistrationStanding, load_godaddy_credential_guarded,
-    publish_godaddy_credential_guarded, purge_godaddy_credential_guarded,
-};
-
-pub use porkbun::{
-    PorkbunCapture, PorkbunCredential, PorkbunCredentialPlan, PorkbunDelegation, PorkbunDnsClient,
-    PorkbunDnsRecord, PorkbunDnsRecordType, PorkbunDnsZone, PorkbunError, PorkbunGuard,
-    PorkbunRegistrarClient, PorkbunRegistration, PorkbunRegistrationStanding,
-    load_porkbun_credential_guarded, publish_porkbun_credential_guarded,
-    purge_porkbun_credential_guarded,
-};
-
-pub use sedo::{
-    SedoCapture, SedoCredential, SedoCredentialPlan, SedoCurrency, SedoError, SedoGuard,
-    SedoListing, SedoPortfolioClient, SedoWriteEntry, load_sedo_credential_guarded,
-    publish_sedo_credential_guarded, purge_sedo_credential_guarded,
-};
-pub use spaceship::{
-    SpaceshipCapture, SpaceshipClient, SpaceshipCredential, SpaceshipCredentialPlan,
-    SpaceshipError, SpaceshipGuard, SpaceshipRegistration, SpaceshipRegistrationStanding,
-    SpaceshipSellerHubCreateObservation, SpaceshipSellerHubListing, SpaceshipSellerHubStatus,
-    SpaceshipSellerHubTxtOption, SpaceshipSellerHubTxtRecord, load_spaceship_credential_guarded,
-    publish_spaceship_credential_guarded, purge_spaceship_credential_guarded,
-};
-
-pub use afternic_credentials::{
-    AfternicCapture, AfternicCredential, AfternicCredentialPlan, load_afternic_credential_guarded,
-    publish_afternic_credential_guarded, purge_afternic_credential_guarded,
-};
-pub use afternic_provider::{
-    AfternicDomainObservation, AfternicError, AfternicGuard, AfternicListing,
-    AfternicListingFields, AfternicListingIntent, AfternicListingStatus, AfternicPortfolio,
-    AfternicProviderClient, AfternicWriteOutcome,
-};
-pub use cloudflare_capture::{CloudflareCandidate, CloudflareCapture, CloudflareCaptureError};
-pub use cloudflare_keychain::{
-    CloudflareCredentialProvisionPlan, CloudflareCredentialPublicKind,
-    CloudflareCredentialRecoveryPlan, CloudflareCredentialRetirementPlan,
-    CloudflareCustodyComparison, CloudflareKeychainError, CloudflareKeychainGuard,
-    CloudflarePrewriteFailure, CloudflarePrewriteInspection, CloudflarePurgeOutcome,
-    inspect_cloudflare_recovery_guarded, publish_cloudflare_candidate_guarded,
-    publish_cloudflare_tombstone_guarded, purge_retired_cloudflare_slot,
-};
-pub use cloudflare_provider::{
-    CloudflareAccountZoneObservation, CloudflareAccountZonesInventory,
-    CloudflareCredentialObservationPlan, CloudflareProviderClient, CloudflareProviderError,
-    CloudflareProviderGuard, CloudflareProviderObservation, CloudflareProviderRecord,
-    CloudflareProviderZone, CloudflareProviderZoneStatus, CloudflareRecordType,
-    CloudflareRegistrarCredential, CloudflareRegistrarCredentialError,
-    CloudflareRegistrarCredentialGuard, CloudflareRegistrarCredentialPlan, CloudflareRegistration,
-    CloudflareRegistrationInventory, CloudflareRegistrationStanding,
-    CloudflareVerificationDelegation, CloudflareVerificationTxt, CloudflareVerificationTxtPresence,
-    load_cloudflare_registrar_credential, publish_cloudflare_registrar_credential,
-    purge_cloudflare_registrar_credential,
+pub use credentials::{
+    CredentialGuard, CredentialSlotPlan, ProviderCredentialCapture, ProviderCredentialCustodyError,
+    ProviderCredentialPlan, ProviderSecret, capture_provider_credential_guarded,
+    load_provider_credential_guarded, publish_provider_credential_guarded,
+    purge_provider_credential_guarded, rotate_provider_credential_guarded,
 };
 pub use desktop_authorization_verifier::{
     AuthorizationVerificationKeyError, DesktopAuthorizationCredentialPurpose,
     DesktopAuthorizationVerificationKey, DesktopAuthorizationVerifier,
     parse_desktop_authorization_verifier_registry,
+};
+pub use desktop_device_directory::{
+    DesktopDeviceDirectory, DeviceDirectoryRejected, parse_desktop_device_directory,
+    prepare_desktop_device_self_report,
 };
 pub use desktop_device_identity::{
     DESKTOP_DEVICE_PROOF_DOMAIN, DesktopDeviceIdentity, DesktopDeviceIdentityError,
@@ -149,11 +84,6 @@ pub use local_workspace_binding::{
     LocalWorkspaceBindingError, VerifiedLocalWorkspaceBinding, VerifiedLocalWorkspaceBindingParams,
     clear_verified_local_workspace_binding, load_verified_local_workspace_binding,
     store_verified_local_workspace_binding,
-};
-
-pub use desktop_device_directory::{
-    DesktopDeviceDirectory, DeviceDirectoryRejected, parse_desktop_device_directory,
-    prepare_desktop_device_self_report,
 };
 
 mod native_power;

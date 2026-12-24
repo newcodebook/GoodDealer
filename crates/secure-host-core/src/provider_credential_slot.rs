@@ -9,13 +9,14 @@ pub(super) enum Service {
     Aliyun,
     Atom,
     Sedo,
-    CloudflareRegistrar,
+    Cloudflare,
     GoDaddy,
     Porkbun,
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 impl Service {
+    #[cfg_attr(test, allow(dead_code))]
     const fn name(self) -> &'static str {
         match self {
             Self::Afternic => "com.gooddealer.desktop.afternic.listing.v1",
@@ -23,7 +24,7 @@ impl Service {
             Self::Aliyun => "com.gooddealer.desktop.aliyun.registrar.v1",
             Self::Atom => "com.gooddealer.desktop.atom.marketplace.v1",
             Self::Sedo => "com.gooddealer.desktop.sedo.marketplace.v1",
-            Self::CloudflareRegistrar => "com.gooddealer.desktop.cloudflare.registrar.v1",
+            Self::Cloudflare => "com.gooddealer.desktop.cloudflare.registrar.v1",
             Self::GoDaddy => "com.gooddealer.desktop.godaddy.registrar.v3",
             Self::Porkbun => "com.gooddealer.desktop.porkbun.registrar.v3",
         }
@@ -33,12 +34,9 @@ impl Service {
 #[derive(Debug)]
 pub(super) struct CustodyUnavailable;
 
-pub(super) fn purge_cloudflare_registrar(account: &str) -> Result<(), CustodyUnavailable> {
-    purge_exact(Service::CloudflareRegistrar, account)
-}
-
 /// Retires a fixed Registrar account slot and confirms absence without reading its value.
 #[cfg(target_os = "linux")]
+#[cfg_attr(test, allow(dead_code))]
 pub(super) fn purge_exact(service: Service, account: &str) -> Result<(), CustodyUnavailable> {
     crate::secret_service_custody::delete_exact_items(service.name(), account)
         .map(|_| ())
@@ -80,6 +78,7 @@ pub(super) const fn purge_exact(_: Service, _: &str) -> Result<(), CustodyUnavai
 }
 
 #[cfg(target_os = "linux")]
+#[cfg_attr(test, allow(dead_code))]
 pub(super) fn load(
     service: Service,
     account: &str,
@@ -87,6 +86,7 @@ pub(super) fn load(
     crate::secret_service_custody::load(service.name(), account).map_err(|_| CustodyUnavailable)
 }
 #[cfg(target_os = "linux")]
+#[cfg_attr(test, allow(dead_code))]
 pub(super) fn store(
     service: Service,
     account: &str,
@@ -96,6 +96,7 @@ pub(super) fn store(
         .map_err(|_| CustodyUnavailable)
 }
 #[cfg(target_os = "linux")]
+#[cfg_attr(any(test, target_os = "linux"), allow(dead_code))]
 pub(super) fn delete(service: Service, account: &str) -> Result<(), CustodyUnavailable> {
     crate::secret_service_custody::delete(service.name(), account).map_err(|_| CustodyUnavailable)
 }

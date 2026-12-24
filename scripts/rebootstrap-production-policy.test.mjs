@@ -18,8 +18,10 @@ const desktopBusinessRuntimePath = "crates/local-storage/src/desktop_business_ru
 const activeWorkspacePath = "crates/local-storage/src/active_workspace/mod.rs";
 const businessPath = "crates/local-storage/src/active_workspace/business/mod.rs";
 const businessCapabilityPaths = [
-  "assets", "checkpoint", "conflicts", "database", "inbox", "outbox",
-  "provider_observations", "reads", "repair", "wire", "cloudflare_credential", "cloudflare_retirement", "drain_claims",
+  "assets", "capability_resolver", "checkpoint", "conflicts", "database", "drain_claims",
+  "execution_evidence_delivery", "inbox", "initial_replica", "normal_handoff", "outbox",
+  "provider_action_evidence", "provider_connections", "provider_observations", "reads",
+  "repair", "wire", "workflow_engine",
 ].map((name) => `crates/local-storage/src/active_workspace/business/${name}.rs`);
 const custodyBackendPaths = ["macos", "linux", "unsupported"]
   .map((name) => `crates/local-storage/src/desktop_custody/${name}.rs`);

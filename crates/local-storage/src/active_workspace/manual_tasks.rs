@@ -183,13 +183,13 @@ fn count(value: i64) -> Result<u32, PortfolioReadError> {
     u32::try_from(value).map_err(|_| PortfolioReadError::ProjectionRejected)
 }
 
-/// Host-authored tokens reach the Renderer, so they must be closed lowercase identifiers.
+/// Host-authored capability tokens reach the Renderer as closed lowercase or `:`-delimited V2 tokens.
 fn token(value: String) -> Result<String, PortfolioReadError> {
-    let valid = (1..=64).contains(&value.len())
+    let valid = (1..=80).contains(&value.len())
         && value.starts_with(|first: char| first.is_ascii_lowercase())
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_');
+        && value.bytes().all(|byte| {
+            byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_' || byte == b':'
+        });
     if valid {
         Ok(value)
     } else {

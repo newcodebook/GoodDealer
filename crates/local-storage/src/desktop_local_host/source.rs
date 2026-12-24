@@ -963,13 +963,13 @@ mod tests {
             .backup_connection_mut()
             .execute(
                 "INSERT INTO local_provider_connections
-             (workspace_id,connection_id,provider_kind,display_label,
-              active_credential_changed_at,capabilities_json,credential_use_state,
-              active_credential_generation,active_credential_scope_digest,
-              active_credential_zone_digest,active_credential_public_proof,validation_status)
-             VALUES ('workspace-local','provider-canary','cloudflare',?1,?2,'[]','active',1,
-                     ?3,?4,?5,'unknown')",
-                params![canary, TIME, "a".repeat(64), "b".repeat(64), "c".repeat(64)],
+             (workspace_id,connection_id,connection_incarnation_id,provider_kind,display_label,
+              active_credential_changed_at,capabilities_json,granted_capabilities_json,
+              credential_use_state,credential_generation,account_fingerprint,credential_proof,
+              validation_status)
+             VALUES ('workspace-local','provider-canary','inc-canary','cloudflare',?1,?2,'[]',
+                     '[]','active',1,?3,?4,'unknown')",
+                params![canary, TIME, "b".repeat(64), "c".repeat(64)],
             )
             .unwrap();
         database

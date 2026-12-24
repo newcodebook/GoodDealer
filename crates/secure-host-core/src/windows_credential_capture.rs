@@ -20,7 +20,6 @@ const LOCAL_CUSTODY_NOTE: &str =
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Purpose {
     Cloudflare,
-    CloudflareRegistrar,
     Afternic,
     Spaceship,
     Aliyun,
@@ -33,10 +32,6 @@ impl Purpose {
     const fn dialog_spec(self) -> (&'static str, &'static [(&'static str, bool)]) {
         match self {
             Self::Cloudflare => (
-                "Connect Cloudflare - GoodDealer",
-                &[("Zone ID", false), ("API token", true)],
-            ),
-            Self::CloudflareRegistrar => (
                 "Connect Cloudflare - GoodDealer",
                 &[
                     ("Cloudflare Account ID", true),
@@ -60,7 +55,10 @@ impl Purpose {
             ),
             Self::Atom => (
                 "Connect Atom - GoodDealer",
-                &[("Atom seller user ID", true), ("Atom Seller API token", true)],
+                &[
+                    ("Atom seller user ID", true),
+                    ("Atom Seller API token", true),
+                ],
             ),
             Self::Sedo => (
                 "Connect Sedo - GoodDealer",
@@ -158,7 +156,7 @@ fn valid_capture_field(value: &str, limit: usize) -> bool {
 
 fn field_limit(purpose: Purpose) -> usize {
     if purpose == Purpose::GoDaddy {
-        crate::godaddy::MAX_GODADDY_PAT_BYTES
+        crate::credentials::MAX_GODADDY_PAT_BYTES
     } else {
         MAX_CHARACTERS
     }

@@ -1442,7 +1442,8 @@ impl NativeCloudSession {
             .map_err(|_| NativeCloudRequestError::AuthorityStale)?;
         self.require_credential_instance(credential.credential_instance)?;
         if status != StatusCode::OK {
-            let error = self.record_non_success_status(route, status, credential.credential_instance)?;
+            let error =
+                self.record_non_success_status(route, status, credential.credential_instance)?;
             return Err(DataPlaneAttemptError::Request(error));
         }
         if !response
@@ -3580,7 +3581,11 @@ mod tests {
         assert_eq!(session.preflight_data_plane_access(), Ok(()));
         assert!(
             session
-                .prepare_data_plane_request(br#"{"schemaVersion":3}"#, DataPlaneRoute::SyncPush, None)
+                .prepare_data_plane_request(
+                    br#"{"schemaVersion":3}"#,
+                    DataPlaneRoute::SyncPush,
+                    None
+                )
                 .is_ok()
         );
 
@@ -3602,7 +3607,11 @@ mod tests {
         );
         assert_eq!(
             session
-                .prepare_data_plane_request(br#"{"schemaVersion":3}"#, DataPlaneRoute::SyncPush, None)
+                .prepare_data_plane_request(
+                    br#"{"schemaVersion":3}"#,
+                    DataPlaneRoute::SyncPush,
+                    None
+                )
                 .err(),
             Some(NativeCloudRequestError::ConfigurationBlocked)
         );

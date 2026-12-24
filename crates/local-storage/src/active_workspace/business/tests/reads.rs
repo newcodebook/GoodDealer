@@ -1906,7 +1906,7 @@ fn settings_reports_connection_roles_as_unqualified_without_identifiers() {
     let mut database = database();
     assert!(database.read_settings().unwrap().connections.is_empty());
     let connection = database.store.fixture_connection();
-    connection.execute("INSERT INTO local_provider_connections (workspace_id,connection_id,provider_kind,display_label,active_credential_changed_at,capabilities_json,credential_use_state,active_credential_generation,active_credential_scope_digest,active_credential_zone_digest,active_credential_public_proof,validation_status,last_validated_at) VALUES ('workspace-local','cf-settings','cloudflare','Cloudflare',?1,'[\"dns\"]','active',1,?2,?3,?4,'valid',?1)", rusqlite::params![TIMESTAMP,"a".repeat(64),"c".repeat(64),"b".repeat(64)]).unwrap();
+    connection.execute("INSERT INTO local_provider_connections (workspace_id,connection_id,connection_incarnation_id,provider_kind,display_label,active_credential_changed_at,capabilities_json,granted_capabilities_json,credential_use_state,credential_generation,account_fingerprint,credential_proof,validation_status,last_validated_at) VALUES ('workspace-local','cf-settings','inc-cf-settings','cloudflare','Cloudflare',?1,'[\"dns\"]','[\"cloudflare:dns:observe\"]','active',1,?2,?3,'valid',?1)", rusqlite::params![TIMESTAMP,"c".repeat(64),"b".repeat(64)]).unwrap();
     let _ = connection;
 
     let snapshot = database.read_settings().unwrap();
@@ -2650,31 +2650,9 @@ fn asset_library_listing_count_handles_mixed_bound_and_unbound_rows() {
     connection
         .execute(
             "INSERT INTO local_provider_connections
-             (workspace_id,connection_id,provider_kind,display_label,active_credential_changed_at,capabilities_json,connection_incarnation_id)
-             VALUES ('workspace-local','market-af','afternic','Afternic',?1,'[\"marketplace\"]','market-af')",
-            [TIMESTAMP],
-        )
-        .unwrap();
-    connection
-        .execute(
-            "INSERT INTO afternic_connection_publications
-             (workspace_id,connection_id,credential_generation,connection_incarnation_id,credential_public_proof,authority_snapshot_digest,publication_state,created_at,updated_at)
-             VALUES ('workspace-local','market-af',1,'market-af',?1,?1,'prepared',?2,?2)",
-            rusqlite::params!["c".repeat(64), TIMESTAMP],
-        )
-        .unwrap();
-    connection
-        .execute(
-            "UPDATE afternic_connection_publications SET publication_state='active'
-             WHERE workspace_id='workspace-local' AND connection_id='market-af'",
-            [],
-        )
-        .unwrap();
-    connection
-        .execute(
-            "UPDATE local_provider_connections SET credential_use_state='active',validation_status='valid'
-             WHERE workspace_id='workspace-local' AND connection_id='market-af'",
-            [],
+             (workspace_id,connection_id,provider_kind,display_label,active_credential_changed_at,capabilities_json,granted_capabilities_json,connection_incarnation_id,credential_generation,credential_use_state,account_fingerprint,credential_proof,validation_status)
+             VALUES ('workspace-local','market-af','afternic','Afternic',?1,'[\"marketplace\"]','[\"afternic:marketplace:observe\"]','market-af',1,'active',?2,?2,'valid')",
+            rusqlite::params![TIMESTAMP, "c".repeat(64)],
         )
         .unwrap();
     connection
@@ -2690,6 +2668,17 @@ fn asset_library_listing_count_handles_mixed_bound_and_unbound_rows() {
             "INSERT INTO provider_observation_runs
              (workspace_id,observation_run_id,connection_id,observation_capability,started_at,status)
              VALUES ('workspace-local','run-af-bound','market-af','marketplace',?1,'running')",
+            [TIMESTAMP],
+        )
+        .unwrap();
+    connection
+        .execute(
+            "INSERT INTO provider_role_scans
+             (workspace_id,scan_id,connection_id,platform,role,credential_generation,
+              connection_incarnation_id,observation_run_id,request_device_id,request_lease_epoch,
+              observed_count,imported_count,skipped_count,scan_status,pending_since,completed_at)
+             VALUES ('workspace-local','scan-af-bound','market-af','afternic','marketplace',1,
+                     'market-af','run-af-bound','device-1',1,1,0,0,'succeeded',?1,?1)",
             [TIMESTAMP],
         )
         .unwrap();
