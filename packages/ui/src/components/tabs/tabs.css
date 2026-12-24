@@ -44,7 +44,7 @@
 }
 .gd-tab-count {
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: var(--text-2xs);
   color: var(--gd-text-faint);
   background: var(--gd-panel-raised);
   border: 1px solid var(--gd-line);

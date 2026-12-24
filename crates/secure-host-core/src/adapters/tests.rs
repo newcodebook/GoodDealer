@@ -1,0 +1,1017 @@
+//! Mocked `tokio-rustls` + `rcgen` end-to-end tests across all capability adapters and
+//! `AdapterRegistry` routing (`ADR-0036`).
+
+use std::sync::Arc;
+
+use gooddealer_local_storage::{
+    MarketplaceListingExtensionTerms, MarketplaceListingTermsSpec, ProviderAdmission,
+    ProviderExecution, ProviderPlatform,
+};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
+use tokio_rustls::TlsAcceptor;
+use tokio_rustls::rustls::{ServerConfig, pki_types::PrivatePkcs8KeyDer};
+use zeroize::Zeroizing;
+
+use super::afternic::AfternicAdapter;
+use super::aliyun::{AliyunAdapter, AliyunTaskStatus};
+use super::atom::AtomAdapter;
+use super::cloudflare::CloudflareAdapter;
+use super::doh::CloudflareDohProbe;
+use super::godaddy::GoDaddyAdapter;
+use super::porkbun::PorkbunAdapter;
+use super::registry::AdapterRegistry;
+use super::sedo::SedoAdapter;
+use super::spaceship::SpaceshipAdapter;
+use super::traits::{
+    AdapterContext, AdapterError, AdapterGuard, DnsImportRecord, DnsVerificationTxtAdapter,
+    DnsZoneProvisionAdapter, MarketplaceListingWriteAdapter, MarketplaceOwnershipChallengeAdapter,
+    RegistrarInventoryAdapter, RegistrarNameserverAdapter, VerificationTxtSpec,
+};
+use crate::credentials::ProviderSecret;
+
+#[derive(Clone)]
+struct ScriptedResponse {
+    status: &'static str,
+    headers: &'static str,
+    body: String,
+}
+
+impl ScriptedResponse {
+    fn json(status: &'static str, body: impl Into<String>) -> Self {
+        Self {
+            status,
+            headers: "Content-Type: application/json; charset=utf-8\r\n",
+            body: body.into(),
+        }
+    }
+
+    fn no_content(extra_headers: &'static str) -> Self {
+        Self {
+            status: "204 No Content",
+            headers: extra_headers,
+            body: String::new(),
+        }
+    }
+}
+
+struct CapturedRequest {
+    first_line: String,
+    headers: String,
+    body: String,
+}
+
+async fn spawn_tls_mock(
+    responses: Vec<ScriptedResponse>,
+) -> (
+    String,
+    reqwest::Certificate,
+    tokio::task::JoinHandle<Vec<CapturedRequest>>,
+) {
+    let certified = rcgen::generate_simple_self_signed(vec!["127.0.0.1".to_owned()]).unwrap();
+    let root = reqwest::Certificate::from_der(certified.cert.der().as_ref()).unwrap();
+    let cfg = ServerConfig::builder()
+        .with_no_client_auth()
+        .with_single_cert(
+            vec![certified.cert.der().clone()],
+            PrivatePkcs8KeyDer::from(certified.signing_key.serialize_der()).into(),
+        )
+        .unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let acceptor = TlsAcceptor::from(Arc::new(cfg));
+
+    let handle = tokio::spawn(async move {
+        let mut captured = Vec::new();
+        for resp in responses {
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut stream = acceptor.accept(socket).await.unwrap();
+            let mut buf = Vec::new();
+            let mut chunk = [0_u8; 4096];
+            let head_end = loop {
+                let n = stream.read(&mut chunk).await.unwrap();
+                assert!(n > 0);
+                buf.extend_from_slice(&chunk[..n]);
+                if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                    break pos;
+                }
+            };
+            let head = String::from_utf8_lossy(&buf[..head_end]).into_owned();
+            let content_len = head
+                .lines()
+                .find_map(|line| {
+                    let (k, v) = line.split_once(':')?;
+                    k.trim()
+                        .eq_ignore_ascii_case("content-length")
+                        .then(|| v.trim().parse::<usize>().ok())
+                        .flatten()
+                })
+                .unwrap_or(0);
+            while buf.len() < head_end + 4 + content_len {
+                let n = stream.read(&mut chunk).await.unwrap();
+                if n == 0 {
+                    break;
+                }
+                buf.extend_from_slice(&chunk[..n]);
+            }
+            let body = String::from_utf8_lossy(&buf[head_end + 4..head_end + 4 + content_len])
+                .into_owned();
+            let mut lines = head.lines();
+            let first_line = lines.next().unwrap_or_default().to_owned();
+            let headers = lines.collect::<Vec<_>>().join("\n");
+            captured.push(CapturedRequest {
+                first_line,
+                headers,
+                body,
+            });
+            let wire = format!(
+                "HTTP/1.1 {}\r\n{}Content-Length: {}\r\nConnection: close\r\n\r\n{}",
+                resp.status,
+                resp.headers,
+                resp.body.len(),
+                resp.body
+            );
+            stream.write_all(wire.as_bytes()).await.unwrap();
+            stream.shutdown().await.unwrap();
+        }
+        captured
+    });
+    (format!("https://127.0.0.1:{}", addr.port()), root, handle)
+}
+
+fn admit(platform: ProviderPlatform, exec: ProviderExecution) -> ProviderAdmission {
+    ProviderAdmission::for_test(platform, exec, None)
+}
+
+fn ctx(adm: &ProviderAdmission) -> AdapterContext<'_> {
+    AdapterContext {
+        admission: adm,
+        expected_binding: None,
+        connection_id: "conn-1",
+        connection_digest: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    }
+}
+
+fn ok_guard() -> impl FnMut() -> Result<(), AdapterError> + Send {
+    || Ok(())
+}
+
+fn cf_zone_json(account_id: &str, zone_id: &str, status: &str) -> String {
+    serde_json::json!({
+        "success": true,
+        "result": {
+            "id": zone_id,
+            "name": "aie.cc",
+            "status": status,
+            "account": {"id": account_id},
+            "name_servers": ["anna.ns.cloudflare.com", "bob.ns.cloudflare.com"]
+        },
+        "errors": []
+    })
+    .to_string()
+}
+
+fn cf_empty_records_json() -> String {
+    serde_json::json!({
+        "success": true,
+        "result": [],
+        "result_info": {"page": 1, "per_page": 100, "count": 0, "total_count": 0, "total_pages": 0},
+        "errors": []
+    })
+    .to_string()
+}
+
+#[tokio::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "end-to-end TLS mock scenario covering ensure_zone, import_records, observe_zone_activation, TXT, and foreign account rejection"
+)]
+async fn cloudflare_zone_provision_import_txt_and_cross_account_rejection() {
+    let account_id = "0123456789abcdef0123456789abcdef";
+    let zone_id = "fedcba9876543210fedcba9876543210";
+    let empty_zones = serde_json::json!({
+        "success": true,
+        "result": [],
+        "result_info": {"page": 1, "per_page": 5, "count": 0, "total_count": 0, "total_pages": 0},
+        "errors": []
+    })
+    .to_string();
+    let existing_records = serde_json::json!({
+        "success": true,
+        "result": [{
+            "id": "11111111111111111111111111111111",
+            "name": "aie.cc",
+            "type": "A",
+            "content": "1.2.3.4",
+            "ttl": 300,
+            "proxied": false,
+            "modified_on": "2026-12-12T00:00:00Z"
+        }],
+        "result_info": {"page": 1, "per_page": 100, "count": 1, "total_count": 1, "total_pages": 1},
+        "errors": []
+    })
+    .to_string();
+    let created_txt = serde_json::json!({
+        "success": true,
+        "result": {
+            "id": "22222222222222222222222222222222",
+            "name": "aie.cc",
+            "type": "TXT",
+            "content": "\"a\\\"b\\\\c\"",
+            "ttl": 1,
+            "proxied": false,
+            "modified_on": "2026-12-12T00:00:01Z"
+        },
+        "errors": []
+    })
+    .to_string();
+    let verify_txt_reply = serde_json::json!({
+        "success": true,
+        "result": {
+            "id": "33333333333333333333333333333333",
+            "name": "_verify.aie.cc",
+            "type": "TXT",
+            "content": "\"sp-token\"",
+            "ttl": 1,
+            "proxied": false,
+            "modified_on": "2026-12-12T00:00:02Z"
+        },
+        "errors": []
+    })
+    .to_string();
+    let foreign_zone_lookup = serde_json::json!({
+        "success": true,
+        "result": [{
+            "id": zone_id,
+            "name": "aie.cc",
+            "status": "deleted",
+            "account": {"id": "ffffffffffffffffffffffffffffffff"},
+            "name_servers": []
+        }],
+        "result_info": {"page": 1, "per_page": 5, "count": 1, "total_count": 1, "total_pages": 1},
+        "errors": []
+    })
+    .to_string();
+
+    let (origin, root, server) = spawn_tls_mock(vec![
+        ScriptedResponse::json("200 OK", empty_zones),
+        ScriptedResponse::json("200 OK", cf_zone_json(account_id, zone_id, "pending")),
+        ScriptedResponse::json("200 OK", cf_zone_json(account_id, zone_id, "pending")),
+        ScriptedResponse::json("200 OK", existing_records),
+        ScriptedResponse::json("200 OK", created_txt),
+        ScriptedResponse::json("200 OK", cf_zone_json(account_id, zone_id, "active")),
+        ScriptedResponse::json("200 OK", cf_empty_records_json()),
+        ScriptedResponse::json("200 OK", cf_zone_json(account_id, zone_id, "active")),
+        ScriptedResponse::json("200 OK", verify_txt_reply),
+        ScriptedResponse::json("200 OK", foreign_zone_lookup),
+    ])
+    .await;
+
+    let adapter = CloudflareAdapter::with_test_origin(&origin, root).unwrap();
+    let secret = ProviderSecret::Cloudflare {
+        account_id: Zeroizing::new(account_id.to_owned()),
+        token: Zeroizing::new("cf-secret-token".to_owned()),
+    };
+    let mut g = ok_guard();
+    let guard: &mut AdapterGuard<'_> = &mut g;
+
+    let adm_prov = admit(
+        ProviderPlatform::Cloudflare,
+        ProviderExecution::DnsZoneProvision,
+    );
+    let provisioned = adapter
+        .ensure_zone(ctx(&adm_prov), &secret, "aie.cc", guard)
+        .await
+        .unwrap();
+    assert!(provisioned.created_new);
+    assert_eq!(provisioned.zone_id, zone_id);
+
+    let adm_import = admit(
+        ProviderPlatform::Cloudflare,
+        ProviderExecution::DnsRecordImport,
+    );
+    let import_receipt = adapter
+        .import_records(
+            ctx(&adm_import),
+            &secret,
+            "aie.cc",
+            zone_id,
+            &[
+                DnsImportRecord {
+                    owner_name_ascii: "aie.cc".to_owned(),
+                    record_type: "A".to_owned(),
+                    content: "1.2.3.4".to_owned(),
+                    ttl_seconds: 300,
+                    priority: None,
+                    proxied: Some(false),
+                },
+                DnsImportRecord {
+                    owner_name_ascii: "@".to_owned(),
+                    record_type: "NS".to_owned(),
+                    content: "ns1.elsewhere.net".to_owned(),
+                    ttl_seconds: 300,
+                    priority: None,
+                    proxied: None,
+                },
+                DnsImportRecord {
+                    owner_name_ascii: "aie.cc".to_owned(),
+                    record_type: "TXT".to_owned(),
+                    content: r#"a"b\c"#.to_owned(),
+                    ttl_seconds: 60,
+                    priority: None,
+                    proxied: None,
+                },
+                DnsImportRecord {
+                    owner_name_ascii: "@".to_owned(),
+                    record_type: "TXT".to_owned(),
+                    content: r#"a"b\c"#.to_owned(),
+                    ttl_seconds: 60,
+                    priority: None,
+                    proxied: None,
+                },
+            ],
+            guard,
+        )
+        .await
+        .unwrap();
+    assert_eq!(import_receipt.imported_count, 1);
+    assert_eq!(import_receipt.skipped_count, 3);
+
+    let adm_obs = admit(ProviderPlatform::Cloudflare, ProviderExecution::DnsObserve);
+    let observed = adapter
+        .observe_zone_activation(ctx(&adm_obs), &secret, "aie.cc", Some(zone_id), guard)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(observed.zone_status, "active");
+
+    let adm_txt = admit(
+        ProviderPlatform::Cloudflare,
+        ProviderExecution::DnsVerificationTxtWrite,
+    );
+    adapter
+        .create_verification_txt(
+            ctx(&adm_txt),
+            &secret,
+            "aie.cc",
+            &VerificationTxtSpec {
+                owner_name_ascii: "_verify.aie.cc".to_owned(),
+                txt_value: "sp-token".to_owned(),
+            },
+            Some(zone_id),
+            guard,
+        )
+        .await
+        .unwrap();
+
+    let foreign_err = adapter
+        .ensure_zone(ctx(&adm_prov), &secret, "aie.cc", guard)
+        .await
+        .unwrap_err();
+    assert_eq!(foreign_err, AdapterError::ProtocolRejected);
+
+    let captured = server.await.unwrap();
+    assert_eq!(captured.len(), 10);
+    let create_req: serde_json::Value = serde_json::from_str(&captured[1].body).unwrap();
+    assert_eq!(create_req["jump_start"], serde_json::json!(false));
+    assert_eq!(create_req["type"], serde_json::json!("full"));
+    let escaped_txt_req: serde_json::Value = serde_json::from_str(&captured[4].body).unwrap();
+    assert_eq!(
+        escaped_txt_req["content"],
+        serde_json::json!("\"a\\\"b\\\\c\"")
+    );
+}
+
+#[tokio::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "end-to-end TLS mock scenario covering Spaceship nameservers and SellerHub workflows"
+)]
+async fn spaceship_nameserver_and_sellerhub_end_to_end() {
+    let sp_listing = serde_json::json!({
+        "name": "biteyou.com",
+        "unicodeName": "biteyou.com",
+        "status": "verifying",
+        "binPriceEnabled": true,
+        "binPrice": {"amount": "1500.00", "currency": "USD"},
+        "minPriceEnabled": false
+    })
+    .to_string();
+    let sp_repriced = serde_json::json!({
+        "name": "biteyou.com",
+        "unicodeName": "biteyou.com",
+        "status": "onSale",
+        "binPriceEnabled": true,
+        "binPrice": {"amount": "1800.00", "currency": "USD"},
+        "minPriceEnabled": false
+    })
+    .to_string();
+    let verif_json = serde_json::json!({
+        "options": [{
+            "records": [{"type": "TXT", "name": "_sp", "value": "verify-123"}]
+        }]
+    })
+    .to_string();
+    let empty_scan = serde_json::json!({"total": 0, "items": []}).to_string();
+
+    let (origin, root, server) = spawn_tls_mock(vec![
+        ScriptedResponse::no_content("spaceship-async-operationid: op-sp-99\r\n"),
+        ScriptedResponse::json("200 OK", verif_json),
+        ScriptedResponse::json("201 Created", sp_listing),
+        ScriptedResponse::json("200 OK", sp_repriced),
+        ScriptedResponse::json("404 Not Found", "{}"),
+        ScriptedResponse::json("200 OK", empty_scan),
+    ])
+    .await;
+
+    let adapter = SpaceshipAdapter::with_test_origin(&origin, root).unwrap();
+    let secret = ProviderSecret::Spaceship {
+        api_key: Zeroizing::new("sp-key".to_owned()),
+        api_secret: Zeroizing::new("sp-secret".to_owned()),
+    };
+    let mut g = ok_guard();
+    let guard: &mut AdapterGuard<'_> = &mut g;
+
+    let adm_ns = admit(
+        ProviderPlatform::Spaceship,
+        ProviderExecution::RegistrarNameserverWrite,
+    );
+    let ns_receipt = adapter
+        .update_nameservers(
+            ctx(&adm_ns),
+            &secret,
+            "biteyou.com",
+            &[
+                "bob.ns.cloudflare.com".to_owned(),
+                "anna.ns.cloudflare.com".to_owned(),
+            ],
+            guard,
+        )
+        .await
+        .unwrap();
+    assert_eq!(ns_receipt.provider_request_id.as_deref(), Some("op-sp-99"));
+
+    let adm_challenge = admit(
+        ProviderPlatform::Spaceship,
+        ProviderExecution::MarketplaceOwnershipChallengeRead,
+    );
+    let challenge = adapter
+        .read_ownership_challenge(ctx(&adm_challenge), &secret, "biteyou.com", guard)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(challenge.owner_name_ascii, "_sp.biteyou.com");
+    assert_eq!(challenge.txt_value, "verify-123");
+
+    let adm_create = admit(
+        ProviderPlatform::Spaceship,
+        ProviderExecution::MarketplaceListingCreate,
+    );
+    let terms_create = MarketplaceListingTermsSpec {
+        currency: "USD".to_owned(),
+        buy_now_cents: Some(150_000),
+        floor_price_cents: None,
+        min_offer_cents: None,
+        auto_accept_cents: None,
+        hidden: None,
+        lease_to_own: None,
+        lease_max_months: None,
+        for_sale: Some(true),
+        disclosure_accepted: true,
+        extensions: None,
+    };
+    let created = adapter
+        .create_listing(
+            ctx(&adm_create),
+            &secret,
+            "biteyou.com",
+            &terms_create,
+            guard,
+        )
+        .await
+        .unwrap();
+    assert!(created.ownership_challenge_required);
+    assert!(!created.async_reconcile_required);
+
+    let adm_price = admit(
+        ProviderPlatform::Spaceship,
+        ProviderExecution::MarketplacePriceWrite,
+    );
+    let terms_reprice = MarketplaceListingTermsSpec {
+        buy_now_cents: Some(180_000),
+        ..terms_create
+    };
+    let repriced = adapter
+        .reprice_listing(
+            ctx(&adm_price),
+            &secret,
+            "biteyou.com",
+            &terms_reprice,
+            guard,
+        )
+        .await
+        .unwrap();
+    assert_eq!(repriced.amount.as_deref(), Some("1800.00"));
+    assert_eq!(repriced.listing_status, "active");
+    assert!(!repriced.async_reconcile_required);
+
+    let adm_obs = admit(
+        ProviderPlatform::Spaceship,
+        ProviderExecution::MarketplaceObserve,
+    );
+    let delist_absent = adapter
+        .observe_listing(ctx(&adm_obs), &secret, "biteyou.com", guard)
+        .await
+        .unwrap();
+    assert!(delist_absent.is_none());
+
+    let captured = server.await.unwrap();
+    let ns_body: serde_json::Value = serde_json::from_str(&captured[0].body).unwrap();
+    assert_eq!(
+        ns_body,
+        serde_json::json!({
+            "provider": "custom",
+            "hosts": ["anna.ns.cloudflare.com", "bob.ns.cloudflare.com"]
+        })
+    );
+}
+
+#[tokio::test]
+async fn porkbun_ns_and_txt_never_transmit_secrets_in_body() {
+    let (origin, root, server) = spawn_tls_mock(vec![
+        ScriptedResponse::json(
+            "200 OK",
+            serde_json::json!({"status": "SUCCESS", "domains": []}).to_string(),
+        ),
+        ScriptedResponse::json(
+            "200 OK",
+            serde_json::json!({"status": "SUCCESS"}).to_string(),
+        ),
+        ScriptedResponse::json(
+            "200 OK",
+            serde_json::json!({"status": "SUCCESS", "id": "9988"}).to_string(),
+        ),
+    ])
+    .await;
+
+    let adapter = PorkbunAdapter::with_test_origin(&origin, root).unwrap();
+    let key_val = "pk1_secret_only_header";
+    let sec_val = "sk1_secret_only_header";
+    let secret = ProviderSecret::Porkbun {
+        api_key: Zeroizing::new(key_val.to_owned()),
+        api_secret: Zeroizing::new(sec_val.to_owned()),
+    };
+    let mut g = ok_guard();
+    let guard: &mut AdapterGuard<'_> = &mut g;
+
+    let adm_scan = admit(
+        ProviderPlatform::Porkbun,
+        ProviderExecution::RegistrarObserve,
+    );
+    assert_eq!(
+        adapter
+            .scan_registrations(ctx(&adm_scan), &secret, guard)
+            .await
+            .unwrap(),
+        []
+    );
+
+    let adm_ns = admit(
+        ProviderPlatform::Porkbun,
+        ProviderExecution::RegistrarNameserverWrite,
+    );
+    adapter
+        .update_nameservers(
+            ctx(&adm_ns),
+            &secret,
+            "aie.cc",
+            &[
+                "anna.ns.cloudflare.com".to_owned(),
+                "bob.ns.cloudflare.com".to_owned(),
+            ],
+            guard,
+        )
+        .await
+        .unwrap();
+
+    let adm_txt = admit(
+        ProviderPlatform::Porkbun,
+        ProviderExecution::DnsVerificationTxtWrite,
+    );
+    adapter
+        .create_verification_txt(
+            ctx(&adm_txt),
+            &secret,
+            "aie.cc",
+            &VerificationTxtSpec {
+                owner_name_ascii: "aie.cc".to_owned(),
+                txt_value: "pb-verify".to_owned(),
+            },
+            None,
+            guard,
+        )
+        .await
+        .unwrap();
+
+    let captured = server.await.unwrap();
+    assert_eq!(captured.len(), 3);
+    for req in &captured {
+        assert!(!req.body.contains(key_val));
+        assert!(!req.body.contains(sec_val));
+        assert!(req.headers.contains(&format!("x-api-key: {key_val}")));
+        assert!(
+            req.headers
+                .contains(&format!("x-secret-api-key: {sec_val}"))
+        );
+    }
+    let txt_body: serde_json::Value = serde_json::from_str(&captured[2].body).unwrap();
+    assert_eq!(txt_body["name"], serde_json::json!(""));
+    assert_eq!(txt_body["type"], serde_json::json!("TXT"));
+}
+
+#[tokio::test]
+async fn godaddy_nameserver_array_put_and_extra_detail_fields() {
+    let detail_json = serde_json::json!({
+        "domain": "biteyou.com",
+        "status": "ACTIVE",
+        "nameServers": ["ns2.example.net", "ns1.example.net"],
+        "subaccountId": "sub-123",
+        "contacts": {"registrant": {"email": "owner@example.test"}}
+    })
+    .to_string();
+    let op_json = serde_json::json!({"operationId": "gd-op-42"}).to_string();
+
+    let (origin, root, server) = spawn_tls_mock(vec![
+        ScriptedResponse::json("200 OK", detail_json),
+        ScriptedResponse::json("202 Accepted", op_json),
+    ])
+    .await;
+
+    let adapter = GoDaddyAdapter::with_test_origin(&origin, root).unwrap();
+    let secret = ProviderSecret::GoDaddy {
+        pat: Zeroizing::new("gd-pat-token".to_owned()),
+    };
+    let mut g = ok_guard();
+    let guard: &mut AdapterGuard<'_> = &mut g;
+
+    let adm_obs = admit(
+        ProviderPlatform::Godaddy,
+        ProviderExecution::RegistrarNameserverRead,
+    );
+    let ns = adapter
+        .read_nameservers(ctx(&adm_obs), &secret, "biteyou.com", guard)
+        .await
+        .unwrap();
+    assert_eq!(ns, vec!["ns1.example.net", "ns2.example.net"]);
+
+    let adm_ns = admit(
+        ProviderPlatform::Godaddy,
+        ProviderExecution::RegistrarNameserverWrite,
+    );
+    let receipt = adapter
+        .update_nameservers(
+            ctx(&adm_ns),
+            &secret,
+            "biteyou.com",
+            &[
+                "anna.ns.cloudflare.com".to_owned(),
+                "bob.ns.cloudflare.com".to_owned(),
+            ],
+            guard,
+        )
+        .await
+        .unwrap();
+    assert_eq!(receipt.provider_request_id.as_deref(), Some("gd-op-42"));
+
+    let captured = server.await.unwrap();
+    assert!(
+        captured[0]
+            .headers
+            .contains("authorization: Bearer gd-pat-token")
+    );
+    let put_body: serde_json::Value = serde_json::from_str(&captured[1].body).unwrap();
+    assert_eq!(
+        put_body,
+        serde_json::json!(["anna.ns.cloudflare.com", "bob.ns.cloudflare.com"])
+    );
+}
+
+#[tokio::test]
+async fn aliyun_acs3_nameserver_update_and_task_detail_status() {
+    let batch_reply = serde_json::json!({
+        "TaskNo": "task-ali-007",
+        "RequestId": "req-1"
+    })
+    .to_string();
+    let failed_task = serde_json::json!({
+        "Data": {"TaskDetail": [{"TaskStatusCode": 3}]},
+        "RequestId": "req-2"
+    })
+    .to_string();
+    let succeeded_task = serde_json::json!({
+        "Data": {"TaskDetail": [{"TaskStatusCode": 2}]},
+        "RequestId": "req-3"
+    })
+    .to_string();
+
+    let (origin, root, server) = spawn_tls_mock(vec![
+        ScriptedResponse::json("200 OK", batch_reply),
+        ScriptedResponse::json("200 OK", failed_task),
+        ScriptedResponse::json("200 OK", succeeded_task),
+    ])
+    .await;
+
+    let adapter = AliyunAdapter::with_test_origin(&origin, root).unwrap();
+    let secret = ProviderSecret::Aliyun {
+        access_key_id: Zeroizing::new("ali-ak".to_owned()),
+        access_key_secret: Zeroizing::new("ali-secret".to_owned()),
+    };
+    let mut g = ok_guard();
+    let guard: &mut AdapterGuard<'_> = &mut g;
+
+    let adm_ns = admit(
+        ProviderPlatform::Aliyun,
+        ProviderExecution::RegistrarNameserverWrite,
+    );
+    let receipt = adapter
+        .update_nameservers(
+            ctx(&adm_ns),
+            &secret,
+            "biteyou.com",
+            &[
+                "bob.ns.cloudflare.com".to_owned(),
+                "anna.ns.cloudflare.com".to_owned(),
+            ],
+            guard,
+        )
+        .await
+        .unwrap();
+    assert_eq!(receipt.provider_request_id.as_deref(), Some("task-ali-007"));
+
+    let adm_obs = admit(
+        ProviderPlatform::Aliyun,
+        ProviderExecution::RegistrarNameserverRead,
+    );
+    let failed = adapter
+        .query_dns_task_status(ctx(&adm_obs), &secret, "task-ali-007", guard)
+        .await
+        .unwrap();
+    assert_eq!(failed, AliyunTaskStatus::Failed);
+
+    let ok = adapter
+        .query_dns_task_status(ctx(&adm_obs), &secret, "task-ali-007", guard)
+        .await
+        .unwrap();
+    assert_eq!(ok, AliyunTaskStatus::Succeeded);
+
+    let captured = server.await.unwrap();
+    assert!(
+        captured[0]
+            .first_line
+            .starts_with("POST /?AliyunDns=false&DomainName.1=biteyou.com&DomainNameServer.1=anna.ns.cloudflare.com&DomainNameServer.2=bob.ns.cloudflare.com ")
+    );
+    assert!(
+        captured[0]
+            .headers
+            .contains("x-acs-action: SaveBatchTaskForModifyingDomainDns")
+    );
+}
+
+#[tokio::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "verifies Afternic mutations, hidden unlisted projection, availability for Sold, and dollar validation"
+)]
+async fn afternic_write_lifecycle_and_validation() {
+    let created_json = serde_json::json!({
+        "name": "aie.cc",
+        "listStatus": "ACTIVE",
+        "createdAt": "2026-12-12T00:00:00Z",
+        "updatedAt": "2026-12-12T00:00:01Z",
+        "buynowPrice": 2_500_000_000_u64
+    })
+    .to_string();
+    let hidden_json = serde_json::json!({
+        "name": "aie.cc",
+        "listStatus": "ACTIVE",
+        "hidden": true,
+        "createdAt": "2026-12-12T00:00:00Z",
+        "updatedAt": "2026-12-12T00:00:02Z",
+        "buynowPrice": 2_500_000_000_u64,
+        "floorPrice": 1_800_000_000_u64
+    })
+    .to_string();
+    let relist_json = serde_json::json!({"aie.cc": {"code": 200}}).to_string();
+    let sold_json = serde_json::json!({
+        "name": "aie.cc",
+        "listStatus": "SOLD",
+        "createdAt": "2026-12-12T00:00:00Z",
+        "updatedAt": "2026-12-12T00:00:03Z"
+    })
+    .to_string();
+
+    let (origin, root, server) = spawn_tls_mock(vec![
+        ScriptedResponse::json("201 Created", created_json),
+        ScriptedResponse::json("200 OK", hidden_json),
+        ScriptedResponse::no_content(""),
+        ScriptedResponse::json("200 OK", relist_json),
+        ScriptedResponse::json("200 OK", sold_json),
+    ])
+    .await;
+
+    let adapter = AfternicAdapter::with_test_origin(&origin, root).unwrap();
+    let secret = ProviderSecret::Afternic {
+        api_key: Zeroizing::new("af-key".to_owned()),
+        api_secret: Zeroizing::new("af-secret".to_owned()),
+    };
+    let mut g = ok_guard();
+    let guard: &mut AdapterGuard<'_> = &mut g;
+
+    // Sub-dollar cents must be rejected offline.
+    let adm_create = admit(
+        ProviderPlatform::Afternic,
+        ProviderExecution::MarketplaceListingCreate,
+    );
+    let bad_cents = MarketplaceListingTermsSpec {
+        currency: "USD".to_owned(),
+        buy_now_cents: Some(12_345),
+        floor_price_cents: None,
+        min_offer_cents: None,
+        auto_accept_cents: None,
+        hidden: None,
+        lease_to_own: None,
+        lease_max_months: None,
+        for_sale: Some(true),
+        disclosure_accepted: true,
+        extensions: None,
+    };
+    assert_eq!(
+        adapter
+            .create_listing(ctx(&adm_create), &secret, "aie.cc", &bad_cents, guard)
+            .await
+            .unwrap_err(),
+        AdapterError::InputRejected
+    );
+
+    // Min offer < $20 (except 0 clearing) must be rejected offline.
+    let bad_min = MarketplaceListingTermsSpec {
+        buy_now_cents: Some(250_000),
+        min_offer_cents: Some(1_900),
+        ..bad_cents.clone()
+    };
+    assert_eq!(
+        adapter
+            .create_listing(ctx(&adm_create), &secret, "aie.cc", &bad_min, guard)
+            .await
+            .unwrap_err(),
+        AdapterError::InputRejected
+    );
+
+    let ok_terms = MarketplaceListingTermsSpec {
+        buy_now_cents: Some(250_000),
+        ..bad_cents
+    };
+    let r_create = adapter
+        .create_listing(ctx(&adm_create), &secret, "aie.cc", &ok_terms, guard)
+        .await
+        .unwrap();
+    assert_eq!(r_create.listing_status, "active");
+    assert!(!r_create.async_reconcile_required);
+
+    let adm_write = admit(
+        ProviderPlatform::Afternic,
+        ProviderExecution::MarketplaceListingWrite,
+    );
+    let hide_terms = MarketplaceListingTermsSpec {
+        hidden: Some(true),
+        floor_price_cents: Some(180_000),
+        buy_now_cents: None,
+        extensions: Some(MarketplaceListingExtensionTerms::default()),
+        ..ok_terms
+    };
+    let r_hide = adapter
+        .update_listing(ctx(&adm_write), &secret, "aie.cc", &hide_terms, guard)
+        .await
+        .unwrap();
+    assert_eq!(r_hide.listing_status, "unlisted");
+    assert!(!r_hide.async_reconcile_required);
+    assert_ne!(
+        r_hide.provider_version_token,
+        r_create.provider_version_token
+    );
+
+    let adm_delist = admit(
+        ProviderPlatform::Afternic,
+        ProviderExecution::MarketplaceListingDelist,
+    );
+    let r_delist = adapter
+        .delist_listing(ctx(&adm_delist), &secret, "aie.cc", guard)
+        .await
+        .unwrap();
+    assert!(!r_delist.async_reconcile_required);
+
+    let adm_rev = admit(
+        ProviderPlatform::Afternic,
+        ProviderExecution::MarketplaceOwnershipReview,
+    );
+    adapter
+        .reactivate_ownership_review(ctx(&adm_rev), &secret, "aie.cc", guard)
+        .await
+        .unwrap();
+
+    let adm_obs = admit(
+        ProviderPlatform::Afternic,
+        ProviderExecution::MarketplaceObserve,
+    );
+    let sold = adapter
+        .observe_listing(ctx(&adm_obs), &secret, "aie.cc", guard)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(sold.listing_status, "sold");
+    assert_eq!(sold.availability, "available");
+
+    let captured = server.await.unwrap();
+    assert_eq!(captured.len(), 5);
+}
+
+#[tokio::test]
+async fn adapter_registry_routes_all_capabilities_cleanly() {
+    let certified = rcgen::generate_simple_self_signed(vec!["127.0.0.1".to_owned()]).unwrap();
+    let root = reqwest::Certificate::from_der(certified.cert.der().as_ref()).unwrap();
+    let origin = "https://127.0.0.1:4443";
+    let registry = AdapterRegistry::with_adapters(
+        CloudflareAdapter::with_test_origin(origin, root.clone()).unwrap(),
+        SpaceshipAdapter::with_test_origin(origin, root.clone()).unwrap(),
+        PorkbunAdapter::with_test_origin(origin, root.clone()).unwrap(),
+        GoDaddyAdapter::with_test_origin(origin, root.clone()).unwrap(),
+        AliyunAdapter::with_test_origin(origin, root.clone()).unwrap(),
+        AfternicAdapter::with_test_origin(origin, root.clone()).unwrap(),
+        SedoAdapter::with_test_origin(origin, root.clone()).unwrap(),
+        AtomAdapter::with_test_origin(origin, root).unwrap(),
+        CloudflareDohProbe::production().unwrap(),
+    );
+
+    assert!(
+        registry
+            .registrar_nameserver(ProviderPlatform::Cloudflare)
+            .is_none()
+    );
+    assert!(
+        registry
+            .registrar_nameserver(ProviderPlatform::Spaceship)
+            .is_some()
+    );
+    assert!(
+        registry
+            .registrar_nameserver(ProviderPlatform::Porkbun)
+            .is_some()
+    );
+    assert!(
+        registry
+            .registrar_nameserver(ProviderPlatform::Godaddy)
+            .is_some()
+    );
+    assert!(
+        registry
+            .registrar_nameserver(ProviderPlatform::Aliyun)
+            .is_some()
+    );
+    assert!(
+        registry
+            .dns_zone_provision(ProviderPlatform::Cloudflare)
+            .is_some()
+    );
+    assert!(
+        registry
+            .dns_zone_provision(ProviderPlatform::Porkbun)
+            .is_none()
+    );
+    assert!(
+        registry
+            .dns_verification_txt(ProviderPlatform::Cloudflare)
+            .is_some()
+    );
+    assert!(
+        registry
+            .dns_verification_txt(ProviderPlatform::Porkbun)
+            .is_some()
+    );
+    assert!(
+        registry
+            .marketplace_write(ProviderPlatform::Afternic)
+            .is_some()
+    );
+    assert!(
+        registry
+            .marketplace_write(ProviderPlatform::Spaceship)
+            .is_some()
+    );
+    assert!(registry.marketplace_write(ProviderPlatform::Sedo).is_some());
+    assert!(registry.marketplace_write(ProviderPlatform::Atom).is_some());
+    assert!(
+        registry
+            .marketplace_challenge(ProviderPlatform::Spaceship)
+            .is_some()
+    );
+}

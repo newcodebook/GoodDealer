@@ -13,11 +13,32 @@ export {
 export type { DomainAssetProjectionRow } from "./domain-asset-projection";
 
 export {
+  checkpointDomainAssetSchema,
+  checkpointDomainAssetTombstoneSchema,
+  checkpointEntityDigestSchema,
+  checkpointEntityDigestsSchema,
+  computeWorkspaceCheckpointDigest,
+  computeWorkspaceCheckpointEntityDigests,
+  encodeCheckpointEntityDigestsInput,
+  partitionWorkspaceCheckpointState,
+  workspaceCheckpointStateSchema,
+} from "./checkpoint-state";
+export type {
+  CheckpointDomainAsset,
+  CheckpointDomainAssetTombstone,
+  CheckpointEntityDigest,
+  WorkspaceCheckpointState,
+} from "./checkpoint-state";
+
+export {
   MAX_MUTATIONS_PER_PAGE,
+  WORKSPACE_SYNC_MUTATION_SCHEMA_VERSION,
   WORKSPACE_SYNC_SCHEMA_VERSION,
   checkpointDescriptorSchema,
   encodeMutationPageDigestInput,
+  encodeLegacyV2SubmittedSyncMutationDigestInput,
   encodeSubmittedSyncMutationDigestInput,
+  toLegacyV2SubmittedSyncMutation,
   encodeWorkspaceEntityDigestsInput,
   mutationCursorSchema,
   mutationPageSchema,
@@ -43,11 +64,15 @@ export type {
 export {
   DOMAIN_ASSET_REPLICA_RECOVERY_OPERATION_ID,
   WORKSPACE_SYNC_CHECKPOINT_OPERATION_ID,
+  WORKSPACE_SYNC_REBOOTSTRAP_REOPEN_OPERATION_ID,
   WORKSPACE_SYNC_PULL_OPERATION_ID,
   WORKSPACE_SYNC_PUSH_OPERATION_ID,
   workspaceCheckpointReadRequestSchema,
   workspaceCheckpointReadResponseSchema,
   workspaceRebootstrapRequestSchema,
+  workspaceRebootstrapReopenRequestSchema,
+  workspaceRebootstrapReopenRejectionCodeSchema,
+  workspaceRebootstrapReopenResponseSchema,
   rebootstrapPlanSchema,
   encodeRebootstrapPlanDigestInput,
   workspaceMutationAcknowledgementSchema,
@@ -59,11 +84,19 @@ export {
   workspaceMutationPushResponseSchema,
   pendingDeliverySchema,
   workspaceSyncOperationSchema,
+  MAX_WORKSPACE_MUTATION_RECEIPT_READ_IDS,
+  WORKSPACE_MUTATION_RECEIPT_READ_SCHEMA_VERSION,
+  workspaceMutationReceiptReadRequestSchema,
+  workspaceMutationReceiptReadResponseSchema,
+  workspaceMutationReceiptSchema,
 } from "./sync-transport";
 export type {
   WorkspaceCheckpointReadRequest,
   WorkspaceCheckpointReadResponse,
   WorkspaceRebootstrapRequest,
+  WorkspaceRebootstrapReopenRequest,
+  WorkspaceRebootstrapReopenRejectionCode,
+  WorkspaceRebootstrapReopenResponse,
   RebootstrapPlan,
   WorkspaceMutationAcknowledgement,
   WorkspaceMutationPullRejectionCode,
@@ -74,6 +107,9 @@ export type {
   WorkspaceMutationPushResponse,
   PendingDelivery,
   WorkspaceSyncOperation,
+  WorkspaceMutationReceipt,
+  WorkspaceMutationReceiptReadRequest,
+  WorkspaceMutationReceiptReadResponse,
 } from "./sync-transport";
 
 export {

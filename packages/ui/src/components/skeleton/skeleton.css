@@ -1,0 +1,30 @@
+.gd-skeleton-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 100%;
+}
+
+.gd-skeleton {
+  display: block;
+  width: 100%;
+  height: 14px;
+  border-radius: var(--radius-sm);
+  background: linear-gradient(
+    90deg,
+    var(--gd-panel-raised) 0%,
+    var(--gd-line) 50%,
+    var(--gd-panel-raised) 100%
+  );
+  background-size: 200% 100%;
+  animation: gd-skeleton-shimmer 1.6s ease-in-out infinite;
+}
+
+@keyframes gd-skeleton-shimmer {
+  0% { background-position: 100% 0; }
+  100% { background-position: -100% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gd-skeleton { animation: none; }
+}

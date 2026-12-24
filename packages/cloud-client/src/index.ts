@@ -33,20 +33,24 @@ import {
 } from "@gooddealer/protocol/account";
 import {
   DESKTOP_AUTHORIZATION_GRANT_OPERATION_ID,
-  DESKTOP_AUTHORIZATION_GRANT_SCHEMA_VERSION,
-  desktopAuthorizationGrantRequestSchema,
-  desktopAuthorizationGrantSchema,
-  type DesktopAuthorizationGrant,
+  DESKTOP_AUTHORIZATION_GRANT_ROLE_EXCHANGE_SCHEMA_VERSION,
+  desktopAuthorizationGrantRoleRequestSchema,
+  desktopAuthorizationGrantRoleResponseSchema,
+  type DesktopAuthorizationGrantRoleResponse,
 } from "@gooddealer/protocol/devices";
 import {
   DOMAIN_ASSET_REPLICA_RECOVERY_OPERATION_ID,
   WORKSPACE_SYNC_CHECKPOINT_OPERATION_ID,
+  WORKSPACE_SYNC_REBOOTSTRAP_REOPEN_OPERATION_ID,
   WORKSPACE_SYNC_PULL_OPERATION_ID,
+  WORKSPACE_SYNC_MUTATION_SCHEMA_VERSION,
   WORKSPACE_SYNC_PUSH_OPERATION_ID,
   WORKSPACE_SYNC_SCHEMA_VERSION,
   workspaceCheckpointReadRequestSchema,
   workspaceCheckpointReadResponseSchema,
   workspaceRebootstrapRequestSchema,
+  workspaceRebootstrapReopenRequestSchema,
+  workspaceRebootstrapReopenResponseSchema,
   rebootstrapPlanSchema,
   workspaceMutationPullRequestSchema,
   workspaceMutationPullResponseSchema,
@@ -59,6 +63,7 @@ import {
   type WorkspaceMutationPullRequest,
   type WorkspaceMutationPullResponse,
   type WorkspaceMutationPushResponse,
+  type WorkspaceRebootstrapReopenResponse,
   type RebootstrapPlan,
   type WorkspacePortfolioReadResponse,
 } from "@gooddealer/protocol/workspace";
@@ -74,6 +79,7 @@ export {
   DESKTOP_AUTHORIZATION_GRANT_OPERATION_ID,
   DOMAIN_ASSET_REPLICA_RECOVERY_OPERATION_ID,
   WORKSPACE_SYNC_CHECKPOINT_OPERATION_ID,
+  WORKSPACE_SYNC_REBOOTSTRAP_REOPEN_OPERATION_ID,
   WORKSPACE_SYNC_PULL_OPERATION_ID,
   WORKSPACE_SYNC_PUSH_OPERATION_ID,
 };
@@ -90,6 +96,7 @@ export const CLOUD_OPERATION_IDS = [
   WORKSPACE_SYNC_PUSH_OPERATION_ID,
   WORKSPACE_SYNC_PULL_OPERATION_ID,
   WORKSPACE_SYNC_CHECKPOINT_OPERATION_ID,
+  WORKSPACE_SYNC_REBOOTSTRAP_REOPEN_OPERATION_ID,
   DOMAIN_ASSET_REPLICA_RECOVERY_OPERATION_ID,
 ] as const;
 
@@ -212,11 +219,11 @@ export class BillingClient {
 export class DesktopAuthorizationClient {
   public constructor(private readonly transport: CloudTransport) {}
 
-  public async issue(): Promise<DesktopAuthorizationGrant> {
-    const request = desktopAuthorizationGrantRequestSchema.parse({
-      schemaVersion: DESKTOP_AUTHORIZATION_GRANT_SCHEMA_VERSION,
+  public async issue(): Promise<DesktopAuthorizationGrantRoleResponse> {
+    const request = desktopAuthorizationGrantRoleRequestSchema.parse({
+      schemaVersion: DESKTOP_AUTHORIZATION_GRANT_ROLE_EXCHANGE_SCHEMA_VERSION,
     });
-    return desktopAuthorizationGrantSchema.parse(
+    return desktopAuthorizationGrantRoleResponseSchema.parse(
       await this.transport.send(DESKTOP_AUTHORIZATION_GRANT_OPERATION_ID, request),
     );
   }
@@ -227,7 +234,7 @@ export class WorkspaceSyncClient {
 
   public async push(mutations: unknown): Promise<WorkspaceMutationPushResponse> {
     const request = workspaceMutationPushRequestSchema.parse({
-      schemaVersion: WORKSPACE_SYNC_SCHEMA_VERSION,
+      schemaVersion: WORKSPACE_SYNC_MUTATION_SCHEMA_VERSION,
       mutations,
     });
     const response = workspaceMutationPushResponseSchema.parse(
@@ -278,6 +285,13 @@ export class WorkspaceSyncClient {
     const request = workspaceRebootstrapRequestSchema.parse({ schemaVersion: WORKSPACE_SYNC_SCHEMA_VERSION });
     return rebootstrapPlanSchema.nullable().parse(
       await this.transport.send(DOMAIN_ASSET_REPLICA_RECOVERY_OPERATION_ID, request),
+    );
+  }
+
+  public async reopenAfterRebootstrap(requestValue: unknown): Promise<WorkspaceRebootstrapReopenResponse> {
+    const request = workspaceRebootstrapReopenRequestSchema.parse(requestValue);
+    return workspaceRebootstrapReopenResponseSchema.parse(
+      await this.transport.send(WORKSPACE_SYNC_REBOOTSTRAP_REOPEN_OPERATION_ID, request),
     );
   }
 }

@@ -3,13 +3,47 @@ use sha2::{Digest, Sha256};
 
 use crate::active_workspace::schema::{
     ACTIVE_SCHEMA_MIGRATION_ID, ACTIVE_SCHEMA_MIGRATION_OWNER, ACTIVE_SCHEMA_MIGRATION_SQL,
-    CLOUDFLARE_V1_MIGRATION_ID, CLOUDFLARE_V1_MIGRATION_OWNER, CLOUDFLARE_V1_MIGRATION_SQL,
+    CHECKPOINT_GENERATION_ADVANCE_MIGRATION_ID, CHECKPOINT_GENERATION_ADVANCE_MIGRATION_OWNER,
+    CHECKPOINT_GENERATION_ADVANCE_MIGRATION_SQL, CHECKPOINT_TOMBSTONE_PROVENANCE_MIGRATION_ID,
+    CHECKPOINT_TOMBSTONE_PROVENANCE_MIGRATION_OWNER, CHECKPOINT_TOMBSTONE_PROVENANCE_MIGRATION_SQL,
     CLOUDFLARE_V2_MIGRATION_ID, CLOUDFLARE_V2_MIGRATION_OWNER, CLOUDFLARE_V2_MIGRATION_SQL,
+    DEVICE_HANDOFF_BARRIER_EPOCH_MIGRATION_ID, DEVICE_HANDOFF_BARRIER_EPOCH_MIGRATION_OWNER,
+    DEVICE_HANDOFF_BARRIER_EPOCH_MIGRATION_SQL, DEVICE_HANDOFF_BARRIER_MIGRATION_ID,
+    DEVICE_HANDOFF_BARRIER_MIGRATION_OWNER, DEVICE_HANDOFF_BARRIER_MIGRATION_SQL,
     DOMAIN_PROVIDER_BINDING_MIGRATION_ID, DOMAIN_PROVIDER_BINDING_MIGRATION_OWNER,
-    DOMAIN_PROVIDER_BINDING_MIGRATION_SQL, SYNC_V2_MIGRATION_ID, SYNC_V2_MIGRATION_OWNER,
-    SYNC_V2_MIGRATION_SQL, SYNC_V3_MIGRATION_ID, SYNC_V3_MIGRATION_OWNER, SYNC_V3_MIGRATION_SQL,
-    SYNC_V4_MIGRATION_ID, SYNC_V4_MIGRATION_OWNER, SYNC_V4_MIGRATION_SQL, SYNC_V5_MIGRATION_ID,
-    SYNC_V5_MIGRATION_OWNER, SYNC_V5_MIGRATION_SQL,
+    DOMAIN_PROVIDER_BINDING_MIGRATION_SQL, ENTITY_GENERATION_MIGRATION_ID,
+    ENTITY_GENERATION_MIGRATION_OWNER, ENTITY_GENERATION_MIGRATION_SQL, INBOX_RE_ADD_MIGRATION_ID,
+    INBOX_RE_ADD_MIGRATION_OWNER, INBOX_RE_ADD_MIGRATION_SQL,
+    INITIAL_REPLICA_INSTALLATION_MIGRATION_ID, INITIAL_REPLICA_INSTALLATION_MIGRATION_OWNER,
+    INITIAL_REPLICA_INSTALLATION_MIGRATION_SQL, LEGACY_CLOUDFLARE_V1_MIGRATION_ID,
+    LISTING_PROVIDER_BINDING_MIGRATION_ID, LISTING_PROVIDER_BINDING_MIGRATION_OWNER,
+    LISTING_PROVIDER_BINDING_MIGRATION_SQL, LOCAL_RE_ADD_MIGRATION_ID,
+    LOCAL_RE_ADD_MIGRATION_OWNER, LOCAL_RE_ADD_MIGRATION_SQL, NORMAL_HANDOFF_RECEIPT_MIGRATION_ID,
+    NORMAL_HANDOFF_RECEIPT_MIGRATION_OWNER, NORMAL_HANDOFF_RECEIPT_MIGRATION_SQL,
+    NORMAL_HANDOFF_REQUEST_MIGRATION_ID, NORMAL_HANDOFF_REQUEST_MIGRATION_OWNER,
+    NORMAL_HANDOFF_REQUEST_MIGRATION_SQL, OUTBOX_CLOUD_WIRE_VERSIONS_MIGRATION_ID,
+    OUTBOX_CLOUD_WIRE_VERSIONS_MIGRATION_OWNER, OUTBOX_CLOUD_WIRE_VERSIONS_MIGRATION_SQL,
+    OUTBOX_COMMIT_TIME_MARKS_MIGRATION_ID, OUTBOX_COMMIT_TIME_MARKS_MIGRATION_OWNER,
+    OUTBOX_COMMIT_TIME_MARKS_MIGRATION_SQL, OUTBOX_INTEGRITY_MIGRATION_ID,
+    OUTBOX_INTEGRITY_MIGRATION_OWNER, OUTBOX_INTEGRITY_MIGRATION_SQL,
+    OUTBOX_LOCAL_CREATIONS_MIGRATION_ID, OUTBOX_LOCAL_CREATIONS_MIGRATION_OWNER,
+    OUTBOX_LOCAL_CREATIONS_MIGRATION_SQL, PROVIDER_PLATFORM_V2_MIGRATION_ID,
+    PROVIDER_PLATFORM_V2_MIGRATION_OWNER, PROVIDER_PLATFORM_V2_MIGRATION_SQL,
+    REJECTED_LOCAL_DELETE_MIGRATION_ID, REJECTED_LOCAL_DELETE_MIGRATION_OWNER,
+    REJECTED_LOCAL_DELETE_MIGRATION_SQL, SALES_LISTING_CONFIRMATION_MIGRATION_ID,
+    SALES_LISTING_CONFIRMATION_MIGRATION_OWNER, SALES_LISTING_CONFIRMATION_MIGRATION_SQL,
+    SALES_LISTING_GENERATION_MIGRATION_ID, SALES_LISTING_GENERATION_MIGRATION_OWNER,
+    SALES_LISTING_GENERATION_MIGRATION_SQL, STORAGE_INTEGRITY_MIGRATION_ID,
+    STORAGE_INTEGRITY_MIGRATION_OWNER, STORAGE_INTEGRITY_MIGRATION_SQL,
+    STORAGE_REPAIR_MIGRATION_ID, STORAGE_REPAIR_MIGRATION_OWNER, STORAGE_REPAIR_MIGRATION_SQL,
+    SYNC_V2_MIGRATION_ID, SYNC_V2_MIGRATION_OWNER, SYNC_V2_MIGRATION_SQL, SYNC_V3_MIGRATION_ID,
+    SYNC_V3_MIGRATION_OWNER, SYNC_V3_MIGRATION_SQL, SYNC_V4_MIGRATION_ID, SYNC_V4_MIGRATION_OWNER,
+    SYNC_V4_MIGRATION_SQL, SYNC_V5_MIGRATION_ID, SYNC_V5_MIGRATION_OWNER, SYNC_V5_MIGRATION_SQL,
+    SYNC_WIRE_V3_MIGRATION_ID, SYNC_WIRE_V3_MIGRATION_OWNER, SYNC_WIRE_V3_MIGRATION_SQL,
+    WORKFLOW_AND_EVIDENCE_V2_MIGRATION_ID, WORKFLOW_AND_EVIDENCE_V2_MIGRATION_OWNER,
+    WORKFLOW_AND_EVIDENCE_V2_MIGRATION_SQL, ZONE_PROVIDER_BINDING_SUCCESSION_MIGRATION_ID,
+    ZONE_PROVIDER_BINDING_SUCCESSION_MIGRATION_OWNER,
+    ZONE_PROVIDER_BINDING_SUCCESSION_MIGRATION_SQL,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,11 +81,6 @@ const ACTIVE_MIGRATIONS: &[ActiveMigration] = &[
         sql: SYNC_V4_MIGRATION_SQL,
     },
     ActiveMigration {
-        id: CLOUDFLARE_V1_MIGRATION_ID,
-        owner: CLOUDFLARE_V1_MIGRATION_OWNER,
-        sql: CLOUDFLARE_V1_MIGRATION_SQL,
-    },
-    ActiveMigration {
         id: CLOUDFLARE_V2_MIGRATION_ID,
         owner: CLOUDFLARE_V2_MIGRATION_OWNER,
         sql: CLOUDFLARE_V2_MIGRATION_SQL,
@@ -66,7 +95,151 @@ const ACTIVE_MIGRATIONS: &[ActiveMigration] = &[
         owner: DOMAIN_PROVIDER_BINDING_MIGRATION_OWNER,
         sql: DOMAIN_PROVIDER_BINDING_MIGRATION_SQL,
     },
+    ActiveMigration {
+        id: STORAGE_INTEGRITY_MIGRATION_ID,
+        owner: STORAGE_INTEGRITY_MIGRATION_OWNER,
+        sql: STORAGE_INTEGRITY_MIGRATION_SQL,
+    },
+    ActiveMigration {
+        id: OUTBOX_INTEGRITY_MIGRATION_ID,
+        owner: OUTBOX_INTEGRITY_MIGRATION_OWNER,
+        sql: OUTBOX_INTEGRITY_MIGRATION_SQL,
+    },
+    ActiveMigration {
+        id: OUTBOX_LOCAL_CREATIONS_MIGRATION_ID,
+        owner: OUTBOX_LOCAL_CREATIONS_MIGRATION_OWNER,
+        sql: OUTBOX_LOCAL_CREATIONS_MIGRATION_SQL,
+    },
+    ActiveMigration {
+        id: SALES_LISTING_GENERATION_MIGRATION_ID,
+        owner: SALES_LISTING_GENERATION_MIGRATION_OWNER,
+        sql: SALES_LISTING_GENERATION_MIGRATION_SQL,
+    },
+    ActiveMigration {
+        id: SALES_LISTING_CONFIRMATION_MIGRATION_ID,
+        owner: SALES_LISTING_CONFIRMATION_MIGRATION_OWNER,
+        sql: SALES_LISTING_CONFIRMATION_MIGRATION_SQL,
+    },
+    ActiveMigration {
+        id: ENTITY_GENERATION_MIGRATION_ID,
+        owner: ENTITY_GENERATION_MIGRATION_OWNER,
+        sql: ENTITY_GENERATION_MIGRATION_SQL,
+    },
+    ActiveMigration {
+        id: CHECKPOINT_TOMBSTONE_PROVENANCE_MIGRATION_ID,
+        owner: CHECKPOINT_TOMBSTONE_PROVENANCE_MIGRATION_OWNER,
+        sql: CHECKPOINT_TOMBSTONE_PROVENANCE_MIGRATION_SQL,
+    },
+    ActiveMigration {
+        id: SYNC_WIRE_V3_MIGRATION_ID,
+        owner: SYNC_WIRE_V3_MIGRATION_OWNER,
+        sql: SYNC_WIRE_V3_MIGRATION_SQL,
+    },
+    ActiveMigration {
+        id: INBOX_RE_ADD_MIGRATION_ID,
+        owner: INBOX_RE_ADD_MIGRATION_OWNER,
+        sql: INBOX_RE_ADD_MIGRATION_SQL,
+    },
+    ActiveMigration {
+        id: LOCAL_RE_ADD_MIGRATION_ID,
+        owner: LOCAL_RE_ADD_MIGRATION_OWNER,
+        sql: LOCAL_RE_ADD_MIGRATION_SQL,
+    },
+    ActiveMigration {
+        id: REJECTED_LOCAL_DELETE_MIGRATION_ID,
+        owner: REJECTED_LOCAL_DELETE_MIGRATION_OWNER,
+        sql: REJECTED_LOCAL_DELETE_MIGRATION_SQL,
+    },
+    ActiveMigration {
+        id: CHECKPOINT_GENERATION_ADVANCE_MIGRATION_ID,
+        owner: CHECKPOINT_GENERATION_ADVANCE_MIGRATION_OWNER,
+        sql: CHECKPOINT_GENERATION_ADVANCE_MIGRATION_SQL,
+    },
+    ActiveMigration {
+        id: STORAGE_REPAIR_MIGRATION_ID,
+        owner: STORAGE_REPAIR_MIGRATION_OWNER,
+        sql: STORAGE_REPAIR_MIGRATION_SQL,
+    },
+    ActiveMigration {
+        id: OUTBOX_COMMIT_TIME_MARKS_MIGRATION_ID,
+        owner: OUTBOX_COMMIT_TIME_MARKS_MIGRATION_OWNER,
+        sql: OUTBOX_COMMIT_TIME_MARKS_MIGRATION_SQL,
+    },
+    ActiveMigration {
+        id: DEVICE_HANDOFF_BARRIER_MIGRATION_ID,
+        owner: DEVICE_HANDOFF_BARRIER_MIGRATION_OWNER,
+        sql: DEVICE_HANDOFF_BARRIER_MIGRATION_SQL,
+    },
+    ActiveMigration {
+        id: OUTBOX_CLOUD_WIRE_VERSIONS_MIGRATION_ID,
+        owner: OUTBOX_CLOUD_WIRE_VERSIONS_MIGRATION_OWNER,
+        sql: OUTBOX_CLOUD_WIRE_VERSIONS_MIGRATION_SQL,
+    },
+    ActiveMigration {
+        id: DEVICE_HANDOFF_BARRIER_EPOCH_MIGRATION_ID,
+        owner: DEVICE_HANDOFF_BARRIER_EPOCH_MIGRATION_OWNER,
+        sql: DEVICE_HANDOFF_BARRIER_EPOCH_MIGRATION_SQL,
+    },
+    ActiveMigration {
+        id: LISTING_PROVIDER_BINDING_MIGRATION_ID,
+        owner: LISTING_PROVIDER_BINDING_MIGRATION_OWNER,
+        sql: LISTING_PROVIDER_BINDING_MIGRATION_SQL,
+    },
+    ActiveMigration {
+        id: NORMAL_HANDOFF_RECEIPT_MIGRATION_ID,
+        owner: NORMAL_HANDOFF_RECEIPT_MIGRATION_OWNER,
+        sql: NORMAL_HANDOFF_RECEIPT_MIGRATION_SQL,
+    },
+    ActiveMigration {
+        id: NORMAL_HANDOFF_REQUEST_MIGRATION_ID,
+        owner: NORMAL_HANDOFF_REQUEST_MIGRATION_OWNER,
+        sql: NORMAL_HANDOFF_REQUEST_MIGRATION_SQL,
+    },
+    ActiveMigration {
+        id: INITIAL_REPLICA_INSTALLATION_MIGRATION_ID,
+        owner: INITIAL_REPLICA_INSTALLATION_MIGRATION_OWNER,
+        sql: INITIAL_REPLICA_INSTALLATION_MIGRATION_SQL,
+    },
+    ActiveMigration {
+        id: ZONE_PROVIDER_BINDING_SUCCESSION_MIGRATION_ID,
+        owner: ZONE_PROVIDER_BINDING_SUCCESSION_MIGRATION_OWNER,
+        sql: ZONE_PROVIDER_BINDING_SUCCESSION_MIGRATION_SQL,
+    },
+    ActiveMigration {
+        id: PROVIDER_PLATFORM_V2_MIGRATION_ID,
+        owner: PROVIDER_PLATFORM_V2_MIGRATION_OWNER,
+        sql: PROVIDER_PLATFORM_V2_MIGRATION_SQL,
+    },
+    ActiveMigration {
+        id: WORKFLOW_AND_EVIDENCE_V2_MIGRATION_ID,
+        owner: WORKFLOW_AND_EVIDENCE_V2_MIGRATION_OWNER,
+        sql: WORKFLOW_AND_EVIDENCE_V2_MIGRATION_SQL,
+    },
 ];
+
+/// Migrations that rebuild a table other tables reference. SQLite cannot alter a column CHECK, and
+/// dropping a referenced table with foreign keys enabled runs an implicit `DELETE` whose `CASCADE`
+/// actions would remove the children. These run with foreign keys disabled for their transaction
+/// only, as SQLite's documented table-rebuild procedure requires, and must leave
+/// `foreign_key_check` empty before they commit.
+const TABLE_REBUILD_MIGRATIONS: &[i64] = &[SYNC_WIRE_V3_MIGRATION_ID];
+
+// Test diagnostics identify backend failures without exposing SQL, paths, or database values.
+// Production retains its single closed rejection and emits no diagnostic output.
+fn rejected_sql(migration_id: i64, stage: &'static str, error: &rusqlite::Error) -> MigrationError {
+    #[cfg(test)]
+    if let rusqlite::Error::SqliteFailure(code, _) = error {
+        eprintln!(
+            "migration backend rejected: id={migration_id} stage={stage} sqlite={:?} extended={}",
+            code.code, code.extended_code
+        );
+    } else {
+        eprintln!("migration backend rejected: id={migration_id} stage={stage} sqlite=unavailable");
+    }
+    #[cfg(not(test))]
+    let _ = (migration_id, stage, error);
+    MigrationError::Rejected
+}
 
 pub(crate) fn run_active_migrations(connection: &mut Connection) -> Result<(), MigrationError> {
     validate_catalog(ACTIVE_MIGRATIONS)?;
@@ -79,7 +252,7 @@ pub(crate) fn run_active_migrations(connection: &mut Connection) -> Result<(), M
                applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
              ) STRICT;",
         )
-        .map_err(|_| MigrationError::Rejected)?;
+        .map_err(|error| rejected_sql(0, "ledger_create", &error))?;
 
     let applied = read_applied(connection)?;
     if applied.len() > ACTIVE_MIGRATIONS.len() {
@@ -88,7 +261,7 @@ pub(crate) fn run_active_migrations(connection: &mut Connection) -> Result<(), M
     for (index, row) in applied.iter().enumerate() {
         let expected = &ACTIVE_MIGRATIONS[index];
         if row.0 != expected.id || row.1 != expected.owner || row.2 != checksum(expected.sql) {
-            if row.0 == CLOUDFLARE_V1_MIGRATION_ID || expected.id == CLOUDFLARE_V1_MIGRATION_ID {
+            if row.0 == LEGACY_CLOUDFLARE_V1_MIGRATION_ID {
                 return Err(MigrationError::RebuildRequiredP007CredentialSchema);
             }
             return Err(MigrationError::Rejected);
@@ -110,21 +283,21 @@ fn validate_sync_v4_legacy_rows(connection: &Connection) -> Result<(), Migration
         .query_row("SELECT count(*) FROM sync_rebootstrap_journal", [], |row| {
             row.get::<_, i64>(0)
         })
-        .map_err(|_| MigrationError::Rejected)?;
+        .map_err(|error| rejected_sql(SYNC_V4_MIGRATION_ID, "legacy_count", &error))?;
     Ok(())
 }
 
 fn validate_sync_v3_legacy_rows(connection: &Connection) -> Result<(), MigrationError> {
     let ambiguous_conflicts: i64 = connection
         .query_row("SELECT count(*) FROM sync_conflicts", [], |row| row.get(0))
-        .map_err(|_| MigrationError::Rejected)?;
+        .map_err(|error| rejected_sql(SYNC_V3_MIGRATION_ID, "legacy_conflicts", &error))?;
     let ambiguous_remote_tombstones: i64 = connection
         .query_row(
             "SELECT count(*) FROM sync_tombstones WHERE deleted_server_revision IS NOT NULL OR state != 'pending'",
             [],
             |row| row.get(0),
         )
-        .map_err(|_| MigrationError::Rejected)?;
+        .map_err(|error| rejected_sql(SYNC_V3_MIGRATION_ID, "legacy_tombstones", &error))?;
     if ambiguous_conflicts != 0 || ambiguous_remote_tombstones != 0 {
         return Err(MigrationError::Rejected);
     }
@@ -147,30 +320,76 @@ fn apply_migration(
     connection: &mut Connection,
     migration: &ActiveMigration,
 ) -> Result<(), MigrationError> {
+    if !TABLE_REBUILD_MIGRATIONS.contains(&migration.id) {
+        return apply_migration_transaction(connection, migration, false);
+    }
+    let foreign_keys: bool = connection
+        .pragma_query_value(None, "foreign_keys", |row| row.get(0))
+        .map_err(|error| rejected_sql(migration.id, "foreign_keys_read", &error))?;
+    connection
+        .pragma_update(None, "foreign_keys", false)
+        .map_err(|error| rejected_sql(migration.id, "foreign_keys_disable", &error))?;
+    // SQLite ignores this pragma inside an open transaction. A rebuild that ran with foreign keys
+    // still on would cascade-delete the children of the dropped table without leaving any
+    // violation for `foreign_key_check` to find, so it is refused before anything is written.
+    let disabled = connection
+        .pragma_query_value(None, "foreign_keys", |row| row.get::<_, bool>(0))
+        .map_err(|error| rejected_sql(migration.id, "foreign_keys_verify", &error))?;
+    let result = if disabled {
+        Err(MigrationError::Rejected)
+    } else {
+        apply_migration_transaction(connection, migration, true)
+    };
+    // Restored whether or not the rebuild committed. A failed restore is reported as a rejected
+    // migration even after a committed rebuild, so the caller never continues on a connection
+    // without foreign keys; the next open sees the migration recorded and does not re-run it.
+    connection
+        .pragma_update(None, "foreign_keys", foreign_keys)
+        .map_err(|error| rejected_sql(migration.id, "foreign_keys_restore", &error))?;
+    result
+}
+
+fn apply_migration_transaction(
+    connection: &mut Connection,
+    migration: &ActiveMigration,
+    check_foreign_keys: bool,
+) -> Result<(), MigrationError> {
     let transaction = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
-        .map_err(|_| MigrationError::Rejected)?;
+        .map_err(|error| rejected_sql(migration.id, "transaction_begin", &error))?;
     transaction
         .execute_batch(migration.sql)
-        .map_err(|_| MigrationError::Rejected)?;
+        .map_err(|error| rejected_sql(migration.id, "execute", &error))?;
+    if check_foreign_keys {
+        let violations: i64 = transaction
+            .query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |row| {
+                row.get(0)
+            })
+            .map_err(|error| rejected_sql(migration.id, "foreign_key_check", &error))?;
+        if violations != 0 {
+            return Err(MigrationError::Rejected);
+        }
+    }
     transaction
         .execute(
             "INSERT INTO gooddealer_active_migrations(id, owner, checksum) VALUES (?1, ?2, ?3)",
             params![migration.id, migration.owner, checksum(migration.sql)],
         )
-        .map_err(|_| MigrationError::Rejected)?;
-    transaction.commit().map_err(|_| MigrationError::Rejected)
+        .map_err(|error| rejected_sql(migration.id, "ledger_insert", &error))?;
+    transaction
+        .commit()
+        .map_err(|error| rejected_sql(migration.id, "commit", &error))
 }
 
 fn read_applied(connection: &Connection) -> Result<Vec<(i64, String, String)>, MigrationError> {
     let mut statement = connection
         .prepare("SELECT id, owner, checksum FROM gooddealer_active_migrations ORDER BY id")
-        .map_err(|_| MigrationError::Rejected)?;
+        .map_err(|error| rejected_sql(0, "ledger_prepare", &error))?;
     let rows = statement
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
-        .map_err(|_| MigrationError::Rejected)?;
+        .map_err(|error| rejected_sql(0, "ledger_query", &error))?;
     rows.collect::<Result<Vec<_>, _>>()
-        .map_err(|_| MigrationError::Rejected)
+        .map_err(|error| rejected_sql(0, "ledger_collect", &error))
 }
 
 fn checksum(sql: &str) -> String {
@@ -294,10 +513,9 @@ mod tests {
         connection
             .execute(
                 "INSERT INTO gooddealer_active_migrations(id,owner,checksum)
-                 VALUES (?1,?2,'old-credential-schema')",
+                 VALUES (?1,'active-workspace/cloudflare-credential','old-credential-schema')",
                 rusqlite::params![
-                    crate::active_workspace::schema::CLOUDFLARE_V1_MIGRATION_ID,
-                    crate::active_workspace::schema::CLOUDFLARE_V1_MIGRATION_OWNER,
+                    crate::active_workspace::schema::LEGACY_CLOUDFLARE_V1_MIGRATION_ID,
                 ],
             )
             .unwrap();
@@ -317,12 +535,8 @@ mod tests {
     }
 
     #[test]
-    #[expect(
-        clippy::too_many_lines,
-        reason = "the manifest test intentionally enumerates the complete schema in one proof"
-    )]
     fn complete_business_schema_matches_the_fail_closed_manifest() {
-        assert_eq!(super::ACTIVE_MIGRATIONS.len(), 8);
+        assert_eq!(super::ACTIVE_MIGRATIONS.len(), 31);
         assert!(!super::ACTIVE_MIGRATIONS[0].sql.contains("ALTER TABLE"));
         let mut connection = Connection::open_in_memory().unwrap();
         connection
@@ -347,7 +561,7 @@ mod tests {
                 |row| row.get(0),
             )
             .unwrap();
-        assert_eq!(table_count, 44);
+        assert_eq!(table_count, 66);
         assert!(business_index_count >= 24);
 
         connection
@@ -364,11 +578,20 @@ mod tests {
         connection
             .execute(
                 "INSERT INTO local_provider_connections
-                 (workspace_id,connection_id,provider_kind,display_label,active_credential_changed_at)
-                 VALUES ('workspace-local','connection-1','cloudflare','Primary','2026-09-29T00:00:00Z')",
-                [],
+                 (workspace_id,connection_id,provider_kind,display_label,active_credential_changed_at,account_fingerprint)
+                 VALUES ('workspace-local','connection-1','cloudflare','Primary','2026-09-29T00:00:00Z',?1)",
+                rusqlite::params!["c".repeat(64)],
             )
             .unwrap();
+        assert!(
+            connection
+                .execute(
+                    "UPDATE local_provider_connections SET account_fingerprint=?1
+                     WHERE workspace_id='workspace-local' AND connection_id='connection-1'",
+                    rusqlite::params!["d".repeat(64)],
+                )
+                .is_err()
+        );
         connection
             .execute(
                 "INSERT INTO domain_assets
@@ -413,22 +636,6 @@ mod tests {
                 [],
             )
             .is_err());
-
-        let cloudflare_credential_triggers = connection
-            .prepare(
-                "SELECT name FROM sqlite_schema
-                  WHERE type='trigger' AND name LIKE 'cloudflare_credential_%'
-                  ORDER BY name",
-            )
-            .unwrap()
-            .query_map([], |row| row.get::<_, String>(0))
-            .unwrap()
-            .collect::<Result<Vec<_>, _>>()
-            .unwrap();
-        assert_eq!(
-            cloudflare_credential_triggers,
-            crate::active_workspace::schema::CLOUDFLARE_CREDENTIAL_TRIGGER_MANIFEST
-        );
     }
 
     #[test]
@@ -492,6 +699,63 @@ mod tests {
             .unwrap();
         assert_eq!(reopened_prefix_checksum, prefix_checksum);
         run_active_migrations(&mut connection).unwrap();
+    }
+
+    /// Existing listings get the confirmation their run and target already imply.
+    #[test]
+    fn sales_listing_confirmation_migration_backfills_from_runs_and_targets() {
+        let mut connection = Connection::open_in_memory().unwrap();
+        connection
+            .pragma_update(None, "foreign_keys", true)
+            .unwrap();
+        connection
+            .execute_batch(
+                "CREATE TABLE gooddealer_active_migrations (
+               id INTEGER PRIMARY KEY, owner TEXT NOT NULL, checksum TEXT NOT NULL,
+               applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+             ) STRICT;",
+            )
+            .unwrap();
+        let target = super::ACTIVE_MIGRATIONS
+            .iter()
+            .position(|migration| migration.id == super::SALES_LISTING_CONFIRMATION_MIGRATION_ID)
+            .unwrap();
+        for migration in &super::ACTIVE_MIGRATIONS[..target] {
+            apply_migration(&mut connection, migration).unwrap();
+        }
+        let at = "2026-11-13T00:00:00Z";
+        connection
+            .execute(
+                "INSERT INTO active_workspace_metadata
+             (singleton,storage_domain,workspace_id,workspace_schema_version,
+              applied_through_server_revision,local_commit_sequence,next_device_mutation_sequence,
+              created_at,updated_at) VALUES (1,'active_workspace','workspace-local',1,0,1,2,?1,?1)",
+                [at],
+            )
+            .unwrap();
+        connection.execute("INSERT INTO domain_assets (workspace_id,entity_id,lifecycle_status,created_at,updated_at,local_commit_sequence) VALUES ('workspace-local','alpha.test','active',?1,?1,1)", [at]).unwrap();
+        connection.execute("INSERT INTO local_provider_connections (workspace_id,connection_id,provider_kind,display_label,active_credential_changed_at,capabilities_json) VALUES ('workspace-local','market-1','cloudflare','Market',?1,'[\"marketplace\"]')", [at]).unwrap();
+        for (run, complete) in [("run-done", true), ("run-open", false)] {
+            connection.execute("INSERT INTO provider_observation_runs (workspace_id,observation_run_id,connection_id,observation_capability,started_at,status) VALUES ('workspace-local',?1,'market-1','marketplace',?2,'running')", rusqlite::params![run, at]).unwrap();
+            connection.execute("INSERT INTO provider_observation_targets (workspace_id,observation_run_id,entity_id,ordinal,status,requested_at) VALUES ('workspace-local',?1,'alpha.test',0,'requested',?2)", rusqlite::params![run, at]).unwrap();
+            connection.execute("INSERT INTO marketplace_listing_observations (workspace_id,listing_observation_id,observation_run_id,entity_id,marketplace_kind,listing_status,observed_at,provider_version_token,observation_availability,evidence_status) VALUES ('workspace-local',?1,?1,'alpha.test','atom','active',?2,'version','available','confirmed')", rusqlite::params![run, at]).unwrap();
+            connection.execute("UPDATE provider_observation_targets SET status='succeeded', completed_at=?1 WHERE observation_run_id=?2", rusqlite::params![at, run]).unwrap();
+            if complete {
+                connection.execute("UPDATE provider_observation_runs SET status='succeeded', completed_at=?1 WHERE observation_run_id=?2", rusqlite::params![at, run]).unwrap();
+            }
+        }
+        run_active_migrations(&mut connection).unwrap();
+        let flags: Vec<(String, i64)> = connection
+            .prepare("SELECT observation_run_id, confirmed FROM marketplace_listing_observations ORDER BY 1")
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(
+            flags,
+            [("run-done".to_owned(), 1), ("run-open".to_owned(), 0)]
+        );
     }
 
     #[test]
@@ -659,8 +923,18 @@ mod tests {
             .unwrap();
         let snapshot = |connection: &Connection| {
             ["domain_assets", "active_workspace_metadata"].map(|table| {
+                // Later append-only migrations may add columns (ADR-0029 C1c1 adds
+                // `entity_generation`); the rows' existing values are what must survive.
+                let columns: String = connection
+                    .query_row(
+                        "SELECT group_concat(name, ',') FROM pragma_table_info(?1)
+                         WHERE name != 'entity_generation'",
+                        [table],
+                        |row| row.get(0),
+                    )
+                    .unwrap();
                 let mut statement = connection
-                    .prepare(&format!("SELECT * FROM {table} ORDER BY rowid"))
+                    .prepare(&format!("SELECT {columns} FROM {table} ORDER BY rowid"))
                     .unwrap();
                 let columns = statement.column_count();
                 statement
@@ -721,4 +995,504 @@ mod tests {
             )
             .unwrap(), 1);
     }
+
+    #[test]
+    fn outbox_created_at_must_be_a_canonical_utc_instant() {
+        let mut connection = Connection::open_in_memory().unwrap();
+        connection
+            .pragma_update(None, "foreign_keys", true)
+            .unwrap();
+        run_active_migrations(&mut connection).unwrap();
+        connection
+            .execute(
+                "INSERT INTO active_workspace_metadata
+             (singleton,storage_domain,workspace_id,workspace_schema_version,
+              applied_through_server_revision,local_commit_sequence,next_device_mutation_sequence,
+              created_at,updated_at)
+             VALUES (1,'active_workspace','workspace-local',1,0,0,1,?1,?1)",
+                ["2026-09-14T00:00:00Z"],
+            )
+            .unwrap();
+        let insert = |mutation_id: &str, created_at: &str| {
+            connection.execute(
+                "INSERT INTO sync_outbox
+                 (workspace_id,mutation_id,entity_kind,entity_id,mutation_payload_json,created_at)
+                 VALUES ('workspace-local',?1,'domain_asset','canonical.test','{}',?2)",
+                [mutation_id, created_at],
+            )
+        };
+        // Each value gets the same verdict from the trigger and from `validate_timestamp`, the rule
+        // the Host's reads apply, so the two cannot drift apart unnoticed.
+        let read_rule = |value: &str| {
+            crate::portfolio_projection::validate_timestamp(Some(value.to_owned())).is_ok()
+        };
+        for (index, accepted) in ["2026-11-06T00:00:00Z", "2028-02-29T23:59:59Z"]
+            .into_iter()
+            .enumerate()
+        {
+            assert!(read_rule(accepted), "{accepted:?}");
+            insert(&format!("accepted-{index}"), accepted).unwrap();
+        }
+        for (index, rejected) in [
+            "2026-11-06T00:00:00.000Z",
+            "2026-11-06T08:00:00+08:00",
+            "2026-11-06 00:00:00",
+            "2026-11-06T00:00:00",
+            "2026-11-06",
+            "2027-02-29T00:00:00Z",
+            "2026-11-06T24:00:00Z",
+            "2026-11-06T00:60:00Z",
+            "2026-11-06T00:00:60Z",
+            "2026-11-06t00:00:00z",
+            "2026-11-06T00:00Z",
+            "2026-11-06T00:00:00Z ",
+            "",
+            "not a time",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            assert!(!read_rule(rejected), "{rejected:?}");
+            assert!(
+                insert(&format!("rejected-{index}"), rejected).is_err(),
+                "{rejected:?} must be rejected"
+            );
+        }
+        // An update cannot slip a non-canonical value past the insert rule either.
+        assert!(
+            connection
+                .execute(
+                    "UPDATE sync_outbox SET created_at = '2026-11-06T00:00:00.5Z'
+                     WHERE mutation_id = 'accepted-0'",
+                    [],
+                )
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn entity_generation_starts_at_one_and_pairs_assets_tombstones_and_outbox() {
+        let mut connection = Connection::open_in_memory().unwrap();
+        connection
+            .pragma_update(None, "foreign_keys", true)
+            .unwrap();
+        run_active_migrations(&mut connection).unwrap();
+        connection
+            .execute(
+                "INSERT INTO active_workspace_metadata
+             (singleton,storage_domain,workspace_id,workspace_schema_version,
+              applied_through_server_revision,local_commit_sequence,next_device_mutation_sequence,
+              created_at,updated_at)
+             VALUES (1,'active_workspace','workspace-local',1,0,1,1,?1,?1)",
+                ["2026-11-14T00:00:00Z"],
+            )
+            .unwrap();
+        let insert_asset = |entity_id: &str, generation: i64| {
+            connection.execute(
+                "INSERT INTO domain_assets
+                 (workspace_id,entity_id,lifecycle_status,created_at,updated_at,local_commit_sequence,
+                  entity_generation)
+                 VALUES ('workspace-local',?1,'active','2026-11-14T00:00:00Z','2026-11-14T00:00:00Z',1,?2)",
+                rusqlite::params![entity_id, generation],
+            )
+        };
+        let insert_tombstone = |entity_id: &str, generation: i64| {
+            connection.execute(
+                "INSERT INTO sync_tombstones
+                 (workspace_id,entity_kind,entity_id,deleted_local_commit_sequence,deleted_at,state,
+                  barrier_state,entity_generation)
+                 VALUES ('workspace-local','domain_asset',?1,1,'2026-11-14T00:00:00Z','pending','pending',?2)",
+                rusqlite::params![entity_id, generation],
+            )
+        };
+        let insert_outbox = |mutation_id: &str, entity_id: &str, generation: i64| {
+            connection.execute(
+                "INSERT INTO sync_outbox
+                 (workspace_id,mutation_id,entity_kind,entity_id,mutation_payload_json,created_at,
+                  entity_generation)
+                 VALUES ('workspace-local',?1,'domain_asset',?2,'{}','2026-11-14T00:00:00Z',?3)",
+                rusqlite::params![mutation_id, entity_id, generation],
+            )
+        };
+        let message = |result: rusqlite::Result<usize>| result.unwrap_err().to_string();
+
+        // Defaults: every row written without a generation is generation 1.
+        connection
+            .execute(
+                "INSERT INTO domain_assets
+                 (workspace_id,entity_id,lifecycle_status,created_at,updated_at,local_commit_sequence)
+                 VALUES ('workspace-local','default.test','active','2026-11-14T00:00:00Z',
+                         '2026-11-14T00:00:00Z',1)",
+                [],
+            )
+            .unwrap();
+        let generation: i64 = connection
+            .query_row(
+                "SELECT entity_generation FROM domain_assets WHERE entity_id='default.test'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(generation, 1);
+        assert!(message(insert_asset("zero.test", 0)).contains("CHECK constraint failed"));
+
+        // A generation never changes until re-adding exists (ADR-0029 C2).
+        assert!(
+            message(connection.execute(
+                "UPDATE domain_assets SET entity_generation=2 WHERE entity_id='default.test'",
+                [],
+            ))
+            .contains("entity generation changes only through re-adding")
+        );
+
+        // Tombstones and outbox mutations carry the generation of the asset row they name.
+        insert_asset("paired.test", 2).unwrap();
+        assert!(
+            message(insert_tombstone("paired.test", 1))
+                .contains("tombstone generation differs from its asset")
+        );
+        assert!(
+            message(insert_outbox("mutation-mismatch", "paired.test", 1))
+                .contains("outbox mutation generation differs from its asset")
+        );
+        insert_outbox("mutation-paired", "paired.test", 2).unwrap();
+        assert!(
+            message(connection.execute(
+                "UPDATE sync_outbox SET entity_generation=1 WHERE mutation_id='mutation-paired'",
+                [],
+            ))
+            .contains("outbox mutation generation is immutable")
+        );
+        insert_tombstone("paired.test", 2).unwrap();
+        assert!(
+            message(connection.execute(
+                "UPDATE sync_tombstones SET entity_generation=3 WHERE entity_id='paired.test'",
+                [],
+            ))
+            .contains("entity generation changes only through re-adding")
+        );
+
+        // A replicated tombstone may arrive before its asset row; the row must then match it.
+        insert_tombstone("remote-only.test", 4).unwrap();
+        assert!(
+            message(insert_asset("remote-only.test", 1))
+                .contains("asset generation differs from its tombstone")
+        );
+        insert_asset("remote-only.test", 4).unwrap();
+    }
+
+    #[test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the trigger rules are enumerated against one migrated database"
+    )]
+    fn checkpoint_tombstones_carry_only_their_deletion_revision() {
+        let mut connection = Connection::open_in_memory().unwrap();
+        connection
+            .pragma_update(None, "foreign_keys", true)
+            .unwrap();
+        run_active_migrations(&mut connection).unwrap();
+        connection
+            .execute(
+                "INSERT INTO active_workspace_metadata
+             (singleton,storage_domain,workspace_id,workspace_schema_version,
+              applied_through_server_revision,local_commit_sequence,next_device_mutation_sequence,
+              created_at,updated_at)
+             VALUES (1,'active_workspace','workspace-local',1,0,1,1,?1,?1)",
+                ["2026-11-14T00:00:00Z"],
+            )
+            .unwrap();
+        let insert = |entity_id: &str,
+                      state: &str,
+                      barrier: &str,
+                      deleted: Option<i64>,
+                      order: Option<i64>,
+                      device: Option<&str>,
+                      provenance: &str| {
+            connection.execute(
+                "INSERT INTO sync_tombstones
+                 (workspace_id,entity_kind,entity_id,deleted_local_commit_sequence,
+                  deleted_server_revision,deleted_at,state,barrier_state,order_server_revision,
+                  order_source_device_id,order_mutation_id,order_provenance)
+                 VALUES ('workspace-local','domain_asset',?1,1,?2,'2026-11-14T00:00:00Z',?3,?4,?5,
+                         ?6,?6,?7)",
+                rusqlite::params![
+                    entity_id, deleted, state, barrier, order, device, provenance
+                ],
+            )
+        };
+        let message = |result: rusqlite::Result<usize>| result.unwrap_err().to_string();
+        let checkpoint_rule = "checkpoint tombstone carries only its deletion revision";
+        insert(
+            "ok.test",
+            "replicated",
+            "replicated",
+            Some(3),
+            Some(3),
+            None,
+            "checkpoint",
+        )
+        .unwrap();
+        for (entity_id, state, barrier, deleted, order, device) in [
+            (
+                "ids.test",
+                "replicated",
+                "replicated",
+                Some(3),
+                Some(3),
+                Some("device"),
+            ),
+            ("pending.test", "pending", "pending", Some(3), Some(3), None),
+            (
+                "contested.test",
+                "replicated",
+                "contested",
+                Some(3),
+                Some(3),
+                None,
+            ),
+            (
+                "order.test",
+                "replicated",
+                "replicated",
+                Some(3),
+                Some(2),
+                None,
+            ),
+            (
+                "unordered.test",
+                "replicated",
+                "replicated",
+                Some(3),
+                None,
+                None,
+            ),
+            (
+                "undeleted.test",
+                "replicated",
+                "replicated",
+                None,
+                Some(3),
+                None,
+            ),
+        ] {
+            assert!(
+                message(insert(
+                    entity_id,
+                    state,
+                    barrier,
+                    deleted,
+                    order,
+                    device,
+                    "checkpoint"
+                ))
+                .contains(checkpoint_rule),
+                "{entity_id}"
+            );
+        }
+        // Mutation-sourced tombstones still need their full order evidence.
+        assert!(
+            message(insert(
+                "mutation.test",
+                "replicated",
+                "replicated",
+                Some(3),
+                Some(3),
+                None,
+                "mutation"
+            ))
+            .contains("missing tombstone order evidence")
+        );
+        assert!(
+            message(insert(
+                "other.test",
+                "replicated",
+                "replicated",
+                Some(3),
+                Some(3),
+                None,
+                "cloud"
+            ))
+            .contains("CHECK constraint failed")
+        );
+        assert!(
+            message(connection.execute(
+                "UPDATE sync_tombstones SET order_provenance='mutation' WHERE entity_id='ok.test'",
+                [],
+            ))
+            .contains("tombstone order provenance is immutable")
+        );
+    }
+
+    #[test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the rebuild is proven against one database seeded before it runs"
+    )]
+    fn sync_wire_v3_rebuild_keeps_rows_children_and_foreign_keys() {
+        let mut connection = Connection::open_in_memory().unwrap();
+        connection
+            .pragma_update(None, "foreign_keys", true)
+            .unwrap();
+        let target = super::ACTIVE_MIGRATIONS
+            .iter()
+            .position(|migration| migration.id == super::SYNC_WIRE_V3_MIGRATION_ID)
+            .unwrap();
+        connection
+            .execute_batch(
+                "CREATE TABLE gooddealer_active_migrations (
+                   id INTEGER PRIMARY KEY,
+                   owner TEXT NOT NULL,
+                   checksum TEXT NOT NULL,
+                   applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                 ) STRICT;",
+            )
+            .unwrap();
+        for migration in &super::ACTIVE_MIGRATIONS[..target] {
+            super::apply_migration(&mut connection, migration).unwrap();
+        }
+        connection
+            .execute_batch(
+                "INSERT INTO active_workspace_metadata
+                 (singleton,storage_domain,workspace_id,workspace_schema_version,
+                  applied_through_server_revision,local_commit_sequence,next_device_mutation_sequence,
+                  created_at,updated_at)
+                 VALUES (1,'active_workspace','workspace-local',1,1,1,1,
+                         '2026-11-14T00:00:00Z','2026-11-14T00:00:00Z');
+                 INSERT INTO sync_outbox
+                 (workspace_id,mutation_id,entity_kind,entity_id,mutation_payload_json,created_at,
+                  wire_schema_version,wire_mutation_digest)
+                 VALUES ('workspace-local','claimed-v2','domain_asset','kept.test','{}',
+                         '2026-11-14T00:00:00Z',2,'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA');
+                 INSERT INTO sync_outbox_fields
+                 (workspace_id,mutation_id,ordinal,field_path,field_value_json,field_value_sha256)
+                 VALUES ('workspace-local','claimed-v2',0,'note','\"kept\"',
+                         '0000000000000000000000000000000000000000000000000000000000000000');
+                 INSERT INTO sync_inbox
+                 (workspace_id,server_revision,mutation_id,workspace_schema_version,entity_kind,
+                  entity_id,operation_kind,source_device_id,base_server_revision,
+                  mutation_payload_json,mutation_payload_sha256,state,received_at,applied_at,
+                  wire_schema_version,wire_mutation_digest)
+                 VALUES ('workspace-local',1,'received-v2',1,'domain_asset','kept.test','upsert',
+                         'device',0,'{}',
+                         '0000000000000000000000000000000000000000000000000000000000000000',
+                         'applied','2026-11-14T00:00:00Z','2026-11-14T00:00:00Z',2,
+                         'BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB');",
+            )
+            .unwrap();
+        let rows = |connection: &Connection| -> (i64, i64, i64, i64, i64) {
+            connection
+                .query_row(
+                    "SELECT (SELECT count(*) FROM sync_outbox WHERE wire_schema_version=2),
+                            (SELECT count(*) FROM sync_outbox_fields),
+                            (SELECT count(*) FROM sync_inbox WHERE wire_schema_version=2),
+                            (SELECT count(*) FROM sqlite_schema WHERE type='trigger'),
+                            (SELECT count(*) FROM sqlite_schema WHERE type='index' AND sql IS NOT NULL)",
+                    [],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+                )
+                .unwrap()
+        };
+        let schema = |connection: &Connection| -> Vec<(String, String)> {
+            let mut statement = connection
+                .prepare(
+                    "SELECT name, sql FROM sqlite_schema
+                     WHERE type IN ('trigger','index') AND sql IS NOT NULL ORDER BY name",
+                )
+                .unwrap();
+            statement
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+                .unwrap()
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap()
+        };
+        let before = rows(&connection);
+        let schema_before = schema(&connection);
+        // Only the rebuild itself, so later migrations' own triggers do not count as changes.
+        super::apply_migration(&mut connection, &super::ACTIVE_MIGRATIONS[target]).unwrap();
+        // Rows and their cascade children survive; the same triggers and indexes exist again.
+        assert_eq!(rows(&connection), before);
+        // Every recreated trigger and index is byte-identical except the intended changes: the
+        // delivery triggers accept version 3, and the inbox digest index covers every version.
+        let changed = [
+            "sync_outbox_v2_delivery_insert",
+            "sync_outbox_v2_delivery_update",
+        ];
+        let unchanged = |entries: Vec<(String, String)>| {
+            entries
+                .into_iter()
+                .filter(|(name, _)| {
+                    !changed.contains(&name.as_str())
+                        && name != "sync_inbox_v2_digest"
+                        && name != "sync_inbox_wire_digest"
+                })
+                .collect::<Vec<_>>()
+        };
+        let schema_after = schema(&connection);
+        assert_eq!(unchanged(schema_after.clone()), unchanged(schema_before));
+        for name in changed {
+            let sql = &schema_after
+                .iter()
+                .find(|(entry, _)| entry == name)
+                .unwrap()
+                .1;
+            assert!(sql.contains("NEW.wire_schema_version IN (2, 3)"), "{name}");
+            assert!(!sql.contains("NEW.wire_schema_version = 2"), "{name}");
+        }
+        assert!(
+            schema_after
+                .iter()
+                .any(|(name, sql)| name == "sync_inbox_wire_digest"
+                    && sql.contains("WHERE wire_schema_version IS NOT NULL"))
+        );
+        assert_eq!(before.0, 1);
+        assert_eq!(before.1, 1);
+        let foreign_keys: bool = connection
+            .pragma_query_value(None, "foreign_keys", |row| row.get(0))
+            .unwrap();
+        assert!(foreign_keys);
+        assert_eq!(
+            connection
+                .query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |row| {
+                    row.get::<_, i64>(0)
+                })
+                .unwrap(),
+            0
+        );
+        run_active_migrations(&mut connection).unwrap();
+        verify_active_manifest(&connection).unwrap();
+        // Claimed fields stay immutable, and the parent still cascades to them only on purpose.
+        assert!(
+            connection
+                .execute("DELETE FROM sync_outbox_fields", [])
+                .unwrap_err()
+                .to_string()
+                .contains("claimed sync outbox fields are immutable")
+        );
+        let insert = |mutation_id: &str, version: i64, generation: i64| {
+            connection.execute(
+                "INSERT INTO sync_outbox
+                 (workspace_id,mutation_id,entity_kind,entity_id,mutation_payload_json,created_at,
+                  wire_schema_version,wire_mutation_digest,entity_generation)
+                 VALUES ('workspace-local',?1,'domain_asset','new.test','{}',
+                         '2026-11-14T00:00:00Z',?2,'CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC',?3)",
+                rusqlite::params![mutation_id, version, generation],
+            )
+        };
+        insert("version-3", 3, 2).unwrap();
+        assert!(
+            insert("version-2-later-generation", 2, 2)
+                .unwrap_err()
+                .to_string()
+                .contains("CHECK constraint failed")
+        );
+        // An unknown version is refused (by the delivery trigger or the column CHECK).
+        assert!(insert("version-4", 4, 1).is_err());
+    }
 }
+
+#[cfg(test)]
+mod listing_binding_tests;
+
+#[cfg(test)]
+mod zone_binding_tests;

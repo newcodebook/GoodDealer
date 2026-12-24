@@ -23,8 +23,8 @@
 --gd-blue-tint:rgba(77,141,255,0.12);
 /* Text */
 --gd-text:#EAE8E1;
---gd-text-muted:#8D93A3;
---gd-text-faint:#5C6272;
+--gd-text-muted:#9CA2B2;
+--gd-text-faint:#7C8396;
 /* Semantic status extensions (not in brand/tokens; added for operation results — see readme "Intentional additions") */
 --gd-success:#5CAE7D;
 --gd-success-tint:rgba(92,174,125,0.12);
@@ -62,7 +62,7 @@
 --sync:var(--gd-blue);
 --lease-active:var(--gd-gold); /* executing device: solid dot */
 --lease-standby:var(--gd-blue); /* standby device: hollow dot */
---focus-ring:0 0 0 2px rgba(77,141,255,0.35);
+--focus-ring:0 0 0 2px rgba(77,141,255,0.88);
 /* Intentional addition (packages/ui production layer only — not in brand/tokens/colors.css):
    content color drawn on top of a solid saturated accent fill (primary/danger button label,
    checked checkbox tick, checked switch knob). brand/components used a raw #fff literal for
@@ -79,6 +79,8 @@
    Button/Select hover-border and Checkbox hover-border differ in the reference on purpose
    (#343B4E vs #3A4256); they get separate tokens rather than being forced to match. */
 --gd-blue-hover:#6098FF; /* primary button hover — literal match to brand/components/buttons/Button.jsx .gd-btn--primary:hover */
+--gd-blue-fill:#2B62D6; /* WCAG AA (>=4.5:1) solid fill behind --gd-on-accent white button labels */
+--gd-blue-fill-hover:#366EE0;
 --gd-panel-hover:#1A1E28; /* secondary button hover background — literal match to Button.jsx .gd-btn--secondary:hover */
 --gd-line-hover:#343B4E; /* secondary button hover border + select hover border — literal match to Button.jsx and inputs/Select.jsx */
 --gd-check-hover-border:#3A4256; /* checkbox hover border — literal match to inputs/Checkbox.jsx; deliberately not --gd-line-hover, see note above */
@@ -86,9 +88,16 @@
    computed its hover (#D65A45) and active (#B04533) off its own literal #C9503C base, which
    packages/ui already rejected in favor of the canonical --gd-danger (#E5735F) — see README
    "Token-only styling". Re-deriving off #C9503C would reintroduce the color this package
-   normalized away. Instead these are --gd-danger (H 9°, S 72%, L 63.5%) held at the same hue
-   and saturation with lightness stepped down — a restrained deepen, not a literal-matched value:
-   hover at L 55% (#DF523A), active at L 42% (#B8351E). */
+   normalized away. Instead these hold hue/saturation while stepping fill lightness down for
+   WCAG AA (>=4.5:1) white-on-danger button contrast: */
+--gd-danger-fill:#C2412D;
+--gd-danger-fill-hover:#AE3725;
 --gd-danger-hover:#DF523A;
---gd-danger-active:#B8351E;
+--gd-danger-active:#962C1C;
+/* Brand motion metallic highlight/rim stops (mirrored from brand/guidelines/brand-motion.html
+   & brand/assets/graphics/seal.svg so SVG components in @gooddealer/ui stay token-only). */
+--gd-gold-rim:#7A5A18;
+--gd-gold-gleam:#F7E4A8;
+--gd-gold-flash:#FFF7E0;
+--gd-gold-sheen:#FFFDF5;
 }

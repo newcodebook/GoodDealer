@@ -59,11 +59,11 @@
   font-size: var(--text-md);
 }
 .gd-btn--primary {
-  background: var(--gd-blue);
+  background: var(--gd-blue-fill);
   color: var(--gd-on-accent);
 }
 .gd-btn--primary:hover {
-  background: var(--gd-blue-hover);
+  background: var(--gd-blue-fill-hover);
 }
 .gd-btn--primary:active {
   background: var(--gd-blue-pressed);
@@ -92,11 +92,11 @@
   background: var(--gd-panel);
 }
 .gd-btn--danger {
-  background: var(--gd-danger);
+  background: var(--gd-danger-fill);
   color: var(--gd-on-accent);
 }
 .gd-btn--danger:hover {
-  background: var(--gd-danger-hover);
+  background: var(--gd-danger-fill-hover);
 }
 .gd-btn--danger:active {
   background: var(--gd-danger-active);

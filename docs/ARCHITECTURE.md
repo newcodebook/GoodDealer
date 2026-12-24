@@ -31,29 +31,29 @@ Cloud 授权用户和设备是否可以使用能力；本地 SQLCipher 决定 De
 
 ## 本地备份与恢复
 
-已接受的本地备份格式是严格 `GDBK v1`：`gooddealer-local-storage` 的 `DesktopLocalHost` 从已打开
-SQLCipher 连接取得一致快照和 allowlisted 业务投影，用每个备份的新内容密钥加密，再由安装级、非同步 ThisDeviceOnly
-`backup-wrap-v1` Backup KEK 包装。KEK 在普通 session/Lease 更新后保持稳定；可信时间、授权与
-operation generation 只作为短期操作 fence。备份只适用于同一安装、账号和工作区，没有口令、
-跨设备或 Cloud 托管模式。Provider 凭据/身份、OAuth/session、Lease/Grant/Ticket/ApprovedOperation、
-授权状态和同步控制状态不进入工件。
+备份与恢复由 [ADR-0023](adr/0023-business-backup-and-recovery.md) 固定，所有者始终是
+`gooddealer-local-storage` 的 `DesktopLocalHost`。当前实现必须区分三条路径：
 
-`active` 与 `verified_local_continuation` 可以导出和检查工件，恢复提交仅允许 `active`。导入合同要求
-Desktop Local Host 私有的原生稳定文件 handle 进行严格格式、认证、binding、schema 和数据分类验证；Renderer 不取得路径。
-导出由两阶段 filesystem/catalog journal 覆盖 create-new、fsync、no-clobber rename 和目录发布。
-恢复不是 A/B 旧数据库 pointer swap：隔离 candidate 通过后，`RestoreTransaction` 在当前 active 数据库
-中把旧业务内容写成新的 mutation、field version、tombstone、history 和 secret-free Outbox，同时保留
-当前 authority、workspace、sync cursor/floor、Inbox、conflict、receipt 和 delivery ownership。
+- **GDBK v2 独立备份**：用户分别保存加密工件与恢复材料；新设备不依赖旧安装、GoodDealer Cloud
+  或在线授权，在隔离 SQLCipher 数据集中认证、查看并导出允许的业务字段。当前 Active 工作区可在
+  重新授权后预览新增资产或补齐同代次已有资产的空字段，并按常规事务写入。Linux 已取得离线恢复、
+  真实 GTK 文件选择与 JSON 导出证据；Windows/macOS 互恢复和目标平台发布故障资格仍待验收。
+- **GDBK v1 活动库恢复**：安装绑定协议使用安装级 `backup-wrap-v1` Backup KEK、隔离 candidate
+  和当前 active DB 的诚实业务 replay，不切换旧数据库指针，也不抬高 revision/cursor/epoch 等水位。
+  生产组合仍缺少合格 native picker/稳定 handle、真实 KEK custody、独立 non-rollbackable anchor、
+  true create-only slot custody 与 safe active-database move detection，因此保持 `unavailable`。
+- **换机 Cloud 恢复**：只重建最近成功同步的允许字段，不恢复 Provider 凭据、旧授权或执行队列。
+  无已初始化副本目标的受限首次安装与强制接管入口已有实现；已有副本替换、无来源 Lease 恢复和
+  真实双设备验收仍未完成。
 
-该架构由 [ADR-0023](adr/0023-installation-bound-gdbk-backup-and-honest-business-restore.md) 固定。
-当前源码与测试已完成私有开发组合：local-storage-owned SQLCipher source → strict GDBK v1 → isolated
-candidate → guarded current-DB restore，并以 `cfg(test)` true-create-only fake 覆盖 continuity/rebootstrap
-聚合协议。该证据不包含生产 native picker、稳定文件 handle、真实安装级 KEK custody、独立
-non-rollbackable anchor、true create-only slot-key adapter、safe `SQLITE_FCNTL_HAS_MOVED`/custody VFS 或
-目标平台文件系统/故障资格。完整 rebootstrap runtime/custody/database 协议仅在 `cfg(test)` 编译；生产
-plan facade 在读取 wire/locks 前返回 `Unavailable`，startup 只做固定资源只读缺失检查。任何残留或检查
-不确定性都终止 Host 构造且不解析、不清理、不修复、不发布 live quarantine Host；产品备份、continuity
-与 rebootstrap 均不可用，也不得称为灾难恢复。
+所有格式都排除 Provider 凭据与账号/连接身份、数据库解锁材料、OAuth/session、Lease/Grant/Ticket、
+授权状态、同步控制状态和未完成操作。Renderer 不取得文件路径、密钥、明文或恢复权威；离线备份的
+查看/导出也不会授予当前工作区写入或 Provider 执行能力。
+
+GDBK v1 的 continuity/rebootstrap 完整状态机目前只在私有 `cfg(test)` 组合中执行。生产启动只做固定
+残留的只读缺失检查，任何残留或检查不确定性都终止 Host 构造，不解析、清理、修复或发布 quarantine
+Host。私有 fake、retained-fd 检查与普通 Keychain/upsert 不能替代原生故障和防回滚资格，也不能把
+GDBK v2 已取得的局部证据提升为完整灾难恢复或 V1 验收。
 
 ## 数据流
 
@@ -63,6 +63,10 @@ Mutation；Cloud ACK 只推进复制状态。Cloud Pull 必须先进入本地严
 
 Provider 读取和操作由 Secure Host 使用本地凭据执行，结果先写本地业务数据库。只有明确允许、
 不含第三方账号信息和秘密的业务字段可以进入 Outbox。Cloud 不代表 Desktop 调用 Provider。
+
+接入方式按 [ADR-0027](adr/0027-multi-platform-domain-providers-and-marketplaces.md)保留已确认的官方 API，当前未找到官方支持的能力缺口
+全部自研私有 HTTP 接口，社区代码仅作参考。两种协议路径均由对应平台私有 Service 持有，不产生新的 Cloud 代理或 Renderer 网络权威；必要的会话与
+有界表单解析仍在 Native 内，同一写入 attempt 不因失败自动切换协议路径重放。
 
 ## 同步客户表面
 
@@ -98,16 +102,14 @@ transport 观察时间。Native transport 只有 `checking`、`reachable`、`off
 
 权威数据分类与完整同步不变量见 [ADR-0016](adr/0016-local-business-database-and-cloud-sync-boundary.md)。
 
-## 当前实现
+## 当前实现与演进
 
-`local-storage` 已具备生产 SQLCipher 活动工作区以及完整业务 schema：DomainAsset 生命周期、
-Desired/Observed State、本地 Provider 账号与凭据版本、Operation/Result/History、Inbox/Outbox、
-冲突、墓碑和本地备份目录。当前窄业务 API 已原子写入权威表、字段版本和 Outbox；其余未来实体的
-GDBK 导出/恢复与 continuity/rebootstrap 状态机已在私有开发工作流中完成组合和测试，但在生产 native
-资格完成前不构成产品能力。当前 retained-fd 身份/摘要证据可以拒绝发布错误 inode，不能证明抵抗同
-UID active-path swap-and-swap-back 所造成的 SQLite 副作用。
-当前 `domain_asset` Repository、Desktop Host 授权门禁、同步 Push/Pull、Renderer Conflict Center
-和 Cloudflare 激活/只读观察旅程均已进入生产源码组合；D1+S1 的 generation、精确 CAS、原子重读和
-transport 聚合已通过有界独立复审。该局部结论不等于跨模块 V1 验收，也不证明真实 Provider、目标
-平台原生构件或未来实体；这些工作仍按[路线图](ROADMAP.md)推进。
-Cloud PostgreSQL 最终业务表使用 `workspace_replica_*`，只构成同步/恢复副本。
+源码组合及其入口统一维护在 [当前实现](CURRENT_IMPLEMENTATION.md)，Local Host 的私有模块职责
+见 [工程结构](ENGINEERING_STRUCTURE.md)。`DesktopLocalHost` 是整个本地数据面的聚合所有者，
+不再放在名为 `backup` 的顶层模块之下；授权、业务、同步、Provider 协调、备份和恢复各有私有实现，
+共同保留数据库所有权和事务栅栏。
+
+产品负责人已明确要求换机云恢复及独立业务备份。GDBK v2 已交付独立备份的本地实现，但不改变
+GDBK v1 的安装绑定，也不替代尚未完成的 Cloud 恢复场景。恢复边界以
+[ADR-0023](adr/0023-business-backup-and-recovery.md) 为准。商业策略允许演进，Cloud Licensing
+拥有规则版本及已购事实，Desktop 不复制定价或优惠决策。营销材料不决定技术范围。

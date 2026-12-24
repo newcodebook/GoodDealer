@@ -1,6 +1,6 @@
 import { defaultLocale, getPresentationCopy } from "@gooddealer/i18n";
-import { Banner } from "@gooddealer/ui";
-import { useEffect, useMemo, useState } from "react";
+import { Banner, type ToastItem } from "@gooddealer/ui";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { AssetLibrary, type AssetBatchAction, type AssetSortKey, type AssetStatusFilter } from "../../src/features/portfolio/asset-library";
 import type { AssetLibraryPresentation } from "../../src/features/portfolio/asset-library";
@@ -9,7 +9,6 @@ import { MockShell, mockShellStatus } from "../mock/mock-shell";
 import type { DesignWindowPlatform } from "../screen-registry";
 import {
   initialMockAssets,
-  mockReferenceDate,
   mockRegistrars,
   projectMockLibrary,
   type MockAssetRecord,
@@ -42,6 +41,21 @@ export function AssetLibraryScreen({ variant, platform, onNavigateScreen }: {
   const [unsynced, setUnsynced] = useState(0);
   const [syncing, setSyncing] = useState(false);
   const [batchAction, setBatchAction] = useState<AssetBatchAction | null>(null);
+  const [toasts, setToasts] = useState<readonly ToastItem[]>([]);
+  const toastTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+
+  useEffect(() => () => {
+    for (const timer of toastTimersRef.current) clearTimeout(timer);
+    toastTimersRef.current.clear();
+  }, []);
+
+  const dismissToast = (id: string) => setToasts((prev) => prev.filter((item) => item.id !== id));
+  const pushToast = (title: string) => {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    setToasts((prev) => [...prev, { id, tone: "success" as const, title }].slice(-3));
+    const timer = setTimeout(() => { toastTimersRef.current.delete(timer); dismissToast(id); }, 4200);
+    toastTimersRef.current.add(timer);
+  };
 
   // Local commits replicate asynchronously: the unsynced count rises, then drains on its own.
   useEffect(() => {
@@ -82,6 +96,8 @@ export function AssetLibraryScreen({ variant, platform, onNavigateScreen }: {
       status={mockShellStatus(unsynced, syncing, standby)}
       onNavigateScreen={onNavigateScreen}
       onRefresh={() => { setSyncing(true); setTimeout(() => setSyncing(false), 900); }}
+      toasts={toasts}
+      onDismissToast={dismissToast}
       {...(standby ? { banner: <Banner tone="sync" title={shellCopy.standby}>{shellCopy.standbyNotice}</Banner> } : {})}
     >
       <AssetLibrary
@@ -99,7 +115,6 @@ export function AssetLibraryScreen({ variant, platform, onNavigateScreen }: {
         onWindowChange={(startIndex, size) => setPageWindow({ startIndex, size })}
         onOpenAsset={() => onNavigateScreen("domain-detail")}
         onRenew={() => onNavigateScreen("renew-desk")}
-        onImportCsv={() => undefined}
         onCreatePlan={() => setBatchAction("price")}
         onBatchAction={(action) => setBatchAction(action)}
         onTargetPriceCommit={(row, amount) => {
@@ -107,8 +122,8 @@ export function AssetLibraryScreen({ variant, platform, onNavigateScreen }: {
             ? { ...record, row: { ...record.row, targetPrice: { currency: row.targetPrice?.currency ?? "USD", amount }, syncStatus: "pending" } }
             : record));
           setUnsynced((count) => count + 1);
+          pushToast(shellCopy.toastBinUpdated.replace("{domain}", row.domain));
         }}
-        referenceDate={mockReferenceDate}
       />
       <MockBatchEdits
         locale={locale}

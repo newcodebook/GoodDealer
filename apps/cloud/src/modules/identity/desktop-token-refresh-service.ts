@@ -102,7 +102,9 @@ export class DesktopTokenRefreshService {
     } finally {
       transactionCredential.fill(0);
     }
-    if (!leased.ensured) return { rotated: false, reason: "authorization_unavailable" };
+    // Eligible Standby sessions can exchange read-only authority without allocating a Lease;
+    // only an ineligible device prevents code/session issuance or refresh.
+    if (leased.outcome === "refused") return { rotated: false, reason: "authorization_unavailable" };
     const generation = prepared.preparation.expectedGeneration + 1;
     const access = deriveDesktopRefreshResultToken(
       "access", identified.accountId, input.refreshToken, requestId.data, generation,
@@ -110,7 +112,7 @@ export class DesktopTokenRefreshService {
     const refresh = deriveDesktopRefreshResultToken(
       "refresh", identified.accountId, input.refreshToken, requestId.data, generation,
     );
-    const accessExpiresAt = addSeconds(input.evaluatedAt, DESKTOP_ACCESS_TOKEN_TTL_SECONDS);
+    const accessExpiresAt = boundDesktopAccessExpiresAt(input.evaluatedAt, leased);
     const refreshExpiresAt = addSeconds(
       input.evaluatedAt,
       identified.rememberDevice
@@ -184,6 +186,41 @@ export class DesktopTokenRefreshService {
       ),
     };
   }
+}
+
+/**
+ * Bounds an issued Desktop access token so it cannot outlive a reused or entitlement-capped
+ * active device lease's `onlineExpiresAt`, while keeping at least 1s (`expires_in >= 1`)
+ * for Desktop's `1..=900` wire validation.
+ */
+export function boundDesktopAccessExpiresAt(
+  evaluatedAt: Date,
+  leased: Awaited<ReturnType<DesktopLoginLeasePort["ensureCurrentLease"]>>,
+): Date {
+  const defaultExpiresAt = addSeconds(evaluatedAt, DESKTOP_ACCESS_TOKEN_TTL_SECONDS);
+  if (leased.outcome !== "active") {
+    return defaultExpiresAt;
+  }
+  const lease: unknown = leased.lease;
+  if (typeof lease !== "object" || lease === null || !("payload" in lease)) {
+    return defaultExpiresAt;
+  }
+  const payload: unknown = lease.payload;
+  if (
+    typeof payload !== "object"
+    || payload === null
+    || !("onlineExpiresAt" in payload)
+    || typeof payload.onlineExpiresAt !== "string"
+  ) {
+    return defaultExpiresAt;
+  }
+  const onlineExpiresAtMs = Date.parse(payload.onlineExpiresAt);
+  if (!Number.isFinite(onlineExpiresAtMs)) {
+    return defaultExpiresAt;
+  }
+  return new Date(
+    Math.max(evaluatedAt.getTime() + 1_000, Math.min(defaultExpiresAt.getTime(), onlineExpiresAtMs)),
+  );
 }
 
 function addSeconds(value: Date, seconds: number): Date {

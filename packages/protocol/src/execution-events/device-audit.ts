@@ -1,3 +1,4 @@
+import { providerActionAuditPayloadSchema } from "./provider-action-evidence";
 import { z } from "zod";
 
 import { sha256DigestSchema } from "../workspace/index";
@@ -107,3 +108,20 @@ export function encodeDeviceAuditEventSignatureTranscript(value: unknown): Uint8
 }
 
 export type DeviceAuditEvent = z.infer<typeof deviceAuditEventSchema>;
+
+/** Separate from the three-stream drain digest: this anchors the signed audit previousHash chain. */
+export const DEVICE_AUDIT_CHAIN_GENESIS_INPUT = new TextEncoder().encode("GOODDEALER-DEVICE-AUDIT-CHAIN-GENESIS-V1");
+export const DEVICE_AUDIT_CHAIN_GENESIS_DIGEST = "qNhif0AJWgKL2IWy5ylAUyTNimMebPbmmrUrz0U-NA8" as const;
+export function encodeDeviceAuditEventHashInput(value: unknown): Uint8Array {
+  const { eventHash: _hash, deviceSignature: _signature, ...event } = deviceAuditEventSchema.parse(value);
+  return encodeDomainSeparatedWireValue("GOODDEALER-DEVICE-AUDIT-EVENT-HASH-V1", event);
+}
+
+/** Fixed HTTP ingest forms remain representable as JSON Schema; the general v1 safe-value codec is unchanged. */
+export const workspaceDeviceAuditIngestSchema = z.object({
+  ...deviceAuditCommonFields,
+  scopeKind: z.literal("workspace"),
+  workspaceId: identifier,
+  activeLeaseEpoch: safePositiveInteger,
+  payloadRedacted: providerActionAuditPayloadSchema,
+}).strict().superRefine(enforceAuthorizationSource);

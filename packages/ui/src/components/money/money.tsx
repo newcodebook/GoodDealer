@@ -12,5 +12,5 @@ export function Money({ amount, currency = "USD", size = 13, tone = "gold", show
     text = Math.abs(amount).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     if (amount < 0) text = `−${text}`; else if (sign && amount > 0) text = `+${text}`;
   }
-  return <span className={`gd-money gd-money--${tone}`} style={{ fontSize: size, ...style }}>{showCurrency ? <span className="gd-money-currency" style={{ fontSize: Math.max(10, size - 3) }}>{currency}</span> : null}{text}</span>;
+  return <span className={`gd-money gd-money--${tone}`} style={{ fontSize: size, ...style }}>{showCurrency ? <span className="gd-money-currency" style={{ fontSize: Math.max(11, size - 2) }}>{currency}</span> : null}{text}</span>;
 }

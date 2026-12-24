@@ -1,21 +1,56 @@
+import {
+  dnsProviderCapabilityDescriptors,
+  marketplaceCapabilityDescriptors,
+  registrarNameserverCapabilityDescriptors,
+  type WorkflowsPort,
+} from "@gooddealer/client-core";
 import { defaultLocale, getPresentationCopy } from "@gooddealer/i18n";
 import { useEffect, useMemo, useState } from "react";
 
-import { BatchDetail, BatchList, type BatchPhase } from "../../src/features/operations/batch-operations";
-import { mockBatchDetail, mockBatchJobs, mockBatchProgress } from "../mock/batch-fixtures";
+import {
+  BatchDetail,
+  BatchList,
+  WorkflowWorkbench,
+  type BatchPhase,
+} from "../../src/features/operations/batch-operations";
+import { mockBatchDetail, mockBatchJobs, mockToday, mockBatchProgress } from "../mock/batch-fixtures";
 import { MockShell, mockShellStatus } from "../mock/mock-shell";
 import type { DesignWindowPlatform } from "../screen-registry";
 
-export type BatchVariant = "list" | "b-draft" | "b-run" | "b-done" | "b-part" | "b-rb";
+export type BatchVariant = "list" | "workbench" | "b-draft" | "b-run" | "b-done" | "b-part" | "b-rb";
 
 export const batchVariants: readonly { readonly id: BatchVariant; readonly label: string }[] = [
   { id: "list", label: "列表" },
+  { id: "workbench", label: "操作工作台" },
   { id: "b-draft", label: "计划 · 含高风险" },
   { id: "b-run", label: "执行中" },
   { id: "b-done", label: "已完成" },
   { id: "b-part", label: "部分失败" },
   { id: "b-rb", label: "已回滚" },
 ];
+
+const mockWorkflowsPort: WorkflowsPort = {
+  readCapabilities: async () => ({
+    schemaVersion: 2,
+    marketplaces: [...marketplaceCapabilityDescriptors],
+    dnsProviders: [...dnsProviderCapabilityDescriptors],
+    registrarNameservers: [...registrarNameserverCapabilityDescriptors],
+  }),
+  previewPlan: async () => {
+    throw new Error("mock preview only");
+  },
+  approvePlan: async () => {
+    throw new Error("mock approve only");
+  },
+  readStatus: async () => ({
+    schemaVersion: 2,
+    plans: [],
+    openManualTasks: [],
+    readGeneration: 1,
+  }),
+  cancelPlan: async () => true,
+  recheckManualTask: async () => true,
+};
 
 /** Batch list ↔ detail with a simulated approval → execution → result run for the draft batch. */
 export function BatchScreen({ variant, platform, onNavigateScreen }: {
@@ -25,7 +60,7 @@ export function BatchScreen({ variant, platform, onNavigateScreen }: {
 }) {
   const locale = defaultLocale;
   const copy = getPresentationCopy(locale, "batchOperation");
-  const [openId, setOpenId] = useState<string | null>(variant === "list" ? null : variant);
+  const [openId, setOpenId] = useState<string | null>(variant === "list" || variant === "workbench" ? null : variant);
   const [excluded, setExcluded] = useState<readonly string[]>([]);
   const [phaseOverride, setPhaseOverride] = useState<BatchPhase | null>(null);
   const [percent, setPercent] = useState(0);
@@ -45,6 +80,7 @@ export function BatchScreen({ variant, platform, onNavigateScreen }: {
   const detail = useMemo(() => job === null || phase === null ? null : mockBatchDetail(job, excluded, phase), [job, excluded, phase]);
   const progress = job === null ? undefined : mockBatchProgress(job, phaseOverride === null ? job.progressPercent : percent);
   const approve = () => { setPercent(0); setPhaseOverride("running"); };
+  const listNode = <BatchList locale={locale} jobs={mockBatchJobs} today={mockToday} onOpen={setOpenId} onCreateFromLibrary={() => onNavigateScreen("asset-library")} />;
 
   return (
     <MockShell
@@ -56,9 +92,7 @@ export function BatchScreen({ variant, platform, onNavigateScreen }: {
       status={mockShellStatus(0, phase === "running")}
       onNavigateScreen={onNavigateScreen}
     >
-      {job === null || detail === null ? (
-        <BatchList locale={locale} jobs={mockBatchJobs} onOpen={setOpenId} onCreateFromLibrary={() => onNavigateScreen("asset-library")} />
-      ) : (
+      {job !== null && detail !== null ? (
         <BatchDetail
           locale={locale}
           batch={detail}
@@ -72,6 +106,18 @@ export function BatchScreen({ variant, platform, onNavigateScreen }: {
           onOpenManualTasks={() => onNavigateScreen("task-inbox")}
           onOpenHistory={() => onNavigateScreen("history-log")}
         />
+      ) : variant === "workbench" ? (
+        <>
+          <WorkflowWorkbench
+            locale={locale}
+            writable
+            workflows={mockWorkflowsPort}
+            onChanged={() => undefined}
+          />
+          {listNode}
+        </>
+      ) : (
+        listNode
       )}
     </MockShell>
   );

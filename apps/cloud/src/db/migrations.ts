@@ -1,3 +1,36 @@
+import { grantCommercialRevisionMigration } from "../modules/devices/migrations/202611260001-grant-commercial-revision";
+import { recoveryActivationWorkflowMigration } from "../modules/devices/migrations/202612060001-recovery-activation-workflow";
+import { auditProviderExecutionEvidenceV2Migration } from "../modules/audit/migrations/202612120001-audit-provider-execution-evidence-v2";
+import { executionProviderActionEvidenceV2Migration } from "../modules/execution-ledger/migrations/202612120002-execution-provider-action-evidence-v2";
+import { forcedIntentCapabilityPolicyMigration } from "../modules/devices/migrations/202611190029-forced-intent-capability-policy";
+import { forcedIntentCancellationMigration } from "../modules/devices/migrations/202611190028-forced-intent-cancellation";
+import { desktopForcedReauthenticationMigration } from "../modules/identity/migrations/202611190025-desktop-forced-reauth";
+import { leaseIssuedOfflineHighWaterMigration } from "../modules/devices/migrations/202611190026-lease-issued-offline-high-water";
+import { forcedTakeoverWorkflowMigration } from "../modules/devices/migrations/202611190027-forced-takeover-workflow";
+import { bootstrapCheckpointPolicyMigration } from "../modules/workspace/checkpoints/migrations/202611190024-bootstrap-checkpoint-policy";
+import { bootstrapCheckpointCapabilityMigration } from "../modules/workspace/checkpoints/migrations/202611190023-bootstrap-checkpoint-capability";
+import { targetBootstrapInstallationMigration } from "../modules/devices/migrations/202611190022-target-bootstrap-installation";
+import { mutationDrainLoginAllocationMigration } from "../modules/workspace/mutations/migrations/202611190021-mutation-drain-login-allocation";
+import { switchSourceEpochPurposeMigration } from "../modules/devices/migrations/202611190020-switch-source-epoch-purpose";
+import { switchRequestSourceEpochMigration } from "../modules/devices/migrations/202611190019-switch-request-source-epoch";
+import { auditEvidenceSealRollbackMigration } from "../modules/audit/migrations/202611190018-audit-evidence-seal-rollback";
+import { factEvidenceReplayAndSealMigration } from "../modules/execution-ledger/migrations/202611190017-fact-evidence-replay-and-seal";
+import { factEvidencePayloadProjectionMigration } from "../modules/execution-ledger/migrations/202611190016-fact-evidence-payload-projection";
+import { auditEvidencePayloadProjectionMigration } from "../modules/audit/migrations/202611190015-audit-evidence-payload-projection";
+import { factEvidenceClosedShapeMigration } from "../modules/execution-ledger/migrations/202611190014-fact-evidence-closed-shape";
+import { auditEvidenceClosedShapeMigration } from "../modules/audit/migrations/202611190013-audit-evidence-closed-shape";
+import { factEvidenceEventIdentityMigration } from "../modules/execution-ledger/migrations/202611190012-fact-evidence-event-identity";
+import { auditEvidenceEventIdentityMigration } from "../modules/audit/migrations/202611190011-audit-evidence-event-identity";
+import { auditExecutionEvidenceMigration } from "../modules/audit/migrations/202611190009-audit-execution-evidence";
+import { executionFactEvidenceMigration } from "../modules/execution-ledger/migrations/202611190010-execution-fact-evidence";
+import { executionContextKeyReadPolicyMigration } from "../modules/devices/migrations/202611190008-execution-context-key-read-policy";
+import { executionContextKeyEvidenceMigration } from "../modules/devices/migrations/202611190007-execution-context-key-evidence";
+import { securityEpochEndBoundariesMigration } from "../modules/identity/migrations/202611190006-security-epoch-end-boundaries";
+import { executionContextDeviceColumnMigration } from "../modules/identity/migrations/202611190005-execution-context-device-column";
+import { executionContextDeviceMigration } from "../modules/identity/migrations/202611190003-execution-context-device";
+import { executionContextEnvelopeBindingMigration } from "../modules/devices/migrations/202611190004-execution-context-envelope-binding";
+import { executionContextCapabilityMigration } from "../modules/devices/migrations/202611190002-execution-context-capability";
+import { executionContextMigration } from "../modules/devices/migrations/202611190001-execution-context";
 import { workspaceRevisionsMigration } from "../modules/workspace/revisions/migrations/202608200001-workspace-revisions";
 import { businessReplicaModelMigration } from "../modules/workspace/state/portfolio/migrations/202608200002-business-replica-model";
 import { identityAuthenticationMigration } from "../modules/identity/migrations/202608200003-identity-authentication";
@@ -25,6 +58,21 @@ import { accountRecoveryMigration } from "../modules/identity/migrations/2026092
 import { syncV2LedgerMigration } from "../modules/workspace/mutations/migrations/202609140001-sync-v2-ledger";
 import { desktopLoginLoopbackRedirectMigration } from "../modules/devices/migrations/202611020001-desktop-login-loopback-redirect";
 import { desktopCodeLoopbackRedirectMigration } from "../modules/identity/migrations/202611020002-desktop-code-loopback-redirect";
+import { drainProofSchemaVersionMigration } from "../modules/devices/migrations/202611130001-drain-proof-schema-version";
+import { drainHandoffTargetKeyMigration } from "../modules/devices/migrations/202611170001-drain-handoff-target-key";
+import { drainProofAdmissionMigration } from "../modules/devices/migrations/202611170002-drain-proof-admission";
+import { deviceSelfReportMigration } from "../modules/devices/migrations/202611180001-device-self-report";
+import { loginLeaseAllocationGuardMigration } from "../modules/devices/migrations/202611180002-login-lease-allocation-guard";
+import { mutationDrainResultChainMigration } from "../modules/workspace/mutations/migrations/202611130002-mutation-drain-result-chain";
+import { mutationResultLedgerMigration } from "../modules/workspace/mutations/migrations/202611130003-mutation-result-ledger";
+import { mutationDrainDeviceChainMigration } from "../modules/workspace/mutations/migrations/202611130004-mutation-drain-device-chain";
+import { mutationWireV3Migration } from "../modules/workspace/mutations/migrations/202611130005-mutation-wire-v3";
+import { replicaDomainAssetDeletionMigration } from "../modules/workspace/state/portfolio/migrations/202611140001-replica-domain-asset-deletion";
+import { replicaEntityGenerationMigration } from "../modules/workspace/state/portfolio/migrations/202611140002-replica-entity-generation";
+import { mutationGenerationMismatchReceiptMigration } from "../modules/workspace/mutations/migrations/202611140003-mutation-generation-mismatch-receipt";
+import { workspaceCheckpointStateV3Migration } from "../modules/workspace/checkpoints/migrations/202611140004-workspace-checkpoint-state-v3";
+import { mutationLogGenerationMigration } from "../modules/workspace/mutations/migrations/202611140005-mutation-log-generation";
+import { replicaDomainAssetReAddMigration } from "../modules/workspace/state/portfolio/migrations/202611140006-replica-domain-asset-re-add";
 import { buildMigrationCatalog, type CloudMigration } from "./index";
 
 /** Explicit imports make cross-module ordering reviewable without moving table ownership into db. */
@@ -56,6 +104,54 @@ export const cloudMigrations: readonly CloudMigration[] = [
   accountDefaultWorkspaceCapabilityPolicyMigration,
   desktopLoginLoopbackRedirectMigration,
   desktopCodeLoopbackRedirectMigration,
+  drainProofSchemaVersionMigration,
+  mutationDrainResultChainMigration,
+  mutationResultLedgerMigration,
+  mutationDrainDeviceChainMigration,
+  mutationWireV3Migration,
+  replicaDomainAssetDeletionMigration,
+  replicaEntityGenerationMigration,
+  mutationGenerationMismatchReceiptMigration,
+  workspaceCheckpointStateV3Migration,
+  mutationLogGenerationMigration,
+  replicaDomainAssetReAddMigration,
+  drainHandoffTargetKeyMigration,
+  drainProofAdmissionMigration,
+  deviceSelfReportMigration,
+  loginLeaseAllocationGuardMigration,
+  executionContextMigration,
+  executionContextCapabilityMigration,
+  executionContextDeviceMigration,
+  executionContextEnvelopeBindingMigration,
+  executionContextDeviceColumnMigration,
+  securityEpochEndBoundariesMigration,
+  executionContextKeyEvidenceMigration,
+  executionContextKeyReadPolicyMigration,
+  auditExecutionEvidenceMigration,
+  executionFactEvidenceMigration,
+  auditEvidenceEventIdentityMigration,
+  factEvidenceEventIdentityMigration,
+  auditEvidenceClosedShapeMigration,
+  factEvidenceClosedShapeMigration,
+  auditEvidencePayloadProjectionMigration,
+  factEvidencePayloadProjectionMigration,
+  factEvidenceReplayAndSealMigration,
+  auditEvidenceSealRollbackMigration,
+  switchRequestSourceEpochMigration,
+  switchSourceEpochPurposeMigration,
+  mutationDrainLoginAllocationMigration,
+  targetBootstrapInstallationMigration,
+  bootstrapCheckpointCapabilityMigration,
+  bootstrapCheckpointPolicyMigration,
+  desktopForcedReauthenticationMigration,
+  leaseIssuedOfflineHighWaterMigration,
+  forcedTakeoverWorkflowMigration,
+  forcedIntentCancellationMigration,
+  forcedIntentCapabilityPolicyMigration,
+  grantCommercialRevisionMigration,
+  recoveryActivationWorkflowMigration,
+  auditProviderExecutionEvidenceV2Migration,
+  executionProviderActionEvidenceV2Migration,
 ];
 
 // Validate ordering and checksums when the catalog is imported, before any database access.

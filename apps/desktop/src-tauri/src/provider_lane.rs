@@ -1,506 +1,430 @@
-//! Native-only user-triggered Cloudflare Provider lane core.
+//! Native V2 Provider scheduling lane with serialized interactive commands, background scans,
+//! timer-driven durable workflow progression, and power/cancellation fencing.
 
-use std::{
-    collections::{HashMap, VecDeque},
-    future::Future,
-    sync::{Arc, Mutex},
-    time::Duration,
+use std::future::Future;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, AtomicU8, Ordering},
 };
 
-use tokio::{
-    sync::{mpsc, watch},
-    time::Instant,
-};
+use gooddealer_local_storage::ProviderConnectionRecord;
+use gooddealer_secure_host_core::NativePowerGate;
+use tokio::sync::{Notify, mpsc, oneshot, watch};
+use tokio::time::Instant;
 
-const ACTIVATION_WINDOW: Duration = Duration::from_mins(1);
-const OBSERVATION_WINDOW: Duration = Duration::from_mins(1);
-const OBSERVATION_MINIMUM_SPACING: Duration = Duration::from_secs(15);
-const OBSERVATION_LIMIT: usize = 4;
+use crate::provider_runtime::workflow_runner::StepAdvance;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum ProviderOperation {
-    Activate {
-        connection_id: String,
+    Connect {
+        platform: String,
+        display_label: Option<String>,
     },
-    Observe {
+    Rotate {
         connection_id: String,
+        display_label: Option<String>,
+    },
+    Refresh {
+        connection_id: Option<String>,
+        platform: Option<String>,
+    },
+    Revoke {
+        connection_id: String,
+        purge_secret: bool,
+    },
+    ObserveDomain {
         entity_id: String,
+        platform: Option<String>,
     },
+    ManualTaskRecheck {
+        task_id: String,
+    },
+    WorkflowStep,
 }
 
-impl ProviderOperation {
-    fn connection_id(&self) -> &str {
-        match self {
-            Self::Activate { connection_id } | Self::Observe { connection_id, .. } => connection_id,
-        }
-    }
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum ProviderOperationOutcome {
+    Connected(Box<ProviderConnectionRecord>),
+    Rotated(Box<ProviderConnectionRecord>),
+    Refreshed { refreshed_count: usize },
+    Revoked(Box<ProviderConnectionRecord>),
+    DomainObserved,
+    ManualRecheck { resolved: bool },
+    WorkflowStep(StepAdvance),
 }
 
+pub(crate) struct ProviderRequest {
+    pub(crate) operation: ProviderOperation,
+    pub(crate) reply: Option<oneshot::Sender<Result<ProviderOperationOutcome, &'static str>>>,
+}
+
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ProviderSubmission {
     Accepted,
     Busy,
-    RateLimited,
-    Unavailable,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ProviderStatus {
     Recovering,
-    Ready,
-    Busy,
     Blocked,
-}
-
-#[derive(Default)]
-struct ConnectionRateState {
-    last_activation: Option<Instant>,
-    observations: VecDeque<Instant>,
-}
-
-struct ProviderAdmissionState {
-    recovering: bool,
-    recovery_generation: Option<u64>,
-    in_flight: Option<ProviderOperation>,
-    rates: HashMap<String, ConnectionRateState>,
-}
-
-impl Default for ProviderAdmissionState {
-    fn default() -> Self {
-        Self {
-            recovering: true,
-            recovery_generation: Some(0),
-            in_flight: None,
-            rates: HashMap::new(),
-        }
-    }
+    Closed,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ProviderAdmission {
-    Enqueue,
-    Coalesced,
-    Busy,
-    RateLimited,
+#[repr(u8)]
+pub(crate) enum ProviderStatus {
+    Recovering = 0,
+    Ready = 1,
+    Busy = 2,
+    Blocked = 3,
 }
 
-impl ProviderAdmissionState {
-    fn admit(&mut self, operation: &ProviderOperation, now: Instant) -> ProviderAdmission {
-        if self.recovering {
-            return ProviderAdmission::Busy;
-        }
-        if let Some(in_flight) = self.in_flight.as_ref() {
-            return if matches!(operation, ProviderOperation::Observe { .. })
-                && in_flight == operation
-            {
-                ProviderAdmission::Coalesced
-            } else {
-                ProviderAdmission::Busy
-            };
-        }
-        let rate = self
-            .rates
-            .entry(operation.connection_id().to_owned())
-            .or_default();
-        match operation {
-            ProviderOperation::Activate { .. } => {
-                if rate
-                    .last_activation
-                    .is_some_and(|last| now.duration_since(last) < ACTIVATION_WINDOW)
-                {
-                    return ProviderAdmission::RateLimited;
-                }
-                rate.last_activation = Some(now);
-            }
-            ProviderOperation::Observe { .. } => {
-                while rate
-                    .observations
-                    .front()
-                    .is_some_and(|accepted| now.duration_since(*accepted) >= OBSERVATION_WINDOW)
-                {
-                    rate.observations.pop_front();
-                }
-                if rate.observations.len() >= OBSERVATION_LIMIT
-                    || rate
-                        .observations
-                        .back()
-                        .is_some_and(|last| now.duration_since(*last) < OBSERVATION_MINIMUM_SPACING)
-                {
-                    return ProviderAdmission::RateLimited;
-                }
-                rate.observations.push_back(now);
-            }
-        }
-        self.in_flight = Some(operation.clone());
-        ProviderAdmission::Enqueue
-    }
-
-    fn complete(&mut self, operation: &ProviderOperation) {
-        if self.in_flight.as_ref() == Some(operation) {
-            self.in_flight = None;
+impl ProviderStatus {
+    pub(crate) const fn from_u8(val: u8) -> Self {
+        match val {
+            1 => Self::Ready,
+            2 => Self::Busy,
+            3 => Self::Blocked,
+            _ => Self::Recovering,
         }
     }
 
-    fn begin_recovery(&mut self) {
-        self.recovering = true;
-        self.recovery_generation = self
-            .recovery_generation
-            .and_then(|generation| generation.checked_add(1));
-    }
-
-    const fn recovery_generation(&self) -> Option<u64> {
-        self.recovery_generation
-    }
-
-    fn finish_recovery(&mut self, generation: Option<u64>, complete: bool) {
-        if complete && generation.is_some() && self.recovery_generation == generation {
-            self.recovering = false;
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::Recovering => "recovering",
+            Self::Ready => "ready",
+            Self::Busy => "busy",
+            Self::Blocked => "blocked",
         }
     }
 }
 
 #[derive(Clone)]
 pub(crate) struct ProviderLaneHandle {
-    commands: mpsc::Sender<ProviderOperation>,
-    recovery: mpsc::Sender<()>,
+    interactive_tx: mpsc::Sender<ProviderRequest>,
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "keeps the background mpsc sender open so background_rx does not close"
+        )
+    )]
+    background_tx: mpsc::Sender<ProviderOperation>,
+    recover_requested: Arc<AtomicBool>,
+    recover_notify: Arc<Notify>,
+    durable_wake: Arc<Notify>,
+    status: Arc<AtomicU8>,
+    closed: Arc<AtomicBool>,
     cancel: watch::Sender<bool>,
-    admission: Arc<Mutex<ProviderAdmissionState>>,
 }
 
 impl ProviderLaneHandle {
     pub(crate) fn status(&self) -> ProviderStatus {
-        let Ok(admission) = self.admission.lock() else {
-            return ProviderStatus::Blocked;
-        };
-        if admission.recovery_generation.is_none() {
-            ProviderStatus::Blocked
-        } else if admission.recovering {
-            ProviderStatus::Recovering
-        } else if admission.in_flight.is_some() {
-            ProviderStatus::Busy
-        } else {
-            ProviderStatus::Ready
-        }
-    }
-    pub(crate) fn submit(&self, operation: &ProviderOperation) -> ProviderSubmission {
-        self.submit_at(operation, Instant::now())
-    }
-
-    fn submit_at(&self, operation: &ProviderOperation, now: Instant) -> ProviderSubmission {
-        let Ok(mut admission) = self.admission.lock() else {
-            return ProviderSubmission::Unavailable;
-        };
-        match admission.admit(operation, now) {
-            ProviderAdmission::Coalesced => return ProviderSubmission::Accepted,
-            ProviderAdmission::Busy => return ProviderSubmission::Busy,
-            ProviderAdmission::RateLimited => return ProviderSubmission::RateLimited,
-            ProviderAdmission::Enqueue => {}
-        }
-        if self.commands.try_send(operation.clone()).is_err() {
-            admission.complete(operation);
-            return ProviderSubmission::Unavailable;
-        }
-        ProviderSubmission::Accepted
-    }
-
-    pub(crate) fn cancel(&self) {
-        let _ = self.cancel.send(true);
+        ProviderStatus::from_u8(self.status.load(Ordering::Acquire))
     }
 
     pub(crate) fn recover(&self) {
-        let Ok(mut admission) = self.admission.lock() else {
-            return;
-        };
-        admission.begin_recovery();
-        let _ = self.recovery.try_send(());
+        self.recover_requested.store(true, Ordering::Release);
+        self.recover_notify.notify_one();
+    }
+
+    pub(crate) fn wake_durable_operations(&self) {
+        self.durable_wake.notify_one();
+    }
+
+    pub(crate) fn cancel(&self) {
+        self.closed.store(true, Ordering::Release);
+        let _ = self.cancel.send(true);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn submit(&self, operation: &ProviderOperation) -> ProviderSubmission {
+        if self.closed.load(Ordering::Acquire) {
+            return ProviderSubmission::Closed;
+        }
+        match self.status() {
+            ProviderStatus::Recovering => return ProviderSubmission::Recovering,
+            ProviderStatus::Blocked => return ProviderSubmission::Blocked,
+            ProviderStatus::Ready | ProviderStatus::Busy => {}
+        }
+        match self.background_tx.try_send(operation.clone()) {
+            Ok(()) => ProviderSubmission::Accepted,
+            Err(mpsc::error::TrySendError::Full(_)) => ProviderSubmission::Busy,
+            Err(mpsc::error::TrySendError::Closed(_)) => ProviderSubmission::Closed,
+        }
+    }
+
+    pub(crate) async fn execute(
+        &self,
+        operation: ProviderOperation,
+    ) -> Result<ProviderOperationOutcome, &'static str> {
+        if self.closed.load(Ordering::Acquire) {
+            return Err("local_operation_blocked");
+        }
+        let (tx, rx) = oneshot::channel();
+        self.interactive_tx
+            .send(ProviderRequest {
+                operation,
+                reply: Some(tx),
+            })
+            .await
+            .map_err(|_| "local_operation_blocked")?;
+        rx.await.map_err(|_| "local_operation_blocked")?
     }
 }
 
 pub(crate) struct ProviderLane {
-    commands: mpsc::Receiver<ProviderOperation>,
-    recovery: mpsc::Receiver<()>,
+    interactive_rx: mpsc::Receiver<ProviderRequest>,
+    background_rx: mpsc::Receiver<ProviderOperation>,
+    recover_requested: Arc<AtomicBool>,
+    recover_notify: Arc<Notify>,
+    durable_wake: Arc<Notify>,
+    status: Arc<AtomicU8>,
     cancel: watch::Receiver<bool>,
-    admission: Arc<Mutex<ProviderAdmissionState>>,
+    on_status_changed: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 impl ProviderLane {
+    #[cfg(test)]
     pub(crate) fn new() -> (ProviderLaneHandle, Self) {
-        let (command_tx, command_rx) = mpsc::channel(1);
-        let (recovery_tx, recovery_rx) = mpsc::channel(1);
-        let (cancel_tx, cancel_rx) = watch::channel(false);
-        let admission = Arc::new(Mutex::new(ProviderAdmissionState::default()));
-        (
-            ProviderLaneHandle {
-                commands: command_tx,
-                recovery: recovery_tx,
-                cancel: cancel_tx,
-                admission: Arc::clone(&admission),
-            },
-            Self {
-                commands: command_rx,
-                recovery: recovery_rx,
-                cancel: cancel_rx,
-                admission,
-            },
-        )
+        Self::new_inner(None)
     }
 
-    pub(crate) async fn run<R, Recover, E, Execute>(mut self, mut recover: R, mut execute: E)
+    pub(crate) fn with_status_notifier(
+        on_status_changed: Arc<dyn Fn() + Send + Sync>,
+    ) -> (ProviderLaneHandle, Self) {
+        Self::new_inner(Some(on_status_changed))
+    }
+
+    fn new_inner(
+        on_status_changed: Option<Arc<dyn Fn() + Send + Sync>>,
+    ) -> (ProviderLaneHandle, Self) {
+        let (interactive_tx, interactive_rx) = mpsc::channel(16);
+        let (background_tx, background_rx) = mpsc::channel(32);
+        let (cancel_tx, cancel_rx) = watch::channel(false);
+        let recover_requested = Arc::new(AtomicBool::new(false));
+        let recover_notify = Arc::new(Notify::new());
+        let durable_wake = Arc::new(Notify::new());
+        let status = Arc::new(AtomicU8::new(ProviderStatus::Recovering as u8));
+        let closed = Arc::new(AtomicBool::new(false));
+
+        let handle = ProviderLaneHandle {
+            interactive_tx,
+            background_tx,
+            recover_requested: Arc::clone(&recover_requested),
+            recover_notify: Arc::clone(&recover_notify),
+            durable_wake: Arc::clone(&durable_wake),
+            status: Arc::clone(&status),
+            closed,
+            cancel: cancel_tx,
+        };
+        let lane = Self {
+            interactive_rx,
+            background_rx,
+            recover_requested,
+            recover_notify,
+            durable_wake,
+            status,
+            cancel: cancel_rx,
+            on_status_changed,
+        };
+        (handle, lane)
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn run<R, Recover, E, Execute>(self, recover: R, mut execute: E)
     where
         R: FnMut() -> Recover,
         Recover: Future<Output = bool>,
         E: FnMut(ProviderOperation) -> Execute,
         Execute: Future<Output = ()>,
     {
+        self.run_with_power(
+            recover,
+            move |req| {
+                let op = req.operation;
+                let fut = execute(op);
+                async move {
+                    fut.await;
+                    None
+                }
+            },
+            None,
+        )
+        .await;
+    }
+
+    pub(crate) async fn run_with_power<R, Recover, E, Execute>(
+        mut self,
+        mut recover: R,
+        mut execute: E,
+        power: Option<NativePowerGate>,
+    ) where
+        R: FnMut() -> Recover,
+        Recover: Future<Output = bool>,
+        E: FnMut(ProviderRequest) -> Execute,
+        Execute: Future<Output = Option<StepAdvance>>,
+    {
+        enum Event {
+            Cancelled,
+            Recover,
+            Interactive(Option<ProviderRequest>),
+            Background(Option<ProviderOperation>),
+            DurableWake,
+            Timer,
+            Power(gooddealer_secure_host_core::NativePowerSnapshot),
+        }
+
+        let mut recovered_ok = false;
+        let mut power_epoch = power.as_ref().map_or(0, |gate| gate.snapshot().epoch);
+        let mut next_workflow_due: Option<Instant> = None;
+
         loop {
-            enum Work {
-                Recover,
-                Operation(ProviderOperation),
-            }
-            let work = tokio::select! {
-                biased;
-                changed = self.cancel.changed() => {
-                    if changed.is_err() || *self.cancel.borrow() {
-                        return;
-                    }
-                    continue;
-                }
-                recovery = self.recovery.recv() => {
-                    if recovery.is_none() {
-                        return;
-                    }
-                    Work::Recover
-                }
-                operation = self.commands.recv() => {
-                    let Some(operation) = operation else {
-                        return;
-                    };
-                    Work::Operation(operation)
-                }
-            };
-            match work {
-                Work::Recover => {
-                    let generation = self.recovery_generation();
-                    let complete = recover().await;
-                    self.finish_recovery(generation, complete);
-                }
-                Work::Operation(operation) => {
-                    // Provider custody work may own a child process or Keychain CAS. Drain the
-                    // admitted operation before join so no effect can escape the lane lifetime.
-                    execute(operation.clone()).await;
-                    self.complete(&operation);
-                }
-            }
-            if *self.cancel.borrow() {
+            if self.is_cancelled() {
                 return;
             }
+            if self.recover_requested.swap(false, Ordering::AcqRel) {
+                self.set_status(ProviderStatus::Recovering);
+                recovered_ok = recover().await;
+                self.set_status(if recovered_ok {
+                    ProviderStatus::Ready
+                } else {
+                    ProviderStatus::Blocked
+                });
+                if recovered_ok {
+                    next_workflow_due = Some(Instant::now());
+                }
+            }
+
+            let event = tokio::select! {
+                biased;
+                changed = self.cancel.changed() => {
+                    let _ = changed;
+                    Event::Cancelled
+                }
+                () = self.recover_notify.notified() => Event::Recover,
+                req = self.interactive_rx.recv() => Event::Interactive(req),
+                snap = power_change(power.as_ref(), power_epoch) => Event::Power(snap),
+                op = self.background_rx.recv(), if recovered_ok => Event::Background(op),
+                () = self.durable_wake.notified(), if recovered_ok => Event::DurableWake,
+                () = wait_deadline(next_workflow_due), if recovered_ok => Event::Timer,
+            };
+
+            match event {
+                Event::Cancelled | Event::Interactive(None) | Event::Background(None) => return,
+                Event::Recover => {}
+                Event::Power(snap) => {
+                    power_epoch = snap.epoch;
+                    if recovered_ok && snap.ready {
+                        next_workflow_due = Some(Instant::now());
+                    }
+                }
+                Event::Interactive(Some(req)) => {
+                    self.set_status(ProviderStatus::Busy);
+                    let step_adv = execute(req).await;
+                    self.set_status(if recovered_ok {
+                        ProviderStatus::Ready
+                    } else {
+                        ProviderStatus::Blocked
+                    });
+                    if recovered_ok {
+                        update_due(&mut next_workflow_due, step_adv);
+                    }
+                }
+                Event::Background(Some(op)) => {
+                    self.set_status(ProviderStatus::Busy);
+                    let step_adv = execute(ProviderRequest {
+                        operation: op,
+                        reply: None,
+                    })
+                    .await;
+                    self.set_status(ProviderStatus::Ready);
+                    update_due(&mut next_workflow_due, step_adv);
+                }
+                Event::DurableWake | Event::Timer => {
+                    next_workflow_due = None;
+                    self.set_status(ProviderStatus::Busy);
+                    let step_adv = execute(ProviderRequest {
+                        operation: ProviderOperation::WorkflowStep,
+                        reply: None,
+                    })
+                    .await;
+                    self.set_status(ProviderStatus::Ready);
+                    update_due(&mut next_workflow_due, step_adv.or(Some(StepAdvance::Idle)));
+                }
+            }
         }
     }
 
-    fn recovery_generation(&self) -> Option<u64> {
-        self.admission
-            .lock()
-            .ok()
-            .and_then(|admission| admission.recovery_generation())
+    fn is_cancelled(&self) -> bool {
+        *self.cancel.borrow()
     }
 
-    fn finish_recovery(&self, generation: Option<u64>, complete: bool) {
-        if let Ok(mut admission) = self.admission.lock() {
-            admission.finish_recovery(generation, complete);
+    fn set_status(&self, next: ProviderStatus) {
+        let prev = self.status.swap(next as u8, Ordering::AcqRel);
+        if prev != next as u8
+            && matches!(next, ProviderStatus::Ready | ProviderStatus::Blocked)
+            && !self.is_cancelled()
+            && let Some(notify) = &self.on_status_changed
+        {
+            notify();
         }
     }
+}
 
-    fn complete(&self, operation: &ProviderOperation) {
-        if let Ok(mut admission) = self.admission.lock() {
-            admission.complete(operation);
+fn update_due(slot: &mut Option<Instant>, advance: Option<StepAdvance>) {
+    match advance {
+        Some(StepAdvance::ContinueImmediately) => {
+            *slot = Some(Instant::now());
         }
+        Some(StepAdvance::WakeAfter(dur)) => {
+            let candidate = Instant::now() + dur;
+            *slot = Some(slot.map_or(candidate, |prev| prev.min(candidate)));
+        }
+        Some(StepAdvance::Idle) | None => {}
+    }
+}
+
+async fn power_change(
+    power: Option<&NativePowerGate>,
+    epoch: u64,
+) -> gooddealer_secure_host_core::NativePowerSnapshot {
+    match power {
+        Some(gate) => gate.wait_for_epoch_change(epoch).await,
+        None => std::future::pending().await,
+    }
+}
+
+async fn wait_deadline(deadline: Option<Instant>) {
+    match deadline {
+        Some(instant) => tokio::time::sleep_until(instant).await,
+        None => std::future::pending::<()>().await,
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{
-        Arc,
-        atomic::{AtomicUsize, Ordering},
-    };
-
-    use tokio::sync::Notify;
-
     use super::*;
 
-    fn observe(connection: &str, entity: &str) -> ProviderOperation {
-        ProviderOperation::Observe {
-            connection_id: connection.to_owned(),
-            entity_id: entity.to_owned(),
+    #[test]
+    fn provider_status_maps_cleanly_between_u8_and_closed_strings() {
+        for (raw, expected) in [(0, "recovering"), (1, "ready"), (2, "busy"), (3, "blocked")] {
+            assert_eq!(ProviderStatus::from_u8(raw).as_str(), expected);
         }
     }
 
     #[test]
-    fn provider_stays_busy_until_recovery_completes() {
-        let (handle, lane) = ProviderLane::new();
-        let operation = observe("connection-a", "example.com");
-
-        assert_eq!(handle.submit(&operation), ProviderSubmission::Busy);
-        lane.finish_recovery(Some(0), false);
-        assert_eq!(handle.submit(&operation), ProviderSubmission::Busy);
-        lane.finish_recovery(Some(0), true);
-        assert_eq!(handle.submit(&operation), ProviderSubmission::Accepted);
-    }
-
-    #[test]
-    fn recovery_generation_prevents_a_concurrent_wake_from_clearing_the_gate() {
-        let (handle, lane) = ProviderLane::new();
-        let operation = observe("connection-a", "example.com");
-
-        handle.recover();
-        let first = lane.recovery_generation().unwrap();
-        handle.recover();
-        let second = lane.recovery_generation().unwrap();
-        assert!(second > first);
-
-        lane.finish_recovery(Some(first), true);
-        assert_eq!(handle.submit(&operation), ProviderSubmission::Busy);
-        lane.finish_recovery(Some(second), true);
-        assert_eq!(handle.submit(&operation), ProviderSubmission::Accepted);
-    }
-
-    #[tokio::test]
-    async fn failed_recovery_keeps_every_provider_operation_denied_until_a_fresh_scan_succeeds() {
-        let (handle, lane) = ProviderLane::new();
-        let attempts = Arc::new(AtomicUsize::new(0));
-        let completed = Arc::new(Notify::new());
-        let recovery_attempts = Arc::clone(&attempts);
-        let recovery_completed = Arc::clone(&completed);
-        handle.recover();
-        let task = tokio::spawn(lane.run(
-            move || {
-                let attempt = recovery_attempts.fetch_add(1, Ordering::SeqCst);
-                let completed = Arc::clone(&recovery_completed);
-                async move {
-                    completed.notify_one();
-                    attempt > 0
-                }
-            },
-            |_| async {},
-        ));
-
-        completed.notified().await;
-        tokio::task::yield_now().await;
-        let operation = observe("connection-a", "example.com");
-        assert_eq!(handle.submit(&operation), ProviderSubmission::Busy);
-
-        handle.recover();
-        completed.notified().await;
-        tokio::task::yield_now().await;
-        assert_eq!(handle.submit(&operation), ProviderSubmission::Accepted);
-
-        handle.cancel();
-        task.await.unwrap();
-    }
-
-    #[test]
-    fn provider_is_process_serial_identical_observation_coalesces_and_activation_never_does() {
-        let (handle, mut lane) = ProviderLane::new();
-        lane.finish_recovery(Some(0), true);
-        let now = Instant::now();
-        assert_eq!(
-            handle.submit_at(&observe("connection-a", "example.com"), now),
-            ProviderSubmission::Accepted
-        );
-        assert_eq!(
-            handle.submit_at(&observe("connection-a", "example.com"), now),
-            ProviderSubmission::Accepted
-        );
-        assert_eq!(
-            handle.submit_at(&observe("connection-a", "other.example"), now),
-            ProviderSubmission::Busy
-        );
-        let operation = lane.commands.try_recv().unwrap();
-        lane.complete(&operation);
-        let activation = ProviderOperation::Activate {
-            connection_id: "connection-b".to_owned(),
-        };
-        assert_eq!(
-            handle.submit_at(&activation, now),
-            ProviderSubmission::Accepted
-        );
-        assert_eq!(handle.submit_at(&activation, now), ProviderSubmission::Busy);
-    }
-
-    #[test]
-    fn provider_rate_windows_are_per_connection_and_have_no_timer_retry() {
-        let (handle, mut lane) = ProviderLane::new();
-        lane.finish_recovery(Some(0), true);
-        let now = Instant::now();
-        for step in 0..OBSERVATION_LIMIT {
-            let accepted_at = now + OBSERVATION_MINIMUM_SPACING * u32::try_from(step).unwrap();
-            let operation = observe("connection-a", "example.com");
-            assert_eq!(
-                handle.submit_at(&operation, accepted_at),
-                ProviderSubmission::Accepted
-            );
-            assert_eq!(lane.commands.try_recv(), Ok(operation.clone()));
-            lane.complete(&operation);
-        }
-        assert_eq!(
-            handle.submit_at(
-                &observe("connection-a", "example.com"),
-                now + Duration::from_secs(59)
-            ),
-            ProviderSubmission::RateLimited
-        );
-        assert_eq!(
-            handle.submit_at(&observe("connection-b", "example.com"), now),
-            ProviderSubmission::Accepted
-        );
-    }
-
-    #[tokio::test]
-    async fn admitted_operation_drains_and_join_prevents_later_operations() {
-        let (handle, lane) = ProviderLane::new();
-        let admitted = Arc::new(Notify::new());
-        let release = Arc::new(Notify::new());
-        let operations = Arc::new(AtomicUsize::new(0));
-        let recovered = Arc::new(Notify::new());
-        let recovery_completed = Arc::clone(&recovered);
-        let operation_admitted = Arc::clone(&admitted);
-        let operation_release = Arc::clone(&release);
-        let operation_count = Arc::clone(&operations);
-        handle.recover();
-        let task = tokio::spawn(lane.run(
-            move || {
-                let recovered = Arc::clone(&recovery_completed);
-                async move {
-                    recovered.notify_one();
-                    true
-                }
-            },
-            move |_| {
-                let admitted = Arc::clone(&operation_admitted);
-                let release = Arc::clone(&operation_release);
-                let operations = Arc::clone(&operation_count);
-                async move {
-                    operations.fetch_add(1, Ordering::SeqCst);
-                    admitted.notify_one();
-                    release.notified().await;
-                }
-            },
-        ));
-        recovered.notified().await;
-        assert_eq!(
-            handle.submit(&observe("connection-a", "example.com")),
-            ProviderSubmission::Accepted
-        );
-        admitted.notified().await;
-
-        handle.cancel();
-        release.notify_one();
-        task.await.unwrap();
-
-        assert_eq!(
-            handle.submit(&observe("connection-b", "other.example")),
-            ProviderSubmission::Unavailable
-        );
-        assert_eq!(operations.load(Ordering::SeqCst), 1);
+    fn status_notifier_fires_only_when_entering_ready_or_blocked() {
+        let notifications = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counter = Arc::clone(&notifications);
+        let (_handle, lane) = ProviderLane::with_status_notifier(Arc::new(move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+        }));
+        lane.set_status(ProviderStatus::Busy);
+        assert_eq!(notifications.load(Ordering::SeqCst), 0);
+        lane.set_status(ProviderStatus::Ready);
+        assert_eq!(notifications.load(Ordering::SeqCst), 1);
+        lane.set_status(ProviderStatus::Ready);
+        assert_eq!(notifications.load(Ordering::SeqCst), 1);
+        lane.set_status(ProviderStatus::Blocked);
+        assert_eq!(notifications.load(Ordering::SeqCst), 2);
     }
 }

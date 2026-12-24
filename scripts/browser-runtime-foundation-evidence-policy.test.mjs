@@ -24,7 +24,7 @@ test("automation-host evidence accepts EngineUnavailable beside only reviewed lo
   assert.deepEqual(report.desktop.capabilityCommands, capabilityCommands(JSON.parse(readFileSync(new URL("../apps/desktop/src-tauri/capabilities/local-app.json", import.meta.url), "utf8"))));
   assert.deepEqual(report.desktop.handlers, handlerCommands(readFileSync(new URL("../apps/desktop/src-tauri/src/main.rs", import.meta.url), "utf8")));
   for (const field of ["commands", "capabilityCommands", "handlers"]) {
-    for (const command of ["local_domain_asset_provider_bind", "local_sync_status", "local_backup_export"]) {
+    for (const command of ["local_domain_asset_provider_bind", "local_sync_status", "local_backup_export", "provider_connection_connect", "provider_connection_refresh", "provider_connection_revoke", "provider_connection_rotate", "provider_connection_status", "provider_domain_observe", "workflow_capabilities_read", "workflow_plan_approve", "workflow_plan_cancel", "workflow_plan_preview", "workflow_plan_status", "manual_task_recheck", "forced_takeover_cancel", "forced_takeover_confirm", "forced_takeover_preview", "forced_takeover_reauthenticate", "forced_takeover_status", "target_bootstrap_cancel", "target_bootstrap_status", "target_installation_start", "target_installation_status"]) {
       const omitted = structuredClone(report);
       omitted.desktop[field] = omitted.desktop[field].filter((value) => value !== command);
       assert.equal(browserRuntimeFoundationReportPassesPolicy(omitted), false);

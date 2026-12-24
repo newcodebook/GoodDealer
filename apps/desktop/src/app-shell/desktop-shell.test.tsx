@@ -1,7 +1,12 @@
+// @vitest-environment happy-dom
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { DesktopShell, type DesktopShellStatus, type ShellWindowFrame } from "./index";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 function status(overrides: Partial<DesktopShellStatus> = {}, sync: Partial<DesktopShellStatus["sync"]> = {}): DesktopShellStatus {
   return {
@@ -26,9 +31,9 @@ function render(shellStatus: DesktopShellStatus, frame: ShellWindowFrame = { pla
   return renderToStaticMarkup(
     <DesktopShell
       locale="zh-CN"
-      title="资产库"
+      title="域名管理"
       navigation={[
-        { id: "assets", label: "资产", items: [{ id: "assets", label: "资产库", icon: null }] },
+        { id: "assets", label: "资产", items: [{ id: "assets", label: "域名管理", icon: null }] },
         { id: "settings", placement: "end", items: [{ id: "settings", label: "设置", icon: null }] },
       ]}
       activeNavigationId="assets"
@@ -44,19 +49,23 @@ describe("DesktopShell", () => {
   it("renders the native window, rail, command trigger, and composed content", () => {
     const html = render(status());
 
-    expect(html).toContain("个人 Workspace · 资产库");
+    expect(html).toContain("个人工作区 · 域名管理");
+    expect(html).not.toContain("个人 Workspace");
     expect(html).toContain('aria-current="page"');
     expect(html).toContain("gd-navrail-section--end");
-    expect(html).toContain("搜索域名或输入命令");
-    expect(html).toContain("凭据本地加密");
+    expect(html).toContain("快速跳转页面或命令");
+    expect(html).not.toContain("凭据本地加密");
+    expect(html).not.toContain("永不上云");
     expect(html).toContain("<p>content</p>");
   });
 
   it("shows the sync ledger, unsynced count, and the Active device in the status bar", () => {
     const html = render(status());
 
-    expect(html).toContain("SYNCED");
+    expect(html).toContain("已同步");
     expect(html).toContain("未同步");
+    expect(html).not.toContain("rev 8,241");
+    expect(html).not.toContain("Epoch 41");
     expect(html).toContain("gd-desktop-shell-pending");
     expect(html).toContain("MacBook Pro");
     expect(html).toContain("gd-desktop-shell-active");
@@ -65,7 +74,7 @@ describe("DesktopShell", () => {
   it("labels Standby without the Active gold treatment", () => {
     const html = render(status({ device: { name: "MacBook Pro", role: "standby" }, peerDevice: null }));
 
-    expect(html).toContain("Standby");
+    expect(html).toContain("备用只读");
     expect(html).not.toContain("gd-desktop-shell-active");
   });
 
@@ -89,6 +98,106 @@ describe("DesktopShell", () => {
 
   it("reports transport problems instead of a healthy sync label", () => {
     expect(render(status({}, { transport: "offline" }))).toContain("设备断网");
-    expect(render(status({}, { transport: "checking" }))).toContain("SYNCING");
+    expect(render(status({}, { transport: "checking" }))).toContain("同步中");
+  });
+
+  it("renders breadcrumb before the h1 page title in natural Parent / Current order", () => {
+    const html = renderToStaticMarkup(
+      <DesktopShell
+        locale="zh-CN"
+        title="kanban.ai"
+        crumb="域名管理"
+        onCrumbClick={() => undefined}
+        navigation={[{ id: "assets", label: "资产", items: [{ id: "assets", label: "域名管理", icon: null }] }]}
+        activeNavigationId="assets"
+        status={status()}
+        windowFrame={{ platform: "windows", framed: false }}
+      >
+        <p>detail</p>
+      </DesktopShell>,
+    );
+    expect(html).toMatch(/域名管理.*\/.*<h1 class="gd-desktop-shell-title">kanban\.ai<\/h1>/u);
+  });
+
+  it("opens sync telemetry on trigger click and closes it on Escape", async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => {
+        root.render(
+          <DesktopShell
+            locale="zh-CN"
+            title="域名管理"
+            navigation={[{ id: "assets", label: "资产", items: [{ id: "assets", label: "域名管理", icon: null }] }]}
+            activeNavigationId="assets"
+            status={status()}
+            windowFrame={{ platform: "windows", framed: false }}
+          >
+            <p>content</p>
+          </DesktopShell>,
+        );
+      });
+      expect(container.textContent).not.toContain("rev 8,241");
+      const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="查看同步遥测与租约状态"]')!;
+      await act(async () => { trigger.click(); });
+      expect(container.textContent).toContain("rev 8,241");
+      expect(container.textContent).toContain("Epoch 41");
+      await act(async () => {
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      });
+      expect(container.textContent).not.toContain("Epoch 41");
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
+  });
+
+  it("handles g+d route chords while ignoring keystrokes inside inputs and renders dismissable toasts", async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const onDomainsChord = vi.fn();
+    const onDismissToast = vi.fn();
+    try {
+      await act(async () => {
+        root.render(
+          <DesktopShell
+            locale="zh-CN"
+            title="域名管理"
+            navigation={[{ id: "assets", label: "资产", items: [{ id: "assets", label: "域名管理", icon: null }] }]}
+            activeNavigationId="assets"
+            status={status()}
+            windowFrame={{ platform: "windows", framed: false }}
+            shortcuts={{ "g+d": onDomainsChord }}
+            toasts={[{ id: "t1", tone: "success", title: "已保存 kanban.ai 目标估值" }]}
+            onDismissToast={onDismissToast}
+          >
+            <input aria-label="draft-input" />
+          </DesktopShell>,
+        );
+      });
+
+      const input = container.querySelector<HTMLInputElement>('input[aria-label="draft-input"]')!;
+      await act(async () => {
+        input.dispatchEvent(new KeyboardEvent("keydown", { key: "g", bubbles: true }));
+        input.dispatchEvent(new KeyboardEvent("keydown", { key: "d", bubbles: true }));
+      });
+      expect(onDomainsChord).not.toHaveBeenCalled();
+
+      await act(async () => {
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "g", bubbles: true }));
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "d", bubbles: true }));
+      });
+      expect(onDomainsChord).toHaveBeenCalledTimes(1);
+
+      expect(container.textContent).toContain("已保存 kanban.ai 目标估值");
+      const dismissBtn = container.querySelector<HTMLButtonElement>('button[aria-label="关闭提示"]')!;
+      await act(async () => { dismissBtn.click(); });
+      expect(onDismissToast).toHaveBeenCalledWith("t1");
+    } finally {
+      await act(async () => root.unmount());
+      container.remove();
+    }
   });
 });

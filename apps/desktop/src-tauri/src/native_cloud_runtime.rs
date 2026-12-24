@@ -1,18 +1,26 @@
 //! Native lifecycle and cycle composition for the `GoodDealer` Cloud data plane.
 
+mod execution_evidence;
+
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use gooddealer_local_storage::{
-    DesktopCloudflareProjectionWork, DesktopLocalHost, DesktopSyncCheckpointDisposition,
-    DesktopSyncPullDisposition, DesktopSyncPushClaim, DesktopSyncPushDisposition,
-    DesktopSyncPushWork, DesktopSyncTransportState,
+    DesktopAuthorityIdentity, DesktopCloudflareProjectionWork, DesktopLocalHost,
+    DesktopSyncCheckpointDisposition, DesktopSyncPullDisposition, DesktopSyncPushClaim,
+    DesktopSyncPushDisposition, DesktopSyncPushWork, DesktopSyncTransportState,
 };
 use tauri::async_runtime::JoinHandle;
 
 use crate::native_cloud_session::{NativeCloudRequestError, NativeCloudSession};
 use crate::projection_lane::{ProjectionCycleResult, ProjectionLane, ProjectionLaneHandle};
 use crate::provider_lane::{
-    ProviderLane, ProviderLaneHandle, ProviderOperation, ProviderStatus, ProviderSubmission,
+    ProviderLane, ProviderLaneHandle, ProviderOperation, ProviderOperationOutcome, ProviderRequest,
+    ProviderStatus,
+};
+use crate::provider_runtime::{
+    ProviderRuntimeError, connections, verify_and_resolve_manual_task,
+    workflow_runner::{self, StepAdvance, WorkflowRunnerState},
 };
 use crate::sync_lane::{
     SyncCyclePlan, SyncCycleResult, SyncLane, SyncLaneHandle, SyncStageOutcome,
@@ -24,7 +32,7 @@ pub(crate) struct NativeCloudCancelFence {
 }
 
 impl NativeCloudCancelFence {
-    fn cancel(&self) {
+    pub(crate) fn cancel(&self) {
         if let Ok(mut cancelled) = self.cancelled.lock() {
             *cancelled = true;
         }
@@ -47,13 +55,72 @@ impl NativeCloudCancelFence {
 
 pub(crate) struct NativeCloudCoordinator {
     sync: SyncLaneHandle,
+    device_switch: Arc<crate::device_switch_drain::DesktopDeviceSwitch>,
+    target_bootstrap: Arc<crate::target_bootstrap_termination::DesktopTargetBootstrapTermination>,
+    target_installation: Arc<crate::target_installation::DesktopTargetInstallation>,
+    forced_takeover: Arc<crate::forced_takeover::DesktopForcedTakeover>,
     projection: ProjectionLaneHandle,
     provider: ProviderLaneHandle,
     cancel_fence: Arc<NativeCloudCancelFence>,
     session: Arc<NativeCloudSession>,
     tasks: Mutex<Option<[JoinHandle<()>; 3]>>,
     transport: Arc<Mutex<TransportObservation>>,
+    provider_operations: Arc<ProviderOperationLog>,
 }
+
+/// The kind and closed outcome of the latest Provider operation, for the connection status. It
+/// carries no identifier, token, digest or error text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ProviderOperationRecord {
+    pub(crate) kind: &'static str,
+    pub(crate) outcome: &'static str,
+}
+
+impl ProviderOperationRecord {
+    pub(crate) fn of(
+        kind: &'static str,
+        result: Result<&'static str, &ProviderRuntimeError>,
+    ) -> Self {
+        let outcome = match result {
+            Ok(outcome) => outcome,
+            Err(error) => error.code(),
+        };
+        Self { kind, outcome }
+    }
+}
+
+/// A recorded outcome with the authority and connection generation it was produced under. It is
+/// reported only while both still match:
+/// - the authority identity (account, workspace, device, lease epoch, security epoch) is not the
+///   applied authority epoch, which also advances on every access-token refresh; a refresh or a
+///   read-only round trip under the same identity keeps the outcome, any other authority hides it;
+/// - the Host's connection generation advances on both sides of every connection create and
+///   backup restore, so an outcome about a replaced connection is never shown beside the new one,
+///   while a revoke or a failed activation that moved its own connection out of the active state
+///   stays visible.
+///
+/// Both are captured before the operation starts, so a change during it also hides the outcome,
+/// and an unknown authority never matches: it fails closed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct StampedProviderOperation<A> {
+    record: ProviderOperationRecord,
+    authority: Option<A>,
+    connection_generation: u64,
+}
+
+impl<A: PartialEq> StampedProviderOperation<A> {
+    fn current_for(
+        &self,
+        authority: Option<&A>,
+        connection_generation: u64,
+    ) -> Option<ProviderOperationRecord> {
+        let same_authority = matches!((self.authority.as_ref(), authority), (Some(stamped), Some(current)) if stamped == current);
+        (same_authority && self.connection_generation == connection_generation)
+            .then_some(self.record)
+    }
+}
+
+type ProviderOperationLog = Mutex<Option<StampedProviderOperation<DesktopAuthorityIdentity>>>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct TransportObservation {
@@ -80,10 +147,16 @@ impl NativeCloudCoordinator {
     pub(crate) fn start(
         host: &Arc<DesktopLocalHost>,
         session: &Arc<NativeCloudSession>,
+        power: &gooddealer_secure_host_core::NativePowerGate,
+        signer: &Arc<crate::oauth_runtime::DesktopOAuthRuntime>,
+        on_workspace_changed: &Arc<dyn Fn() + Send + Sync>,
     ) -> Arc<Self> {
+        let last_notified_generation =
+            Arc::new(AtomicU64::new(host.business_status().read_generation()));
         let (sync_handle, sync_lane) = SyncLane::production();
         let (projection_handle, projection_lane) = ProjectionLane::new();
-        let (provider_handle, provider_lane) = ProviderLane::new();
+        let (provider_handle, provider_lane) =
+            ProviderLane::with_status_notifier(Arc::clone(on_workspace_changed));
         let session_sync = sync_handle.clone();
         let session_projection = projection_handle.clone();
         let session_provider = provider_handle.clone();
@@ -93,11 +166,60 @@ impl NativeCloudCoordinator {
             session_provider.recover();
         }));
         let cancel_fence = Arc::new(NativeCloudCancelFence::default());
+        let switch_sync = sync_handle.clone();
+        let device_switch = Arc::new(crate::device_switch_drain::DesktopDeviceSwitch::new(
+            Arc::clone(host),
+            Arc::clone(session),
+            Arc::clone(signer),
+            Arc::clone(&cancel_fence),
+            Arc::new(move || switch_sync.wake()),
+        ));
+        let target_serialized = Arc::new(tokio::sync::Mutex::new(()));
+        let bootstrap_sync = sync_handle.clone();
+        let target_bootstrap = Arc::new(
+            crate::target_bootstrap_termination::DesktopTargetBootstrapTermination::new(
+                Arc::clone(host),
+                Arc::clone(session),
+                Arc::clone(&cancel_fence),
+                Arc::new(power.clone()),
+                Arc::new(move || bootstrap_sync.wake()),
+                Arc::clone(&target_serialized),
+            ),
+        );
+        let installation_sync = sync_handle.clone();
+        let target_installation =
+            Arc::new(crate::target_installation::DesktopTargetInstallation::new(
+                Arc::clone(host),
+                Arc::clone(session),
+                Arc::clone(&cancel_fence),
+                Arc::new(power.clone()),
+                Arc::new(move || installation_sync.wake_installation()),
+                Arc::clone(&target_serialized),
+            ));
+        let forced_sync = sync_handle.clone();
+        let forced_installation_sync = sync_handle.clone();
+        let forced_takeover = Arc::new(crate::forced_takeover::DesktopForcedTakeover::new(
+            Arc::clone(host),
+            Arc::clone(session),
+            Arc::clone(&cancel_fence),
+            Arc::new(power.clone()),
+            Arc::new(move || forced_sync.wake_forced()),
+            Arc::new(move || forced_installation_sync.wake_installation()),
+            target_serialized,
+        ));
+        let sync_forced = Arc::clone(&forced_takeover);
+        let sync_installation = Arc::clone(&target_installation);
+        let sync_bootstrap = Arc::clone(&target_bootstrap);
+        let sync_switch = Arc::clone(&device_switch);
         let sync_host = Arc::clone(host);
         let sync_session = Arc::clone(session);
         let sync_cancel_fence = Arc::clone(&cancel_fence);
         let transport = Arc::new(Mutex::new(TransportObservation::default()));
         let sync_transport = Arc::clone(&transport);
+        let sync_notify_host = Arc::clone(host);
+        let sync_notified_gen = Arc::clone(&last_notified_generation);
+        let sync_notifier = Arc::clone(on_workspace_changed);
+        let sync_projection = projection_handle.clone();
         let sync_task = tauri::async_runtime::spawn(async move {
             sync_lane
                 .run(move |plan| {
@@ -105,12 +227,44 @@ impl NativeCloudCoordinator {
                     let session = Arc::clone(&sync_session);
                     let fence = Arc::clone(&sync_cancel_fence);
                     let observation = Arc::clone(&sync_transport);
+                    let switch = Arc::clone(&sync_switch);
+                    let bootstrap = Arc::clone(&sync_bootstrap);
+                    let installation = Arc::clone(&sync_installation);
+                    let forced = Arc::clone(&sync_forced);
+                    let notify_host = Arc::clone(&sync_notify_host);
+                    let notified_gen = Arc::clone(&sync_notified_gen);
+                    let notifier = Arc::clone(&sync_notifier);
+                    let projection = sync_projection.clone();
                     async move {
                         if let Ok(mut current) = observation.lock() {
                             current.syncing = true;
                         }
-                        let result = run_sync_cycle(host, session, Arc::clone(&fence), plan).await;
-                        publish_sync_cycle_observation(
+                        let mut result =
+                            run_sync_cycle(host, session, Arc::clone(&fence), plan).await;
+                        if result.push == SyncStageOutcome::Valid && !fence.is_cancelled() {
+                            projection.wake();
+                        }
+                        // Resume durable source handoff even when its settings panel is closed.
+                        // A waiting background advance must not wake itself into a busy loop.
+                        if plan.handoff_due && !fence.is_cancelled() {
+                            result.handoff = handoff_stage(switch.advance_background().await);
+                        }
+                        if plan.bootstrap_due && !fence.is_cancelled() {
+                            result.bootstrap =
+                                bootstrap_stage(&bootstrap.advance_background().await);
+                        }
+                        if plan.forced_due && !fence.is_cancelled() {
+                            let advance = forced.advance_background().await;
+                            result.forced = forced_stage(&advance);
+                            result.forced_more = advance.as_ref().is_ok_and(|value| value.more);
+                        }
+                        if plan.installation_due && !fence.is_cancelled() {
+                            let advance = installation.advance_background().await;
+                            result.installation = installation_stage(&advance);
+                            result.installation_more =
+                                advance.as_ref().is_ok_and(|value| value.more);
+                        }
+                        let transport_changed = publish_sync_cycle_observation(
                             &fence,
                             &observation,
                             result,
@@ -119,6 +273,14 @@ impl NativeCloudCoordinator {
                                 .ok()
                                 .map(|duration| duration.as_secs()),
                         );
+                        if !fence.is_cancelled() {
+                            let current_gen = notify_host.business_status().read_generation();
+                            let gen_changed =
+                                advance_notified_generation(&notified_gen, current_gen);
+                            if transport_changed || gen_changed {
+                                notifier();
+                            }
+                        }
                         result
                     }
                 })
@@ -127,44 +289,126 @@ impl NativeCloudCoordinator {
         let projection_host = Arc::clone(host);
         let projection_session = Arc::clone(session);
         let projection_cancel_fence = Arc::clone(&cancel_fence);
+        let projection_notified_gen = Arc::clone(&last_notified_generation);
+        let projection_notifier = Arc::clone(on_workspace_changed);
         let provider_projection = projection_handle.clone();
         let projection_task = tauri::async_runtime::spawn(async move {
             projection_lane
                 .run(move || {
-                    run_projection_cycle(
-                        Arc::clone(&projection_host),
-                        Arc::clone(&projection_session),
-                        Arc::clone(&projection_cancel_fence),
-                    )
+                    let host = Arc::clone(&projection_host);
+                    let session = Arc::clone(&projection_session);
+                    let fence = Arc::clone(&projection_cancel_fence);
+                    let notified_gen = Arc::clone(&projection_notified_gen);
+                    let notifier = Arc::clone(&projection_notifier);
+                    async move {
+                        let result =
+                            run_projection_cycle(Arc::clone(&host), session, Arc::clone(&fence))
+                                .await;
+                        if !fence.is_cancelled() {
+                            notify_if_read_generation_changed(&host, &notified_gen, &*notifier);
+                        }
+                        result
+                    }
                 })
                 .await;
         });
         let provider_host = Arc::clone(host);
         let provider_recovery_host = Arc::clone(host);
         let provider_cancel_fence = Arc::clone(&cancel_fence);
+        let provider_recovery_cancel_fence = Arc::clone(&cancel_fence);
+        let provider_recovery_notified_gen = Arc::clone(&last_notified_generation);
+        let provider_recovery_notifier = Arc::clone(on_workspace_changed);
+        let provider_op_notified_gen = Arc::clone(&last_notified_generation);
+        let provider_op_notifier = Arc::clone(on_workspace_changed);
+        let provider_operations: Arc<ProviderOperationLog> = Arc::new(Mutex::new(None));
+        let provider_record = Arc::clone(&provider_operations);
+        let provider_power = power.clone();
+        let lane_power = power.clone();
+        let provider_registry = Arc::new(
+            gooddealer_secure_host_core::AdapterRegistry::production()
+                .expect("failed to construct AdapterRegistry"),
+        );
+        let workflow_state = Arc::new(tokio::sync::Mutex::new(WorkflowRunnerState::default()));
         let provider_task = tauri::async_runtime::spawn(async move {
-            provider_lane
-                .run(
-                    move || {
-                        let host = Arc::clone(&provider_recovery_host);
-                        async move {
-                            crate::provider_credential_orchestrator::recover(host)
-                                .await
-                                .is_ok()
+            Box::pin(provider_lane.run_with_power(
+                move || {
+                    let host = Arc::clone(&provider_recovery_host);
+                    let cancel_fence = Arc::clone(&provider_recovery_cancel_fence);
+                    let notified_gen = Arc::clone(&provider_recovery_notified_gen);
+                    let notifier = Arc::clone(&provider_recovery_notifier);
+                    async move {
+                        let on_progress = || {
+                            if !cancel_fence.is_cancelled() {
+                                notify_if_read_generation_changed(&host, &notified_gen, &*notifier);
+                            }
+                        };
+                        let ok =
+                            workflow_runner::recover_on_start(&host, &cancel_fence, &on_progress);
+                        if !cancel_fence.is_cancelled() {
+                            notify_if_read_generation_changed(&host, &notified_gen, &*notifier);
                         }
-                    },
-                    move |operation| {
-                        run_provider_operation(
-                            Arc::clone(&provider_host),
-                            Arc::clone(&provider_cancel_fence),
-                            provider_projection.clone(),
-                            operation,
+                        ok
+                    }
+                },
+                move |request| {
+                    let host = Arc::clone(&provider_host);
+                    let cancel = Arc::clone(&provider_cancel_fence);
+                    let projection = provider_projection.clone();
+                    let record = Arc::clone(&provider_record);
+                    let power = provider_power.clone();
+                    let registry = Arc::clone(&provider_registry);
+                    let workflow_state = Arc::clone(&workflow_state);
+                    let notified_gen = Arc::clone(&provider_op_notified_gen);
+                    let notifier = Arc::clone(&provider_op_notifier);
+                    async move {
+                        let notify_host = Arc::clone(&host);
+                        let notify_cancel = Arc::clone(&cancel);
+                        let on_progress_host = Arc::clone(&host);
+                        let on_progress_cancel = Arc::clone(&cancel);
+                        let on_progress_gen = Arc::clone(&notified_gen);
+                        let on_progress_notifier = Arc::clone(&notifier);
+                        let on_progress = move || {
+                            if !on_progress_cancel.is_cancelled() {
+                                notify_if_read_generation_changed(
+                                    &on_progress_host,
+                                    &on_progress_gen,
+                                    &*on_progress_notifier,
+                                );
+                            }
+                        };
+                        let advance = run_provider_operation(
+                            ProviderExecutionContext {
+                                host,
+                                registry,
+                                cancel_fence: cancel,
+                                projection,
+                                record,
+                                power,
+                                workflow_state,
+                            },
+                            request,
+                            &on_progress,
                         )
-                    },
-                )
-                .await;
+                        .await;
+                        if !notify_cancel.is_cancelled() {
+                            notify_if_read_generation_changed(
+                                &notify_host,
+                                &notified_gen,
+                                &*notifier,
+                            );
+                        }
+                        advance
+                    }
+                },
+                Some(lane_power),
+            ))
+            .await;
         });
         let coordinator = Arc::new(Self {
+            device_switch,
+            target_bootstrap,
+            target_installation,
+            forced_takeover,
             sync: sync_handle,
             projection: projection_handle,
             provider: provider_handle,
@@ -172,6 +416,7 @@ impl NativeCloudCoordinator {
             session: Arc::clone(session),
             tasks: Mutex::new(Some([sync_task, projection_task, provider_task])),
             transport,
+            provider_operations,
         });
         coordinator.wake();
         coordinator
@@ -187,6 +432,27 @@ impl NativeCloudCoordinator {
         self.sync.wake();
     }
 
+    /// The same coordinator is driven by both customer commands and the background sync lane.
+    pub(crate) fn device_switch(&self) -> Arc<crate::device_switch_drain::DesktopDeviceSwitch> {
+        Arc::clone(&self.device_switch)
+    }
+
+    pub(crate) fn target_bootstrap(
+        &self,
+    ) -> Arc<crate::target_bootstrap_termination::DesktopTargetBootstrapTermination> {
+        Arc::clone(&self.target_bootstrap)
+    }
+
+    pub(crate) fn forced_takeover(&self) -> Arc<crate::forced_takeover::DesktopForcedTakeover> {
+        Arc::clone(&self.forced_takeover)
+    }
+
+    pub(crate) fn target_installation(
+        &self,
+    ) -> Arc<crate::target_installation::DesktopTargetInstallation> {
+        Arc::clone(&self.target_installation)
+    }
+
     pub(crate) fn cancel(&self) {
         self.session.close_mutation_admission();
         self.cancel_fence.cancel();
@@ -195,15 +461,42 @@ impl NativeCloudCoordinator {
         self.provider.cancel();
     }
 
-    pub(crate) fn submit_provider(&self, operation: &ProviderOperation) -> ProviderSubmission {
+    pub(crate) fn wake_workflows(&self) {
+        self.provider.wake_durable_operations();
+    }
+
+    pub(crate) async fn execute_provider(
+        &self,
+        operation: ProviderOperation,
+    ) -> Result<ProviderOperationOutcome, &'static str> {
         if self.cancel_fence.is_cancelled() {
-            return ProviderSubmission::Unavailable;
+            return Err("local_operation_blocked");
         }
-        self.provider.submit(operation)
+        self.provider.execute(operation).await
     }
 
     pub(crate) fn provider_status(&self) -> ProviderStatus {
         self.provider.status()
+    }
+
+    /// The latest Provider operation's closed outcome; none after the session is cancelled.
+    ///
+    /// It is read apart from `provider_status`, so while an operation runs it still names the
+    /// previous one: a `busy` status takes precedence over it, and readers must not present it
+    /// as the in-flight operation's result.
+    pub(crate) fn last_provider_operation(
+        &self,
+        authority: Option<&DesktopAuthorityIdentity>,
+        connection_generation: u64,
+    ) -> Option<ProviderOperationRecord> {
+        if self.cancel_fence.is_cancelled() {
+            return None;
+        }
+        self.provider_operations.lock().ok().and_then(|stamped| {
+            stamped
+                .as_ref()
+                .and_then(|stamped| stamped.current_for(authority, connection_generation))
+        })
     }
 
     pub(crate) fn transport_observation(&self) -> Option<TransportObservation> {
@@ -234,7 +527,24 @@ impl Drop for NativeCloudCoordinator {
     }
 }
 
-fn aggregate_transport_state(outcomes: [SyncStageOutcome; 3]) -> Option<DesktopSyncTransportState> {
+fn advance_notified_generation(last_notified: &AtomicU64, current: u64) -> bool {
+    last_notified.fetch_max(current, Ordering::AcqRel) < current
+}
+
+fn notify_if_read_generation_changed(
+    host: &DesktopLocalHost,
+    last_notified: &AtomicU64,
+    notify: &(dyn Fn() + Send + Sync),
+) {
+    let current = host.business_status().read_generation();
+    if advance_notified_generation(last_notified, current) {
+        notify();
+    }
+}
+
+fn aggregate_transport_state<const N: usize>(
+    outcomes: [SyncStageOutcome; N],
+) -> Option<DesktopSyncTransportState> {
     match SyncStageOutcome::aggregate(outcomes) {
         SyncStageOutcome::RecoveryRequired | SyncStageOutcome::SecurityBlocked => {
             Some(DesktopSyncTransportState::SecurityBlocked)
@@ -253,47 +563,305 @@ fn publish_sync_cycle_observation(
     observation: &Mutex<TransportObservation>,
     result: SyncCycleResult,
     observed_at_unix_seconds: Option<u64>,
-) {
-    let _ = cancel_fence.commit(|| {
-        let Ok(mut current) = observation.lock() else {
-            return;
-        };
-        current.syncing = false;
-        if let Some(state) =
-            aggregate_transport_state([result.push, result.pull, result.checkpoint])
-        {
-            current.state = state;
-            current.observed_at_unix_seconds = observed_at_unix_seconds;
-        }
-    });
+) -> bool {
+    cancel_fence
+        .commit(|| {
+            let Ok(mut current) = observation.lock() else {
+                return false;
+            };
+            let prev_state = current.state;
+            current.syncing = false;
+            if let Some(state) = aggregate_transport_state([
+                result.push,
+                result.pull,
+                result.checkpoint,
+                result.evidence,
+                result.handoff,
+                result.bootstrap,
+                result.installation,
+                result.forced,
+            ]) {
+                current.state = state;
+                current.observed_at_unix_seconds = observed_at_unix_seconds;
+                return prev_state != state;
+            }
+            false
+        })
+        .unwrap_or(false)
+}
+
+struct ProviderExecutionContext {
+    host: Arc<DesktopLocalHost>,
+    registry: Arc<gooddealer_secure_host_core::AdapterRegistry>,
+    cancel_fence: Arc<NativeCloudCancelFence>,
+    projection: ProjectionLaneHandle,
+    record: Arc<ProviderOperationLog>,
+    power: gooddealer_secure_host_core::NativePowerGate,
+    workflow_state: Arc<tokio::sync::Mutex<WorkflowRunnerState>>,
+}
+
+struct OperationOutcomeSummary {
+    record: Option<ProviderOperationRecord>,
+    cf_touched: bool,
+    step_advance: Option<StepAdvance>,
 }
 
 async fn run_provider_operation(
-    host: Arc<DesktopLocalHost>,
-    cancel_fence: Arc<NativeCloudCancelFence>,
-    projection: ProjectionLaneHandle,
-    operation: ProviderOperation,
-) {
-    let result = match operation {
-        ProviderOperation::Activate { connection_id } => {
-            crate::provider_credential_orchestrator::activate(host, connection_id, cancel_fence)
-                .await
-        }
-        ProviderOperation::Observe {
-            connection_id,
-            entity_id,
-        } => {
-            crate::provider_credential_orchestrator::observe(
-                host,
-                connection_id,
-                entity_id,
-                cancel_fence,
+    ctx: ProviderExecutionContext,
+    request: ProviderRequest,
+    on_progress: &(dyn Fn() + Send + Sync),
+) -> Option<StepAdvance> {
+    let authority = ctx.host.authority_identity();
+    let connection_generation = ctx.host.provider_connection_generation();
+    let summary = match request.operation {
+        ProviderOperation::WorkflowStep => {
+            let mut state = ctx.workflow_state.lock().await;
+            let (advance, cf_touched) = workflow_runner::step_once(
+                &ctx.host,
+                &ctx.registry,
+                &ctx.cancel_fence,
+                &ctx.power,
+                &mut state,
+                on_progress,
             )
-            .await
+            .await;
+            if let Some(reply) = request.reply {
+                let _ = reply.send(Ok(ProviderOperationOutcome::WorkflowStep(advance)));
+            }
+            OperationOutcomeSummary {
+                record: None,
+                cf_touched,
+                step_advance: Some(advance),
+            }
+        }
+        ProviderOperation::ManualTaskRecheck { task_id } => {
+            let res = verify_and_resolve_manual_task(
+                &ctx.host,
+                &ctx.registry,
+                &ctx.cancel_fence,
+                &task_id,
+            )
+            .await;
+            let resolved_ok = res.as_ref().is_ok_and(|&resolved| resolved);
+            let record = Some(ProviderOperationRecord::of(
+                "manual_task_recheck",
+                res.as_ref()
+                    .map(|&resolved| if resolved { "confirmed" } else { "unconfirmed" }),
+            ));
+            if let Some(reply) = request.reply {
+                let _ = reply.send(
+                    res.map(|resolved| ProviderOperationOutcome::ManualRecheck { resolved })
+                        .map_err(|e| e.code()),
+                );
+            }
+            OperationOutcomeSummary {
+                record,
+                cf_touched: resolved_ok,
+                step_advance: resolved_ok.then_some(StepAdvance::ContinueImmediately),
+            }
+        }
+        other => run_connection_operation(&ctx, other, request.reply).await,
+    };
+
+    if let (Some(outcome), Ok(mut current)) = (summary.record, ctx.record.lock()) {
+        *current = Some(StampedProviderOperation {
+            record: outcome,
+            authority,
+            connection_generation,
+        });
+    }
+    if summary.cf_touched {
+        ctx.projection.wake();
+    }
+    summary.step_advance
+}
+
+fn map_conn_outcome<T>(
+    kind: &'static str,
+    res: Result<T, ProviderRuntimeError>,
+    cf_touched: bool,
+    wrap: impl FnOnce(T) -> ProviderOperationOutcome,
+) -> (
+    ProviderOperationRecord,
+    bool,
+    Result<ProviderOperationOutcome, &'static str>,
+) {
+    let rec = ProviderOperationRecord::of(kind, res.as_ref().map(|_| "confirmed"));
+    (rec, cf_touched, res.map(wrap).map_err(|e| e.code()))
+}
+
+async fn run_connection_operation(
+    ctx: &ProviderExecutionContext,
+    operation: ProviderOperation,
+    reply: Option<tokio::sync::oneshot::Sender<Result<ProviderOperationOutcome, &'static str>>>,
+) -> OperationOutcomeSummary {
+    let (record, cf_touched, outcome_res) = match operation {
+        ProviderOperation::Connect {
+            platform,
+            display_label,
+        } => {
+            let res = connections::connect(
+                &ctx.host,
+                &ctx.registry,
+                &ctx.cancel_fence,
+                &platform,
+                display_label.as_deref(),
+            )
+            .await;
+            let cf = res.as_ref().is_ok_and(|r| r.platform == "cloudflare");
+            map_conn_outcome("connect", res, cf, |r| {
+                ProviderOperationOutcome::Connected(Box::new(r))
+            })
+        }
+        ProviderOperation::Rotate {
+            connection_id,
+            display_label,
+        } => {
+            let res = connections::rotate(
+                &ctx.host,
+                &ctx.registry,
+                &ctx.cancel_fence,
+                &connection_id,
+                display_label.as_deref(),
+            )
+            .await;
+            let cf = res.as_ref().is_ok_and(|r| r.platform == "cloudflare");
+            map_conn_outcome("rotate", res, cf, |r| {
+                ProviderOperationOutcome::Rotated(Box::new(r))
+            })
+        }
+        ProviderOperation::Refresh {
+            connection_id,
+            platform,
+        } => {
+            let res = connections::refresh(
+                &ctx.host,
+                &ctx.registry,
+                &ctx.cancel_fence,
+                connection_id.as_deref(),
+                platform.as_deref(),
+            )
+            .await;
+            let cf = res.as_ref().is_ok_and(|&(_, touched)| touched);
+            map_conn_outcome("refresh", res, cf, |(refreshed_count, _)| {
+                ProviderOperationOutcome::Refreshed { refreshed_count }
+            })
+        }
+        ProviderOperation::Revoke {
+            connection_id,
+            purge_secret,
+        } => {
+            let res =
+                connections::revoke(&ctx.host, &ctx.cancel_fence, &connection_id, purge_secret);
+            let cf = res.as_ref().is_ok_and(|r| r.platform == "cloudflare");
+            map_conn_outcome("revoke", res, cf, |r| {
+                ProviderOperationOutcome::Revoked(Box::new(r))
+            })
+        }
+        ProviderOperation::ObserveDomain {
+            entity_id,
+            platform,
+        } => {
+            let res = connections::observe_domain(
+                &ctx.host,
+                &ctx.registry,
+                &ctx.cancel_fence,
+                &entity_id,
+                platform.as_deref(),
+            )
+            .await;
+            let cf = res.as_ref().copied().unwrap_or(false);
+            map_conn_outcome("observe_domain", res, cf, |_| {
+                ProviderOperationOutcome::DomainObserved
+            })
+        }
+        ProviderOperation::WorkflowStep | ProviderOperation::ManualTaskRecheck { .. } => {
+            unreachable!("handled before run_connection_operation")
         }
     };
-    if matches!(result, Ok(true)) {
-        projection.wake();
+    if let Some(reply_tx) = reply {
+        let _ = reply_tx.send(outcome_res);
+    }
+    OperationOutcomeSummary {
+        record: Some(record),
+        cf_touched,
+        step_advance: None,
+    }
+}
+
+fn bootstrap_stage(
+    result: &Result<
+        gooddealer_local_storage::DesktopTargetBootstrapView,
+        crate::target_bootstrap_termination::TargetBootstrapError,
+    >,
+) -> SyncStageOutcome {
+    use crate::target_bootstrap_termination::TargetBootstrapError;
+    match result {
+        Ok(_) => SyncStageOutcome::Valid,
+        Err(TargetBootstrapError::Paused | TargetBootstrapError::Cancelled) => {
+            SyncStageOutcome::NotAttempted
+        }
+        Err(TargetBootstrapError::Retryable) => SyncStageOutcome::Retryable,
+        Err(TargetBootstrapError::AuthorizationRequired) => SyncStageOutcome::AuthorizationBlocked,
+        Err(TargetBootstrapError::Blocked) => SyncStageOutcome::SecurityBlocked,
+    }
+}
+
+fn installation_stage(
+    result: &Result<
+        crate::target_installation::TargetInstallationAdvance,
+        crate::target_bootstrap_termination::TargetBootstrapError,
+    >,
+) -> SyncStageOutcome {
+    use crate::target_bootstrap_termination::TargetBootstrapError;
+    match result {
+        Ok(_) => SyncStageOutcome::Valid,
+        Err(TargetBootstrapError::Paused | TargetBootstrapError::Cancelled) => {
+            SyncStageOutcome::NotAttempted
+        }
+        Err(TargetBootstrapError::Retryable) => SyncStageOutcome::Retryable,
+        Err(TargetBootstrapError::AuthorizationRequired) => SyncStageOutcome::AuthorizationBlocked,
+        Err(TargetBootstrapError::Blocked) => SyncStageOutcome::SecurityBlocked,
+    }
+}
+
+fn forced_stage(
+    result: &Result<
+        crate::forced_takeover::ForcedTakeoverAdvance,
+        crate::target_bootstrap_termination::TargetBootstrapError,
+    >,
+) -> SyncStageOutcome {
+    use crate::target_bootstrap_termination::TargetBootstrapError;
+    match result {
+        Ok(_) => SyncStageOutcome::Valid,
+        Err(TargetBootstrapError::Paused | TargetBootstrapError::Cancelled) => {
+            SyncStageOutcome::NotAttempted
+        }
+        Err(TargetBootstrapError::Retryable) => SyncStageOutcome::Retryable,
+        Err(TargetBootstrapError::AuthorizationRequired) => SyncStageOutcome::AuthorizationBlocked,
+        Err(TargetBootstrapError::Blocked) => SyncStageOutcome::SecurityBlocked,
+    }
+}
+
+fn handoff_stage(
+    result: Result<
+        crate::device_switch_drain::DeviceSwitchStep,
+        crate::device_switch_drain::DeviceSwitchError,
+    >,
+) -> SyncStageOutcome {
+    use crate::device_switch_drain::{DeviceSwitchError, DeviceSwitchStep};
+    match result {
+        Ok(
+            DeviceSwitchStep::Idle
+            | DeviceSwitchStep::RequestPending
+            | DeviceSwitchStep::WaitingForSync { .. },
+        )
+        | Err(DeviceSwitchError::Cancelled) => SyncStageOutcome::NotAttempted,
+        Ok(DeviceSwitchStep::Blocked | DeviceSwitchStep::ReceiptsMissing)
+        | Err(DeviceSwitchError::Blocked) => SyncStageOutcome::SecurityBlocked,
+        Ok(_) => SyncStageOutcome::Valid,
+        Err(DeviceSwitchError::Retryable) => SyncStageOutcome::Retryable,
+        Err(DeviceSwitchError::AuthorizationRequired) => SyncStageOutcome::AuthorizationBlocked,
     }
 }
 
@@ -303,6 +871,16 @@ async fn run_sync_cycle(
     cancel_fence: Arc<NativeCloudCancelFence>,
     plan: SyncCyclePlan,
 ) -> SyncCycleResult {
+    let evidence = if plan.evidence_due && !cancel_fence.is_cancelled() {
+        execution_evidence::run(
+            Arc::clone(&host),
+            Arc::clone(&session),
+            Arc::clone(&cancel_fence),
+        )
+        .await
+    } else {
+        execution_evidence::EvidenceCycleResult::stopped(SyncStageOutcome::NotAttempted)
+    };
     let push = run_push(
         Arc::clone(&host),
         Arc::clone(&session),
@@ -325,6 +903,14 @@ async fn run_sync_cycle(
         SyncStageOutcome::NotAttempted
     };
     SyncCycleResult {
+        handoff: SyncStageOutcome::NotAttempted,
+        bootstrap: SyncStageOutcome::NotAttempted,
+        forced: SyncStageOutcome::NotAttempted,
+        forced_more: false,
+        installation: SyncStageOutcome::NotAttempted,
+        installation_more: false,
+        evidence: evidence.outcome,
+        evidence_more: evidence.more,
         push: push.outcome,
         pull,
         checkpoint,
@@ -359,9 +945,23 @@ async fn run_push(
     if cancel_fence.is_cancelled() {
         return PushCycleResult::new(SyncStageOutcome::NotAttempted, None);
     }
+    if let Err(error) = session.preflight_data_plane_access() {
+        return PushCycleResult::new(push_stage_from_request_error(error), None);
+    }
+    let role_host = Arc::clone(&host);
+    if matches!(tokio::task::spawn_blocking(move || role_host.begin_native_cloud_read_run()).await,
+        Ok(Ok(admission)) if !admission.is_active())
+    {
+        // Standby leaves the Outbox untouched; a role refresh cannot restart old-device work.
+        return PushCycleResult::new(SyncStageOutcome::NotAttempted, None);
+    }
     let prepared_host = Arc::clone(&host);
     let prepared = tokio::task::spawn_blocking(move || {
         let admission = prepared_host.begin_native_cloud_run()?;
+        // ADR-0032 S2d: a switch barrier from an earlier Lease epoch (a switch this device handed
+        // off, or one whose Lease it lost) would keep writes closed under the Lease it holds now.
+        // Every push first clears such a barrier; one under the current epoch stays.
+        prepared_host.clear_left_over_device_switch_barrier(&admission)?;
         let claim = prepared_host.claim_native_sync_push(&admission)?;
         Ok::<_, gooddealer_local_storage::DesktopLocalHostError>((admission, claim))
     })
@@ -555,9 +1155,20 @@ async fn run_pull(
     if cancel_fence.is_cancelled() {
         return SyncStageOutcome::NotAttempted;
     }
+    // A successful handoff may have lost its HTTP response before the source restarted as
+    // Standby. Reconcile the durable attempt before asking the Host to admit Inbox application.
+    let reconciliation = reconcile_handoff(
+        Arc::clone(&host),
+        Arc::clone(&session),
+        Arc::clone(&cancel_fence),
+    )
+    .await;
+    if let Err(outcome) = reconciliation {
+        return outcome;
+    }
     let prepared_host = Arc::clone(&host);
     let prepared = tokio::task::spawn_blocking(move || {
-        let admission = prepared_host.begin_native_cloud_run()?;
+        let admission = prepared_host.begin_native_cloud_read_run()?;
         let exchange = prepared_host.prepare_native_sync_pull(&admission)?;
         Ok::<_, gooddealer_local_storage::DesktopLocalHostError>((admission, exchange))
     })
@@ -584,21 +1195,142 @@ async fn run_pull(
     .await
     {
         Ok(Some(Ok(DesktopSyncPullDisposition::Completed))) => SyncStageOutcome::Valid,
-        Ok(Some(
-            Ok(DesktopSyncPullDisposition::Retryable) | Err(NativeCloudRequestError::Retryable),
-        ))
-        | Err(_) => SyncStageOutcome::Retryable,
-        Ok(Some(Ok(DesktopSyncPullDisposition::AuthorizationBlocked))) => {
-            SyncStageOutcome::AuthorizationBlocked
-        }
-        Ok(Some(Ok(DesktopSyncPullDisposition::SecurityBlocked))) => {
-            SyncStageOutcome::SecurityBlocked
-        }
+        Ok(Some(Ok(disposition))) => match disposition {
+            DesktopSyncPullDisposition::Completed => SyncStageOutcome::Valid,
+            DesktopSyncPullDisposition::Retryable => SyncStageOutcome::Retryable,
+            DesktopSyncPullDisposition::AuthorizationBlocked => {
+                SyncStageOutcome::AuthorizationBlocked
+            }
+            DesktopSyncPullDisposition::SecurityBlocked => SyncStageOutcome::SecurityBlocked,
+            DesktopSyncPullDisposition::RebootstrapRequired => SyncStageOutcome::RecoveryRequired,
+        },
         Ok(Some(Err(error))) => stage_from_request_error(error),
+        Err(_) => SyncStageOutcome::Retryable,
         Ok(None) => SyncStageOutcome::NotAttempted,
-        Ok(Some(Ok(DesktopSyncPullDisposition::RebootstrapRequired))) => {
-            SyncStageOutcome::RecoveryRequired
+    }
+}
+
+async fn reconcile_handoff(
+    host: Arc<DesktopLocalHost>,
+    session: Arc<NativeCloudSession>,
+    cancel_fence: Arc<NativeCloudCancelFence>,
+) -> Result<(), SyncStageOutcome> {
+    let prepared_host = Arc::clone(&host);
+    let prepared = tokio::task::spawn_blocking(move || {
+        let admission = prepared_host.begin_native_cloud_read_run()?;
+        let Some(id) = prepared_host.native_device_switch_in_progress(&admission)? else {
+            return Ok(None);
+        };
+        if admission.is_active() && !prepared_host.native_drain_attempt_pending(&admission, &id)? {
+            return Ok(None);
         }
+        if prepared_host.native_drain_attempt_succeeded(&admission, &id)? {
+            return Ok(None);
+        }
+        let body = DesktopLocalHost::native_device_switch_lookup(&id)?;
+        Ok::<_, gooddealer_local_storage::DesktopLocalHostError>(Some((admission, id, body)))
+    })
+    .await;
+    let (admission, id, body) = match prepared {
+        Ok(Ok(None)) => return Ok(()),
+        Ok(Ok(Some(prepared))) => prepared,
+        Ok(Err(error)) => return Err(stage_from_host_error(error)),
+        Err(_) => return Err(SyncStageOutcome::Retryable),
+    };
+    let response = session
+        .send_device_switch(
+            admission,
+            crate::native_cloud_session::DeviceSwitchExchange::Status,
+            body,
+        )
+        .await
+        .map_err(stage_from_request_error)?;
+    let (admission, body, credential_instance) = response.into_parts();
+    let commit_host = Arc::clone(&host);
+    let commit_session = Arc::clone(&session);
+    let commit_fence = Arc::clone(&cancel_fence);
+    let resume = tokio::task::spawn_blocking(move || {
+        commit_fence.commit(|| {
+            commit_session.commit_response(credential_instance, || {
+                let outcome =
+                    commit_host.complete_native_device_switch_response(&admission, &id, &body)?;
+                let succeeded = commit_host.native_drain_attempt_succeeded(&admission, &id)?;
+                if admission.is_active()
+                    && !succeeded
+                    && matches!(
+                        outcome,
+                        gooddealer_local_storage::DesktopDeviceSwitchOutcome::Accepted(
+                            gooddealer_local_storage::DesktopDeviceSwitchStatus::Cancelled
+                                | gooddealer_local_storage::DesktopDeviceSwitchStatus::Failed
+                        )
+                    )
+                {
+                    commit_host.clear_native_device_switch_barrier(&admission, &id)?;
+                }
+                let replay = if admission.is_active()
+                    && matches!(
+                        outcome,
+                        gooddealer_local_storage::DesktopDeviceSwitchOutcome::Accepted(
+                            gooddealer_local_storage::DesktopDeviceSwitchStatus::Requested
+                                | gooddealer_local_storage::DesktopDeviceSwitchStatus::Draining
+                        )
+                    )
+                    && !succeeded
+                {
+                    commit_host.native_pending_drain_submission(&admission, &id, &body)?
+                } else {
+                    None
+                };
+                Ok((admission, id, replay))
+            })
+        })
+    })
+    .await;
+    let (admission, id, replay) = match resume {
+        Ok(Some(Ok(resume))) => resume,
+        Ok(Some(Err(error))) => return Err(stage_from_request_error(error)),
+        Ok(None) => return Err(SyncStageOutcome::NotAttempted),
+        Err(_) => return Err(SyncStageOutcome::Retryable),
+    };
+    let Some(replay) = replay else {
+        return Ok(());
+    };
+    submit_reconciled_handoff(host, session, cancel_fence, admission, id, replay).await
+}
+
+async fn submit_reconciled_handoff(
+    host: Arc<DesktopLocalHost>,
+    session: Arc<NativeCloudSession>,
+    cancel_fence: Arc<NativeCloudCancelFence>,
+    admission: gooddealer_local_storage::DesktopNativeCloudAdmission,
+    id: String,
+    replay: Vec<u8>,
+) -> Result<(), SyncStageOutcome> {
+    // The status read precedes replay, and custody returns only the exact original signed bytes.
+    // Cloud's proof identity/digest contract handles concurrent duplicate delivery; no new proof
+    // is created by this background lane.
+    let response = session
+        .send_device_switch(
+            admission,
+            crate::native_cloud_session::DeviceSwitchExchange::Drain,
+            replay,
+        )
+        .await
+        .map_err(stage_from_request_error)?;
+    let (admission, body, credential_instance) = response.into_parts();
+    match tokio::task::spawn_blocking(move || {
+        cancel_fence.commit(|| {
+            session.commit_response(credential_instance, || {
+                host.complete_native_device_switch_response(&admission, &id, &body)
+            })
+        })
+    })
+    .await
+    {
+        Ok(Some(Ok(_))) => Ok(()),
+        Ok(Some(Err(error))) => Err(stage_from_request_error(error)),
+        Ok(None) => Err(SyncStageOutcome::NotAttempted),
+        Err(_) => Err(SyncStageOutcome::Retryable),
     }
 }
 
@@ -612,7 +1344,10 @@ async fn run_checkpoint(
     }
     let prepared_host = Arc::clone(&host);
     let prepared = tokio::task::spawn_blocking(move || {
-        let admission = prepared_host.begin_native_cloud_run()?;
+        let admission = prepared_host.begin_native_cloud_read_run()?;
+        if !admission.is_active() {
+            return Ok(None);
+        }
         if !prepared_host.native_checkpoint_due(&admission)? {
             return Ok(None);
         }
@@ -657,6 +1392,11 @@ async fn run_projection_cycle(
     cancel_fence: Arc<NativeCloudCancelFence>,
 ) -> ProjectionCycleResult {
     if cancel_fence.is_cancelled() {
+        return ProjectionCycleResult {
+            next_durable_attempt: None,
+        };
+    }
+    if session.preflight_data_plane_access().is_err() {
         return ProjectionCycleResult {
             next_durable_attempt: None,
         };
@@ -733,12 +1473,13 @@ async fn run_projection_cycle(
     .await;
     ProjectionCycleResult {
         next_durable_attempt: match completion {
+            Ok(Some(Ok(_))) => Some(tokio::time::Instant::now()),
             Ok(Some(Err(error))) => match durable_wake_from_completion_error(error) {
                 DurableWakeDisposition::RetainLease => Some(retry_at),
                 DurableWakeDisposition::Defer | DurableWakeDisposition::None => None,
             },
             Err(_) => Some(retry_at),
-            Ok(Some(Ok(_)) | None) => None,
+            Ok(None) => None,
         },
     }
 }
@@ -812,12 +1553,20 @@ const fn stage_from_host_error(
         gooddealer_local_storage::DesktopLocalHostError::AuthorityRejected => {
             SyncStageOutcome::NotAttempted
         }
+        // Sync never consults the qualification register, so an unqualified refusal here is a
+        // contract breach and blocks like a protocol violation.
         gooddealer_local_storage::DesktopLocalHostError::CloudProtocolRejected
-        | gooddealer_local_storage::DesktopLocalHostError::ApplicationRootRejected => {
+        | gooddealer_local_storage::DesktopLocalHostError::ApplicationRootRejected
+        | gooddealer_local_storage::DesktopLocalHostError::CapabilityUnqualified
+        | gooddealer_local_storage::DesktopLocalHostError::ZoneUnimportable => {
             SyncStageOutcome::SecurityBlocked
         }
         gooddealer_local_storage::DesktopLocalHostError::StorageRejected
-        | gooddealer_local_storage::DesktopLocalHostError::Unavailable => {
+        | gooddealer_local_storage::DesktopLocalHostError::Unavailable
+        | gooddealer_local_storage::DesktopLocalHostError::AssetExists
+        | gooddealer_local_storage::DesktopLocalHostError::AssetDeleted
+        | gooddealer_local_storage::DesktopLocalHostError::AssetReAddBlocked
+        | gooddealer_local_storage::DesktopLocalHostError::AssetReAddPending => {
             SyncStageOutcome::Retryable
         }
     }
@@ -825,6 +1574,86 @@ const fn stage_from_host_error(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn provider_operation_record_is_reported_only_under_its_authority_and_connection() {
+        use super::{ProviderOperationRecord, StampedProviderOperation};
+        let stamped = StampedProviderOperation {
+            record: ProviderOperationRecord::of("revoke", Ok("confirmed")),
+            authority: Some("device-a/lease-7"),
+            connection_generation: 2,
+        };
+        assert_eq!(
+            stamped.current_for(Some(&"device-a/lease-7"), 2),
+            Some(stamped.record)
+        );
+        // Another authority, a later connection generation, or an unknown authority hides it.
+        assert_eq!(stamped.current_for(Some(&"device-a/lease-8"), 2), None);
+        assert_eq!(stamped.current_for(Some(&"device-a/lease-7"), 3), None);
+        assert_eq!(stamped.current_for(None, 2), None);
+        let unstamped = StampedProviderOperation {
+            authority: None,
+            ..stamped
+        };
+        assert_eq!(unstamped.current_for(None, 2), None);
+    }
+
+    #[test]
+    fn provider_operation_record_keeps_only_closed_outcomes() {
+        use super::ProviderOperationRecord;
+        use crate::provider_runtime::ProviderRuntimeError;
+        assert_eq!(
+            ProviderOperationRecord::of("connect", Ok("confirmed")),
+            ProviderOperationRecord {
+                kind: "connect",
+                outcome: "confirmed"
+            }
+        );
+        for (error, outcome) in [
+            (ProviderRuntimeError::AuthorityStale, "authority_stale"),
+            (ProviderRuntimeError::InputRejected, "input_rejected"),
+            (ProviderRuntimeError::CaptureCancelled, "capture_cancelled"),
+            (
+                ProviderRuntimeError::KeychainUnavailable,
+                "credential_store_unavailable",
+            ),
+            (
+                ProviderRuntimeError::CredentialAccountMismatch,
+                "credential_account_mismatch",
+            ),
+            (
+                ProviderRuntimeError::CredentialRejected,
+                "credential_rejected",
+            ),
+            (
+                ProviderRuntimeError::InsufficientScope,
+                "insufficient_scope",
+            ),
+            (ProviderRuntimeError::Unqualified, "unqualified"),
+            (ProviderRuntimeError::NotFound, "not_found"),
+            (ProviderRuntimeError::RateLimited(60), "retry_later"),
+            (ProviderRuntimeError::Unreachable, "unreachable"),
+            (
+                ProviderRuntimeError::ProtocolRejected,
+                "provider_response_rejected",
+            ),
+            (ProviderRuntimeError::ProviderRejected, "provider_rejected"),
+            (ProviderRuntimeError::OutcomeUnknown, "outcome_unknown"),
+            (
+                ProviderRuntimeError::OfficialApiAbsent,
+                "official_api_absent",
+            ),
+            (
+                ProviderRuntimeError::HostRejected,
+                "local_operation_blocked",
+            ),
+        ] {
+            assert_eq!(
+                ProviderOperationRecord::of("refresh", Err(&error)).outcome,
+                outcome
+            );
+        }
+    }
+
     use std::{
         sync::{
             Arc, Mutex,
@@ -893,6 +1722,14 @@ mod tests {
         let fence = NativeCloudCancelFence::default();
         let observation = Mutex::new(TransportObservation::default());
         let result = |push, pull, checkpoint| SyncCycleResult {
+            handoff: SyncStageOutcome::NotAttempted,
+            bootstrap: SyncStageOutcome::NotAttempted,
+            forced: SyncStageOutcome::NotAttempted,
+            forced_more: false,
+            installation: SyncStageOutcome::NotAttempted,
+            installation_more: false,
+            evidence: SyncStageOutcome::NotAttempted,
+            evidence_more: false,
             push,
             pull,
             checkpoint,
@@ -961,6 +1798,14 @@ mod tests {
             &fence,
             &observation,
             SyncCycleResult {
+                handoff: SyncStageOutcome::NotAttempted,
+                bootstrap: SyncStageOutcome::NotAttempted,
+                forced: SyncStageOutcome::NotAttempted,
+                forced_more: false,
+                installation: SyncStageOutcome::NotAttempted,
+                installation_more: false,
+                evidence: SyncStageOutcome::NotAttempted,
+                evidence_more: false,
                 push: SyncStageOutcome::NotAttempted,
                 pull: SyncStageOutcome::NotAttempted,
                 checkpoint: SyncStageOutcome::NotAttempted,
@@ -988,6 +1833,14 @@ mod tests {
             &fence,
             &observation,
             SyncCycleResult {
+                handoff: SyncStageOutcome::NotAttempted,
+                bootstrap: SyncStageOutcome::NotAttempted,
+                forced: SyncStageOutcome::NotAttempted,
+                forced_more: false,
+                installation: SyncStageOutcome::NotAttempted,
+                installation_more: false,
+                evidence: SyncStageOutcome::NotAttempted,
+                evidence_more: false,
                 push: SyncStageOutcome::Valid,
                 pull: SyncStageOutcome::Valid,
                 checkpoint: SyncStageOutcome::Valid,
@@ -1198,6 +2051,14 @@ mod tests {
                 admitted.notify_one();
                 release.notified().await;
                 SyncCycleResult {
+                    handoff: SyncStageOutcome::NotAttempted,
+                    bootstrap: SyncStageOutcome::NotAttempted,
+                    forced: SyncStageOutcome::NotAttempted,
+                    forced_more: false,
+                    installation: SyncStageOutcome::NotAttempted,
+                    installation_more: false,
+                    evidence: SyncStageOutcome::NotAttempted,
+                    evidence_more: false,
                     push: SyncStageOutcome::Valid,
                     pull: SyncStageOutcome::Valid,
                     checkpoint: SyncStageOutcome::Valid,
@@ -1238,9 +2099,9 @@ mod tests {
         provider_recovered.notified().await;
         sync_admitted.notified().await;
         assert_eq!(
-            provider_handle.submit(&ProviderOperation::Observe {
-                connection_id: "connection-a".to_owned(),
+            provider_handle.submit(&ProviderOperation::ObserveDomain {
                 entity_id: "example.com".to_owned(),
+                platform: None,
             }),
             ProviderSubmission::Accepted
         );
@@ -1258,5 +2119,15 @@ mod tests {
         sync_task.await.unwrap();
         projection_task.await.unwrap();
         provider_task.await.unwrap();
+    }
+
+    #[test]
+    fn read_generation_notifications_are_strictly_monotonic() {
+        let last_notified = std::sync::atomic::AtomicU64::new(0);
+        assert!(super::advance_notified_generation(&last_notified, 5));
+        assert!(!super::advance_notified_generation(&last_notified, 3));
+        assert!(!super::advance_notified_generation(&last_notified, 5));
+        assert_eq!(last_notified.load(std::sync::atomic::Ordering::Acquire), 5);
+        assert!(super::advance_notified_generation(&last_notified, 6));
     }
 }

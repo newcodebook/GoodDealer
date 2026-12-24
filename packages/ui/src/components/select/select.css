@@ -4,7 +4,11 @@
    #343B4E — not the same value as checkbox's hover border, see checkbox.css), and the focus
    ring reuses --focus-ring instead of a near-duplicate one-off rgba() at a different opacity. */
 .gd-select {
+  -webkit-appearance: none;
+  -moz-appearance: none;
   appearance: none;
+  width: 100%;
+  min-width: 0;
   background: var(--gd-ink);
   border: 1px solid var(--gd-line-strong);
   border-radius: var(--radius-sm);
@@ -15,6 +19,9 @@
   cursor: pointer;
   transition: border-color var(--dur-fast) var(--ease-out);
 }
+.gd-select::picker-icon {
+  display: none;
+}
 .gd-select:focus-visible {
   outline: none;
   border-color: var(--gd-blue);
@@ -22,6 +29,10 @@
 }
 .gd-select:hover {
   border-color: var(--gd-line-hover);
+}
+.gd-select:disabled {
+  opacity: 0.55;
+  cursor: default;
 }
 .gd-select--sm {
   height: var(--control-sm);
@@ -35,6 +46,7 @@
 .gd-select-wrap {
   position: relative;
   display: inline-flex;
+  min-width: 0;
 }
 .gd-select-wrap:after {
   content: "";

@@ -4,26 +4,60 @@ import { extname, resolve } from "node:path";
 const commandName = "[a-z][a-z0-9_]*";
 const defaultRoot = resolve(import.meta.dirname, "..");
 const reviewedCommands = [
-  "cloudflare_connection_activate",
-  "cloudflare_connection_status",
-  "cloudflare_observation_read",
-  "cloudflare_zone_observe",
   "desktop_authentication_begin",
   "desktop_authentication_refresh",
   "desktop_authentication_status",
+  "device_directory_read",
+  "device_self_report",
+  "device_switch_advance",
+  "device_switch_cancel",
+  "device_switch_request",
+  "device_switch_status",
+  "forced_takeover_cancel",
+  "forced_takeover_confirm",
+  "forced_takeover_preview",
+  "forced_takeover_reauthenticate",
+  "forced_takeover_status",
   "local_asset_library_read",
   "local_backup_artifact_select",
   "local_backup_export",
   "local_backup_restore_begin",
   "local_backup_restore_status",
+  "local_batch_operations_read",
   "local_business_status",
   "local_conflict_center_read",
   "local_conflict_resolve",
+  "local_device_lease_read",
+  "local_dns_health_read",
+  "local_domain_asset_create",
   "local_domain_asset_delete",
   "local_domain_asset_edit",
   "local_domain_asset_provider_bind",
   "local_domain_detail_read",
+  "local_history_read",
+  "local_manual_tasks_read",
+  "local_portable_backup",
+  "local_renewals_read",
+  "local_sales_read",
+  "local_settings_read",
+  "local_storage_repair",
   "local_sync_status",
+  "manual_task_recheck",
+  "provider_connection_connect",
+  "provider_connection_refresh",
+  "provider_connection_revoke",
+  "provider_connection_rotate",
+  "provider_connection_status",
+  "provider_domain_observe",
+  "target_bootstrap_cancel",
+  "target_bootstrap_status",
+  "target_installation_start",
+  "target_installation_status",
+  "workflow_capabilities_read",
+  "workflow_plan_approve",
+  "workflow_plan_cancel",
+  "workflow_plan_preview",
+  "workflow_plan_status",
 ];
 const reviewedAdapterCommands = reviewedCommands.filter(
   (command) => !command.startsWith("local_backup_"),
@@ -122,17 +156,17 @@ function attributedCommandBlock(sources, command) {
 function hasRawBackupCommand(sources, command, aggregateMethod) {
   const source = attributedCommandBlock(sources, command);
   const body = rustFunctionBody(source, command);
+  const canImport = command === "local_portable_backup";
+  const syncState = canImport ? ",\\s*coordinator\\s*:\\s*State\\s*<\\s*'_,\\s*Arc\\s*<\\s*NativeCloudCoordinator\\s*>\\s*>\\s*" : "";
   const signature = new RegExp(
-    `fn\\s+${command}\\s*\\(\\s*request\\s*:\\s*tauri::ipc::Request\\s*<\\s*'_\\s*>\\s*,\\s*host\\s*:\\s*State\\s*<\\s*'_,\\s*Arc\\s*<\\s*DesktopLocalHost\\s*>\\s*>\\s*,?\\s*\\)`,
+    `fn\\s+${command}\\s*\\(\\s*request\\s*:\\s*tauri::ipc::Request\\s*<\\s*'_\\s*>\\s*,\\s*host\\s*:\\s*State\\s*<\\s*'_,\\s*Arc\\s*<\\s*DesktopLocalHost\\s*>\\s*>\\s*${syncState},?\\s*\\)`,
     "u",
   );
-  const exactBody = new RegExp(
-    `^let wire = bounded_request_wire\\(&request\\)\\?; let aggregate = Arc::clone\\(host\\.inner\\(\\)\\); tauri::async_runtime::spawn_blocking\\(move \\|\\| aggregate\\.${aggregateMethod}\\(&wire\\)\\) \\.await \\.map_err\\(\\|_\\| "BACKUP_STORAGE_REJECTED"\\.to_owned\\(\\)\\)\\? \\.map_err\\(map_desktop_backup_error\\)$`,
-    "u",
-  );
-  return signature.test(source)
-    && body !== ""
-    && exactBody.test(normalizeRust(body));
+  const call = `tauri::async_runtime::spawn_blocking(move || aggregate.${aggregateMethod}(&wire)) .await .map_err(|_| "BACKUP_STORAGE_REJECTED".to_owned())? .map_err(map_desktop_backup_error)`;
+  const exactBody = "let wire = bounded_request_wire(&request)?; let aggregate = Arc::clone(host.inner()); " + (canImport
+    ? `let result = ${call}?; if result.get("state").and_then(serde_json::Value::as_str) == Some("import_applied") { coordinator.wake_sync(); } Ok(result)`
+    : call);
+  return signature.test(source) && normalizeRust(body) === exactBody;
 }
 
 function normalizeRust(source) {
@@ -221,12 +255,26 @@ export function capabilityCommands(capability) {
   );
 }
 
-export function adapterCommands(source) {
-  return unique([...source.matchAll(new RegExp(`"(${commandName})"`, "g"))]
+export function adapterCommands(source, { literalInvocationsOnly = false } = {}) {
+  if (literalInvocationsOnly) {
+    return unique([...source.matchAll(new RegExp(
+      `\\binvoke(?:<[^>\\n]+>)?\\s*\\(\\s*["'](${commandName})["']`, "g",
+    ))].map((match) => match[1]));
+  }
+  // Business states share these command prefixes. Only literal invoke calls add
+  // executable commands; data strings must not expand the reviewed IPC surface.
+  const boundedInvocations = new Set([...source.matchAll(
+    /\binvoke(?:<[^>\n]+>)?\s*\(\s*["']((?:target_installation|forced_takeover)_[a-z0-9_]+)["']/g,
+  )].map((match) => match[1]));
+  const commands = [...source.matchAll(new RegExp(`"(${commandName})"`, "g"))]
     .map((match) => match[1])
     .filter((command) => command.startsWith("local_")
       || command.startsWith("desktop_authentication_")
-      || command.startsWith("cloudflare_")));
+      || command.startsWith("device_switch_")
+      || command.startsWith("target_bootstrap_")
+      || command.startsWith("device_directory_")
+      || command.startsWith("device_self_"));
+  return unique([...commands, ...boundedInvocations]);
 }
 
 export function tauriCommandPolicyErrors({ root = defaultRoot } = {}) {
@@ -241,13 +289,19 @@ export function tauriCommandPolicyErrors({ root = defaultRoot } = {}) {
   );
   const buildSource = requiredRegularFile(root, "apps/desktop/src-tauri/build.rs", errors);
   const mainSource = requiredRegularFile(root, "apps/desktop/src-tauri/src/main.rs", errors);
+  const executionContextSource = requiredRegularFile(root, "apps/desktop/src-tauri/src/execution_context_native.rs", errors);
   const capabilitySource = requiredRegularFile(
     root,
     "apps/desktop/src-tauri/capabilities/local-app.json",
     errors,
   );
-  const adapterPath = "apps/desktop/src/adapters/tauri/index.ts";
-  const adapterSource = requiredRegularFile(root, adapterPath, errors);
+  const adapterSources = [
+    "apps/desktop/src/adapters/tauri/index.ts",
+    "apps/desktop/src/adapters/tauri/forced-takeover.ts",
+    "apps/desktop/src/adapters/tauri/portable-backup.ts",
+    "apps/desktop/src/adapters/tauri/provider-connections.ts",
+    "apps/desktop/src/adapters/tauri/workflows.ts",
+  ].map((path) => requiredRegularFile(root, path, errors));
   const desktopManifest = requiredRegularFile(root, "apps/desktop/src-tauri/Cargo.toml", errors);
   const backupIpcSource = requiredRegularFile(
     root,
@@ -258,8 +312,9 @@ export function tauriCommandPolicyErrors({ root = defaultRoot } = {}) {
   if (
     buildSource === null ||
     mainSource === null ||
+    executionContextSource === null ||
     capabilitySource === null ||
-    adapterSource === null ||
+    adapterSources.some((source) => source === null) ||
     desktopManifest === null ||
     backupIpcSource === null ||
     errors.length > 0
@@ -288,7 +343,9 @@ export function tauriCommandPolicyErrors({ root = defaultRoot } = {}) {
     handler: handlerCommands(mainSource),
     attributed: attributedCommands(sources),
     capability: capabilityCommands(capability),
-    adapter: adapterCommands(adapterSource),
+    adapter: unique(adapterSources.flatMap((source, index) => adapterCommands(source, {
+      literalInvocationsOnly: index >= 1,
+    }))),
   };
   for (const [name, commands] of Object.entries(sets)) {
     const expected = name === "adapter" ? reviewedAdapterCommands : reviewedCommands;
@@ -318,7 +375,11 @@ export function tauriCommandPolicyErrors({ root = defaultRoot } = {}) {
 
   const rustSource = sources.join("\n");
   if (
-    mainSource.match(/DesktopLocalHost::production\s*\(/gu)?.length !== 1 ||
+    mainSource.match(/execution_context_native::production_host\s*\(/gu)?.length !== 1 ||
+    /DesktopLocalHost::production\b/u.test(rustSource) ||
+    rustSource.match(/DesktopLocalHost::production_with_execution_context\s*\(/gu)?.length !== 1 ||
+    !/let host = DesktopLocalHost::production_with_execution_context\(root, native\)\?;/u.test(executionContextSource) ||
+    !/Ok\(host\)\s*$/u.test(rustFunctionBody(executionContextSource, "production_host")) ||
     !/app\.manage\s*\(\s*Arc::clone\s*\(\s*&local_host\s*\)\s*\)/u.test(mainSource)
   ) {
     errors.push("Desktop startup must construct and manage exactly one local-host aggregate");
@@ -340,6 +401,7 @@ export function tauriCommandPolicyErrors({ root = defaultRoot } = {}) {
     ["local_backup_export", "export_backup"],
     ["local_backup_artifact_select", "inspect_backup"],
     ["local_backup_restore_begin", "restore_backup"],
+    ["local_portable_backup", "portable_backup"],
   ]) {
     if (!hasRawBackupCommand(sources, command, method)) {
       errors.push(`${command} must use bounded raw IPC and one blocking aggregate call`);
@@ -387,8 +449,8 @@ export function tauriCommandPolicyErrors({ root = defaultRoot } = {}) {
       errors.push(`Desktop local-host internals must not expose ${forbidden}`);
     }
   }
-  if (/gooddealer_local_storage::backup::/u.test(rustSource)) {
-    errors.push("Desktop must not deep-import the local-storage backup implementation");
+  if (/gooddealer_local_storage::(?:backup|desktop_local_host)::/u.test(rustSource)) {
+    errors.push("Desktop must not deep-import the local-storage Host implementation");
   }
   if (desktopManifest.includes("backup-test-adapter")) {
     errors.push("Desktop must not activate a backup test adapter feature");

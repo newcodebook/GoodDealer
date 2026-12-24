@@ -1,0 +1,20 @@
+.gd-brand-motion { display: inline-flex; flex: none; align-items: center; justify-content: center; line-height: 0; }
+.gd-brand-motion .mk { display: block; width: 100%; height: 100%; }
+.gd-brand-motion.gd-motion--once * { animation-iteration-count: 1; animation-fill-mode: forwards; }
+.gd-brand-motion.gd-motion--once.gd-strike .detail { animation-name: gd-strike-detail-once; }
+.gd-brand-motion.gd-motion--once.gd-seam .hl { animation-name: gd-seam-l-once, gd-seam-dim-once; }
+.gd-brand-motion.gd-motion--once.gd-seam .hr { animation-name: gd-seam-r-once, gd-seam-dim-once; }
+.gd-brand-motion.gd-motion--once.gd-seam .seal { animation-name: gd-seam-seal-once; }
+.gd-brand-motion.gd-motion--once.gd-unlock .key { animation-name: gd-unlock-turn-once; }
+.gd-brand-motion.gd-motion--once.gd-unlock .kcore { animation-name: gd-unlock-core-once; }
+.gd-brand-motion.gd-motion--once.gd-failover .goldL { animation-name: gd-fo-goldL-once, gd-fo-pulse; }
+.gd-brand-motion.gd-motion--once.gd-failover .blueL { animation-name: gd-fo-blueL-once; }
+.gd-brand-motion.gd-motion--once.gd-failover .blueR { animation-name: gd-fo-blueR-once; }
+.gd-brand-motion.gd-motion--once.gd-failover .goldR { animation-name: gd-fo-goldR-once; }
+.gd-brand-motion.gd-motion--paused * { animation: none !important; }
+.gd-brand-motion.gd-motion--paused.gd-draw .solid { fill-opacity: 1; }
+.gd-brand-motion.gd-motion--paused.gd-draw .ln { stroke-dashoffset: 0; }
+.gd-brand-motion.gd-motion--paused.gd-ripple .r { opacity: .36; }
+.gd-brand-motion.gd-motion--paused.gd-ripple .r2 { transform: scale(1.25); opacity: .22; }
+.gd-brand-motion.gd-motion--paused.gd-ripple .r3 { transform: scale(1.5); opacity: .12; }
+.gd-brand-motion.gd-motion--paused.gd-ripple .node { opacity: .45; }

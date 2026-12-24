@@ -1,7 +1,10 @@
 import {
   parseConflictCenterViewModel,
+  parseDnsHealthRead,
+  projectDnsHealthViewModel,
   projectDnsVerificationViewModel,
   type ConflictCenterViewModel,
+  type DnsHealthRead,
   type DnsVerificationViewModel,
 } from "@gooddealer/client-core";
 
@@ -12,7 +15,7 @@ export interface MockDnsRow {
   readonly nameservers: readonly string[];
   readonly delegation: "healthy" | "mismatch" | "unresolved";
   readonly records: "healthy" | "warning" | "missing";
-  readonly provider: { readonly kind: "cloudflare" | "registrar_dns"; readonly name: string } | null;
+  readonly provider: { readonly kind: "cloudflare" | "dynadot" | "spaceship"; readonly name: string } | null;
   readonly propagation: "current" | "propagating" | "warning";
   readonly checkedAt: string;
 }
@@ -25,9 +28,9 @@ export function initialMockDnsRows(): readonly MockDnsRow[] {
     { domain: "kanban.ai", ownership: "verified", nameservers: cloudflare, delegation: "healthy", records: "healthy", provider: { kind: "cloudflare", name: "Cloudflare" }, propagation: "current", checkedAt: "2026-08-20T06:01:00Z" },
     { domain: "goldrail.com", ownership: "pending", nameservers: cloudflare, delegation: "healthy", records: "warning", provider: { kind: "cloudflare", name: "Cloudflare" }, propagation: "propagating", checkedAt: "2026-08-20T05:40:00Z" },
     { domain: "quanta.trade", ownership: "verified", nameservers: cloudflare, delegation: "healthy", records: "healthy", provider: { kind: "cloudflare", name: "Cloudflare" }, propagation: "current", checkedAt: "2026-08-20T04:20:00Z" },
-    { domain: "helio.systems", ownership: "failed", nameservers: ["ns1.dynadot.com"], delegation: "mismatch", records: "missing", provider: { kind: "registrar_dns", name: "Dynadot" }, propagation: "warning", checkedAt: "2026-07-30T01:11:00Z" },
+    { domain: "helio.systems", ownership: "failed", nameservers: ["ns1.dynadot.com"], delegation: "mismatch", records: "missing", provider: { kind: "dynadot", name: "Dynadot" }, propagation: "warning", checkedAt: "2026-07-30T01:11:00Z" },
     { domain: "crest.capital", ownership: "verified", nameservers: cloudflare, delegation: "healthy", records: "warning", provider: { kind: "cloudflare", name: "Cloudflare" }, propagation: "warning", checkedAt: "2026-08-20T03:05:00Z" },
-    { domain: "north.capital", ownership: "pending", nameservers: ["ns1.spaceship.com"], delegation: "mismatch", records: "healthy", provider: { kind: "registrar_dns", name: "Spaceship" }, propagation: "warning", checkedAt: "2026-08-19T09:12:00Z" },
+    { domain: "north.capital", ownership: "pending", nameservers: ["ns1.spaceship.com"], delegation: "mismatch", records: "healthy", provider: { kind: "spaceship", name: "Spaceship" }, propagation: "warning", checkedAt: "2026-08-19T09:12:00Z" },
     { domain: "mint.money", ownership: "verified", nameservers: cloudflare, delegation: "healthy", records: "healthy", provider: { kind: "cloudflare", name: "Cloudflare" }, propagation: "current", checkedAt: "2026-08-20T06:00:00Z" },
     { domain: "forge.dev", ownership: "pending", nameservers: [], delegation: "unresolved", records: "missing", provider: null, propagation: "warning", checkedAt: "2026-08-18T10:00:00Z" },
     { domain: "spark.trade", ownership: "verified", nameservers: cloudflare, delegation: "healthy", records: "healthy", provider: { kind: "cloudflare", name: "Cloudflare" }, propagation: "current", checkedAt: "2026-08-20T05:58:00Z" },
@@ -157,4 +160,106 @@ export function mockConflictCenter(conflicts: readonly MockConflict[], canResolv
       } : { state: "unavailable" },
     })),
   });
+}
+
+export type MockDnsHealthRow = DnsHealthRead["window"]["rows"][number];
+
+const cfObservation = (zoneLabel: string, nameservers: readonly string[], dnssecStatus: "active" | "inactive" | "unknown", zoneStatus: "active" | "pending") => ({
+  providerKind: "cloudflare" as const,
+  observedAt: "2026-08-20T05:48:00Z",
+  availability: "available" as const,
+  evidenceStatus: "confirmed" as const,
+  zoneLabel,
+  zoneStatus,
+  authoritativeNameservers: [...nameservers],
+  dnssecStatus,
+  recordCounts: { a: 2, aaaa: 0, cname: 1, txt: 2, other: 1 },
+});
+
+export function porkbunObservation(zoneLabel: string) {
+  return {
+    providerKind: "porkbun" as const,
+    observedAt: "2026-08-20T05:52:00Z",
+    availability: "available" as const,
+    evidenceStatus: "confirmed" as const,
+    zoneLabel,
+    zoneStatus: "unknown" as const,
+    authoritativeNameservers: [],
+    dnssecStatus: "unknown" as const,
+    recordCounts: { a: 2, aaaa: 0, cname: 1, txt: 1, other: 0 },
+  };
+}
+
+export function initialMockDnsHealthRows(): readonly MockDnsHealthRow[] {
+  return [
+    {
+      entityId: "goldrail.com",
+      bindable: false,
+      zoneCandidates: [],
+      delegation: { nameservers: ["ada.ns.cloudflare.com", "bob.ns.cloudflare.com"], observedAt: "2026-08-20T06:00:00Z" },
+      delegationStatus: "healthy",
+      zoneBinding: { providerKind: "cloudflare", connectionLabel: "Cloudflare 主账户", zoneLabel: "goldrail.com", validationStatus: "verified" },
+      observation: cfObservation("goldrail.com", ["ada.ns.cloudflare.com", "bob.ns.cloudflare.com"], "active", "active"),
+    },
+    {
+      entityId: "helio.systems",
+      bindable: true,
+      zoneCandidates: [{ providerKind: "cloudflare", connectionLabel: "Cloudflare 主账户", action: "bind", requiresConfirmation: false }],
+      delegation: null,
+      delegationStatus: "unknown",
+      zoneBinding: null,
+      observation: cfObservation("helio.systems", ["kai.ns.cloudflare.com"], "inactive", "pending"),
+    },
+    {
+      entityId: "mint.money",
+      bindable: false,
+      zoneCandidates: [{ providerKind: "porkbun", connectionLabel: "工作 Porkbun", action: "confirm", requiresConfirmation: true }],
+      delegation: null,
+      delegationStatus: "unknown",
+      zoneBinding: { providerKind: "porkbun", connectionLabel: "工作 Porkbun", zoneLabel: "mint.money", validationStatus: "unverified" },
+      observation: porkbunObservation("mint.money"),
+    },
+    {
+      entityId: "north.capital",
+      bindable: false,
+      zoneCandidates: [{ providerKind: "porkbun", connectionLabel: "工作 Porkbun", action: "succeed", requiresConfirmation: true }],
+      delegation: { nameservers: ["curitiba.ns.porkbun.com", "fortaleza.ns.porkbun.com"], observedAt: "2026-08-20T06:01:00Z" },
+      delegationStatus: "mismatch",
+      zoneBinding: { providerKind: "cloudflare", connectionLabel: "Cloudflare 主账户", zoneLabel: "north.capital", validationStatus: "conflicted" },
+      observation: cfObservation("north.capital", ["ada.ns.cloudflare.com", "bob.ns.cloudflare.com"], "active", "active"),
+    },
+  ];
+}
+
+/** The production DNS page state: Host Zone observations, delegation checks, and ADR-0033 candidates. */
+export function mockDnsHealthView(rows: readonly MockDnsHealthRow[] = initialMockDnsHealthRows()): DnsVerificationViewModel {
+  const observedCount = rows.filter((row) => row.observation !== null).length;
+  const warningCount = rows.filter((row) =>
+    row.observation !== null
+    && (row.observation.availability !== "available" || row.observation.evidenceStatus !== "confirmed" || row.observation.zoneStatus !== "active"),
+  ).length;
+  const delegationIssueCount = rows.filter((row) => row.delegationStatus === "mismatch" || row.delegationStatus === "unresolved").length;
+  return projectDnsHealthViewModel([parseDnsHealthRead({
+    schemaVersion: 1,
+    kind: "dns_health",
+    readGeneration: 1,
+    freshness: {
+      source: "active_local",
+      readOnlyReason: null,
+      serverRevision: 8241,
+      lastReplicationActivityAt: "2026-08-20T06:02:00Z",
+      lastSuccessfulProviderObservationAt: "2026-08-20T05:48:00Z",
+      canEdit: true,
+    },
+    totalRows: rows.length,
+    assetCount: rows.length,
+    observedCount,
+    warningCount,
+    delegationIssueCount,
+    window: {
+      startIndex: 0,
+      size: 50,
+      rows: [...rows],
+    },
+  })], 50);
 }

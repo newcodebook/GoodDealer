@@ -25,6 +25,3 @@
 .signin-progress { display: flex; align-items: center; gap: var(--space-2); padding: 12px 14px; border: 1px solid var(--gd-line-strong); border-radius: var(--radius-md); background: var(--gd-panel); color: var(--text-2); font-size: var(--text-sm); }
 .signin-progress svg { flex: none; color: var(--gd-blue); }
 .signin-switch { margin: auto 0 0; padding-top: var(--space-2); text-align: center; }
-@keyframes signin-spin { to { transform: rotate(360deg); } }
-.signin-spin { animation: signin-spin 1s linear infinite; }
-@media (prefers-reduced-motion: reduce) { .signin-spin { animation: none; } }

@@ -107,17 +107,33 @@
 //! use gooddealer_local_storage::RebootstrapRuntime;
 //! ```
 
+#[cfg(windows)]
+mod windows_custody;
+#[cfg(all(test, not(windows)))]
+#[path = "windows_custody/format.rs"]
+mod windows_custody_format_tests;
+#[cfg(all(test, not(windows)))]
+#[path = "desktop_custody_windows/database_format.rs"]
+mod windows_database_format_tests;
+#[cfg(windows)]
+mod windows_private_files;
+#[cfg(all(test, not(windows)))]
+#[path = "windows_private_files/protected_acl.rs"]
+mod windows_protected_acl_tests;
+#[cfg(all(test, not(windows)))]
+#[path = "windows_private_files/sidecar_acl.rs"]
+mod windows_sidecar_acl_tests;
+
 mod active_workspace;
 mod application_root;
 mod desktop_business_runtime;
-// The custody implementation relies on descriptor-relative POSIX primitives (`openat`,
-// `renameat`, and `O_NOFOLLOW`) that do not exist on Windows. Keep that security boundary
-// explicitly fail-closed there instead of compiling a weaker path-based approximation.
+// Each OS keeps its native file/key admission private; both open the same business owner.
 #[cfg(unix)]
 mod desktop_custody;
 #[cfg(windows)]
 #[path = "desktop_custody_windows.rs"]
 mod desktop_custody;
+mod desktop_device_switch;
 mod desktop_native_cloud;
 // Production custody only: under `cfg(test)` custody uses in-memory stores instead.
 mod desktop_sync_runtime;
@@ -130,70 +146,145 @@ mod migrations;
 mod rebootstrap_runtime;
 
 mod portfolio_projection;
+mod provider_admission;
 mod sqlcipher_key_sql;
 mod sqlcipher_process_policy;
 
-pub use active_workspace::business::CloudflareDnsRecordWrite;
-pub use active_workspace::business::DomainAssetMutationReceipt;
+pub use active_workspace::batch_operations::{
+    BatchOperationRow, BatchOperationsReadSnapshot, BatchOperationsWindow, BatchPlannedCounts,
+    BatchResultCounts,
+};
+pub use active_workspace::business::{
+    AuditEmissionReceipt, CloudflareDnsRecordWrite, DispatchClaimReceipt,
+    DnsProviderCapabilityDescriptor, DnsRecordScanItem, DnsSwitchTargetSpec, DnsZoneScanItem,
+    DomainAssetMutationReceipt, DomainProviderBindingReceipt, EvidenceReadFence,
+    ImmediateListingAnchorUpdate, MarketplaceActionKind, MarketplaceCapabilityDescriptor,
+    MarketplaceFieldSupport, MarketplaceListingExtensionTerms, MarketplaceListingScanItem,
+    MarketplaceListingTermsSpec, MarketplaceTargetSpec, OpenManualTaskRecord, ProviderActionKind,
+    ProviderConnectionRecord, RegistrarNameserverCapabilityDescriptor, RegistrarNameserverMode,
+    RegistrarScanItem, RoleScanPayload, RoleScanReceipt, VerifiedTxtDigestUpdate,
+    WorkflowApprovalReceipt, WorkflowClaimOutcome, WorkflowDispatchOutcome, WorkflowIntentSpec,
+    WorkflowPlanPreview, WorkflowPlanPreviewStep, WorkflowPlanStatus, WorkflowReconcileOutcome,
+    WorkflowStepStatus, WorkflowWorkItem, WorkflowWorkKind, ZoneSuccessionOutcome,
+    dns_provider_capability_descriptors, marketplace_capability_descriptors,
+    registrar_nameserver_capability_descriptors, validate_marketplace_terms_against_descriptors,
+};
 pub(crate) use active_workspace::business::{
     BusinessDatabase, BusinessDatabaseError, ClaimedCloudflareDnsProjection, ClaimedSyncMutation,
-    CloudflareCredentialEnvelopeKind, CloudflareCredentialOperationKind,
-    CloudflareCredentialPreparation, CloudflareCredentialPreparationDisposition,
-    CloudflareCredentialRecoveryObservation, CloudflareCredentialResolution,
-    CloudflareCredentialStagedObservation, CloudflareCredentialWitness,
-    CloudflareDnsObservationWrite, CloudflareDnsProjectionAcknowledgement,
-    CloudflarePrewriteFailureReason, DatabaseRecoveryProof, DomainAssetWrite, DurableSyncSnapshot,
-    LocalDatabaseKey, NativeCheckpointDescriptor, PendingCloudflareDnsProjection,
-    SyncConflictCandidate, SyncMutationAcknowledgement, SyncPullRequestV2, SyncResolutionReceipt,
+    CloudflareDnsProjectionAcknowledgement, DatabaseRecoveryProof, DomainAssetWrite,
+    DurableSyncSnapshot, LocalDatabaseKey, NativeCheckpointDescriptor,
+    PendingCloudflareDnsProjection, SYNC_MUTATION_WIRE_SCHEMA_VERSION, SyncConflictCandidate,
+    SyncMutationAcknowledgement, SyncPullRequestV2, SyncResolutionReceipt,
     serialize_sync_push_request,
 };
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) use active_workspace::business::{
-    RebootstrapJournalLink, RebootstrapReplayPage, RebootstrapSlotId, validate_rebootstrap_asset,
-    validate_rebootstrap_timestamp, verify_rebootstrap_checkpoint_digest,
-    verify_rebootstrap_page_digest, verify_rebootstrap_plan_digest,
+    RebootstrapJournalLink, RebootstrapReplayPage, RebootstrapSlotId, RebootstrapTombstone,
+    validate_rebootstrap_asset, validate_rebootstrap_timestamp,
+    verify_rebootstrap_checkpoint_digest, verify_rebootstrap_page_digest,
+    verify_rebootstrap_plan_digest,
 };
-#[cfg(test)]
+pub use active_workspace::dns_health::{
+    DnsHealthReadSnapshot, DnsHealthRow, DnsHealthWindow, DnsRecordCounts, DnsZoneBinding,
+    DnsZoneObservationSummary,
+};
+pub use active_workspace::history::{
+    HistoryFieldChange, HistoryReadSnapshot, HistoryRow, HistoryWindow,
+};
+pub use active_workspace::manual_tasks::{
+    ManualTaskRow, ManualTasksReadSnapshot, ManualTasksWindow,
+};
+pub use active_workspace::renewals::{RenewalRow, RenewalsReadSnapshot, RenewalsWindow};
+pub use active_workspace::sales::{SalesListingRow, SalesMoney, SalesReadSnapshot, SalesWindow};
+pub use active_workspace::settings::{
+    SettingsConnection, SettingsConnectionRole, SettingsReadSnapshot,
+};
+pub use active_workspace::storage_repair::StorageRepairKind;
+pub use desktop_local_host::provider::{
+    DesktopDelegationObservationRequest, DesktopProviderConnectRequest,
+    DesktopProviderRoleScanRequest, DesktopProviderRotateRequest,
+};
+#[cfg(all(test, unix))]
 pub(crate) use portfolio_projection::DomainAssetProjectionRow;
 pub use portfolio_projection::{
     AssetLibraryReadSnapshot, AssetLibraryRow, AssetLibraryWindow, DomainDetailAsset,
     DomainDetailReadSnapshot, Money, PortfolioReadFreshness,
 };
+pub use provider_admission::{
+    ProviderAdmission, ProviderAdmissionError, ProviderExecution, ProviderPlatform, ProviderRole,
+    ProviderStoredCredentialBinding,
+};
 
 pub use application_root::{DesktopApplicationRoot, DesktopApplicationRootError};
 
-mod backup;
+mod desktop_local_host;
 
-pub use backup::{
+pub use desktop_business_runtime::{
+    DesktopAssetLibraryReadRequest, DesktopBatchOperationsReadRequest,
+    DesktopCloudflareConnectionRead, DesktopCloudflareObservationRead,
+    DesktopCloudflareObservationReadRequest, DesktopCloudflareObservationRecord, DesktopConflict,
+    DesktopConflictCenterView, DesktopConflictFreshness, DesktopConflictResolutionReceipt,
+    DesktopConflictResolveRequest, DesktopDnsHealthReadRequest, DesktopDomainAssetCreateRequest,
+    DesktopDomainAssetDeleteRequest, DesktopDomainAssetEditRequest,
+    DesktopDomainAssetProviderBindingReceipt, DesktopDomainAssetProviderBindingRequest,
+    DesktopDomainAssetWrite, DesktopDomainDetailReadRequest, DesktopHistoryReadRequest,
+    DesktopManualTasksReadRequest, DesktopRenewalsReadRequest, DesktopSalesReadRequest,
+    DesktopStorageRepairReceipt, DesktopStorageRepairRequest, DesktopSyncSnapshotView,
+    DesktopSyncTransportState,
+};
+pub use desktop_device_switch::{
+    DesktopDeviceSwitchOutcome, DesktopDeviceSwitchRejection, DesktopDeviceSwitchRequestExchange,
+    DesktopDeviceSwitchRequestResolution, DesktopDeviceSwitchRequestResolutionOutcome,
+    DesktopDeviceSwitchStart, DesktopDeviceSwitchStatus, DesktopDrainProgress,
+    DesktopDrainProofDraft, DesktopDrainReceiptQuery,
+};
+pub use desktop_local_host::{
+    DesktopAuthorityIdentity, DesktopDeviceLease, DesktopLocalBusinessState,
+    DesktopLocalBusinessStatus,
+};
+pub use desktop_local_host::{
     DesktopBackupError, DesktopBackupExportStatus, DesktopBackupRestoreStatus,
     DesktopHostAuthorizationStatus, DesktopLocalHost, DesktopLocalHostError,
     DesktopVerifiedBackupArtifact,
 };
-pub use backup::{DesktopLocalBusinessState, DesktopLocalBusinessStatus};
-pub use desktop_business_runtime::{
-    DesktopAssetLibraryReadRequest, DesktopCloudflareConnectionRead,
-    DesktopCloudflareObservationRead, DesktopCloudflareObservationReadRequest,
-    DesktopCloudflareObservationRecord, DesktopConflict, DesktopConflictCenterView,
-    DesktopConflictFreshness, DesktopConflictResolutionReceipt, DesktopConflictResolveRequest,
-    DesktopDomainAssetDeleteRequest, DesktopDomainAssetEditRequest,
-    DesktopDomainAssetProviderBindingReceipt, DesktopDomainAssetProviderBindingRequest,
-    DesktopDomainAssetWrite, DesktopDomainDetailReadRequest, DesktopSyncSnapshotView,
-    DesktopSyncTransportState,
-};
-pub(crate) use desktop_native_cloud::DesktopCloudflareKeychainPlanData;
 pub use desktop_native_cloud::{
-    DesktopCheckpointExchange, DesktopCloudflareActivationAdmission,
-    DesktopCloudflareCheckedObservation, DesktopCloudflareCustodyComparison,
-    DesktopCloudflareEnvelopeKind, DesktopCloudflareKeychainPlan, DesktopCloudflarePrewriteFailure,
-    DesktopCloudflareProjectionClaim, DesktopCloudflareProjectionDisposition,
-    DesktopCloudflareProjectionWork, DesktopCloudflareRecoveryHandle,
-    DesktopCloudflareRecoveryPlan, DesktopCloudflareRecoveryScan, DesktopCloudflareResolution,
+    DesktopCheckpointExchange, DesktopCloudflareProjectionClaim,
+    DesktopCloudflareProjectionDisposition, DesktopCloudflareProjectionWork,
     DesktopSyncCheckpointDisposition, DesktopSyncPullDisposition, DesktopSyncPullExchange,
     DesktopSyncPushClaim, DesktopSyncPushDisposition, DesktopSyncPushWork,
-    InspectingCloudflareProvision, MarkedCloudflareProvision, PreparedCloudflareObservation,
-    PreparedCloudflareProvision,
 };
 pub use desktop_sync_runtime::DesktopNativeCloudAdmission;
 
 #[cfg(test)]
 mod sqlcipher_fixture;
+#[cfg(test)]
+mod test_tempdir;
+
+pub use desktop_local_host::execution_context::{
+    DesktopContinuousClockKind, DesktopContinuousClockReading, DesktopExecutionContextError,
+    DesktopExecutionContextNativePort, DesktopExecutionContextRequest,
+    DesktopExecutionSigningIdentity, DesktopStagedExecutionContext,
+};
+
+pub use active_workspace::business::{
+    DesktopExecutionEvidenceDeliveryOutcome, DesktopExecutionEvidenceStream,
+};
+pub use desktop_local_host::execution_evidence_delivery::DesktopExecutionEvidenceUpload;
+
+pub use desktop_local_host::target_installation::{
+    DesktopTargetInstallationExchange, DesktopTargetInstallationExchangeKind,
+    DesktopTargetInstallationNewWorkflow, DesktopTargetInstallationPhase,
+    DesktopTargetInstallationStage, DesktopTargetInstallationView, DesktopTargetInstallationWork,
+};
+
+pub use desktop_local_host::target_bootstrap::{
+    DesktopTargetBootstrapCancelExchange, DesktopTargetBootstrapStatusExchange,
+    DesktopTargetBootstrapStatusOutcome, DesktopTargetBootstrapTerminalStatus,
+    DesktopTargetBootstrapView,
+};
+
+pub use desktop_local_host::forced_takeover::{
+    DesktopForcedTakeoverExchange, DesktopForcedTakeoverExchangeKind, DesktopForcedTakeoverPreview,
+    DesktopForcedTakeoverPreviewReason, DesktopForcedTakeoverStoppedReason,
+    DesktopForcedTakeoverView, DesktopForcedTakeoverWork,
+};

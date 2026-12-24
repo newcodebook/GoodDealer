@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-workflow-plan-cancel"
+description = "Enables the workflow_plan_cancel command without any pre-configured scope."
+commands.allow = ["workflow_plan_cancel"]
+
+[[permission]]
+identifier = "deny-workflow-plan-cancel"
+description = "Denies the workflow_plan_cancel command without any pre-configured scope."
+commands.deny = ["workflow_plan_cancel"]

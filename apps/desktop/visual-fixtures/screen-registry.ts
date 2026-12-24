@@ -30,22 +30,23 @@ export interface DesignScreen {
   readonly render?: (context: ScreenRenderContext) => ReactNode;
 }
 
-export const screenGroups = ["基础", "门禁", "资产", "DNS", "变现", "同步", "运营", "设置"] as const;
+export const screenGroups = ["基础", "门禁", "资产", "执行", "设置"] as const;
 
 export function plannedScreens(): readonly DesignScreen[] {
   return [
     { id: "signin", group: "门禁", title: "浏览器登录", kitSource: "SignIn.jsx", backing: "host", status: "planned" },
     { id: "runtime-status", group: "门禁", title: "运行态 · 锁定与过渡", kitSource: "../../README.md", backing: "host", status: "planned" },
-    { id: "onboarding", group: "门禁", title: "接入向导", kitSource: "Onboarding.jsx", backing: "mock", status: "planned" },
-    { id: "asset-library", group: "资产", title: "资产库", kitSource: "AssetLibrary.jsx", backing: "host", status: "planned" },
+    { id: "onboarding", group: "门禁", title: "接入向导", kitSource: "Onboarding.jsx", backing: "host", status: "planned" },
+    { id: "asset-library", group: "资产", title: "域名管理", kitSource: "AssetLibrary.jsx", backing: "host", status: "planned" },
     { id: "domain-detail", group: "资产", title: "域名详情", kitSource: "DomainDetail.jsx", backing: "host", status: "planned" },
-    { id: "batch-preview", group: "资产", title: "批量任务 · 差异预览", kitSource: "BatchPreview.jsx", backing: "mock", status: "planned" },
-    { id: "renew-desk", group: "资产", title: "续费", kitSource: "RenewDesk.jsx", backing: "mock", status: "planned" },
-    { id: "dns-verify", group: "DNS", title: "DNS 与验证", kitSource: "DnsVerify.jsx", backing: "host", status: "planned" },
-    { id: "sales-desk", group: "变现", title: "销售管理", kitSource: "SalesDesk.jsx", backing: "mock", status: "planned" },
-    { id: "conflict-center", group: "同步", title: "冲突中心", kitSource: "ConflictCenter.jsx", backing: "host", status: "planned" },
-    { id: "history-log", group: "同步", title: "操作历史", kitSource: "HistoryLog.jsx", backing: "mock", status: "planned" },
-    { id: "task-inbox", group: "运营", title: "人工任务", kitSource: "TaskInbox.jsx", backing: "mock", status: "planned" },
-    { id: "settings", group: "设置", title: "设置 · 设备与运行态", kitSource: "SettingsPanel.jsx", backing: "mock", status: "planned" },
+    { id: "renew-desk", group: "资产", title: "续费", kitSource: "RenewDesk.jsx", backing: "host", status: "planned" },
+    { id: "sales-desk", group: "资产", title: "销售管理", kitSource: "SalesDesk.jsx", backing: "host", status: "planned" },
+    { id: "platforms", group: "资产", title: "平台管理", kitSource: "SettingsPanel.jsx", backing: "host", status: "planned" },
+    { id: "dns-verify", group: "执行", title: "DNS 验证", kitSource: "DnsVerify.jsx", backing: "host", status: "planned" },
+    { id: "batch-preview", group: "执行", title: "批量任务 · 差异预览", kitSource: "BatchPreview.jsx", backing: "host", status: "planned" },
+    { id: "conflict-center", group: "执行", title: "冲突中心", kitSource: "ConflictCenter.jsx", backing: "host", status: "planned" },
+    { id: "task-inbox", group: "执行", title: "人工任务", kitSource: "TaskInbox.jsx", backing: "host", status: "planned" },
+    { id: "history-log", group: "执行", title: "操作历史", kitSource: "HistoryLog.jsx", backing: "host", status: "planned" },
+    { id: "settings", group: "设置", title: "设置 · 设备与运行态", kitSource: "SettingsPanel.jsx", backing: "host", status: "planned" },
   ];
 }

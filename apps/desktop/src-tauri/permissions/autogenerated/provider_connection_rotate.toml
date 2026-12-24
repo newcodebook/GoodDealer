@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-provider-connection-rotate"
+description = "Enables the provider_connection_rotate command without any pre-configured scope."
+commands.allow = ["provider_connection_rotate"]
+
+[[permission]]
+identifier = "deny-provider-connection-rotate"
+description = "Denies the provider_connection_rotate command without any pre-configured scope."
+commands.deny = ["provider_connection_rotate"]

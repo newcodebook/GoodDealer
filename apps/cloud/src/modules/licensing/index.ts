@@ -9,6 +9,15 @@ import {
 } from "@gooddealer/protocol/account";
 
 export {
+  COMMERCIAL_PRO_BUNDLE_ENTITLEMENT,
+  createCommercialCapabilityPolicy,
+  resolveCommercialCapabilities,
+} from "./commercial-capability-policy";
+export type {
+  CommercialCapabilityPolicy,
+  CommercialCapabilityPolicyInput,
+} from "./commercial-capability-policy";
+export {
   CommercialCheckoutApplicationService,
   CommercialCheckoutCatalog,
   CommercialCheckoutCreationRejectedError,
@@ -27,6 +36,7 @@ export type {
 } from "./commercial-checkout";
 export {
   PostgresEntitlementDeadlineReader,
+  PostgresDeviceActivationEntitlementPort,
   authoritativeEntitlementSnapshotSchema,
 } from "./postgres-repository";
 export type { AuthoritativeEntitlementSnapshot } from "./postgres-repository";
@@ -113,6 +123,7 @@ export {
   StripeCommercialCheckoutGateway,
 } from "./providers/commercial-checkout";
 export type {
+  CommercialProviderErrorEvent,
   CommercialReturnUrls,
   PayPalCommercialSdk,
 } from "./providers/commercial-checkout";

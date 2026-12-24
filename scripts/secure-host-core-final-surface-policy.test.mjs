@@ -10,47 +10,131 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import test from "node:test";
 
 const expectedSourceFiles = [
-  "cloudflare_capture.rs",
-  "cloudflare_keychain.rs",
-  "cloudflare_provider.rs",
+  "adapters/afternic/mod.rs",
+  "adapters/afternic/wire.rs",
+  "adapters/aliyun/mod.rs",
+  "adapters/aliyun/registrar_wire.rs",
+  "adapters/aliyun/signing.rs",
+  "adapters/atom/mod.rs",
+  "adapters/atom/portfolio_wire.rs",
+  "adapters/cloudflare/mod.rs",
+  "adapters/cloudflare/wire.rs",
+  "adapters/doh.rs",
+  "adapters/godaddy/dns_wire.rs",
+  "adapters/godaddy/mod.rs",
+  "adapters/godaddy/registrar_wire.rs",
+  "adapters/http.rs",
+  "adapters/mod.rs",
+  "adapters/porkbun/delegation_wire.rs",
+  "adapters/porkbun/dns_wire.rs",
+  "adapters/porkbun/mod.rs",
+  "adapters/porkbun/registrar_wire.rs",
+  "adapters/registry.rs",
+  "adapters/sedo/mod.rs",
+  "adapters/sedo/portfolio_wire.rs",
+  "adapters/sedo/write_wire.rs",
+  "adapters/spaceship/mod.rs",
+  "adapters/spaceship/registrar_wire.rs",
+  "adapters/spaceship/sellerhub_verification_wire.rs",
+  "adapters/spaceship/sellerhub_wire.rs",
+  "adapters/tests.rs",
+  "adapters/traits.rs",
+  "credentials.rs",
   "desktop_authorization_verifier.rs",
+  "desktop_device_directory.rs",
   "desktop_device_identity.rs",
+  "desktop_device_identity/execution_evidence.rs",
   "desktop_oauth.rs",
   "lib.rs",
+  "linux_credential_capture.rs",
   "local_workspace_binding.rs",
+  "macos_pair_capture.rs",
+  "native_continuous_clock.rs",
+  "native_continuous_clock/macos.rs",
+  "native_continuous_clock/windows.rs",
+  "native_power.rs",
+  "native_power/linux.rs",
+  "native_power/macos.rs",
+  "native_power/windows.rs",
+  "provider_credential_slot.rs",
+  // ADR-0027 per-platform Service skeleton: crate-private, no public export.
+  "provider_services/afternic.rs",
+  "provider_services/aliyun.rs",
+  "provider_services/atom.rs",
+  "provider_services/cloudflare.rs",
+  "provider_services/dynadot.rs",
+  "provider_services/ename.rs",
+  "provider_services/godaddy.rs",
+  "provider_services/mod.rs",
+  "provider_services/namecheap.rs",
+  "provider_services/porkbun.rs",
+  "provider_services/sedo.rs",
+  "provider_services/spaceship.rs",
+  "provider_services/twenty_two_cn.rs",
   "secret_service_custody.rs",
+  "windows_credential_capture.rs",
+  "windows_custody.rs",
+  "windows_custody/format.rs",
+  "windows_private_files.rs",
+  "windows_private_files/protected_acl.rs",
 ];
-const expectedCloudflareCaptureExports = [
-  "CloudflareCandidate",
-  "CloudflareCapture",
-  "CloudflareCaptureError",
+// Fixed capability trait registry and unified credential custody (ADR-0036); no URL, header, or raw secret forwarding.
+const expectedAdaptersExports = [
+  "AdapterContext",
+  "AdapterError",
+  "AdapterGuard",
+  "AdapterRegistry",
+  "AliyunTaskStatus",
+  "BoxFuture",
+  "DnsImportReceipt",
+  "DnsImportRecord",
+  "DnsRecordReadAdapter",
+  "DnsVerificationTxtAdapter",
+  "DnsZoneInventoryAdapter",
+  "DnsZoneProvisionAdapter",
+  "MarketplaceInventoryAdapter",
+  "MarketplaceListingWriteAdapter",
+  "MarketplaceOwnershipChallengeAdapter",
+  "MarketplaceWriteReceipt",
+  "NameserverUpdateReceipt",
+  "ProvisionedDnsZone",
+  "PublicDelegationProbe",
+  "RegistrarInventoryAdapter",
+  "RegistrarNameserverAdapter",
+  "VerificationTxtSpec",
 ];
-const expectedCloudflareKeychainExports = [
-  "CloudflareCredentialProvisionPlan",
-  "CloudflareCredentialPublicKind",
-  "CloudflareCredentialRecoveryPlan",
-  "CloudflareCustodyComparison",
-  "CloudflareKeychainError",
-  "CloudflareKeychainGuard",
-  "CloudflarePrewriteFailure",
-  "CloudflarePrewriteInspection",
-  "inspect_cloudflare_recovery_guarded",
-  "publish_cloudflare_candidate_guarded",
+const expectedCredentialsExports = [
+  "CredentialGuard",
+  "CredentialSlotPlan",
+  "ProviderCredentialCapture",
+  "ProviderCredentialCustodyError",
+  "ProviderCredentialPlan",
+  "ProviderSecret",
+  "capture_provider_credential_guarded",
+  "load_provider_credential_guarded",
+  "publish_provider_credential_guarded",
+  "purge_provider_credential_guarded",
+  "rotate_provider_credential_guarded",
 ];
-const expectedCloudflareProviderExports = [
-  "CloudflareCredentialObservationPlan",
-  "CloudflareProviderClient",
-  "CloudflareProviderError",
-  "CloudflareProviderGuard",
-  "CloudflareProviderObservation",
-  "CloudflareProviderRecord",
-  "CloudflareProviderZone",
-  "CloudflareProviderZoneStatus",
-  "CloudflareRecordType",
+const expectedNativePowerExports = [
+  "NativePowerMonitor", "NativePowerGate", "NativePowerSnapshot",
+  "NativePowerCommitGuard", "NativePowerUnavailable",
+];
+const expectedNativePowerPublicItems = [
+  ...expectedNativePowerExports,
+  "start", "stop", "gate", "snapshot", "wait_for_epoch_change",
+  "hold_write_epoch", "hold_reconciliation_epoch",
+];
+const expectedNativeContinuousClockExports = [
+  "NativeContinuousClockKind", "NativeContinuousClockSample", "NativeContinuousClockError",
+  "capture_native_continuous_clock",
+];
+const expectedNativeContinuousClockPublicItems = [
+  ...expectedNativeContinuousClockExports, "clock_kind", "boot_id", "ticks",
 ];
 const desktopAuthorizationSourceFile = "desktop_authorization_verifier.rs";
 const desktopDeviceIdentitySourceFile = "desktop_device_identity.rs";
@@ -73,6 +157,12 @@ const expectedDesktopAuthorizationPublicItems = [
   "parse_desktop_authorization_verifier_registry",
   "verify",
 ];
+const expectedDesktopDeviceDirectoryExports = [
+  "DesktopDeviceDirectory",
+  "DeviceDirectoryRejected",
+  "parse_desktop_device_directory",
+  "prepare_desktop_device_self_report",
+];
 const expectedDesktopDeviceIdentityExports = [
   "DESKTOP_DEVICE_PROOF_DOMAIN",
   "DesktopDeviceIdentity",
@@ -90,6 +180,8 @@ const expectedDesktopDeviceIdentityPublicItems = [
   "key_id",
   "load_or_create_desktop_device_identity",
   "public_key_base64url",
+  // ADR-0032 S2d1: signs only a handoff drain-proof transcript naming this device and key.
+  "sign_drain_proof_transcript",
   "sign_login_proof",
 ];
 const expectedDesktopOAuthExports = [
@@ -117,6 +209,7 @@ const expectedDesktopOAuthPublicItems = [
   "DesktopRefreshToken",
   "authorization_url",
   "begin",
+  "begin_forced_takeover_reauthentication",
   "callback_state_matches",
   "clear_desktop_refresh_request_id",
   "clear_desktop_refresh_token",
@@ -167,64 +260,115 @@ const expectedLocalWorkspaceBindingPublicItems = [
 ];
 const repositoryCoreRoot = resolve(import.meta.dirname, "../crates/secure-host-core");
 const repositoryLocalStorageRoot = resolve(import.meta.dirname, "../crates/local-storage");
+const expectedExecutionContextExports = [
+  "DesktopContinuousClockKind", "DesktopContinuousClockReading", "DesktopExecutionSigningIdentity",
+  "DesktopExecutionContextNativePort", "DesktopExecutionContextRequest", "DesktopExecutionContextError", "DesktopStagedExecutionContext",
+];
 const expectedLocalStorageExportModules = [
+  "active_workspace::batch_operations",
   "active_workspace::business",
-  "active_workspace::business",
+  "active_workspace::dns_health",
+  "active_workspace::history",
+  "active_workspace::manual_tasks",
+  "active_workspace::renewals",
+  "active_workspace::sales",
+  "active_workspace::settings",
+  "active_workspace::storage_repair",
+  "desktop_local_host::provider",
   "portfolio_projection",
+  "provider_admission",
   "application_root",
-  "backup",
-  "backup",
   "desktop_business_runtime",
+  // ADR-0032 S2d: the source device's drain codecs for a device switch.
+  "desktop_device_switch",
+  "desktop_local_host",
+  "desktop_local_host",
   "desktop_native_cloud",
   "desktop_sync_runtime",
+  "desktop_local_host::execution_context",
+  "active_workspace::business",
+  "desktop_local_host::execution_evidence_delivery",
+  "desktop_local_host::target_installation",
+  "desktop_local_host::target_bootstrap",
+  "desktop_local_host::forced_takeover",
 ];
 const expectedLocalStoragePublicExports = [
   "AssetLibraryReadSnapshot",
   "AssetLibraryRow",
   "AssetLibraryWindow",
+  "AuditEmissionReceipt",
+  "BatchOperationRow",
+  "BatchOperationsReadSnapshot",
+  "BatchOperationsWindow",
+  "BatchPlannedCounts",
+  "BatchResultCounts",
   "CloudflareDnsRecordWrite",
   "DesktopApplicationRoot",
   "DesktopApplicationRootError",
   "DesktopAssetLibraryReadRequest",
+  "DesktopAuthorityIdentity",
   "DesktopBackupError",
   "DesktopBackupExportStatus",
   "DesktopBackupRestoreStatus",
+  "DesktopBatchOperationsReadRequest",
   "DesktopCheckpointExchange",
-  "DesktopCloudflareActivationAdmission",
-  "DesktopCloudflareCheckedObservation",
   "DesktopCloudflareConnectionRead",
-  "DesktopCloudflareCustodyComparison",
-  "DesktopCloudflareEnvelopeKind",
-  "DesktopCloudflareKeychainPlan",
-  "DesktopCloudflarePrewriteFailure",
   "DesktopCloudflareObservationRead",
   "DesktopCloudflareObservationReadRequest",
   "DesktopCloudflareObservationRecord",
   "DesktopCloudflareProjectionClaim",
   "DesktopCloudflareProjectionDisposition",
   "DesktopCloudflareProjectionWork",
-  "DesktopCloudflareRecoveryHandle",
-  "DesktopCloudflareRecoveryPlan",
-  "DesktopCloudflareRecoveryScan",
-  "DesktopCloudflareResolution",
   "DesktopConflict",
   "DesktopConflictCenterView",
   "DesktopConflictFreshness",
   "DesktopConflictResolutionReceipt",
   "DesktopConflictResolveRequest",
+  "DesktopDelegationObservationRequest",
+  "DesktopDeviceLease",
+  "DesktopDeviceSwitchOutcome",
+  "DesktopDeviceSwitchRejection",
+  "DesktopDeviceSwitchRequestExchange",
+  "DesktopDeviceSwitchRequestResolution",
+  "DesktopDeviceSwitchRequestResolutionOutcome",
+  "DesktopDeviceSwitchStart",
+  "DesktopDeviceSwitchStatus",
+  "DesktopDnsHealthReadRequest",
+  "DesktopDomainAssetCreateRequest",
   "DesktopDomainAssetDeleteRequest",
   "DesktopDomainAssetEditRequest",
   "DesktopDomainAssetProviderBindingReceipt",
   "DesktopDomainAssetProviderBindingRequest",
   "DesktopDomainAssetWrite",
   "DesktopDomainDetailReadRequest",
+  "DesktopDrainProgress",
+  "DesktopDrainProofDraft",
+  "DesktopDrainReceiptQuery",
+  "DesktopExecutionEvidenceDeliveryOutcome",
+  "DesktopExecutionEvidenceStream",
+  "DesktopExecutionEvidenceUpload",
+  "DesktopForcedTakeoverExchange",
+  "DesktopForcedTakeoverExchangeKind",
+  "DesktopForcedTakeoverPreview",
+  "DesktopForcedTakeoverPreviewReason",
+  "DesktopForcedTakeoverStoppedReason",
+  "DesktopForcedTakeoverView",
+  "DesktopForcedTakeoverWork",
+  "DesktopHistoryReadRequest",
   "DesktopHostAuthorizationStatus",
   "DesktopLocalBusinessState",
   "DesktopLocalBusinessStatus",
   "DesktopLocalHost",
   "DesktopLocalHostError",
-  "DesktopVerifiedBackupArtifact",
+  "DesktopManualTasksReadRequest",
   "DesktopNativeCloudAdmission",
+  "DesktopProviderConnectRequest",
+  "DesktopProviderRoleScanRequest",
+  "DesktopProviderRotateRequest",
+  "DesktopRenewalsReadRequest",
+  "DesktopSalesReadRequest",
+  "DesktopStorageRepairReceipt",
+  "DesktopStorageRepairRequest",
   "DesktopSyncCheckpointDisposition",
   "DesktopSyncPullDisposition",
   "DesktopSyncPullExchange",
@@ -233,15 +377,95 @@ const expectedLocalStoragePublicExports = [
   "DesktopSyncPushWork",
   "DesktopSyncSnapshotView",
   "DesktopSyncTransportState",
+  "DesktopTargetBootstrapCancelExchange",
+  "DesktopTargetBootstrapStatusExchange",
+  "DesktopTargetBootstrapStatusOutcome",
+  "DesktopTargetBootstrapTerminalStatus",
+  "DesktopTargetBootstrapView",
+  "DesktopTargetInstallationExchange",
+  "DesktopTargetInstallationExchangeKind",
+  "DesktopTargetInstallationNewWorkflow",
+  "DesktopTargetInstallationPhase",
+  "DesktopTargetInstallationStage",
+  "DesktopTargetInstallationView",
+  "DesktopTargetInstallationWork",
+  "DesktopVerifiedBackupArtifact",
+  "DispatchClaimReceipt",
+  "DnsHealthReadSnapshot",
+  "DnsHealthRow",
+  "DnsHealthWindow",
+  "DnsProviderCapabilityDescriptor",
+  "DnsRecordCounts",
+  "DnsRecordScanItem",
+  "DnsSwitchTargetSpec",
+  "DnsZoneBinding",
+  "DnsZoneObservationSummary",
+  "DnsZoneScanItem",
   "DomainAssetMutationReceipt",
   "DomainDetailAsset",
   "DomainDetailReadSnapshot",
+  "DomainProviderBindingReceipt",
+  "EvidenceReadFence",
+  "HistoryFieldChange",
+  "HistoryReadSnapshot",
+  "HistoryRow",
+  "HistoryWindow",
+  "ImmediateListingAnchorUpdate",
+  "ManualTaskRow",
+  "ManualTasksReadSnapshot",
+  "ManualTasksWindow",
+  "MarketplaceActionKind",
+  "MarketplaceCapabilityDescriptor",
+  "MarketplaceFieldSupport",
+  "MarketplaceListingExtensionTerms",
+  "MarketplaceListingScanItem",
+  "MarketplaceListingTermsSpec",
+  "MarketplaceTargetSpec",
   "Money",
+  "OpenManualTaskRecord",
   "PortfolioReadFreshness",
-  "InspectingCloudflareProvision",
-  "MarkedCloudflareProvision",
-  "PreparedCloudflareObservation",
-  "PreparedCloudflareProvision",
+  "ProviderActionKind",
+  "ProviderAdmission",
+  "ProviderAdmissionError",
+  "ProviderConnectionRecord",
+  "ProviderExecution",
+  "ProviderPlatform",
+  "ProviderRole",
+  "ProviderStoredCredentialBinding",
+  "RegistrarNameserverCapabilityDescriptor",
+  "RegistrarNameserverMode",
+  "RegistrarScanItem",
+  "RenewalRow",
+  "RenewalsReadSnapshot",
+  "RenewalsWindow",
+  "RoleScanPayload",
+  "RoleScanReceipt",
+  "SalesListingRow",
+  "SalesMoney",
+  "SalesReadSnapshot",
+  "SalesWindow",
+  "SettingsConnection",
+  "SettingsConnectionRole",
+  "SettingsReadSnapshot",
+  "StorageRepairKind",
+  "VerifiedTxtDigestUpdate",
+  "WorkflowApprovalReceipt",
+  "WorkflowClaimOutcome",
+  "WorkflowDispatchOutcome",
+  "WorkflowIntentSpec",
+  "WorkflowPlanPreview",
+  "WorkflowPlanPreviewStep",
+  "WorkflowPlanStatus",
+  "WorkflowReconcileOutcome",
+  "WorkflowStepStatus",
+  "WorkflowWorkItem",
+  "WorkflowWorkKind",
+  "ZoneSuccessionOutcome",
+  "dns_provider_capability_descriptors",
+  "marketplace_capability_descriptors",
+  "registrar_nameserver_capability_descriptors",
+  "validate_marketplace_terms_against_descriptors",
+  ...expectedExecutionContextExports,
 ].sort();
 
 export function secureHostCoreFinalSurfaceErrors({ coreRoot = repositoryCoreRoot } = {}) {
@@ -268,16 +492,18 @@ export function secureHostCoreFinalSurfaceErrors({ coreRoot = repositoryCoreRoot
   if (pathState(libPath) !== "file") return errors;
   const libSource = readRegularFile(libPath, errors);
   if (libSource === null) return errors;
-  const exportPattern = /^[\t ]*pub[\t ]+use[\t ]+(cloudflare_capture|cloudflare_keychain|cloudflare_provider|desktop_authorization_verifier|desktop_device_identity|desktop_oauth|local_workspace_binding)::[\t ]*(?:\{([\s\S]*?)\}|([A-Za-z_][A-Za-z0-9_]*))[\t ]*;/gmu;
+  const exportPattern = /^[\t ]*pub[\t ]+use[\t ]+(adapters|credentials|desktop_authorization_verifier|desktop_device_identity|desktop_oauth|local_workspace_binding|desktop_device_directory|native_power|native_continuous_clock)::[\t ]*(?:\{([\s\S]*?)\}|([A-Za-z_][A-Za-z0-9_]*))[\t ]*;/gmu;
   const exportMatches = [...libSource.matchAll(exportPattern)];
   const expectedExportModules = [
-    "cloudflare_capture",
-    "cloudflare_keychain",
-    "cloudflare_provider",
+    "adapters",
+    "credentials",
     "desktop_authorization_verifier",
+    "desktop_device_directory",
     "desktop_device_identity",
     "desktop_oauth",
     "local_workspace_binding",
+    "native_power",
+    "native_continuous_clock",
   ];
   if (!sameArray(exportMatches.map((match) => match[1]), expectedExportModules)) {
     errors.push("secure-host-core direct capability export blocks are missing, reordered, or duplicated");
@@ -289,11 +515,13 @@ export function secureHostCoreFinalSurfaceErrors({ coreRoot = repositoryCoreRoot
     .filter(Boolean)
     .sort();
   const expectedPublicExports = [
-    ...expectedCloudflareCaptureExports,
-    ...expectedCloudflareKeychainExports,
-    ...expectedCloudflareProviderExports,
+    ...expectedAdaptersExports,
+    ...expectedCredentialsExports,
+    ...expectedNativePowerExports,
+    ...expectedNativeContinuousClockExports,
     ...expectedDesktopAuthorizationExports,
     ...expectedDesktopDeviceIdentityExports,
+    ...expectedDesktopDeviceDirectoryExports,
     ...expectedDesktopOAuthExports,
     ...expectedLocalWorkspaceBindingExports,
   ].sort();
@@ -301,10 +529,18 @@ export function secureHostCoreFinalSurfaceErrors({ coreRoot = repositoryCoreRoot
     errors.push(`secure-host-core public exports differ: ${exported.join(", ")}`);
   }
   const remainingSource = libSource.replace(exportPattern, "");
-  if (/\bpub\s+(?:use|mod|struct|enum|trait|fn|type|const|static)\b/u.test(remainingSource)) {
+  if (/\bpub\s+(?:(?:(?:const|async|unsafe)\s+)*fn|use|mod|struct|enum|trait|type|const|static)\b/u.test(remainingSource)) {
     errors.push("secure-host-core exposes a public item outside the exact capability export blocks");
   }
   const exactPublicItemSurfaces = [
+    ["desktop_device_identity/execution_evidence.rs", [
+      "sign_provider_action_approval_transcript",
+      "sign_device_audit_event_transcript",
+      "sign_execution_fact_transcript",
+    ], "device execution evidence"],
+    ["native_continuous_clock.rs", expectedNativeContinuousClockPublicItems, "native continuous clock"],
+    ["native_power.rs", expectedNativePowerPublicItems, "native power"],
+    ["desktop_device_directory.rs", expectedDesktopDeviceDirectoryExports, "desktop device directory"],
     [desktopAuthorizationSourceFile, expectedDesktopAuthorizationPublicItems, "desktop authorization"],
     [desktopOAuthSourceFile, expectedDesktopOAuthPublicItems, "desktop OAuth"],
     [desktopDeviceIdentitySourceFile, expectedDesktopDeviceIdentityPublicItems, "desktop device identity"],
@@ -312,7 +548,20 @@ export function secureHostCoreFinalSurfaceErrors({ coreRoot = repositoryCoreRoot
   ];
   for (const [path, expected, label] of exactPublicItemSurfaces) {
     const source = readRegularFile(resolve(sourceRoot, path), errors);
-    if (source !== null) validateExactPublicItems(source, expected, label, errors);
+    if (source !== null) {
+      validateExactPublicItems(source, expected, label, errors);
+      if (path === "native_continuous_clock.rs"
+        && /\bpub\s+[A-Za-z_][A-Za-z0-9_]*\s*:/u.test(source)) {
+        errors.push("native continuous clock must not expose public fields");
+      }
+      if (path === "native_power.rs") {
+        const fields = [...source.matchAll(/\bpub\s+([A-Za-z_][A-Za-z0-9_]*)\s*:\s*([^,\n]+)/gu)]
+          .map((match) => `${match[1]}: ${match[2].trim()}`).sort();
+        if (!sameArray(fields, ["epoch: u64", "paused: bool", "ready: bool"])) {
+          errors.push("native power public fields differ from the safe snapshot");
+        }
+      }
+    }
   }
   return errors;
 }
@@ -355,15 +604,40 @@ export function localStorageFinalSurfaceErrors({ storageRoot = repositoryLocalSt
   const remainingSource = libSource
     .replace(bracedExportPattern, "")
     .replace(singleExportPattern, "");
-  if (/\bpub\s+(?:use|mod|struct|enum|trait|fn|type|const|static)\b/u.test(remainingSource)) {
+  if (/\bpub\s+(?:(?:(?:const|async|unsafe)\s+)*fn|use|mod|struct|enum|trait|type|const|static)\b/u.test(remainingSource)) {
     errors.push("local-storage exposes a public item outside the exact aggregate export blocks");
+  }
+  const context = readRegularFile(resolve(storageRoot, "src/desktop_local_host/execution_context.rs"), errors, storageRoot);
+  if (context !== null) {
+    // Only the constructor-installed Native port can sample time or installed identity. Runtime
+    // setters, caller-selected clocks, and mutable request fields would bypass that boundary.
+    const publicItems = [...context.matchAll(/\bpub\s+(?:(?:(?:const|async|unsafe)\s+)*fn|enum|struct|trait|type|const|static|use|mod)\s+([A-Za-z_][A-Za-z0-9_]*)/gu)]
+      .map((match) => match[1]).sort();
+    const expected = [...expectedExecutionContextExports, "from_native_parts", "from_native_parts",
+      "request_body", "production_with_execution_context", "prepare_execution_context_request",
+      "stage_execution_context_response", "cancel_execution_context_request", "stage_execution_context_restore",
+      "publish_staged_execution_context"].sort();
+    if (!sameArray(publicItems, expected) || /\bpub\s+[A-Za-z_][A-Za-z0-9_]*\s*:/u.test(context)) {
+      errors.push("execution context public surface must remain the exact Native admission boundary");
+    }
+    const port = context.match(/pub\s+trait\s+DesktopExecutionContextNativePort\s*:\s*Send\s*\+\s*Sync\s*\{([\s\S]*?)^\}/mu)?.[1];
+    const methods = [...(port ?? "").matchAll(/^[\t ]*fn\s+[A-Za-z_][A-Za-z0-9_]*[\s\S]*?(?:;[\t ]*$|\{[\t ]*\n[\t ]*Err\(Error::Unavailable\)[\t ]*\n[\t ]*\}[\t ]*$)/gmu)]
+      .map((match) => match[0].replace(/\s+/gu, "").replace(/,\)/gu, ")"));
+    if (!sameArray(methods, [
+      "fnsign_provider_action_approval(&self,transcript:&[u8])->Result<[u8;64],Error>;",
+      "fnsign_device_audit_event(&self,transcript:&[u8])->Result<[u8;64],Error>;",
+      "fnsign_execution_fact(&self,transcript:&[u8])->Result<[u8;64],Error>;",
+      "fncapture_clock(&self)->Result<DesktopContinuousClockReading,Error>;",
+      "fnsigning_identity(&self)->Result<DesktopExecutionSigningIdentity,Error>;"])) {
+      errors.push("execution context Native port must not accept caller-selected clock or identity inputs");
+    }
   }
   return errors;
 }
 
 function validateExactPublicItems(source, expected, label, errors) {
   const publicItems = [...source.matchAll(
-    /\bpub(?:\s*\([^)]*\))?\s+(?:(?:const\s+)?fn|const|enum|mod|static|struct|trait|type|use)\s+([A-Za-z_][A-Za-z0-9_]*)/gu,
+    /\bpub(?:\s*\([^)]*\))?\s+(?:(?:(?:const|async|unsafe)\s+)*fn|const|enum|mod|static|struct|trait|type|use)\s+([A-Za-z_][A-Za-z0-9_]*)/gu,
   )].map((match) => match[1]).sort();
   if (!sameArray(publicItems, [...expected].sort())) {
     errors.push(`${label} public items differ: ${publicItems.join(", ")}`);
@@ -418,6 +692,7 @@ function sameArray(left, right) {
 function writeFixture(root) {
   mkdirSync(join(root, "src"), { recursive: true });
   for (const path of expectedSourceFiles) {
+    mkdirSync(dirname(join(root, "src", path)), { recursive: true });
     writeFileSync(
       join(root, "src", path),
       readFileSync(resolve(repositoryCoreRoot, "src", path), "utf8"),
@@ -439,6 +714,9 @@ function useLocalStorageFixture(t) {
     join(root, "src/lib.rs"),
     readFileSync(resolve(repositoryLocalStorageRoot, "src/lib.rs"), "utf8"),
   );
+  mkdirSync(join(root, "src/desktop_local_host"), { recursive: true });
+  writeFileSync(join(root, "src/desktop_local_host/execution_context.rs"),
+    readFileSync(resolve(repositoryLocalStorageRoot, "src/desktop_local_host/execution_context.rs"), "utf8"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   return root;
 }
@@ -452,7 +730,7 @@ test("accepts the exact staged native capability surface", (t) => {
   assert.deepEqual(secureHostCoreFinalSurfaceErrors({ coreRoot: useFixture(t) }), []);
   assert.deepEqual(localStorageFinalSurfaceErrors({ storageRoot: useLocalStorageFixture(t) }), []);
   const missingFileFixture = useFixture(t);
-  rmSync(join(missingFileFixture, "src", "cloudflare_capture.rs"));
+  rmSync(join(missingFileFixture, "src", "credentials.rs"));
   assert.ok(secureHostCoreFinalSurfaceErrors({ coreRoot: missingFileFixture }).some(
     (error) => error.includes("allowlist"),
   ));
@@ -482,8 +760,8 @@ test("rejects extra source files and public exports", (t) => {
   writeFileSync(
     rawProviderExportPath,
     readFileSync(rawProviderExportPath, "utf8").replace(
-      "    CloudflareProviderZone, CloudflareProviderZoneStatus, CloudflareRecordType,\n};",
-      "    CloudflareProviderZone, CloudflareProviderZoneStatus, CloudflareRecordType, CloudflareProviderTransport,\n};",
+      /^pub use adapters::\{/mu,
+      "pub use adapters::{\n    AdapterTransport,",
     ),
   );
   assert.ok(secureHostCoreFinalSurfaceErrors({ coreRoot: rawProviderExportFixture }).some(
@@ -494,10 +772,8 @@ test("rejects extra source files and public exports", (t) => {
   const missingStorageExportPath = join(missingStorageExportFixture, "src/lib.rs");
   writeFileSync(
     missingStorageExportPath,
-    readFileSync(missingStorageExportPath, "utf8").replace(
-      "    DesktopCloudflareObservationRead, DesktopCloudflareObservationReadRequest,\n",
-      "    DesktopCloudflareObservationReadRequest,\n",
-    ),
+    // Drops one export whatever line rustfmt wraps it onto.
+    readFileSync(missingStorageExportPath, "utf8").replace(/\bDesktopCloudflareObservationRead,\s*/u, ""),
   );
   assert.ok(localStorageFinalSurfaceErrors({ storageRoot: missingStorageExportFixture }).some(
     (error) => error.includes("public exports differ"),
@@ -514,7 +790,7 @@ test("rejects recreated database-key capability source or export", (t) => {
   const extraExportFixture = useFixture(t);
   writeFileSync(
     join(extraExportFixture, "src", "lib.rs"),
-    "\npub use cloudflare_provider::LocalDatabaseKeyMaterial;\n",
+    "\npub use adapters::LocalDatabaseKeyMaterial;\n",
     { flag: "a" },
   );
   assert.ok(secureHostCoreFinalSurfaceErrors({ coreRoot: extraExportFixture }).some(
@@ -553,4 +829,64 @@ test("the Linux Secret Service adapter stays identical in both Host crates", () 
   assert.equal(core, storage);
   assert.match(core, /EncryptionType::Dh/u);
   assert.doesNotMatch(core, /EncryptionType::Plain/u);
+});
+
+
+test("rejects unreviewed power methods, async methods and OS-handle fields", (t) => {
+  for (const addition of [
+    "impl NativePowerGate { pub fn unexpected_callback() {} }",
+    "impl NativePowerGate { pub async fn unexpected_async_callback() {} }",
+    "pub struct ForeignHandle { pub os_handle: usize }",
+  ]) {
+    const fixture = useFixture(t);
+    writeFileSync(join(fixture, "src/native_power.rs"), `\n${addition}\n`, { flag: "a" });
+    assert.ok(secureHostCoreFinalSurfaceErrors({ coreRoot: fixture })
+      .some((error) => error.includes("native power public")));
+  }
+  const fixture = useFixture(t);
+  const path = join(fixture, "src/native_power.rs");
+  writeFileSync(path, readFileSync(path, "utf8").replace("pub epoch: u64,", "pub epoch: u64,\n    pub os_handle: usize,"));
+  assert.ok(secureHostCoreFinalSurfaceErrors({ coreRoot: fixture })
+    .some((error) => error.includes("native power public fields")));
+  const rootFixture = useFixture(t);
+  writeFileSync(join(rootFixture, "src/lib.rs"), "\npub async fn unexpected() {}\n", { flag: "a" });
+  assert.ok(secureHostCoreFinalSurfaceErrors({ coreRoot: rootFixture })
+    .some((error) => error.includes("outside")));
+});
+
+
+test("rejects generic clock selectors and exposed clock state", (t) => {
+  for (const addition of [
+    "impl NativeContinuousClockSample { pub fn query_clock(_clock_id: u64) {} }",
+    "impl NativeContinuousClockSample { pub async fn query_clock_async() {} }",
+    "struct CallerSuppliedClock { pub os_clock_id: u64 }",
+  ]) {
+    const fixture = useFixture(t);
+    writeFileSync(join(fixture, "src/native_continuous_clock.rs"), `\n${addition}\n`, { flag: "a" });
+    assert.ok(secureHostCoreFinalSurfaceErrors({ coreRoot: fixture })
+      .some((error) => error.includes("native continuous clock")));
+  }
+});
+
+test("rejects execution context setters, public samples and caller-selected trusted inputs", (t) => {
+  for (const addition of [
+    "impl DesktopLocalHost { pub fn set_execution_clock() {} }",
+    "impl DesktopLocalHost { pub async fn install_authorization_anchor() {} }",
+    "struct ClockOverride { pub ticks: u64 }",
+  ]) {
+    const fixture = useLocalStorageFixture(t);
+    writeFileSync(join(fixture, "src/desktop_local_host/execution_context.rs"), `\n${addition}\n`, { flag: "a" });
+    assert.ok(localStorageFinalSurfaceErrors({ storageRoot: fixture }).some((error) => error.includes("execution context public")));
+  }
+  const fixture = useLocalStorageFixture(t);
+  const path = join(fixture, "src/desktop_local_host/execution_context.rs");
+  writeFileSync(path, readFileSync(path, "utf8").replace("fn capture_clock(&self)", "fn capture_clock(&self, caller_ticks: u64)"));
+  assert.ok(localStorageFinalSurfaceErrors({ storageRoot: fixture }).some((error) => error.includes("Native port")));
+});
+
+test("rejects an arbitrary device evidence signer outside the fixed purposes", (t) => {
+  const fixture = useFixture(t);
+  writeFileSync(join(fixture, "src/desktop_device_identity/execution_evidence.rs"),
+    "\nimpl DesktopDeviceIdentity { pub fn sign_arbitrary_bytes(&self, bytes: &[u8]) {} }\n", { flag: "a" });
+  assert.ok(secureHostCoreFinalSurfaceErrors({ coreRoot: fixture }).some((error) => error.includes("device execution evidence")));
 });

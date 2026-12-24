@@ -10,359 +10,15 @@ use sha2::{Digest, Sha256};
 use crate::desktop_sync_runtime::DesktopSyncRejectDisposition;
 use crate::portfolio_projection::{Money, valid_amount, valid_currency, validate_domain_asset_id};
 use crate::{
-    ClaimedCloudflareDnsProjection, ClaimedSyncMutation, CloudflareCredentialEnvelopeKind,
-    CloudflareCredentialPreparation, CloudflareCredentialWitness,
-    CloudflareDnsProjectionAcknowledgement, CloudflareDnsRecordWrite, DesktopLocalHost,
-    DesktopLocalHostError, DesktopNativeCloudAdmission, NativeCheckpointDescriptor,
-    SyncMutationAcknowledgement, serialize_sync_push_request,
+    ClaimedCloudflareDnsProjection, ClaimedSyncMutation, CloudflareDnsProjectionAcknowledgement,
+    DesktopLocalHost, DesktopLocalHostError, DesktopNativeCloudAdmission,
+    NativeCheckpointDescriptor, SYNC_MUTATION_WIRE_SCHEMA_VERSION, SyncMutationAcknowledgement,
+    serialize_sync_push_request,
 };
 
 const MAX_SYNC_PULL_REQUEST_BYTES: usize = 2 * 1024;
 const MAX_PROJECTION_REQUEST_BYTES: usize = 64 * 1024;
 const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
-
-#[derive(Debug)]
-pub struct DesktopCloudflareCheckedObservation {
-    pub entity_id: String,
-    pub zone_binding_digest: String,
-    pub zone_name_ascii: String,
-    pub authoritative_nameservers: Vec<String>,
-    pub dnssec_status: String,
-    pub availability: String,
-    pub zone_status: String,
-    pub records: Vec<CloudflareDnsRecordWrite>,
-    pub provider_version_token: String,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DesktopCloudflareEnvelopeKind {
-    Absent,
-    Active,
-    Tombstone,
-}
-
-#[derive(Clone)]
-pub(crate) struct DesktopCloudflareKeychainPlanData {
-    pub(crate) connection_incarnation_id: String,
-    pub(crate) connection_digest: String,
-    pub(crate) expected_base: CloudflareCredentialWitness,
-    pub(crate) target: CloudflareCredentialWitness,
-}
-
-pub struct DesktopCloudflareKeychainPlan<'a> {
-    data: &'a DesktopCloudflareKeychainPlanData,
-}
-
-pub struct DesktopCloudflareRecoveryPlan<'a> {
-    data: &'a DesktopCloudflareKeychainPlanData,
-}
-
-impl DesktopCloudflareRecoveryPlan<'_> {
-    #[must_use]
-    pub fn connection_incarnation_id(&self) -> &str {
-        &self.data.connection_incarnation_id
-    }
-
-    #[must_use]
-    pub fn connection_digest(&self) -> &str {
-        &self.data.connection_digest
-    }
-
-    #[must_use]
-    pub fn expected_base_kind(&self) -> DesktopCloudflareEnvelopeKind {
-        envelope_kind(self.data.expected_base.kind)
-    }
-
-    #[must_use]
-    pub fn expected_base_generation(&self) -> Option<u64> {
-        self.data.expected_base.generation
-    }
-
-    #[must_use]
-    pub fn expected_base_scope_digest(&self) -> Option<&str> {
-        self.data.expected_base.scope_digest.as_deref()
-    }
-
-    #[must_use]
-    pub fn expected_base_zone_digest(&self) -> Option<&str> {
-        self.data.expected_base.zone_digest.as_deref()
-    }
-
-    #[must_use]
-    pub fn expected_base_public_proof(&self) -> Option<&str> {
-        self.data.expected_base.public_proof.as_deref()
-    }
-
-    #[must_use]
-    pub fn target_kind(&self) -> DesktopCloudflareEnvelopeKind {
-        envelope_kind(self.data.target.kind)
-    }
-
-    #[must_use]
-    pub fn target_generation(&self) -> u64 {
-        self.data.target.generation.unwrap_or(0)
-    }
-
-    #[must_use]
-    pub fn target_scope_digest(&self) -> &str {
-        self.data.target.scope_digest.as_deref().unwrap_or_default()
-    }
-
-    #[must_use]
-    pub fn target_zone_digest(&self) -> &str {
-        self.data.target.zone_digest.as_deref().unwrap_or_default()
-    }
-
-    #[must_use]
-    pub fn target_public_proof(&self) -> &str {
-        self.data.target.public_proof.as_deref().unwrap_or_default()
-    }
-}
-
-pub struct DesktopCloudflareRecoveryScan {
-    pub(crate) admission: DesktopNativeCloudAdmission,
-    pub(crate) cursor: Option<(String, String)>,
-    pub(crate) scan_nonce: [u8; 16],
-}
-
-/// Opaque Host admission for Cloudflare credential activation before any secret capture or
-/// Provider request occurs.
-pub struct DesktopCloudflareActivationAdmission {
-    pub(crate) admission: DesktopNativeCloudAdmission,
-    pub(crate) connection_hint: String,
-}
-
-impl fmt::Debug for DesktopCloudflareActivationAdmission {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("DesktopCloudflareActivationAdmission([REDACTED])")
-    }
-}
-
-impl fmt::Debug for DesktopCloudflareRecoveryScan {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("DesktopCloudflareRecoveryScan([REDACTED])")
-    }
-}
-
-pub struct DesktopCloudflareRecoveryHandle {
-    pub(crate) scan_nonce: [u8; 16],
-    pub(crate) connection_incarnation_id: String,
-    pub(crate) intent_id: String,
-    pub(crate) plan: DesktopCloudflareKeychainPlanData,
-}
-
-impl DesktopCloudflareRecoveryHandle {
-    pub fn with_keychain_plan<T>(
-        self,
-        use_plan: impl FnOnce(DesktopCloudflareRecoveryPlan<'_>, Self) -> T,
-    ) -> T {
-        let data = self.plan.clone();
-        let plan = DesktopCloudflareRecoveryPlan { data: &data };
-        use_plan(plan, self)
-    }
-}
-
-impl fmt::Debug for DesktopCloudflareRecoveryHandle {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("DesktopCloudflareRecoveryHandle([REDACTED])")
-    }
-}
-
-impl DesktopCloudflareKeychainPlan<'_> {
-    #[must_use]
-    pub fn connection_incarnation_id(&self) -> &str {
-        &self.data.connection_incarnation_id
-    }
-
-    #[must_use]
-    pub fn connection_digest(&self) -> &str {
-        &self.data.connection_digest
-    }
-
-    #[must_use]
-    pub fn expected_base_kind(&self) -> DesktopCloudflareEnvelopeKind {
-        envelope_kind(self.data.expected_base.kind)
-    }
-
-    #[must_use]
-    pub fn expected_base_generation(&self) -> Option<u64> {
-        self.data.expected_base.generation
-    }
-
-    #[must_use]
-    pub fn expected_base_scope_digest(&self) -> Option<&str> {
-        self.data.expected_base.scope_digest.as_deref()
-    }
-
-    #[must_use]
-    pub fn expected_base_zone_digest(&self) -> Option<&str> {
-        self.data.expected_base.zone_digest.as_deref()
-    }
-
-    #[must_use]
-    pub fn expected_base_public_proof(&self) -> Option<&str> {
-        self.data.expected_base.public_proof.as_deref()
-    }
-
-    #[must_use]
-    pub fn target_kind(&self) -> DesktopCloudflareEnvelopeKind {
-        envelope_kind(self.data.target.kind)
-    }
-
-    #[must_use]
-    pub fn target_generation(&self) -> u64 {
-        self.data.target.generation.unwrap_or(0)
-    }
-
-    #[must_use]
-    pub fn target_scope_digest(&self) -> &str {
-        self.data.target.scope_digest.as_deref().unwrap_or_default()
-    }
-
-    #[must_use]
-    pub fn target_zone_digest(&self) -> &str {
-        self.data.target.zone_digest.as_deref().unwrap_or_default()
-    }
-
-    #[must_use]
-    pub fn target_public_proof(&self) -> &str {
-        self.data.target.public_proof.as_deref().unwrap_or_default()
-    }
-}
-
-pub struct PreparedCloudflareProvision {
-    pub(crate) admission: DesktopNativeCloudAdmission,
-    pub(crate) preparation: CloudflareCredentialPreparation,
-    pub(crate) plan: DesktopCloudflareKeychainPlanData,
-}
-
-impl fmt::Debug for PreparedCloudflareProvision {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("PreparedCloudflareProvision([REDACTED])")
-    }
-}
-
-/// Opaque proof that Host durably entered prewrite inspection and denied credential use.
-pub struct InspectingCloudflareProvision {
-    pub(crate) admission: DesktopNativeCloudAdmission,
-    pub(crate) preparation: CloudflareCredentialPreparation,
-    pub(crate) plan: DesktopCloudflareKeychainPlanData,
-}
-
-impl fmt::Debug for InspectingCloudflareProvision {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("InspectingCloudflareProvision([REDACTED])")
-    }
-}
-
-impl InspectingCloudflareProvision {
-    pub fn with_keychain_plan<T>(
-        self,
-        use_plan: impl FnOnce(DesktopCloudflareKeychainPlan<'_>, Self) -> T,
-    ) -> T {
-        let data = self.plan.clone();
-        let plan = DesktopCloudflareKeychainPlan { data: &data };
-        use_plan(plan, self)
-    }
-}
-
-pub struct MarkedCloudflareProvision {
-    pub(crate) admission: DesktopNativeCloudAdmission,
-    pub(crate) preparation: CloudflareCredentialPreparation,
-    pub(crate) plan: DesktopCloudflareKeychainPlanData,
-}
-
-/// Opaque Host-owned admission for one stored-credential Provider observation.
-pub struct PreparedCloudflareObservation {
-    pub(crate) admission: DesktopNativeCloudAdmission,
-    pub(crate) connection_id: String,
-    pub(crate) entity_id: String,
-    pub(crate) connection_incarnation_id: String,
-    pub(crate) connection_digest: String,
-    pub(crate) generation: u64,
-    pub(crate) scope_digest: String,
-    pub(crate) zone_digest: String,
-    pub(crate) public_proof: String,
-}
-
-impl fmt::Debug for PreparedCloudflareObservation {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("PreparedCloudflareObservation([REDACTED])")
-    }
-}
-
-impl PreparedCloudflareObservation {
-    #[must_use]
-    pub fn connection_incarnation_id(&self) -> &str {
-        &self.connection_incarnation_id
-    }
-
-    #[must_use]
-    pub fn connection_digest(&self) -> &str {
-        &self.connection_digest
-    }
-
-    #[must_use]
-    pub const fn generation(&self) -> u64 {
-        self.generation
-    }
-
-    #[must_use]
-    pub fn scope_digest(&self) -> &str {
-        &self.scope_digest
-    }
-
-    #[must_use]
-    pub fn zone_digest(&self) -> &str {
-        &self.zone_digest
-    }
-
-    #[must_use]
-    pub fn public_proof(&self) -> &str {
-        &self.public_proof
-    }
-}
-
-impl fmt::Debug for MarkedCloudflareProvision {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("MarkedCloudflareProvision([REDACTED])")
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DesktopCloudflareCustodyComparison {
-    ExactTarget,
-    ExactBase,
-    OtherCanonical,
-    MissingOther,
-    Malformed,
-    Unavailable,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DesktopCloudflareResolution {
-    Confirmed,
-    PrewriteRemediated,
-    TargetNotObservedBurned,
-    TargetPresentAuthorityStaleBurned,
-    RecoveryRequired,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DesktopCloudflarePrewriteFailure {
-    BaseMismatch,
-    MissingOther,
-    Malformed,
-    Unreadable,
-}
-
-const fn envelope_kind(kind: CloudflareCredentialEnvelopeKind) -> DesktopCloudflareEnvelopeKind {
-    match kind {
-        CloudflareCredentialEnvelopeKind::Absent => DesktopCloudflareEnvelopeKind::Absent,
-        CloudflareCredentialEnvelopeKind::Active => DesktopCloudflareEnvelopeKind::Active,
-        CloudflareCredentialEnvelopeKind::Tombstone => DesktopCloudflareEnvelopeKind::Tombstone,
-    }
-}
 
 pub struct DesktopSyncPushClaim {
     claimed: Vec<ClaimedSyncMutation>,
@@ -539,7 +195,8 @@ impl DesktopLocalHost {
             .ok_or(DesktopLocalHostError::StorageRejected)?;
         Self::native_sync_push_claim(
             schedule.claimed,
-            crate::desktop_sync_runtime::delivery_owner(&admission.inner),
+            crate::desktop_sync_runtime::delivery_owner(&admission.inner)
+                .map_err(|_| DesktopLocalHostError::AuthorityRejected)?,
             retry_after,
         )
         .map(DesktopSyncPushWork::Ready)
@@ -676,6 +333,22 @@ impl DesktopLocalHost {
                         )?;
                         Ok(DesktopSyncPushDisposition::DeterministicRejected)
                     }
+                    // Cloud state already holds a newer write to a field or a tombstone for the
+                    // entity, so no retry can succeed. Only the identified mutation ends; the
+                    // field's own sync state stays pending, so the next Pull of the other write
+                    // still opens a Conflict Center candidate instead of overwriting the edit.
+                    "SYNC_MUTATION_CONFLICT" => {
+                        if claim.claimed.len() > 1 {
+                            return Ok(DesktopSyncPushDisposition::IsolationRequired);
+                        }
+                        self.sync_reject(
+                            &admission.inner,
+                            &claim.delivery_owner,
+                            &claim.claimed,
+                            DesktopSyncRejectDisposition::MutationConflicted,
+                        )?;
+                        Ok(DesktopSyncPushDisposition::DeterministicRejected)
+                    }
                     "SYNC_AUTHORIZATION_REJECTED" | "SYNC_TENANT_UNRESOLVED" => {
                         Ok(DesktopSyncPushDisposition::AuthorizationBlocked)
                     }
@@ -694,7 +367,11 @@ impl DesktopLocalHost {
         &self,
         admission: &DesktopNativeCloudAdmission,
     ) -> Result<DesktopSyncPullExchange, DesktopLocalHostError> {
-        let request = self.sync_pull_request(&admission.inner, 256)?;
+        let request = if admission.is_active() {
+            self.sync_pull_request(&admission.inner, 256)?
+        } else {
+            self.standby_sync_pull_request(admission)?
+        };
         let expected_after_revision = request.after_server_revision;
         let request_body =
             serde_json::to_vec(&request).map_err(|_| DesktopLocalHostError::StorageRejected)?;
@@ -725,13 +402,21 @@ impl DesktopLocalHost {
                 validate_pull_response(&response, exchange)?;
                 let page_json = serde_json::to_string(&response.page)
                     .map_err(|_| DesktopLocalHostError::CloudProtocolRejected)?;
-                self.sync_apply_page(&admission.inner, &page_json, &response.confirm_token)?;
+                if admission.is_active() {
+                    self.sync_apply_page(&admission.inner, &page_json, &response.confirm_token)?;
+                } else {
+                    self.standby_sync_apply_page(admission, &page_json, &response.confirm_token)?;
+                }
                 Ok(DesktopSyncPullDisposition::Completed)
             }
             SyncPullResponseWire::Rejected(response) => {
                 validate_pull_rejection(&response, &exchange.expected_workspace_id)?;
                 match response.code.as_str() {
                     "SYNC_REBOOTSTRAP_REQUIRED" => {
+                        if !admission.is_active() {
+                            self.standby_sync_mark_rebootstrap_required(admission)?;
+                            return Ok(DesktopSyncPullDisposition::RebootstrapRequired);
+                        }
                         if let Some(checkpoint) = response.checkpoint {
                             let descriptor = checkpoint.into_descriptor()?;
                             self.complete_checkpoint(&admission.inner, Some(&descriptor))?;
@@ -770,7 +455,7 @@ impl DesktopLocalHost {
     #[must_use]
     pub fn prepare_native_checkpoint() -> DesktopCheckpointExchange {
         DesktopCheckpointExchange {
-            request_body: br#"{"schemaVersion":2}"#.to_vec(),
+            request_body: br#"{"schemaVersion":3}"#.to_vec(),
         }
     }
 
@@ -786,7 +471,7 @@ impl DesktopLocalHost {
         response_wire: &[u8],
     ) -> Result<DesktopSyncCheckpointDisposition, DesktopLocalHostError> {
         let response: CheckpointResponseWire = strict_json(response_wire)?;
-        if response.schema_version != 2 {
+        if u64::from(response.schema_version) != CHECKPOINT_WIRE_SCHEMA_VERSION {
             return Err(DesktopLocalHostError::CloudProtocolRejected);
         }
         let descriptor = response
@@ -829,7 +514,8 @@ impl DesktopLocalHost {
         Ok(DesktopCloudflareProjectionWork::Ready(
             DesktopCloudflareProjectionClaim {
                 claimed,
-                delivery_owner: crate::desktop_sync_runtime::delivery_owner(&admission.inner),
+                delivery_owner: crate::desktop_sync_runtime::delivery_owner(&admission.inner)
+                    .map_err(|_| DesktopLocalHostError::AuthorityRejected)?,
                 request_body,
                 retry_after,
             },
@@ -966,6 +652,13 @@ struct SyncMutationWire {
     workspace_schema_version: u64,
     entity_type: String,
     entity_id: String,
+    /// ADR-0029: the generation the mutation applies to; the Inbox refuses one that differs from
+    /// the local entity, except a re-add of the next generation.
+    entity_generation: u64,
+    /// Present only on a re-add (ADR-0029 C2b), and omitted when absent so the page digest covers
+    /// exactly the bytes Cloud sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    re_adds_deleted_revision: Option<u64>,
     operation_kind: String,
     #[serde(default, deserialize_with = "deserialize_optional_non_null")]
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1034,6 +727,11 @@ struct CheckpointResponseWire {
     checkpoint: Option<CheckpointWire>,
 }
 
+/// Checkpoint descriptor wire version (ADR-0029). Version 3 checkpoints cover tombstones and entity
+/// generations; a version 2 descriptor omits deletions, so it is refused in the checkpoint read and
+/// inside a rebootstrap-required pull rejection alike.
+const CHECKPOINT_WIRE_SCHEMA_VERSION: u64 = 3;
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct CheckpointWire {
@@ -1050,7 +748,7 @@ impl CheckpointWire {
         validate_identifier(&self.checkpoint_id, 160)?;
         validate_identifier(&self.workspace_id, 160)?;
         validate_digest43(&self.checkpoint_digest)?;
-        if self.schema_version != 2
+        if self.schema_version != CHECKPOINT_WIRE_SCHEMA_VERSION
             || self.workspace_schema_version == 0
             || self.workspace_schema_version > MAX_SAFE_INTEGER
             || self.through_server_revision > MAX_SAFE_INTEGER
@@ -1090,7 +788,7 @@ fn validate_push_response(
     response: &SyncPushAcceptedWire,
     claimed: &[ClaimedSyncMutation],
 ) -> Result<(), DesktopLocalHostError> {
-    if response.schema_version != 2
+    if response.schema_version != SYNC_MUTATION_WIRE_SCHEMA_VERSION
         || !response.accepted
         || response.acknowledgements.len() != claimed.len()
         || response.acknowledgements.len() > 256
@@ -1115,7 +813,7 @@ fn validate_push_response(
 }
 
 fn validate_push_rejection(response: &SyncRejectedWire) -> Result<(), DesktopLocalHostError> {
-    if response.schema_version != 2
+    if response.schema_version != SYNC_MUTATION_WIRE_SCHEMA_VERSION
         || response.accepted
         || !matches!(
             response.code.as_str(),
@@ -1124,6 +822,7 @@ fn validate_push_rejection(response: &SyncRejectedWire) -> Result<(), DesktopLoc
                 | "SYNC_AUTHORIZATION_REJECTED"
                 | "SYNC_TENANT_UNRESOLVED"
                 | "SYNC_IDEMPOTENCY_CONFLICT"
+                | "SYNC_MUTATION_CONFLICT"
                 | "SYNC_STORAGE_REJECTED"
         )
     {
@@ -1136,7 +835,7 @@ fn validate_pull_rejection(
     response: &SyncPullRejectedWire,
     expected_workspace_id: &str,
 ) -> Result<(), DesktopLocalHostError> {
-    if response.schema_version != 2
+    if response.schema_version != SYNC_MUTATION_WIRE_SCHEMA_VERSION
         || response.accepted
         || !matches!(
             response.code.as_str(),
@@ -1167,11 +866,11 @@ fn validate_pull_response(
 ) -> Result<(), DesktopLocalHostError> {
     let page = &response.page;
     let delivery = &response.pending_delivery;
-    if response.schema_version != 2
+    if response.schema_version != SYNC_MUTATION_WIRE_SCHEMA_VERSION
         || !response.accepted
         || response.confirmed_through != exchange.expected_after_revision
         || response.confirmed_through > MAX_SAFE_INTEGER
-        || page.schema_version != 2
+        || page.schema_version != SYNC_MUTATION_WIRE_SCHEMA_VERSION
         || page.workspace_id != exchange.expected_workspace_id
         || page.from_server_revision_exclusive != exchange.expected_after_revision
         || page.from_server_revision_exclusive > MAX_SAFE_INTEGER
@@ -1241,7 +940,17 @@ fn validate_sync_mutation(
     workspace_id: &str,
     expected_revision: u64,
 ) -> Result<(), DesktopLocalHostError> {
-    if mutation.schema_version != 2
+    if mutation.schema_version != SYNC_MUTATION_WIRE_SCHEMA_VERSION
+        || mutation.entity_generation == 0
+        || mutation.entity_generation > MAX_SAFE_INTEGER
+        || mutation
+            .re_adds_deleted_revision
+            .is_some_and(|deleted_revision| {
+                mutation.operation_kind != "upsert"
+                    || mutation.entity_generation < 2
+                    || deleted_revision == 0
+                    || deleted_revision > mutation.base_server_revision
+            })
         || mutation.workspace_id != workspace_id
         || mutation.workspace_schema_version == 0
         || mutation.workspace_schema_version > MAX_SAFE_INTEGER
@@ -1367,7 +1076,7 @@ fn is_format_character(character: char) -> bool {
     )
 }
 
-fn strict_json<T: DeserializeOwned>(wire: &[u8]) -> Result<T, DesktopLocalHostError> {
+pub(crate) fn strict_json<T: DeserializeOwned>(wire: &[u8]) -> Result<T, DesktopLocalHostError> {
     if wire.is_empty() || std::str::from_utf8(wire).is_err() {
         return Err(DesktopLocalHostError::CloudProtocolRejected);
     }
@@ -1455,7 +1164,10 @@ impl<'de> Visitor<'de> for NoDuplicateVisitor {
     }
 }
 
-fn validate_identifier(value: &str, maximum: usize) -> Result<(), DesktopLocalHostError> {
+pub(crate) fn validate_identifier(
+    value: &str,
+    maximum: usize,
+) -> Result<(), DesktopLocalHostError> {
     if value.is_empty()
         || value.len() > maximum
         || value.bytes().any(|byte| !(0x21..=0x7e).contains(&byte))
@@ -1477,7 +1189,7 @@ fn validate_cursor(value: &str) -> Result<(), DesktopLocalHostError> {
     Ok(())
 }
 
-fn validate_digest43(value: &str) -> Result<(), DesktopLocalHostError> {
+pub(crate) fn validate_digest43(value: &str) -> Result<(), DesktopLocalHostError> {
     if value.len() != 43
         || !value
             .bytes()
@@ -1488,7 +1200,7 @@ fn validate_digest43(value: &str) -> Result<(), DesktopLocalHostError> {
     Ok(())
 }
 
-fn validate_timestamp(value: &str) -> Result<(), DesktopLocalHostError> {
+pub(crate) fn validate_timestamp(value: &str) -> Result<(), DesktopLocalHostError> {
     let bytes = value.as_bytes();
     if bytes.len() != 20
         || !bytes.iter().enumerate().all(|(index, byte)| {
@@ -1551,7 +1263,7 @@ mod tests {
     }
 
     fn empty_host() -> (tempfile::TempDir, DesktopLocalHost) {
-        let directory = tempfile::tempdir().expect("temporary Host directory");
+        let directory = crate::test_tempdir::tempdir().expect("temporary Host directory");
         let database = BusinessDatabase::open(
             &directory.path().join("business.db"),
             &LocalDatabaseKey::from_bytes([0x6a; 32]),
@@ -1574,7 +1286,7 @@ mod tests {
     }
 
     fn push_host_with_mutations(count: u8) -> (tempfile::TempDir, DesktopLocalHost) {
-        let directory = tempfile::tempdir().expect("temporary Host directory");
+        let directory = crate::test_tempdir::tempdir().expect("temporary Host directory");
         let mut database = BusinessDatabase::open(
             &directory.path().join("business.db"),
             &LocalDatabaseKey::from_bytes([0x6b; 32]),
@@ -1623,7 +1335,7 @@ mod tests {
         let request: Value = serde_json::from_slice(claim.request_body()).expect("push request");
         let mutation = &request["mutations"][0];
         serde_json::to_vec(&serde_json::json!({
-            "schemaVersion": 2,
+            "schemaVersion": 3,
             "accepted": true,
             "acknowledgements": [{
                 "mutationId": mutation["mutationId"],
@@ -1655,7 +1367,7 @@ mod tests {
                 .claim_native_sync_push(&admission)
                 .expect("claim mutation"),
         );
-        let malformed = br#"{"schemaVersion":2,"accepted":true,"acknowledgements":[{"mutationId":"substituted","deviceMutationSequence":2,"serverRevision":2,"duplicate":false}],"headServerRevision":2}"#;
+        let malformed = br#"{"schemaVersion":3,"accepted":true,"acknowledgements":[{"mutationId":"substituted","deviceMutationSequence":2,"serverRevision":2,"duplicate":false}],"headServerRevision":2}"#;
         assert_eq!(
             local_host.complete_native_sync_push(&admission, &claim, malformed),
             Err(DesktopLocalHostError::CloudProtocolRejected)
@@ -1692,7 +1404,7 @@ mod tests {
             local_host.complete_native_sync_push(
                 &admission,
                 &claim,
-                br#"{"schemaVersion":2,"accepted":false,"code":"SYNC_STORAGE_REJECTED","correlationId":"correlation-1"}"#,
+                br#"{"schemaVersion":3,"accepted":false,"code":"SYNC_STORAGE_REJECTED","correlationId":"correlation-1"}"#,
             ),
             Ok(DesktopSyncPushDisposition::Retryable)
         );
@@ -1721,13 +1433,43 @@ mod tests {
                 .claim_native_sync_push(&admission)
                 .expect("claim mutation"),
         );
-        let response = br#"{"schemaVersion":2,"accepted":false,"code":"SYNC_INPUT_REJECTED","correlationId":"deterministic-1"}"#;
+        let response = br#"{"schemaVersion":3,"accepted":false,"code":"SYNC_INPUT_REJECTED","correlationId":"deterministic-1"}"#;
 
         assert_eq!(
             local_host.complete_native_sync_push(&admission, &claim, response),
             Ok(DesktopSyncPushDisposition::DeterministicRejected)
         );
         assert_eq!(business_generation(&local_host), 1);
+    }
+
+    #[test]
+    fn mutation_conflict_isolates_a_batch_and_ends_only_the_conflicting_mutation() {
+        let (_directory, local_host) = push_host_with_mutations(2);
+        let admission = local_host.begin_native_cloud_run().expect("admit run");
+        let response = br#"{"schemaVersion":3,"accepted":false,"code":"SYNC_MUTATION_CONFLICT","correlationId":"conflict-1"}"#;
+        let batch = ready_push(
+            local_host
+                .claim_native_sync_push(&admission)
+                .expect("claim batch"),
+        );
+        assert_eq!(
+            local_host.complete_native_sync_push(&admission, &batch, response),
+            Ok(DesktopSyncPushDisposition::IsolationRequired)
+        );
+        assert_eq!(business_generation(&local_host), 0);
+        let (left, right) = local_host
+            .split_native_sync_push(batch)
+            .expect("split conflicting batch");
+        assert_eq!(
+            local_host.complete_native_sync_push(&admission, &left, response),
+            Ok(DesktopSyncPushDisposition::DeterministicRejected)
+        );
+        assert_eq!(business_generation(&local_host), 1);
+        // The sibling was never judged by this rejection and still completes normally.
+        assert_eq!(
+            local_host.complete_native_sync_push(&admission, &right, &accepted_push_wire(&right)),
+            Ok(DesktopSyncPushDisposition::Completed)
+        );
     }
 
     #[test]
@@ -1746,7 +1488,7 @@ mod tests {
             local_host.complete_native_sync_push(
                 &admission,
                 &left,
-                br#"{"schemaVersion":2,"accepted":false,"code":"SYNC_STORAGE_REJECTED","correlationId":"child-retry"}"#,
+                br#"{"schemaVersion":3,"accepted":false,"code":"SYNC_STORAGE_REJECTED","correlationId":"child-retry"}"#,
             ),
             Ok(DesktopSyncPushDisposition::Retryable)
         );
@@ -1789,7 +1531,7 @@ mod tests {
     fn pull_response(page: &Value) -> Vec<u8> {
         let page_digest = page["pageDigest"].clone();
         serde_json::to_vec(&serde_json::json!({
-            "schemaVersion": 2,
+            "schemaVersion": 3,
             "accepted": true,
             "page": page,
             "confirmedThrough": 0,
@@ -1817,17 +1559,18 @@ mod tests {
             .prepare_native_sync_pull(&admission)
             .expect("prepare pull");
         let mut page = serde_json::json!({
-            "schemaVersion": 2,
+            "schemaVersion": 3,
             "workspaceId": WORKSPACE_ID,
             "fromServerRevisionExclusive": 0,
             "throughServerRevisionInclusive": 1,
             "mutations": [{
-                "schemaVersion": 2,
+                "schemaVersion": 3,
                 "mutationId": "remote-1",
                 "workspaceId": WORKSPACE_ID,
                 "workspaceSchemaVersion": 1,
                 "entityType": "domain_asset",
                 "entityId": "remote.test",
+                "entityGeneration": 1,
                 "operationKind": "upsert",
                 "baseServerRevision": 0,
                 "changedFields": [{"fieldPath": "note", "value": "remote"}],
@@ -1866,6 +1609,51 @@ mod tests {
     }
 
     #[test]
+    fn pull_admits_a_well_formed_re_add_and_refuses_a_malformed_one() {
+        // ADR-0029 C2b: the Inbox decides whether a re-add matches local state; this boundary
+        // admits only its shape: an upsert of a later generation building on the deletion.
+        let re_add = serde_json::json!({
+            "schemaVersion": 3, "mutationId": "re-add", "workspaceId": WORKSPACE_ID,
+            "workspaceSchemaVersion": 1, "entityType": "domain_asset", "entityId": "remote.test",
+            "entityGeneration": 2, "reAddsDeletedRevision": 2, "operationKind": "upsert",
+            "baseServerRevision": 2, "changedFields": [{"fieldPath": "note", "value": "again"}],
+            "sourceDeviceId": "cloud-device", "activeLeaseEpoch": 1,
+            "deviceMutationSequence": 1, "serverRevision": 3
+        });
+        let validate = |value: &Value| {
+            let mutation: SyncMutationWire =
+                serde_json::from_value(value.clone()).expect("decode mutation");
+            validate_sync_mutation(&mutation, WORKSPACE_ID, 3)
+        };
+        assert_eq!(validate(&re_add), Ok(()));
+        let mut later = re_add.clone();
+        later
+            .as_object_mut()
+            .unwrap()
+            .remove("reAddsDeletedRevision");
+        assert_eq!(validate(&later), Ok(()));
+        let malformed: [fn(&mut Value); 5] = [
+            |mutation| {
+                mutation["operationKind"] = serde_json::json!("delete");
+                mutation["changedFields"] = serde_json::json!([]);
+                mutation["deletedAt"] = serde_json::json!("2026-09-16T00:00:00Z");
+            },
+            |mutation| mutation["entityGeneration"] = serde_json::json!(1),
+            |mutation| mutation["entityGeneration"] = serde_json::json!(0),
+            |mutation| mutation["reAddsDeletedRevision"] = serde_json::json!(0),
+            |mutation| mutation["reAddsDeletedRevision"] = serde_json::json!(3),
+        ];
+        for corrupt in malformed {
+            let mut mutation = re_add.clone();
+            corrupt(&mut mutation);
+            assert_eq!(
+                validate(&mutation),
+                Err(DesktopLocalHostError::CloudProtocolRejected)
+            );
+        }
+    }
+
+    #[test]
     fn first_empty_pull_advances_visible_generation_but_exact_replay_does_not() {
         let (_directory, local_host) = empty_host();
         let admission = local_host.begin_native_cloud_run().expect("admit run");
@@ -1873,7 +1661,7 @@ mod tests {
             .prepare_native_sync_pull(&admission)
             .expect("prepare pull");
         let mut page = serde_json::json!({
-            "schemaVersion": 2,
+            "schemaVersion": 3,
             "workspaceId": WORKSPACE_ID,
             "fromServerRevisionExclusive": 0,
             "throughServerRevisionInclusive": 0,
@@ -1886,7 +1674,7 @@ mod tests {
             Value::String(canonical_page_digest(&page).expect("empty page digest"));
         let page_digest = page["pageDigest"].clone();
         let response = serde_json::to_vec(&serde_json::json!({
-            "schemaVersion": 2,
+            "schemaVersion": 3,
             "accepted": true,
             "page": page,
             "confirmedThrough": 0,
@@ -1924,7 +1712,7 @@ mod tests {
         assert_eq!(local_host.native_checkpoint_due(&admission), Ok(true));
         let exchange = DesktopLocalHost::prepare_native_checkpoint();
         let checkpoint = serde_json::json!({
-            "schemaVersion": 2,
+            "schemaVersion": 3,
             "checkpointId": "checkpoint-1",
             "workspaceId": WORKSPACE_ID,
             "workspaceSchemaVersion": 1,
@@ -1932,10 +1720,27 @@ mod tests {
             "checkpointDigest": "A".repeat(43)
         });
         let response = serde_json::to_vec(&serde_json::json!({
-            "schemaVersion": 2,
+            "schemaVersion": 3,
             "checkpoint": checkpoint
         }))
         .expect("checkpoint response");
+        // ADR-0029: version 2 checkpoints omit deletions; neither envelope nor descriptor is stored.
+        let mut legacy_descriptor = checkpoint.clone();
+        legacy_descriptor["schemaVersion"] = serde_json::json!(2);
+        for legacy in [
+            serde_json::json!({ "schemaVersion": 2, "checkpoint": null }),
+            serde_json::json!({ "schemaVersion": 3, "checkpoint": legacy_descriptor }),
+        ] {
+            assert_eq!(
+                local_host.complete_native_checkpoint(
+                    &admission,
+                    &exchange,
+                    &serde_json::to_vec(&legacy).expect("legacy response"),
+                ),
+                Err(DesktopLocalHostError::CloudProtocolRejected)
+            );
+            assert_eq!(local_host.native_checkpoint_due(&admission), Ok(true));
+        }
         assert_eq!(
             local_host.complete_native_checkpoint(&admission, &exchange, &response),
             Ok(DesktopSyncCheckpointDisposition::Completed)
@@ -1951,7 +1756,7 @@ mod tests {
             .prepare_native_sync_pull(&other_admission)
             .expect("prepare pull");
         let response = serde_json::to_vec(&serde_json::json!({
-            "schemaVersion": 2,
+            "schemaVersion": 3,
             "accepted": false,
             "code": "SYNC_REBOOTSTRAP_REQUIRED",
             "checkpoint": checkpoint,
@@ -1973,7 +1778,7 @@ mod tests {
 
     #[test]
     fn projection_acknowledgement_is_exactly_correlated() {
-        let directory = tempfile::tempdir().expect("temporary Host directory");
+        let directory = crate::test_tempdir::tempdir().expect("temporary Host directory");
         let mut database = BusinessDatabase::open(
             &directory.path().join("business.db"),
             &LocalDatabaseKey::from_bytes([0x6c; 32]),
@@ -2134,7 +1939,7 @@ mod tests {
                 test_case.wire.as_bytes(),
             )
             .is_ok_and(|response| {
-                response.schema_version == 2
+                u64::from(response.schema_version) == CHECKPOINT_WIRE_SCHEMA_VERSION
                     && response.checkpoint.as_ref().is_none_or(|checkpoint| {
                         checkpoint.validate().is_ok()
                             && checkpoint.workspace_id == correlation.workspace_id
