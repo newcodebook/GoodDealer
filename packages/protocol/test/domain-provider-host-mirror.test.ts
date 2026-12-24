@@ -63,7 +63,8 @@ function serviceManifest(variant: string) {
   return {
     implementedBody,
     defaultReason,
-    checked: [...checkedBody.matchAll(/\(ProviderCapability::(\w+), Reason::(\w+)\)/gu)].map((match) => ({
+    checkedEntries: checkedBody.split("ProviderCapability::").length - 1,
+    checked: [...checkedBody.matchAll(/\(\s*ProviderCapability::(\w+),\s*Reason::(\w+),?\s*\)/gu)].map((match) => ({
       variant: match[1]!,
       reason: snake(match[2]!),
     })),
@@ -108,6 +109,8 @@ describe("Host Provider Services mirror the protocol inventory", () => {
         .map((entry) => entry.capabilityId)
         .sort());
 
+      // An entry the pattern cannot read must fail here, not fall back to the default reason.
+      expect(manifest.checked.length, kind).toBe(manifest.checkedEntries);
       const checked = new Map(manifest.checked.map((entry) => [byVariant.get(entry.variant), entry.reason]));
       expect(checked.size, kind).toBe(manifest.checked.length);
       for (const entry of domainProviderCapabilityManifest.filter((candidate) => candidate.platform === kind)) {
