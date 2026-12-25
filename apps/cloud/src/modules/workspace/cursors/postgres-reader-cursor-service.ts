@@ -310,16 +310,17 @@ export class PostgresReaderCursorService {
       if (cursor === null) return reject("READER_CURSOR_UNKNOWN");
       if (cursor.retirementReason === "device_removed") return reject("READER_CURSOR_DEVICE_REMOVED");
       if (cursor.status === "retired") return reject("READER_CURSOR_RETIRED");
-      const expiredCursor = await this.options.cursors.retireIfExpired(transaction, cursor);
-      if (expiredCursor !== null) return reject("READER_CURSOR_TTL_EXPIRED");
+      // Check compaction before lease expiry: an offline device stops pinning the watermark, so
+      // it only needs rebootstrap when compaction actually crossed readThroughServerRevision.
       if (cursor.readThroughServerRevision < head.compactedThroughServerRevision) {
         await this.options.cursors.retire(transaction, cursor, "compaction_race");
         return reject("READER_CURSOR_COMPACTION_RACE");
       }
 
-      let current = cursor;
+      let current = await this.options.cursors.refreshExpiredLease(
+        transaction, cursor, this.#leaseTtlSeconds,
+      ) ?? cursor;
       let pending = await this.options.cursors.lockPendingDelivery(transaction, current);
-      if (pending?.expired === true) return reject("READER_CURSOR_STALE_PRESENTATION");
       if (pending !== null) {
         const confirmingCurrent = matchesTokenDigest(pending.confirmationTokenDigest, request.confirm);
         const replayingCurrent = matchesTokenDigest(pending.predecessorConfirmationDigest, request.confirm);
@@ -336,6 +337,15 @@ export class PostgresReaderCursorService {
           if (request.afterServerRevision !== current.readThroughServerRevision ||
               !matchesTokenDigest(current.continuationTokenDigest, request.cursor)) {
             return reject("READER_CURSOR_STALE_PRESENTATION");
+          }
+          if (pending.expired) {
+            // Re-issue with fresh expiry/HMAC tokens instead of mutating expires_at in place,
+            // preserving the pinned page head while keeping HMAC inputs consistent with storage.
+            await this.options.cursors.deletePendingDelivery(transaction, current, pending);
+            return this.#createPending(
+              transaction, current, pending.targetServerRevision, pending.pageLimit,
+              pending.predecessorConfirmationDigest, tokenKey,
+            );
           }
           return this.#replayPending(transaction, current, pending, tokenKey);
         } else {

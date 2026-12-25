@@ -85,6 +85,7 @@ export const POSTGRES_WORKSPACE_SYNC_TESTS = Object.freeze({
   "test/postgres/workspace-reader-cursor-persistence.test.ts": [
     "keeps v2 delivery pending until confirm and byte-replays both lost responses",
     "maps v2 token tamper, expiry, wrong device, and range/predecessor mismatch uniformly",
+    "resumes v2 pull across expired cursor and delivery leases until compaction crosses readThrough",
     "pins the first-page head and gives one concurrent CAS presentation a single winner",
     "rejects stale generation, row version, and continuation token without reading a page",
     "uses database transaction time and retires at the exact TTL boundary",

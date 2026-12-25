@@ -117,7 +117,102 @@ describe("PostgreSQL ReaderCursor persistence", () => {
       `UPDATE workspace_reader_pending_deliveries
        SET expires_at=transaction_timestamp() WHERE device_id='reader-v2-negative'`,
     ));
-    await expect(service.pullV2(scope, "reader-v2-negative", request)).resolves.toEqual(conflict);
+    await expect(service.pullV2(scope, "reader-v2-negative", {
+      ...validConfirm, confirm: tamperedConfirm,
+    })).resolves.toEqual(conflict);
+    // Advance past the current whole UTC second so re-issued expiresAt and HMAC confirmToken differ.
+    await new Promise((resolve) => setTimeout(resolve, 1_100));
+    const reissued = await service.pullV2(scope, "reader-v2-negative", request);
+    expect(reissued).toMatchObject({ accepted: true, confirmedThrough: 0 });
+    if (!reissued.accepted) throw new Error("reissue failed");
+    expect(reissued.confirmToken).not.toBe(first.confirmToken);
+    await expect(service.pullV2(scope, "reader-v2-negative", validConfirm)).resolves.toEqual(conflict);
+  });
+
+  it("resumes v2 pull across expired cursor and delivery leases until compaction crosses readThrough", async () => {
+    const initialRequest = { schemaVersion: 3 as const, afterServerRevision: 0, cursor: null, confirm: null, pageLimit: 1 };
+    await service.open(scope, { deviceId: "reader-v2-confirm-expired", atRevision: 0 });
+    const first = await service.pullV2(scope, "reader-v2-confirm-expired", initialRequest);
+    if (!first.accepted) throw new Error("first expired-confirm page failed");
+    await transactions.withTenant(scope, async (transaction) => {
+      await transaction.query(
+        `UPDATE workspace_reader_cursors
+         SET lease_expires_at = transaction_timestamp() - interval '20 minutes'
+         WHERE device_id = 'reader-v2-confirm-expired'`,
+      );
+      await transaction.query(
+        `UPDATE workspace_reader_pending_deliveries
+         SET expires_at = transaction_timestamp() - interval '20 minutes'
+         WHERE device_id = 'reader-v2-confirm-expired'`,
+      );
+    });
+    const confirmed = await service.pullV2(scope, "reader-v2-confirm-expired", {
+      schemaVersion: 3 as const,
+      afterServerRevision: first.page.returnedThroughServerRevision,
+      cursor: first.page.nextCursor,
+      confirm: first.confirmToken,
+      pageLimit: 1,
+    });
+    expect(confirmed).toMatchObject({
+      accepted: true,
+      confirmedThrough: 1,
+      pendingDelivery: { fromServerRevisionExclusive: 1, throughServerRevisionInclusive: 2, targetServerRevision: 3 },
+    });
+    const confirmCursor = await transactions.withTenant(scope, (transaction) =>
+      cursors.lock(transaction, "reader-v2-confirm-expired"));
+    expect(confirmCursor).toMatchObject({ status: "active", retirementReason: null, resumeRequirement: "none" });
+    expect(Date.parse(confirmCursor!.leaseExpiresAt)).toBeGreaterThan(Date.now());
+
+    await service.open(scope, { deviceId: "reader-v2-replay-expired", atRevision: 0 });
+    const replayInitial = await service.pullV2(scope, "reader-v2-replay-expired", initialRequest);
+    if (!replayInitial.accepted) throw new Error("first expired-replay page failed");
+    await transactions.withTenant(scope, async (transaction) => {
+      await transaction.query(
+        `UPDATE workspace_reader_cursors
+         SET lease_expires_at = transaction_timestamp() - interval '20 minutes'
+         WHERE device_id = 'reader-v2-replay-expired'`,
+      );
+      await transaction.query(
+        `UPDATE workspace_reader_pending_deliveries
+         SET expires_at = transaction_timestamp() - interval '20 minutes'
+         WHERE device_id = 'reader-v2-replay-expired'`,
+      );
+    });
+    const reissued = await service.pullV2(scope, "reader-v2-replay-expired", initialRequest);
+    expect(reissued).toMatchObject({
+      accepted: true,
+      confirmedThrough: 0,
+      pendingDelivery: { fromServerRevisionExclusive: 0, throughServerRevisionInclusive: 1, targetServerRevision: 3 },
+    });
+    if (!reissued.accepted) throw new Error("reissued expired-replay page failed");
+    expect(Date.parse(reissued.pendingDelivery.expiresAt)).toBeGreaterThan(Date.now());
+    const afterReissueConfirm = await service.pullV2(scope, "reader-v2-replay-expired", {
+      schemaVersion: 3 as const,
+      afterServerRevision: reissued.page.returnedThroughServerRevision,
+      cursor: reissued.page.nextCursor,
+      confirm: reissued.confirmToken,
+      pageLimit: 1,
+    });
+    expect(afterReissueConfirm).toMatchObject({ accepted: true, confirmedThrough: 1 });
+
+    await seedRevision(scope, 3, 2);
+    await transactions.withTenant(scope, (transaction) => transaction.query(
+      `UPDATE workspace_reader_cursors
+       SET lease_expires_at = transaction_timestamp() - interval '20 minutes'
+       WHERE device_id = 'reader-v2-confirm-expired'`,
+    ));
+    await expect(service.pullV2(scope, "reader-v2-confirm-expired", {
+      schemaVersion: 3 as const,
+      afterServerRevision: 1,
+      cursor: null,
+      confirm: null,
+      pageLimit: 1,
+    })).resolves.toEqual({ accepted: false, code: "READER_CURSOR_COMPACTION_RACE" });
+    const compactedCursor = await transactions.withTenant(scope, (transaction) =>
+      cursors.lock(transaction, "reader-v2-confirm-expired"));
+    expect(compactedCursor).toMatchObject({
+      status: "retired", retirementReason: "compaction_race", resumeRequirement: "rebootstrap_required",
+    });
   });
   it("pins the first-page head and gives one concurrent CAS presentation a single winner", async () => {
     const opened = await service.open(scope, { deviceId: "reader-one", atRevision: 0 });

@@ -192,32 +192,7 @@ async fn run_sync_diag(harness: &LiveHarness) -> Result<(), String> {
     flush_stdout();
 
     harness.cloud.wake();
-    let diag_start = Instant::now();
-    let mut last_state: Option<(u64, u64, String)> = None;
-    loop {
-        let snap = to_json(
-            &harness
-                .host
-                .read_sync_snapshot()
-                .map_err(|err| format!("read_sync_snapshot poll failed: {err:?}"))?,
-        )?;
-        let pending = snap["pendingMutationCount"].as_u64().unwrap_or(u64::MAX);
-        let rev = snap["appliedThroughServerRevision"].as_u64().unwrap_or(0);
-        let obs = harness.cloud.transport_observation();
-        let obs_desc = format!("{obs:?}");
-        if last_state.as_ref() != Some(&(pending, rev, obs_desc.clone())) {
-            println!(
-                "[SYNC_DIAG][+{:>2}s] pending={pending} rev={rev} transport={obs_desc}",
-                diag_start.elapsed().as_secs()
-            );
-            flush_stdout();
-            last_state = Some((pending, rev, obs_desc));
-        }
-        if pending == 0 || diag_start.elapsed() >= Duration::from_secs(90) {
-            break;
-        }
-        tokio::time::sleep(Duration::from_secs(2)).await;
-    }
+    wait_sync_diag_settled(harness).await?;
 
     let after = to_json(
         &harness
@@ -228,40 +203,110 @@ async fn run_sync_diag(harness: &LiveHarness) -> Result<(), String> {
     let obs_after = harness.cloud.transport_observation();
     println!("[SYNC_DIAG][AFTER] sync={after} transport={obs_after:?}");
     flush_stdout();
-    let pending_after = after["pendingMutationCount"].as_u64().unwrap_or(u64::MAX);
-    let rejected_after = after["rejectedMutationCount"].as_u64().unwrap_or(u64::MAX);
-    let conflicts_after = after["openConflictCount"].as_u64().unwrap_or(u64::MAX);
-    if pending_after != 0 || rejected_after != 0 || conflicts_after != 0 {
-        return Err(format!(
-            "sync-diag did not drain cleanly: pending={pending_after} rejected={rejected_after} conflicts={conflicts_after}"
-        ));
-    }
+    assert_sync_diag_clean("after", &after, obs_after)?;
 
-    let (pb_ms, pb_count) = refresh_platform(harness, "porkbun").await?;
-    println!("[SYNC_DIAG][Porkbun] ms={pb_ms} refreshed={pb_count}");
-    let (cf_ms, cf_count) = refresh_platform(harness, "cloudflare").await?;
-    println!("[SYNC_DIAG][Cloudflare] ms={cf_ms} refreshed={cf_count}");
+    let connected_platforms: std::collections::BTreeSet<String> = harness
+        .host
+        .list_provider_connections()
+        .map_err(|err| format!("list_provider_connections failed: {err:?}"))?
+        .into_iter()
+        .filter(|record| {
+            record.lifecycle_status == "active" && record.credential_use_state == "active"
+        })
+        .map(|record| record.platform)
+        .collect();
+    let mut refreshed_any = false;
+    for (platform, label) in [("porkbun", "Porkbun"), ("cloudflare", "Cloudflare")] {
+        if connected_platforms.contains(platform) {
+            let (ms, count) = refresh_platform(harness, platform).await?;
+            println!("[SYNC_DIAG][{label}] ms={ms} refreshed={count}");
+            refreshed_any = true;
+        } else {
+            println!("[SYNC_DIAG][{label}] skipped (no active connection)");
+        }
+    }
     flush_stdout();
-    harness.cloud.wake();
-    tokio::time::sleep(Duration::from_secs(15)).await;
+    if refreshed_any {
+        harness.cloud.wake();
+        tokio::time::sleep(Duration::from_secs(15)).await;
+    }
     let final_snap = to_json(
         &harness
             .host
             .read_sync_snapshot()
             .map_err(|err| format!("read_sync_snapshot final failed: {err:?}"))?,
     )?;
-    let final_pending = final_snap["pendingMutationCount"]
-        .as_u64()
-        .unwrap_or(u64::MAX);
-    let final_rejected = final_snap["rejectedMutationCount"]
-        .as_u64()
-        .unwrap_or(u64::MAX);
-    let final_conflicts = final_snap["openConflictCount"].as_u64().unwrap_or(u64::MAX);
-    println!("[SYNC_DIAG][FINAL] sync={final_snap}");
+    let obs_final = harness.cloud.transport_observation();
+    println!("[SYNC_DIAG][FINAL] sync={final_snap} transport={obs_final:?}");
     flush_stdout();
-    if final_pending != 0 || final_rejected != 0 || final_conflicts != 0 {
+    assert_sync_diag_clean("final", &final_snap, obs_final)
+}
+
+async fn wait_sync_diag_settled(harness: &LiveHarness) -> Result<(), String> {
+    let diag_start = Instant::now();
+    let mut last_state: Option<(u64, u64, bool, String)> = None;
+    let mut settled_rev: Option<u64> = None;
+    let mut settled_obs_at: Option<u64> = None;
+    loop {
+        let snap = to_json(
+            &harness
+                .host
+                .read_sync_snapshot()
+                .map_err(|err| format!("read_sync_snapshot poll failed: {err:?}"))?,
+        )?;
+        let pending = snap["pendingMutationCount"].as_u64().unwrap_or(u64::MAX);
+        let rev = snap["appliedThroughServerRevision"].as_u64().unwrap_or(0);
+        let recovery_required = snap["recoveryRequired"].as_bool() == Some(true);
+        let obs = harness.cloud.transport_observation();
+        let obs_desc = format!("{obs:?}");
+        if last_state.as_ref() != Some(&(pending, rev, recovery_required, obs_desc.clone())) {
+            println!(
+                "[SYNC_DIAG][+{:>2}s] pending={pending} rev={rev} recoveryRequired={recovery_required} transport={obs_desc}",
+                diag_start.elapsed().as_secs()
+            );
+            flush_stdout();
+            last_state = Some((pending, rev, recovery_required, obs_desc));
+        }
+        let settled_reachable = matches!(
+            obs,
+            Some(o)
+                if o.state == gooddealer_local_storage::DesktopSyncTransportState::Reachable
+                    && !o.syncing
+                    && o.observed_at_unix_seconds.is_some()
+        );
+        if pending == 0 && !recovery_required && settled_reachable {
+            let obs_ts = obs.and_then(|o| o.observed_at_unix_seconds);
+            if settled_rev == Some(rev) && obs_ts != settled_obs_at {
+                break;
+            }
+            settled_rev = Some(rev);
+            settled_obs_at = obs_ts;
+            harness.cloud.wake_sync();
+        }
+        if diag_start.elapsed() >= Duration::from_secs(90) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_secs(2)).await;
+    }
+    Ok(())
+}
+
+fn assert_sync_diag_clean(
+    stage: &str,
+    snap: &Value,
+    obs: Option<crate::native_cloud_runtime::TransportObservation>,
+) -> Result<(), String> {
+    let pending = snap["pendingMutationCount"].as_u64().unwrap_or(u64::MAX);
+    let rejected = snap["rejectedMutationCount"].as_u64().unwrap_or(u64::MAX);
+    let conflicts = snap["openConflictCount"].as_u64().unwrap_or(u64::MAX);
+    let recovery = snap["recoveryRequired"].as_bool() == Some(true);
+    let reachable = matches!(
+        obs,
+        Some(o) if o.state == gooddealer_local_storage::DesktopSyncTransportState::Reachable
+    );
+    if pending != 0 || rejected != 0 || conflicts != 0 || recovery || !reachable {
         return Err(format!(
-            "sync-diag final state not drained: pending={final_pending} rejected={final_rejected} conflicts={final_conflicts}"
+            "sync-diag {stage} state not clean: pending={pending} rejected={rejected} conflicts={conflicts} recoveryRequired={recovery} transport={obs:?}"
         ));
     }
     Ok(())
@@ -741,6 +786,9 @@ impl LiveHarness {
         let session = Arc::clone(oauth.session());
         let cloud =
             NativeCloudCoordinator::start(&host, &session, &power_gate, &oauth, &on_changed);
+        let _ = host.attach_portable_credential_vault(Arc::new(
+            crate::portable_vault::NativePortableCredentialVault::new(cloud.provider_lane()),
+        ));
 
         let refresh_start = Instant::now();
         oauth
@@ -1066,13 +1114,9 @@ pub(crate) async fn wait_sync_drained(
         if pending == 0
             && rejected == 0
             && conflicts == 0
-            && (recovery_required || rev >= min_server_rev)
+            && !recovery_required
+            && rev >= min_server_rev
         {
-            if recovery_required {
-                println!(
-                    "[SYNC] pendingMutationCount=0 rejected=0 conflicts=0 (recoveryRequired=true due to retired 2026-11-19 cursor; Native production apply_rebootstrap_plan intentionally Unavailable per rebootstrap-production-policy.test.mjs & docs/CURRENT_IMPLEMENTATION.md)"
-                );
-            }
             return Ok((start.elapsed().as_millis(), view));
         }
         if start.elapsed() > Duration::from_secs(timeout_secs) {

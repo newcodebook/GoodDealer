@@ -142,10 +142,10 @@ test("explicit PostgreSQL test allowlists match the checked-in declarations exac
     "test/postgres/persistence.test.ts": 12,
     "test/postgres/device-drain-persistence.test.ts": 15,
     "test/postgres/workspace-mutation-persistence.test.ts": 40,
-    "test/postgres/workspace-reader-cursor-persistence.test.ts": 12,
+    "test/postgres/workspace-reader-cursor-persistence.test.ts": 13,
     "test/postgres/workspace-checkpoint-persistence.test.ts": 32,
   });
-  assert.equal(Object.values(POSTGRES_WORKSPACE_SYNC_TESTS).reduce((total, names) => total + names.length, 0), 111);
+  assert.equal(Object.values(POSTGRES_WORKSPACE_SYNC_TESTS).reduce((total, names) => total + names.length, 0), 112);
   assert.deepEqual(checkpointNames.slice(13, 16), [
     "lets the DeviceCursor watermark independently block compaction",
     "lets the ReaderCursor watermark independently block compaction",
