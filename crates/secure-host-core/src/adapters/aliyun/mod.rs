@@ -1,10 +1,14 @@
-//! Alibaba Cloud (Aliyun) Domain 2018-01-29 capability adapter covering Registrar inventory
-//! and Registrar nameserver reads/updates signed with ACS3-HMAC-SHA256 (`ADR-0036`).
+//! Alibaba Cloud (Aliyun) Domain `2018-01-29` and `Alidns` `2015-01-09` capability adapter
+//! covering Registrar inventory, nameserver reads/updates, DNS zone inventory/provisioning,
+//! record reads/imports, and verification TXT records signed with ACS3-HMAC-SHA256 (`ADR-0036`).
 
+pub(crate) mod dns_wire;
 pub(crate) mod registrar_wire;
 pub(crate) mod signing;
 
-use gooddealer_local_storage::{ProviderExecution, ProviderPlatform, RegistrarScanItem};
+use gooddealer_local_storage::{
+    DnsRecordScanItem, DnsZoneScanItem, ProviderExecution, ProviderPlatform, RegistrarScanItem,
+};
 use reqwest::{StatusCode, header};
 use serde::Deserialize;
 use time::OffsetDateTime;
@@ -14,19 +18,34 @@ use super::http::{
     HttpClient, canonical_domain, canonical_nameservers, is_json_content_type, read_bounded_body,
 };
 use super::traits::{
-    AdapterContext, AdapterError, AdapterGuard, BoxFuture, NameserverUpdateReceipt,
-    RegistrarInventoryAdapter, RegistrarNameserverAdapter,
+    AdapterContext, AdapterError, AdapterGuard, BoxFuture, DnsImportReceipt, DnsImportRecord,
+    DnsRecordReadAdapter, DnsVerificationTxtAdapter, DnsZoneInventoryAdapter,
+    DnsZoneProvisionAdapter, NameserverUpdateReceipt, ProvisionedDnsZone,
+    RegistrarInventoryAdapter, RegistrarNameserverAdapter, VerificationTxtSpec,
 };
 use crate::credentials::ProviderSecret;
+use dns_wire::{
+    ALIDNS_RECORD_PAGE_SIZE, ALIDNS_ZONE_PAGE_SIZE, DomainScan, MAX_ALIDNS_REQUESTS, RecordScan,
+    build_zone_scan_item, clamp_alidns_ttl, existing_value_matches, normalize_alidns_rr,
+    parse_add_domain, parse_add_record_id, parse_delete_domain, parse_domain_info,
+};
 use registrar_wire::InventoryScan;
 use signing::{SignedRequest, lower_hex};
 
 pub(super) type AliyunError = AdapterError;
 const ORIGIN: &str = "https://domain.aliyuncs.com";
+const ALIDNS_ORIGIN: &str = "https://alidns.aliyuncs.com";
 pub(super) const PAGE_SIZE: usize = 50;
 pub(super) const MAX_REGISTRATIONS: usize = 10_000;
 const MAX_BODY: usize = 512 * 1024;
+const MAX_ALIDNS_BODY: usize = 4 * 1024 * 1024;
 const USER_AGENT: &str = "GoodDealer/0.1 (Aliyun Adapter)";
+
+#[derive(Clone, Copy)]
+enum AliyunServiceKind {
+    Domain,
+    Alidns,
+}
 
 pub(super) struct AliyunCredential<'a> {
     pub(super) key: &'a Zeroizing<String>,
@@ -49,16 +68,18 @@ pub enum AliyunTaskStatus {
     Failed,
 }
 
-/// Production adapter for Alibaba Cloud Domain `2018-01-29` RPC/ACS3 endpoints.
+/// Production adapter for Alibaba Cloud Domain `2018-01-29` and `Alidns` `2015-01-09` RPC/ACS3 endpoints.
 #[derive(Clone)]
 pub(crate) struct AliyunAdapter {
     client: HttpClient,
+    alidns_client: HttpClient,
 }
 
 impl AliyunAdapter {
     pub(crate) fn production() -> Result<Self, AdapterError> {
         Ok(Self {
             client: HttpClient::production(ORIGIN, USER_AGENT)?,
+            alidns_client: HttpClient::production(ALIDNS_ORIGIN, USER_AGENT)?,
         })
     }
 
@@ -68,7 +89,8 @@ impl AliyunAdapter {
         cert: reqwest::Certificate,
     ) -> Result<Self, AdapterError> {
         Ok(Self {
-            client: HttpClient::with_custom_root(origin, cert, USER_AGENT)?,
+            client: HttpClient::with_custom_root(origin, cert.clone(), USER_AGENT)?,
+            alidns_client: HttpClient::with_custom_root(origin, cert, USER_AGENT)?,
         })
     }
 
@@ -150,6 +172,26 @@ impl AliyunAdapter {
         mutation: bool,
         guard: &mut AdapterGuard<'_>,
     ) -> Result<Zeroizing<Vec<u8>>, AdapterError> {
+        self.send_acs3_service(
+            AliyunServiceKind::Domain,
+            action,
+            canonical_query,
+            cred,
+            mutation,
+            guard,
+        )
+        .await
+    }
+
+    async fn send_acs3_service(
+        &self,
+        service: AliyunServiceKind,
+        action: &str,
+        canonical_query: &str,
+        cred: &AliyunCredential<'_>,
+        mutation: bool,
+        guard: &mut AdapterGuard<'_>,
+    ) -> Result<Zeroizing<Vec<u8>>, AdapterError> {
         guard()?;
         let mut nonce = [0_u8; 16];
         getrandom::fill(&mut nonce).map_err(|_| AdapterError::Unavailable)?;
@@ -162,22 +204,32 @@ impl AliyunAdapter {
             now.second()
         );
         let nonce_hex = lower_hex(&nonce);
-        let signed = SignedRequest::for_domain_action(action, canonical_query, &date, &nonce_hex);
+        let (client, signed, max_body) = match service {
+            AliyunServiceKind::Domain => (
+                &self.client,
+                SignedRequest::for_domain_action(action, canonical_query, &date, &nonce_hex),
+                MAX_BODY,
+            ),
+            AliyunServiceKind::Alidns => (
+                &self.alidns_client,
+                SignedRequest::for_alidns_action(action, canonical_query, &date, &nonce_hex),
+                MAX_ALIDNS_BODY,
+            ),
+        };
         let headers = signed.headers(cred)?;
         let path = if canonical_query.is_empty() {
             "/".to_owned()
         } else {
             format!("/?{canonical_query}")
         };
-        let request = self
-            .client
+        let request = client
             .inner()
-            .post(self.client.url(&path))
+            .post(client.url(&path))
             .headers(headers)
             .header(header::ACCEPT, "application/json")
             .build()
             .map_err(|_| AdapterError::InputRejected)?;
-        let response = self.client.send_raw(request, mutation, guard).await?;
+        let response = client.send_raw(request, mutation, guard).await?;
         let status = response.status();
         let resp_headers = response.headers().clone();
 
@@ -216,7 +268,111 @@ impl AliyunAdapter {
                 AdapterError::ProtocolRejected
             });
         }
-        read_bounded_body(response, MAX_BODY, mutation, guard).await
+        read_bounded_body(response, max_body, mutation, guard).await
+    }
+
+    async fn fetch_alidns_domain_info(
+        &self,
+        cred: &AliyunCredential<'_>,
+        domain: &str,
+        guard: &mut AdapterGuard<'_>,
+    ) -> Result<dns_wire::AlidnsDomainInfo, AdapterError> {
+        let query = build_sorted_query(&[("DomainName".to_owned(), domain.to_owned())]);
+        let body = self
+            .send_acs3_service(
+                AliyunServiceKind::Alidns,
+                "DescribeDomainInfo",
+                &query,
+                cred,
+                false,
+                guard,
+            )
+            .await?;
+        parse_domain_info(&body, domain)
+    }
+
+    async fn fetch_alidns_records(
+        &self,
+        cred: &AliyunCredential<'_>,
+        zone: &str,
+        rr_keyword: Option<&str>,
+        type_keyword: Option<&str>,
+        requests_used: &mut usize,
+        guard: &mut AdapterGuard<'_>,
+    ) -> Result<Vec<DnsRecordScanItem>, AdapterError> {
+        let mut scan = RecordScan::new(zone.to_owned());
+        loop {
+            *requests_used += 1;
+            if *requests_used > MAX_ALIDNS_REQUESTS {
+                return Err(AdapterError::ProtocolRejected);
+            }
+            let mut params = vec![
+                ("DomainName".to_owned(), zone.to_owned()),
+                ("PageNumber".to_owned(), scan.next_page().to_string()),
+                ("PageSize".to_owned(), ALIDNS_RECORD_PAGE_SIZE.to_string()),
+            ];
+            if let Some(rr) = rr_keyword {
+                params.push(("RRKeyWord".to_owned(), rr.to_owned()));
+            }
+            if let Some(ty) = type_keyword {
+                params.push(("TypeKeyWord".to_owned(), ty.to_owned()));
+            }
+            let query = build_sorted_query(&params);
+            let body = self
+                .send_acs3_service(
+                    AliyunServiceKind::Alidns,
+                    "DescribeDomainRecords",
+                    &query,
+                    cred,
+                    false,
+                    guard,
+                )
+                .await?;
+            if scan.accept(&body)? {
+                return Ok(scan.into_records());
+            }
+        }
+    }
+
+    async fn add_alidns_record(
+        &self,
+        cred: &AliyunCredential<'_>,
+        zone: &str,
+        record: &DnsImportRecord,
+        guard: &mut AdapterGuard<'_>,
+    ) -> Result<(), AdapterError> {
+        let (_full_owner, rr) = normalize_alidns_rr(&record.owner_name_ascii, zone)?;
+        if record.content.is_empty()
+            || record.content.len() > 2048
+            || record.content.chars().any(char::is_control)
+        {
+            return Err(AdapterError::InputRejected);
+        }
+        let ttl = clamp_alidns_ttl(record.ttl_seconds);
+        let mut params = vec![
+            ("DomainName".to_owned(), zone.to_owned()),
+            ("RR".to_owned(), rr),
+            ("TTL".to_owned(), ttl.to_string()),
+            ("Type".to_owned(), record.record_type.clone()),
+            ("Value".to_owned(), record.content.clone()),
+        ];
+        if record.record_type == "MX" {
+            let prio = record.priority.unwrap_or(10).clamp(1, 50);
+            params.push(("Priority".to_owned(), prio.to_string()));
+        }
+        let query = build_sorted_query(&params);
+        let body = self
+            .send_acs3_service(
+                AliyunServiceKind::Alidns,
+                "AddDomainRecord",
+                &query,
+                cred,
+                true,
+                guard,
+            )
+            .await?;
+        let _record_id = parse_add_record_id(&body)?;
+        Ok(())
     }
 }
 
@@ -371,6 +527,334 @@ impl RegistrarNameserverAdapter for AliyunAdapter {
     }
 }
 
+impl DnsZoneInventoryAdapter for AliyunAdapter {
+    fn scan_zones<'a>(
+        &'a self,
+        ctx: AdapterContext<'a>,
+        secret: &'a ProviderSecret,
+        guard: &'a mut AdapterGuard<'a>,
+    ) -> BoxFuture<'a, Result<Vec<DnsZoneScanItem>, AdapterError>> {
+        Box::pin(async move {
+            ctx.admit(ProviderPlatform::Aliyun, ProviderExecution::DnsObserve)?;
+            let cred = extract_aliyun_secret(secret)?;
+            guard()?;
+
+            let mut requests_used = 0usize;
+            let mut scan = DomainScan::default();
+            loop {
+                requests_used += 1;
+                if requests_used > MAX_ALIDNS_REQUESTS {
+                    return Err(AdapterError::ProtocolRejected);
+                }
+                let query = build_sorted_query(&[
+                    ("PageNumber".to_owned(), scan.next_page().to_string()),
+                    ("PageSize".to_owned(), ALIDNS_ZONE_PAGE_SIZE.to_string()),
+                ]);
+                let body = self
+                    .send_acs3_service(
+                        AliyunServiceKind::Alidns,
+                        "DescribeDomains",
+                        &query,
+                        &cred,
+                        false,
+                        guard,
+                    )
+                    .await?;
+                if scan.accept(&body)? {
+                    break;
+                }
+            }
+            let domains = scan.into_domains();
+            let mut zones = Vec::with_capacity(domains.len());
+            for info in domains {
+                let records = self
+                    .fetch_alidns_records(&cred, &info.domain, None, None, &mut requests_used, guard)
+                    .await?;
+                zones.push(build_zone_scan_item(&info, records));
+            }
+            zones.sort_unstable_by(|a, b| a.domain.cmp(&b.domain));
+            Ok(zones)
+        })
+    }
+}
+
+impl DnsRecordReadAdapter for AliyunAdapter {
+    fn read_zone_records<'a>(
+        &'a self,
+        ctx: AdapterContext<'a>,
+        secret: &'a ProviderSecret,
+        domain: &'a str,
+        _external_zone_id: Option<&'a str>,
+        guard: &'a mut AdapterGuard<'a>,
+    ) -> BoxFuture<'a, Result<Vec<DnsRecordScanItem>, AdapterError>> {
+        Box::pin(async move {
+            ctx.admit(ProviderPlatform::Aliyun, ProviderExecution::DnsObserve)?;
+            let cred = extract_aliyun_secret(secret)?;
+            let zone = canonical_domain(domain)?;
+            guard()?;
+
+            let mut requests_used = 0usize;
+            self.fetch_alidns_records(&cred, &zone, None, None, &mut requests_used, guard)
+                .await
+        })
+    }
+}
+
+impl DnsVerificationTxtAdapter for AliyunAdapter {
+    fn read_verification_txt<'a>(
+        &'a self,
+        ctx: AdapterContext<'a>,
+        secret: &'a ProviderSecret,
+        domain: &'a str,
+        owner_name_ascii: &'a str,
+        _external_zone_id: Option<&'a str>,
+        guard: &'a mut AdapterGuard<'a>,
+    ) -> BoxFuture<'a, Result<Vec<VerificationTxtSpec>, AdapterError>> {
+        Box::pin(async move {
+            ctx.admit(ProviderPlatform::Aliyun, ProviderExecution::DnsObserve)?;
+            let cred = extract_aliyun_secret(secret)?;
+            let zone = canonical_domain(domain)?;
+            let (full_owner, rr) = normalize_alidns_rr(owner_name_ascii, &zone)?;
+            guard()?;
+
+            let mut requests_used = 0usize;
+            let records = self
+                .fetch_alidns_records(
+                    &cred,
+                    &zone,
+                    Some(&rr),
+                    Some("TXT"),
+                    &mut requests_used,
+                    guard,
+                )
+                .await?;
+            Ok(records
+                .into_iter()
+                .filter(|r| r.record_type == "TXT" && r.owner_name_ascii == full_owner)
+                .map(|r| VerificationTxtSpec {
+                    owner_name_ascii: r.owner_name_ascii,
+                    txt_value: r.canonical_value,
+                })
+                .collect())
+        })
+    }
+
+    fn create_verification_txt<'a>(
+        &'a self,
+        ctx: AdapterContext<'a>,
+        secret: &'a ProviderSecret,
+        domain: &'a str,
+        record: &'a VerificationTxtSpec,
+        _external_zone_id: Option<&'a str>,
+        guard: &'a mut AdapterGuard<'a>,
+    ) -> BoxFuture<'a, Result<(), AdapterError>> {
+        Box::pin(async move {
+            ctx.admit(
+                ProviderPlatform::Aliyun,
+                ProviderExecution::DnsVerificationTxtWrite,
+            )?;
+            let cred = extract_aliyun_secret(secret)?;
+            let zone = canonical_domain(domain)?;
+            let (full_owner, _rr) = normalize_alidns_rr(&record.owner_name_ascii, &zone)?;
+            guard()?;
+
+            let import = DnsImportRecord {
+                owner_name_ascii: full_owner,
+                record_type: "TXT".to_owned(),
+                content: record.txt_value.clone(),
+                ttl_seconds: 600,
+                priority: None,
+                proxied: None,
+            };
+            self.add_alidns_record(&cred, &zone, &import, guard).await
+        })
+    }
+}
+
+impl DnsZoneProvisionAdapter for AliyunAdapter {
+    fn ensure_zone<'a>(
+        &'a self,
+        ctx: AdapterContext<'a>,
+        secret: &'a ProviderSecret,
+        domain: &'a str,
+        guard: &'a mut AdapterGuard<'a>,
+    ) -> BoxFuture<'a, Result<ProvisionedDnsZone, AdapterError>> {
+        Box::pin(async move {
+            ctx.admit(
+                ProviderPlatform::Aliyun,
+                ProviderExecution::DnsZoneProvision,
+            )?;
+            let cred = extract_aliyun_secret(secret)?;
+            let zone = canonical_domain(domain)?;
+            guard()?;
+
+            match self.fetch_alidns_domain_info(&cred, &zone, guard).await {
+                Ok(info) => {
+                    return Ok(ProvisionedDnsZone {
+                        zone_id: info.domain.clone(),
+                        domain: info.domain,
+                        zone_status: info.zone_status.to_owned(),
+                        authoritative_nameservers: info.authoritative_nameservers,
+                        created_new: false,
+                    });
+                }
+                Err(AdapterError::NotFound) => {}
+                Err(err) => return Err(err),
+            }
+
+            let query = build_sorted_query(&[("DomainName".to_owned(), zone.clone())]);
+            let body = self
+                .send_acs3_service(
+                    AliyunServiceKind::Alidns,
+                    "AddDomain",
+                    &query,
+                    &cred,
+                    true,
+                    guard,
+                )
+                .await?;
+            let mut info = parse_add_domain(&body, &zone)?;
+            if info.authoritative_nameservers.is_empty()
+                && let Ok(refreshed) = self.fetch_alidns_domain_info(&cred, &zone, guard).await
+            {
+                info.authoritative_nameservers = refreshed.authoritative_nameservers;
+            }
+            Ok(ProvisionedDnsZone {
+                zone_id: info.domain.clone(),
+                domain: info.domain,
+                zone_status: info.zone_status.to_owned(),
+                authoritative_nameservers: info.authoritative_nameservers,
+                created_new: true,
+            })
+        })
+    }
+
+    fn import_records<'a>(
+        &'a self,
+        ctx: AdapterContext<'a>,
+        secret: &'a ProviderSecret,
+        domain: &'a str,
+        zone_id: &'a str,
+        records: &'a [DnsImportRecord],
+        guard: &'a mut AdapterGuard<'a>,
+    ) -> BoxFuture<'a, Result<DnsImportReceipt, AdapterError>> {
+        Box::pin(async move {
+            ctx.admit(ProviderPlatform::Aliyun, ProviderExecution::DnsRecordImport)?;
+            let cred = extract_aliyun_secret(secret)?;
+            let zone = canonical_domain(domain)?;
+            let requested_zone = canonical_domain(zone_id)?;
+            if requested_zone != zone {
+                return Err(AdapterError::InputRejected);
+            }
+            guard()?;
+
+            let _info = self.fetch_alidns_domain_info(&cred, &zone, guard).await?;
+            let mut requests_used = 0usize;
+            let existing = self
+                .fetch_alidns_records(&cred, &zone, None, None, &mut requests_used, guard)
+                .await?;
+
+            let mut imported_count = 0usize;
+            let mut skipped_count = 0usize;
+            let mut added: Vec<(String, String, String)> = Vec::new();
+            for record in records {
+                if !matches!(
+                    record.record_type.as_str(),
+                    "A" | "AAAA" | "CNAME" | "TXT" | "MX"
+                ) {
+                    skipped_count += 1;
+                    continue;
+                }
+                let Ok((owner, _rr)) = normalize_alidns_rr(&record.owner_name_ascii, &zone) else {
+                    skipped_count += 1;
+                    continue;
+                };
+                let already_present = existing.iter().any(|item| {
+                    item.record_type == record.record_type
+                        && item.owner_name_ascii == owner
+                        && existing_value_matches(
+                            &record.record_type,
+                            &item.canonical_value,
+                            &record.content,
+                        )
+                }) || added.iter().any(|(rtype, rec_owner, val)| {
+                    rtype == &record.record_type
+                        && rec_owner == &owner
+                        && existing_value_matches(&record.record_type, val, &record.content)
+                });
+                if already_present {
+                    skipped_count += 1;
+                    continue;
+                }
+                self.add_alidns_record(&cred, &zone, record, guard).await?;
+                added.push((record.record_type.clone(), owner, record.content.clone()));
+                imported_count += 1;
+            }
+            Ok(DnsImportReceipt {
+                imported_count,
+                skipped_count,
+            })
+        })
+    }
+
+    fn observe_zone_activation<'a>(
+        &'a self,
+        ctx: AdapterContext<'a>,
+        secret: &'a ProviderSecret,
+        domain: &'a str,
+        _zone_id: Option<&'a str>,
+        guard: &'a mut AdapterGuard<'a>,
+    ) -> BoxFuture<'a, Result<Option<DnsZoneScanItem>, AdapterError>> {
+        Box::pin(async move {
+            ctx.admit(ProviderPlatform::Aliyun, ProviderExecution::DnsObserve)?;
+            let cred = extract_aliyun_secret(secret)?;
+            let zone = canonical_domain(domain)?;
+            guard()?;
+
+            match self.fetch_alidns_domain_info(&cred, &zone, guard).await {
+                Ok(info) => {
+                    let mut requests_used = 0usize;
+                    let records = self
+                        .fetch_alidns_records(&cred, &zone, None, None, &mut requests_used, guard)
+                        .await?;
+                    Ok(Some(build_zone_scan_item(&info, records)))
+                }
+                Err(AdapterError::NotFound) => Ok(None),
+                Err(err) => Err(err),
+            }
+        })
+    }
+
+    fn delete_zone<'a>(
+        &'a self,
+        ctx: AdapterContext<'a>,
+        secret: &'a ProviderSecret,
+        zone_id: &'a str,
+        guard: &'a mut AdapterGuard<'a>,
+    ) -> BoxFuture<'a, Result<(), AdapterError>> {
+        Box::pin(async move {
+            ctx.admit(ProviderPlatform::Aliyun, ProviderExecution::DnsZoneDelete)?;
+            let cred = extract_aliyun_secret(secret)?;
+            let zone = canonical_domain(zone_id)?;
+            guard()?;
+
+            let _info = self.fetch_alidns_domain_info(&cred, &zone, guard).await?;
+            let query = build_sorted_query(&[("DomainName".to_owned(), zone.clone())]);
+            let body = self
+                .send_acs3_service(
+                    AliyunServiceKind::Alidns,
+                    "DeleteDomain",
+                    &query,
+                    &cred,
+                    true,
+                    guard,
+                )
+                .await?;
+            parse_delete_domain(&body, &zone)
+        })
+    }
+}
+
 fn extract_aliyun_secret(secret: &ProviderSecret) -> Result<AliyunCredential<'_>, AdapterError> {
     let ProviderSecret::Aliyun {
         access_key_id,
@@ -421,7 +905,7 @@ fn classify_error_response(body: &[u8], mutation: bool) -> AdapterError {
         Some(c) if c.starts_with("Throttling") => AdapterError::RateLimited {
             retry_after_seconds: 60,
         },
-        Some("DomainNotExist") => AdapterError::NotFound,
+        Some("DomainNotExist" | "InvalidDomainName.NoExist") => AdapterError::NotFound,
         _ => {
             if mutation {
                 AdapterError::ProviderRejected

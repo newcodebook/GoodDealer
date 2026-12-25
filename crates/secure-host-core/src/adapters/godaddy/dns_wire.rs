@@ -326,6 +326,51 @@ pub(super) fn canonical_zone(value: &str) -> Option<String> {
     valid_hostname(&zone).then_some(zone)
 }
 
+/// Normalizes an apex (`""`, `"@"`, or `zone`), single/wildcard relative label, or FQDN inside
+/// `zone` to `(full_owner_ascii, relative_name)` where apex maps to `"@"`.
+pub(super) fn parse_relative_owner(
+    owner: &str,
+    zone: &str,
+) -> Result<(String, String), GoDaddyError> {
+    let clean = owner.trim().trim_end_matches('.').to_ascii_lowercase();
+    if clean.is_empty() || clean == "@" || clean == zone {
+        return Ok((zone.to_owned(), "@".to_owned()));
+    }
+    let relative = if let Some(prefix) = clean
+        .strip_suffix(zone)
+        .and_then(|rest| rest.strip_suffix('.'))
+    {
+        prefix
+    } else if !clean.contains('.') {
+        clean.as_str()
+    } else if let Some(rest) = clean.strip_prefix("*.") && !rest.contains('.') {
+        clean.as_str()
+    } else {
+        return Err(GoDaddyError::InputRejected);
+    };
+    if !relative_name(relative) {
+        return Err(GoDaddyError::InputRejected);
+    }
+    Ok((format!("{relative}.{zone}"), relative.to_owned()))
+}
+
+/// Validates a `POST /v3/domains/zones/{zone}/dns-records` TXT response body.
+pub(super) fn parse_created_txt_record(
+    body: &[u8],
+    zone: &str,
+    expected_owner: &str,
+) -> Result<(), GoDaddyError> {
+    let wire: RecordWire =
+        serde_json::from_slice(body).map_err(|_| GoDaddyError::ProtocolRejected)?;
+    let projected = wire.project(zone)?;
+    if projected.record_type != GoDaddyDnsRecordType::TXT
+        || projected.owner_name_ascii != expected_owner
+    {
+        return Err(GoDaddyError::ProtocolRejected);
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

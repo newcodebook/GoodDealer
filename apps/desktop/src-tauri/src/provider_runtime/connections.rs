@@ -1000,9 +1000,27 @@ async fn probe_dns_role(
             }
             acc.roles.insert("dns".to_owned());
             acc.caps.insert(format!("{}:dns:observe", platform.kind()));
-            if registry.dns_zone_provision(platform).is_some()
-                || registry.dns_verification_txt(platform).is_some()
-            {
+            let can_write_dns = (registry.dns_zone_provision(platform).is_some()
+                && host
+                    .admit_provider_execution(
+                        admission,
+                        platform,
+                        ProviderExecution::DnsZoneProvision,
+                        &[ProviderRole::Dns],
+                        binding.cloned(),
+                    )
+                    .is_ok())
+                || (registry.dns_verification_txt(platform).is_some()
+                    && host
+                        .admit_provider_execution(
+                            admission,
+                            platform,
+                            ProviderExecution::DnsVerificationTxtWrite,
+                            &[ProviderRole::Dns],
+                            binding.cloned(),
+                        )
+                        .is_ok());
+            if can_write_dns {
                 acc.caps.insert(format!("{}:dns:write", platform.kind()));
             }
             acc.dns_zones = Some(zones);

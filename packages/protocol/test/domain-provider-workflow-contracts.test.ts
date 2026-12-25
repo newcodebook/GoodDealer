@@ -45,7 +45,16 @@ describe("domain provider workflow contracts", () => {
       "porkbun",
       "godaddy",
       "aliyun",
+      "spaceship",
     ]);
+    const aliyunDns = dnsProviderCapabilityDescriptors.find((entry) => entry.platform === "aliyun");
+    const godaddyDns = dnsProviderCapabilityDescriptors.find((entry) => entry.platform === "godaddy");
+    const spaceshipDns = dnsProviderCapabilityDescriptors.find((entry) => entry.platform === "spaceship");
+    expect(aliyunDns?.supportsZoneProvision).toBe(true);
+    expect(aliyunDns?.supportsRecordImport).toBe(true);
+    expect(aliyunDns?.supportsVerificationTxtWrite).toBe(true);
+    expect(godaddyDns?.supportsVerificationTxtWrite).toBe(true);
+    expect(spaceshipDns?.supportsVerificationTxtWrite).toBe(true);
     expect(
       registrarNameserverCapabilityDescriptors.find((entry) => entry.platform === "cloudflare")?.mode,
     ).toBe("official_api_absent");

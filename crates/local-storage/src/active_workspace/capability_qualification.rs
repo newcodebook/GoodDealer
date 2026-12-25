@@ -33,11 +33,14 @@ pub(crate) const CLOUDFLARE_DNS_WRITE: &str = "cloudflare:dns:write";
 pub(crate) const CLOUDFLARE_DNS_VERIFICATION_WRITE: &str = "cloudflare:dns:sellerhub-verification";
 
 pub(crate) const CLOUDFLARE_REGISTRAR_OBSERVE: &str = "cloudflare:registrar:observe";
+pub(crate) const ALIYUN_DNS_OBSERVE: &str = "aliyun:dns:observe";
+pub(crate) const ALIYUN_DNS_WRITE: &str = "aliyun:dns:write";
 pub(crate) const ALIYUN_REGISTRAR_OBSERVE: &str = "aliyun:registrar:observe";
 pub(crate) const ALIYUN_REGISTRAR_WRITE: &str = "aliyun:registrar:write";
 pub(crate) const GODADDY_REGISTRAR_OBSERVE: &str = "godaddy:registrar:observe";
 pub(crate) const GODADDY_REGISTRAR_WRITE: &str = "godaddy:registrar:write";
 pub(crate) const GODADDY_DNS_OBSERVE: &str = "godaddy:dns:observe";
+pub(crate) const GODADDY_DNS_WRITE: &str = "godaddy:dns:write";
 /// Porkbun Zone record read through the same read-only key as the inventory.
 pub(crate) const PORKBUN_DNS_OBSERVE: &str = "porkbun:dns:observe";
 pub(crate) const PORKBUN_DNS_WRITE: &str = "porkbun:dns:write";
@@ -49,6 +52,8 @@ pub(crate) const SEDO_MARKETPLACE_OBSERVE: &str = "sedo:marketplace:observe";
 pub(crate) const SEDO_MARKETPLACE_WRITE: &str = "sedo:marketplace:write";
 pub(crate) const AFTERNIC_MARKETPLACE_OBSERVE: &str = "afternic:marketplace:observe";
 pub(crate) const AFTERNIC_MARKETPLACE_WRITE: &str = "afternic:marketplace:write";
+pub(crate) const SPACESHIP_DNS_OBSERVE: &str = "spaceship:dns:observe";
+pub(crate) const SPACESHIP_DNS_WRITE: &str = "spaceship:dns:write";
 pub(crate) const SPACESHIP_MARKETPLACE_OBSERVE: &str = "spaceship:marketplace:observe";
 pub(crate) const SPACESHIP_MARKETPLACE_CREATE: &str = "spaceship:marketplace:create-listing";
 pub(crate) const SPACESHIP_MARKETPLACE_WRITE: &str = "spaceship:marketplace:write";

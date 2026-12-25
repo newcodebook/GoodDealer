@@ -1,5 +1,5 @@
 //! `GoDaddy` Domains v3 capability adapter covering Registrar inventory, nameserver reads/updates,
-//! and DNS zone resource record reads (`ADR-0036`).
+//! DNS zone resource record reads, and verification TXT creation (`ADR-0036`).
 
 pub(crate) mod dns_wire;
 pub(crate) mod registrar_wire;
@@ -8,6 +8,7 @@ use gooddealer_local_storage::{
     DnsRecordScanItem, ProviderExecution, ProviderPlatform, RegistrarScanItem,
 };
 use reqwest::{Method, StatusCode, header};
+use serde::Serialize;
 use zeroize::Zeroizing;
 
 use super::http::{
@@ -16,10 +17,11 @@ use super::http::{
 };
 use super::traits::{
     AdapterContext, AdapterError, AdapterGuard, BoxFuture, DnsRecordReadAdapter,
-    NameserverUpdateReceipt, RegistrarInventoryAdapter, RegistrarNameserverAdapter,
+    DnsVerificationTxtAdapter, NameserverUpdateReceipt, RegistrarInventoryAdapter,
+    RegistrarNameserverAdapter, VerificationTxtSpec,
 };
 use crate::credentials::{MAX_GODADDY_PAT_BYTES, ProviderSecret};
-use dns_wire::ZoneScan;
+use dns_wire::{ZoneScan, parse_created_txt_record, parse_relative_owner};
 use registrar_wire::{InventoryScan, parse_optional_operation_id, parse_single_domain_nameservers};
 
 pub(super) type GoDaddyError = AdapterError;
@@ -176,6 +178,24 @@ impl GoDaddyAdapter {
         }
         read_bounded_body(response, MAX_BODY, false, guard).await
     }
+    async fn fetch_zone_records(
+        &self,
+        pat: &str,
+        zone: &str,
+        guard: &mut AdapterGuard<'_>,
+    ) -> Result<Vec<GoDaddyDnsRecord>, AdapterError> {
+        let base_path = dns_records_path(zone)?;
+        let mut scan = ZoneScan::new(zone.to_owned());
+        for page in 1..=MAX_DNS_PAGES {
+            let path =
+                format!("{base_path}?page={page}&pageSize={DNS_PAGE_SIZE}&totalRequired=true");
+            let body = self.send_get(&path, pat, guard).await?;
+            if !scan.accept(&body)? {
+                return Ok(scan.into_records());
+            }
+        }
+        Err(AdapterError::ProtocolRejected)
+    }
 }
 
 impl RegistrarInventoryAdapter for GoDaddyAdapter {
@@ -310,38 +330,141 @@ impl DnsRecordReadAdapter for GoDaddyAdapter {
             ctx.admit(ProviderPlatform::Godaddy, ProviderExecution::DnsObserve)?;
             let pat = extract_godaddy_pat(secret)?;
             let zone = dns_wire::canonical_zone(domain).ok_or(AdapterError::InputRejected)?;
-            let base_path = dns_records_path(&zone)?;
             guard()?;
 
-            let mut scan = ZoneScan::new(zone.clone());
-            for page in 1..=MAX_DNS_PAGES {
-                let path =
-                    format!("{base_path}?page={page}&pageSize={DNS_PAGE_SIZE}&totalRequired=true");
-                let body = self.send_get(&path, pat, guard).await?;
-                if !scan.accept(&body)? {
-                    return Ok(scan
-                        .into_records()
-                        .into_iter()
-                        .map(|rec| DnsRecordScanItem {
-                            record_key: rec.record_id.unwrap_or_else(|| {
-                                format!(
-                                    "{}:{}:{}",
-                                    rec.record_type.as_str(),
-                                    rec.owner_name_ascii,
-                                    rec.data
-                                )
-                            }),
-                            record_type: rec.record_type.as_str().to_owned(),
-                            owner_name_ascii: rec.owner_name_ascii,
-                            ttl_seconds: Some(i64::from(rec.ttl_seconds)),
-                            priority: rec.priority.map(i64::from),
-                            canonical_value: rec.data,
-                            proxied: None,
-                        })
-                        .collect());
-                }
+            let records = self.fetch_zone_records(pat, &zone, guard).await?;
+            Ok(records
+                .into_iter()
+                .map(|rec| DnsRecordScanItem {
+                    record_key: rec.record_id.unwrap_or_else(|| {
+                        format!(
+                            "{}:{}:{}",
+                            rec.record_type.as_str(),
+                            rec.owner_name_ascii,
+                            rec.data
+                        )
+                    }),
+                    record_type: rec.record_type.as_str().to_owned(),
+                    owner_name_ascii: rec.owner_name_ascii,
+                    ttl_seconds: Some(i64::from(rec.ttl_seconds)),
+                    priority: rec.priority.map(i64::from),
+                    canonical_value: rec.data,
+                    proxied: None,
+                })
+                .collect())
+        })
+    }
+}
+
+impl DnsVerificationTxtAdapter for GoDaddyAdapter {
+    fn read_verification_txt<'a>(
+        &'a self,
+        ctx: AdapterContext<'a>,
+        secret: &'a ProviderSecret,
+        domain: &'a str,
+        owner_name_ascii: &'a str,
+        _external_zone_id: Option<&'a str>,
+        guard: &'a mut AdapterGuard<'a>,
+    ) -> BoxFuture<'a, Result<Vec<VerificationTxtSpec>, AdapterError>> {
+        Box::pin(async move {
+            ctx.admit(ProviderPlatform::Godaddy, ProviderExecution::DnsObserve)?;
+            let pat = extract_godaddy_pat(secret)?;
+            let zone = dns_wire::canonical_zone(domain).ok_or(AdapterError::InputRejected)?;
+            let (full_owner, _rel) = parse_relative_owner(owner_name_ascii, &zone)?;
+            guard()?;
+
+            let records = self.fetch_zone_records(pat, &zone, guard).await?;
+            Ok(records
+                .into_iter()
+                .filter(|rec| {
+                    rec.record_type == GoDaddyDnsRecordType::TXT
+                        && rec.owner_name_ascii == full_owner
+                })
+                .map(|rec| VerificationTxtSpec {
+                    owner_name_ascii: rec.owner_name_ascii,
+                    txt_value: rec.data,
+                })
+                .collect())
+        })
+    }
+
+    fn create_verification_txt<'a>(
+        &'a self,
+        ctx: AdapterContext<'a>,
+        secret: &'a ProviderSecret,
+        domain: &'a str,
+        record: &'a VerificationTxtSpec,
+        _external_zone_id: Option<&'a str>,
+        guard: &'a mut AdapterGuard<'a>,
+    ) -> BoxFuture<'a, Result<(), AdapterError>> {
+        #[derive(Serialize)]
+        struct CreateTxtBody<'a> {
+            name: &'a str,
+            #[serde(rename = "type")]
+            record_type: &'static str,
+            data: &'a str,
+            ttl: u32,
+        }
+
+        Box::pin(async move {
+            ctx.admit(
+                ProviderPlatform::Godaddy,
+                ProviderExecution::DnsVerificationTxtWrite,
+            )?;
+            let pat = extract_godaddy_pat(secret)?;
+            let zone = dns_wire::canonical_zone(domain).ok_or(AdapterError::InputRejected)?;
+            let (full_owner, relative_name) =
+                parse_relative_owner(&record.owner_name_ascii, &zone)?;
+            if record.txt_value.is_empty()
+                || record.txt_value.chars().count() > 512
+                || record.txt_value.chars().any(char::is_control)
+            {
+                return Err(AdapterError::InputRejected);
             }
-            Err(AdapterError::ProtocolRejected)
+            let path = dns_records_path(&zone)?;
+            let body_bytes = serde_json::to_vec(&CreateTxtBody {
+                name: &relative_name,
+                record_type: "TXT",
+                data: &record.txt_value,
+                ttl: 600,
+            })
+            .map_err(|_| AdapterError::InputRejected)?;
+            guard()?;
+
+            let request = self
+                .client
+                .inner()
+                .request(Method::POST, self.client.url(&path))
+                .header(
+                    header::AUTHORIZATION,
+                    sensitive_header(&format!("Bearer {pat}"))?,
+                )
+                .header(header::ACCEPT, "application/json")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(body_bytes)
+                .build()
+                .map_err(|_| AdapterError::InputRejected)?;
+            let response = self.client.send_raw(request, true, guard).await?;
+            let status = response.status();
+            let headers = response.headers().clone();
+            if matches!(
+                status,
+                StatusCode::BAD_REQUEST | StatusCode::CONFLICT | StatusCode::UNPROCESSABLE_ENTITY
+            ) {
+                return Err(AdapterError::ProviderRejected);
+            }
+            classify_standard_status(status, &headers, true)?;
+            if !matches!(status, StatusCode::CREATED | StatusCode::OK) {
+                return Err(AdapterError::ProtocolRejected);
+            }
+            let body = read_bounded_body(response, 64 * 1024, true, guard).await?;
+            if !body.is_empty() {
+                if !is_json_content_type(&headers, true) {
+                    return Err(AdapterError::OutcomeUnknown);
+                }
+                parse_created_txt_record(&body, &zone, &full_owner)?;
+            }
+            Ok(())
         })
     }
 }

@@ -19,6 +19,8 @@ export const DESKTOP_AUTHORIZATION_GRANT_OPERATION_ID =
 export const DESKTOP_COMMERCIAL_CAPABILITIES = [
   "afternic:marketplace:observe",
   "afternic:marketplace:write",
+  "aliyun:dns:observe",
+  "aliyun:dns:write",
   "aliyun:registrar:observe",
   "aliyun:registrar:write",
   "atom:marketplace:observe",
@@ -26,6 +28,8 @@ export const DESKTOP_COMMERCIAL_CAPABILITIES = [
   "cloudflare:dns:observe",
   "cloudflare:dns:write",
   "cloudflare:registrar:observe",
+  "godaddy:dns:observe",
+  "godaddy:dns:write",
   "godaddy:registrar:observe",
   "godaddy:registrar:write",
   "porkbun:dns:observe",
@@ -34,6 +38,8 @@ export const DESKTOP_COMMERCIAL_CAPABILITIES = [
   "porkbun:registrar:write",
   "sedo:marketplace:observe",
   "sedo:marketplace:write",
+  "spaceship:dns:observe",
+  "spaceship:dns:write",
   "spaceship:marketplace:observe",
   "spaceship:marketplace:write",
   "spaceship:registrar:observe",
@@ -52,11 +58,16 @@ export const desktopCommercialCapabilitiesSchema = z.array(desktopCommercialCapa
     if (capabilities.includes("atom:marketplace:write") && !capabilities.includes("atom:marketplace:observe")) {
       context.addIssue({ code: "custom", message: "Atom writes require observation for reconciliation" });
     }
-    if (capabilities.includes("cloudflare:dns:write") && !capabilities.includes("cloudflare:dns:observe")) {
-      context.addIssue({ code: "custom", message: "Cloudflare DNS writes require observation for reconciliation" });
-    }
-    if (capabilities.includes("porkbun:dns:write") && !capabilities.includes("porkbun:dns:observe")) {
-      context.addIssue({ code: "custom", message: "Porkbun DNS writes require observation for reconciliation" });
+    for (const platform of ["aliyun", "cloudflare", "godaddy", "porkbun", "spaceship"] as const) {
+      if (
+        capabilities.includes(`${platform}:dns:write`) &&
+        !capabilities.includes(`${platform}:dns:observe`)
+      ) {
+        context.addIssue({
+          code: "custom",
+          message: `${platform} DNS writes require observation for reconciliation`,
+        });
+      }
     }
     if (capabilities.includes("sedo:marketplace:write") && !capabilities.includes("sedo:marketplace:observe")) {
       context.addIssue({ code: "custom", message: "Sedo writes require observation for reconciliation" });

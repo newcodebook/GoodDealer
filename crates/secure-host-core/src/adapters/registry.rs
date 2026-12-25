@@ -122,6 +122,7 @@ impl AdapterRegistry {
     ) -> Option<&dyn DnsZoneInventoryAdapter> {
         match platform {
             ProviderPlatform::Cloudflare => Some(&self.cloudflare),
+            ProviderPlatform::Aliyun => Some(&self.aliyun),
             _ => None,
         }
     }
@@ -133,6 +134,8 @@ impl AdapterRegistry {
             ProviderPlatform::Cloudflare => Some(&self.cloudflare),
             ProviderPlatform::Porkbun => Some(&self.porkbun),
             ProviderPlatform::Godaddy => Some(&self.godaddy),
+            ProviderPlatform::Aliyun => Some(&self.aliyun),
+            ProviderPlatform::Spaceship => Some(&self.spaceship),
             _ => None,
         }
     }
@@ -146,6 +149,9 @@ impl AdapterRegistry {
         match platform {
             ProviderPlatform::Cloudflare => Some(&self.cloudflare),
             ProviderPlatform::Porkbun => Some(&self.porkbun),
+            ProviderPlatform::Godaddy => Some(&self.godaddy),
+            ProviderPlatform::Aliyun => Some(&self.aliyun),
+            ProviderPlatform::Spaceship => Some(&self.spaceship),
             _ => None,
         }
     }
@@ -158,6 +164,7 @@ impl AdapterRegistry {
     ) -> Option<&dyn DnsZoneProvisionAdapter> {
         match platform {
             ProviderPlatform::Cloudflare => Some(&self.cloudflare),
+            ProviderPlatform::Aliyun => Some(&self.aliyun),
             _ => None,
         }
     }

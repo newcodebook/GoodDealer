@@ -1,13 +1,15 @@
 //! Spaceship capability adapter covering Registrar inventory, Registrar nameserver updates,
-//! `SellerHub` listing inventory/mutations, and `SellerHub` verification TXT challenges (`ADR-0036`).
+//! DNS record observation, verification TXT writes, `SellerHub` listing inventory/mutations, and
+//! `SellerHub` verification TXT challenges (`ADR-0036`).
 
+pub(crate) mod dns_wire;
 pub(crate) mod registrar_wire;
 pub(crate) mod sellerhub_verification_wire;
 pub(crate) mod sellerhub_wire;
 
 use gooddealer_local_storage::{
-    MarketplaceListingScanItem, MarketplaceListingTermsSpec, ProviderExecution, ProviderPlatform,
-    RegistrarScanItem,
+    DnsRecordScanItem, MarketplaceListingScanItem, MarketplaceListingTermsSpec, ProviderExecution,
+    ProviderPlatform, RegistrarScanItem,
 };
 use reqwest::{Method, StatusCode, header};
 use serde::Serialize;
@@ -17,12 +19,15 @@ use super::http::{
     is_json_content_type, read_bounded_body, sensitive_header,
 };
 use super::traits::{
-    AdapterContext, AdapterError, AdapterGuard, BoxFuture, MarketplaceInventoryAdapter,
-    MarketplaceListingWriteAdapter, MarketplaceOwnershipChallengeAdapter, MarketplaceWriteReceipt,
-    NameserverUpdateReceipt, RegistrarInventoryAdapter, RegistrarNameserverAdapter,
-    VerificationTxtSpec,
+    AdapterContext, AdapterError, AdapterGuard, BoxFuture, DnsRecordReadAdapter,
+    DnsVerificationTxtAdapter, MarketplaceInventoryAdapter, MarketplaceListingWriteAdapter,
+    MarketplaceOwnershipChallengeAdapter, MarketplaceWriteReceipt, NameserverUpdateReceipt,
+    RegistrarInventoryAdapter, RegistrarNameserverAdapter, VerificationTxtSpec,
 };
 use crate::credentials::ProviderSecret;
+use dns_wire::{
+    DNS_PAGE_SIZE, DnsRecordScan, encode_txt_put_body, normalize_spaceship_relative_owner,
+};
 use registrar_wire::{
     InventoryScan, parse_nameservers_update_response, parse_single_domain_nameservers,
     valid_hostname,
@@ -39,9 +44,11 @@ pub(super) const MAX_REGISTRATIONS: usize = 10_000;
 
 const ORIGIN: &str = "https://spaceship.dev";
 const DOMAINS_PATH: &str = "/api/v1/domains";
+const DNS_RECORDS_PATH: &str = "/api/v1/dns/records";
 const SELLERHUB_PATH: &str = "/api/v1/sellerhub/domains";
 const SELLERHUB_VERIFICATION_PATH: &str = "/api/v1/sellerhub/verification-records";
 const MAX_REGISTRAR_BODY: usize = 2 * 1024 * 1024;
+const MAX_DNS_BODY: usize = 2 * 1024 * 1024;
 const MAX_SELLERHUB_BODY: usize = 2 * 1024 * 1024;
 const MAX_LISTING_BODY: usize = 256 * 1024;
 const USER_AGENT: &str = "GoodDealer/0.1 (Spaceship Adapter)";
@@ -198,6 +205,138 @@ impl SpaceshipAdapter {
             )
             .await?;
         parse_exact_listing(&body, domain)
+    }
+    async fn fetch_dns_records_raw(
+        &self,
+        key: &str,
+        secret_key: &str,
+        domain: &str,
+        guard: &mut AdapterGuard<'_>,
+    ) -> Result<Vec<DnsRecordScanItem>, AdapterError> {
+        let mut scan = DnsRecordScan::new(domain.to_owned());
+        loop {
+            let path = format!(
+                "{DNS_RECORDS_PATH}/{domain}?take={DNS_PAGE_SIZE}&skip={}",
+                scan.offset()
+            );
+            let (body, _) = self
+                .send_bytes(
+                    SpaceshipRequest {
+                        method: Method::GET,
+                        path_and_query: &path,
+                        body: None,
+                        no_cache: true,
+                        expected_status: StatusCode::OK,
+                        max_bytes: MAX_DNS_BODY,
+                        mutation: false,
+                    },
+                    key,
+                    secret_key,
+                    guard,
+                )
+                .await?;
+            if scan.accept(&body)? {
+                return Ok(scan.into_records());
+            }
+        }
+    }
+}
+
+impl DnsRecordReadAdapter for SpaceshipAdapter {
+    fn read_zone_records<'a>(
+        &'a self,
+        ctx: AdapterContext<'a>,
+        secret: &'a ProviderSecret,
+        domain: &'a str,
+        _external_zone_id: Option<&'a str>,
+        guard: &'a mut AdapterGuard<'a>,
+    ) -> BoxFuture<'a, Result<Vec<DnsRecordScanItem>, AdapterError>> {
+        Box::pin(async move {
+            ctx.admit(ProviderPlatform::Spaceship, ProviderExecution::DnsObserve)?;
+            let (key, secret_key) = extract_spaceship_secret(secret)?;
+            let clean = canonical_domain(domain)?;
+            guard()?;
+            self.fetch_dns_records_raw(key, secret_key, &clean, guard)
+                .await
+        })
+    }
+}
+
+impl DnsVerificationTxtAdapter for SpaceshipAdapter {
+    fn read_verification_txt<'a>(
+        &'a self,
+        ctx: AdapterContext<'a>,
+        secret: &'a ProviderSecret,
+        domain: &'a str,
+        owner_name_ascii: &'a str,
+        _external_zone_id: Option<&'a str>,
+        guard: &'a mut AdapterGuard<'a>,
+    ) -> BoxFuture<'a, Result<Vec<VerificationTxtSpec>, AdapterError>> {
+        Box::pin(async move {
+            ctx.admit(ProviderPlatform::Spaceship, ProviderExecution::DnsObserve)?;
+            let (key, secret_key) = extract_spaceship_secret(secret)?;
+            let clean = canonical_domain(domain)?;
+            let (full_owner, _rel) = normalize_spaceship_relative_owner(owner_name_ascii, &clean)?;
+            guard()?;
+            let records = self
+                .fetch_dns_records_raw(key, secret_key, &clean, guard)
+                .await?;
+            Ok(records
+                .into_iter()
+                .filter(|rec| rec.record_type == "TXT" && rec.owner_name_ascii == full_owner)
+                .map(|rec| VerificationTxtSpec {
+                    owner_name_ascii: rec.owner_name_ascii,
+                    txt_value: rec.canonical_value,
+                })
+                .collect())
+        })
+    }
+
+    fn create_verification_txt<'a>(
+        &'a self,
+        ctx: AdapterContext<'a>,
+        secret: &'a ProviderSecret,
+        domain: &'a str,
+        record: &'a VerificationTxtSpec,
+        _external_zone_id: Option<&'a str>,
+        guard: &'a mut AdapterGuard<'a>,
+    ) -> BoxFuture<'a, Result<(), AdapterError>> {
+        Box::pin(async move {
+            ctx.admit(
+                ProviderPlatform::Spaceship,
+                ProviderExecution::DnsVerificationTxtWrite,
+            )?;
+            let (key, secret_key) = extract_spaceship_secret(secret)?;
+            let clean = canonical_domain(domain)?;
+            let (_full_owner, rel) =
+                normalize_spaceship_relative_owner(&record.owner_name_ascii, &clean)?;
+            let payload = encode_txt_put_body(&rel, &record.txt_value)?;
+            guard()?;
+
+            let request = self
+                .client
+                .inner()
+                .request(
+                    Method::PUT,
+                    self.client.url(&format!("{DNS_RECORDS_PATH}/{clean}")),
+                )
+                .header("x-api-key", sensitive_header(key)?)
+                .header("x-api-secret", sensitive_header(secret_key)?)
+                .header(header::ACCEPT, "application/json")
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(payload)
+                .build()
+                .map_err(|_| AdapterError::InputRejected)?;
+            let response = self.client.send_raw(request, true, guard).await?;
+            let status = response.status();
+            let headers = response.headers().clone();
+            classify_standard_status(status, &headers, true)?;
+            if !matches!(status, StatusCode::NO_CONTENT | StatusCode::OK) {
+                return Err(AdapterError::ProtocolRejected);
+            }
+            let _ = read_bounded_body(response, MAX_LISTING_BODY, true, guard).await?;
+            Ok(())
+        })
     }
 }
 

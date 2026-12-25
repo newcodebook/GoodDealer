@@ -11,6 +11,7 @@ pub(super) struct SpaceshipService;
 impl PlatformService for SpaceshipService {
     const IMPLEMENTED: &'static [ProviderCapability] = &[
         ProviderCapability::RegistrarDomainObserve,
+        ProviderCapability::DnsRecordsObserve,
         ProviderCapability::MarketplaceListingObserve,
         ProviderCapability::MarketplacePriceManage,
     ];

@@ -79,6 +79,12 @@ describe("Commercial capability policy", () => {
       },
       disabledCapabilities: ["afternic:marketplace:observe"],
     })).toThrow(/observation/u);
+    expect(() => createCommercialCapabilityPolicy({
+      planCapabilities: {
+        pro: ["aliyun:dns:observe", "aliyun:dns:write"],
+      },
+      disabledCapabilities: ["aliyun:dns:observe"],
+    })).toThrow(/observation/u);
   });
 
   it("fails closed to empty capabilities for unconfigured plans and enforces exact match without a policy", () => {

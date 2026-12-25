@@ -7,6 +7,7 @@ use zeroize::Zeroizing;
 
 const ALGORITHM: &str = "ACS3-HMAC-SHA256";
 const DOMAIN_HOST: &str = "domain.aliyuncs.com";
+const ALIDNS_HOST: &str = "alidns.aliyuncs.com";
 const EMPTY_PAYLOAD_SHA256: &str =
     "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 const SIGNED_HEADERS: &str =
@@ -32,6 +33,22 @@ impl<'a> SignedRequest<'a> {
             host: DOMAIN_HOST,
             action,
             version: "2018-01-29",
+            query,
+            date,
+            nonce,
+        }
+    }
+
+    pub(super) const fn for_alidns_action(
+        action: &'a str,
+        query: &'a str,
+        date: &'a str,
+        nonce: &'a str,
+    ) -> Self {
+        Self {
+            host: ALIDNS_HOST,
+            action,
+            version: "2015-01-09",
             query,
             date,
             nonce,
@@ -118,5 +135,27 @@ mod tests {
             example.headers(&fixture).unwrap()[header::AUTHORIZATION],
             "ACS3-HMAC-SHA256 Credential=YourAccessKeyId,SignedHeaders=host;x-acs-action;x-acs-content-sha256;x-acs-date;x-acs-signature-nonce;x-acs-version,Signature=06563a9e1b43f5dfe96b81484da74bceab24a1d853912eee15083a6f0f3283c0"
         );
+    }
+
+    #[test]
+    fn alidns_request_pins_host_and_api_version() {
+        let req = SignedRequest::for_alidns_action(
+            "DescribeDomains",
+            "PageNumber=1&PageSize=100",
+            "2026-12-25T10:00:00Z",
+            "0123456789abcdef0123456789abcdef",
+        );
+        let key = Zeroizing::new("ak".to_owned());
+        let secret = Zeroizing::new("sk".to_owned());
+        let headers = req
+            .headers(&AliyunCredential {
+                key: &key,
+                secret: &secret,
+            })
+            .unwrap();
+        assert_eq!(headers["host"], "alidns.aliyuncs.com");
+        assert_eq!(headers["x-acs-action"], "DescribeDomains");
+        assert_eq!(headers["x-acs-version"], "2015-01-09");
+        assert!(headers[header::AUTHORIZATION].is_sensitive());
     }
 }

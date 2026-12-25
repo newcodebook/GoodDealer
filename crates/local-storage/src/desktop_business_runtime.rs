@@ -1585,7 +1585,7 @@ mod tests {
                 .unwrap();
         let invalid = valid.replace(
             "\"entityId\":\"example.com\"",
-            "\"entityId\":\"example.com\",\"targetProvider\":\"spaceship\"",
+            "\"entityId\":\"example.com\",\"targetProvider\":\"afternic\"",
         );
         let parsed: DesktopDomainAssetProviderBindingRequest =
             serde_json::from_str(&invalid).expect("wire");
@@ -1594,6 +1594,17 @@ mod tests {
             rt.bind_domain_asset_provider_guarded(parsed, &context, || Ok(()))
                 .unwrap_err(),
             BusinessDatabaseError::InvalidInput
+        );
+        let spaceship_target = valid.replace(
+            "\"entityId\":\"example.com\"",
+            "\"entityId\":\"example.com\",\"targetProvider\":\"spaceship\"",
+        );
+        let parsed_spaceship: DesktopDomainAssetProviderBindingRequest =
+            serde_json::from_str(&spaceship_target).expect("wire");
+        assert_eq!(
+            rt.bind_domain_asset_provider_guarded(parsed_spaceship, &context, || Ok(()))
+                .unwrap_err(),
+            BusinessDatabaseError::ProviderBindingUnavailable
         );
         let missing_schema = valid.replace("\"schemaVersion\":1,", "");
         assert!(

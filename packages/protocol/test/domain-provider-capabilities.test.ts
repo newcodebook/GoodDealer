@@ -68,16 +68,16 @@ describe("domain Provider coverage and financial confirmation", () => {
       }
       expect(domainProviderManifestEntry(platform, "connection.manage")).toBeNull();
     }
-    // Implemented read-only observations still require qualification.
+    // Implemented capabilities still require ADR-0027 qualification.
     expect(domainProviderCapabilityManifest.filter(({ reason }) => reason === "qualification_pending")
       .map(({ platform, capabilityId }) => `${platform}:${capabilityId}`)).toEqual([
-        "aliyun:registrar.domain.observe",
+        "aliyun:registrar.domain.observe", "aliyun:zone.observe", "aliyun:dns.zone.provision", "aliyun:dns.records.observe",
         "atom:marketplace.listing.observe",
         "cloudflare:registrar.domain.observe", "cloudflare:zone.observe", "cloudflare:dns.records.observe",
         "godaddy:registrar.domain.observe", "godaddy:dns.records.observe",
         "porkbun:registrar.domain.observe", "porkbun:dns.records.observe",
         "sedo:marketplace.listing.observe",
-        "spaceship:registrar.domain.observe", "spaceship:marketplace.listing.observe", "spaceship:marketplace.price.manage",
+        "spaceship:registrar.domain.observe", "spaceship:dns.records.observe", "spaceship:marketplace.listing.observe", "spaceship:marketplace.price.manage",
       ]);
     // A platform whose phase checked its official facts leaves no capability pending on facts.
     const porkbun = domainProviderCapabilityManifest.filter(({ platform }) => platform === "porkbun");

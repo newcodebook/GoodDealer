@@ -139,13 +139,16 @@ describe("Desktop authorization Grant issuer", () => {
     [["cloudflare:dns:observe", "feature:portfolio"], ["cloudflare:dns:observe"]],
     [["cloudflare:registrar:observe", "feature:portfolio"], ["cloudflare:registrar:observe"]],
     [["cloudflare:dns:*", "cloudflare:dns:observe", "cloudflare:dns:write"], ["cloudflare:dns:observe", "cloudflare:dns:write"]],
+    [["aliyun:dns:observe", "aliyun:dns:write"], ["aliyun:dns:observe", "aliyun:dns:write"]],
     [["aliyun:registrar:observe", "feature:portfolio"], ["aliyun:registrar:observe"]],
     [["atom:marketplace:observe", "feature:portfolio"], ["atom:marketplace:observe"]],
+    [["godaddy:dns:observe", "godaddy:dns:write"], ["godaddy:dns:observe", "godaddy:dns:write"]],
     [["feature:portfolio", "godaddy:registrar:observe"], ["godaddy:registrar:observe"]],
     [["feature:portfolio", "porkbun:registrar:observe"], ["porkbun:registrar:observe"]],
     [["feature:portfolio", "porkbun:dns:observe"], ["porkbun:dns:observe"]],
     [["porkbun:dns:observe", "porkbun:dns:write"], ["porkbun:dns:observe", "porkbun:dns:write"]],
     [["sedo:marketplace:observe", "sedo:marketplace:write"], ["sedo:marketplace:observe", "sedo:marketplace:write"]],
+    [["spaceship:dns:observe", "spaceship:dns:write"], ["spaceship:dns:observe", "spaceship:dns:write"]],
     [["feature:portfolio", "spaceship:registrar:observe"], ["spaceship:registrar:observe"]],
     [["feature:portfolio", "spaceship:marketplace:observe"], ["spaceship:marketplace:observe"]],
     [["spaceship:marketplace:observe", "spaceship:marketplace:write"],
@@ -165,8 +168,11 @@ describe("Desktop authorization Grant issuer", () => {
 
   it.each([
     ["afternic:marketplace:write", "cloudflare:dns:observe"],
+    ["aliyun:dns:write", "aliyun:registrar:observe"],
+    ["godaddy:dns:write", "godaddy:registrar:observe"],
     ["porkbun:dns:write", "porkbun:registrar:observe"],
     ["sedo:marketplace:write", "spaceship:registrar:observe"],
+    ["spaceship:dns:write", "spaceship:registrar:observe"],
     ["spaceship:marketplace:write", "spaceship:registrar:observe"],
   ])("never repairs write-only features into a more powerful signed authority (%s)", async (write, unrelatedObservation) => {
     const signer = new FixedGrantSigner(false);

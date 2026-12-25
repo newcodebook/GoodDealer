@@ -377,13 +377,16 @@ fn is_commercial_write_capability(value: &str) -> bool {
     matches!(
         value,
         "afternic:marketplace:write"
+            | "aliyun:dns:write"
             | "aliyun:registrar:write"
             | "atom:marketplace:write"
             | "cloudflare:dns:write"
+            | "godaddy:dns:write"
             | "godaddy:registrar:write"
             | "porkbun:dns:write"
             | "porkbun:registrar:write"
             | "sedo:marketplace:write"
+            | "spaceship:dns:write"
             | "spaceship:marketplace:write"
             | "spaceship:registrar:write"
     )
@@ -1033,6 +1036,62 @@ mod tests {
                 .is_err()
         );
         legacy.insert("sourceDeviceId".into(), json!("device-01"));
+    }
+
+    #[test]
+    fn signs_new_dns_write_capabilities_and_rejects_mismatched_roles() {
+        let device = identity();
+        let v = vector();
+        for (platform, action, cap) in [
+            ("aliyun", "dns_zone_provision", "aliyun:dns:write"),
+            ("aliyun", "dns_record_import", "aliyun:dns:write"),
+            ("aliyun", "dns_verification_txt_publish", "aliyun:dns:write"),
+            ("aliyun", "dns_zone_delete", "aliyun:dns:write"),
+            (
+                "godaddy",
+                "dns_verification_txt_publish",
+                "godaddy:dns:write",
+            ),
+            (
+                "spaceship",
+                "dns_verification_txt_publish",
+                "spaceship:dns:write",
+            ),
+        ] {
+            let mut approval = unsigned(&v["approval"]);
+            approval.insert("platform".into(), json!(platform));
+            approval.insert("actionKind".into(), json!(action));
+            approval.insert("capability".into(), json!(cap));
+            assert!(
+                device
+                    .sign_provider_action_approval_transcript(&transcript(
+                        APPROVAL_DOMAIN,
+                        &approval
+                    ))
+                    .is_ok(),
+                "{platform}:{action}:{cap}"
+            );
+
+            let mut bad_cap = approval.clone();
+            bad_cap.insert("capability".into(), json!(format!("{platform}:registrar:write")));
+            assert!(
+                device
+                    .sign_provider_action_approval_transcript(&transcript(APPROVAL_DOMAIN, &bad_cap))
+                    .is_err()
+            );
+        }
+        let mut dns_audit = unsigned(&v["approvalAudit"]);
+        dns_audit["payloadRedacted"]["requiredCapabilities"] = json!([
+            "aliyun:dns:write",
+            "godaddy:dns:write",
+            "spaceship:dns:write"
+        ]);
+        rehash(&mut dns_audit);
+        assert!(
+            device
+                .sign_device_audit_event_transcript(&transcript(AUDIT_DOMAIN, &dns_audit))
+                .is_ok()
+        );
     }
 
     fn hex_of(bytes: &[u8]) -> String {

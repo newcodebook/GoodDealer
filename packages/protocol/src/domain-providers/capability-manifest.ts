@@ -53,8 +53,8 @@ export type DomainProviderManifestEntry = z.infer<typeof domainProviderManifestE
  */
 const implemented: Readonly<Partial<Record<LaunchPlatformKind, readonly DomainProviderCapabilityId[]>>> = {
   cloudflare: ["registrar.domain.observe", "zone.observe", "dns.records.observe"],
-  spaceship: ["registrar.domain.observe", "marketplace.listing.observe", "marketplace.price.manage"],
-  aliyun: ["registrar.domain.observe"],
+  spaceship: ["registrar.domain.observe", "dns.records.observe", "marketplace.listing.observe", "marketplace.price.manage"],
+  aliyun: ["registrar.domain.observe", "zone.observe", "dns.zone.provision", "dns.records.observe"],
   godaddy: ["registrar.domain.observe", "dns.records.observe"],
   porkbun: ["registrar.domain.observe", "dns.records.observe"],
   atom: ["marketplace.listing.observe"],
@@ -308,9 +308,6 @@ const checkedFacts: Readonly<Partial<Record<LaunchPlatformKind, CheckedFacts>>> 
     "nameservers.manage": "implementation_pending",
     "registrar.glue.manage": "implementation_pending",
     "registrar.monitor": "implementation_pending",
-    "zone.observe": "implementation_pending",
-    "dns.zone.provision": "implementation_pending",
-    "dns.records.observe": "implementation_pending",
     "dns.records.manage": "implementation_pending",
     "dnssec.manage": "implementation_pending",
     "dns.monitor": "implementation_pending",
@@ -394,7 +391,6 @@ const checkedFacts: Readonly<Partial<Record<LaunchPlatformKind, CheckedFacts>>> 
     "registrar.monitor": "implementation_pending",
     "zone.observe": "implementation_pending",
     "dns.zone.provision": "official_api_absent",
-    "dns.records.observe": "implementation_pending",
     "dns.records.manage": "implementation_pending",
     "dnssec.manage": "official_api_absent",
     "dns.monitor": "implementation_pending",

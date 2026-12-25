@@ -462,6 +462,8 @@ fn execution_unavailable_reason(
             RegistrarObserve
                 | RegistrarNameserverRead
                 | RegistrarNameserverWrite
+                | DnsObserve
+                | DnsVerificationTxtWrite
                 | MarketplaceObserve
                 | MarketplacePriceWrite
                 | MarketplaceListingCreate
@@ -484,11 +486,23 @@ fn execution_unavailable_reason(
         ProviderPlatform::Sedo => matches!(execution, MarketplaceObserve | MarketplaceListingWrite),
         ProviderPlatform::Aliyun => matches!(
             execution,
-            RegistrarObserve | RegistrarNameserverRead | RegistrarNameserverWrite
+            RegistrarObserve
+                | RegistrarNameserverRead
+                | RegistrarNameserverWrite
+                | ZoneObserve
+                | DnsObserve
+                | DnsVerificationTxtWrite
+                | DnsZoneProvision
+                | DnsRecordImport
+                | DnsZoneDelete
         ),
         ProviderPlatform::Godaddy => matches!(
             execution,
-            RegistrarObserve | RegistrarNameserverRead | RegistrarNameserverWrite | DnsObserve
+            RegistrarObserve
+                | RegistrarNameserverRead
+                | RegistrarNameserverWrite
+                | DnsObserve
+                | DnsVerificationTxtWrite
         ),
         ProviderPlatform::Porkbun => matches!(
             execution,
@@ -662,6 +676,90 @@ mod tests {
             ),
             Err(ProviderAdmissionRefusal::NotExecutable(_))
         ));
+    }
+
+    #[test]
+    fn phase1_dns_executions_admit_only_reviewed_platform_actions() {
+        for exec in [
+            ProviderExecution::DnsObserve,
+            ProviderExecution::ZoneObserve,
+            ProviderExecution::DnsZoneProvision,
+            ProviderExecution::DnsRecordImport,
+            ProviderExecution::DnsVerificationTxtWrite,
+            ProviderExecution::DnsZoneDelete,
+        ] {
+            let adm = ProviderAdmission::for_test(ProviderPlatform::Aliyun, exec, None);
+            admit_provider_execution(ProviderPlatform::Aliyun, exec, &adm, None).unwrap();
+        }
+        let ali_mkt = ProviderAdmission::for_test(
+            ProviderPlatform::Aliyun,
+            ProviderExecution::MarketplaceObserve,
+            None,
+        );
+        assert_eq!(
+            admit_provider_execution(
+                ProviderPlatform::Aliyun,
+                ProviderExecution::MarketplaceObserve,
+                &ali_mkt,
+                None,
+            ),
+            Err(ProviderAdmissionRefusal::NotExecutable(
+                ProviderUnavailableReason::OfficialApiAbsent
+            ))
+        );
+
+        for exec in [
+            ProviderExecution::DnsObserve,
+            ProviderExecution::DnsVerificationTxtWrite,
+        ] {
+            let adm = ProviderAdmission::for_test(ProviderPlatform::Spaceship, exec, None);
+            admit_provider_execution(ProviderPlatform::Spaceship, exec, &adm, None).unwrap();
+        }
+        let sp_prov = ProviderAdmission::for_test(
+            ProviderPlatform::Spaceship,
+            ProviderExecution::DnsZoneProvision,
+            None,
+        );
+        assert_eq!(
+            admit_provider_execution(
+                ProviderPlatform::Spaceship,
+                ProviderExecution::DnsZoneProvision,
+                &sp_prov,
+                None,
+            ),
+            Err(ProviderAdmissionRefusal::NotExecutable(
+                ProviderUnavailableReason::OfficialApiAbsent
+            ))
+        );
+
+        let gd_txt = ProviderAdmission::for_test(
+            ProviderPlatform::Godaddy,
+            ProviderExecution::DnsVerificationTxtWrite,
+            None,
+        );
+        admit_provider_execution(
+            ProviderPlatform::Godaddy,
+            ProviderExecution::DnsVerificationTxtWrite,
+            &gd_txt,
+            None,
+        )
+        .unwrap();
+        let gd_prov = ProviderAdmission::for_test(
+            ProviderPlatform::Godaddy,
+            ProviderExecution::DnsZoneProvision,
+            None,
+        );
+        assert_eq!(
+            admit_provider_execution(
+                ProviderPlatform::Godaddy,
+                ProviderExecution::DnsZoneProvision,
+                &gd_prov,
+                None,
+            ),
+            Err(ProviderAdmissionRefusal::NotExecutable(
+                ProviderUnavailableReason::PlatformFactsPending
+            ))
+        );
     }
 
     #[test]

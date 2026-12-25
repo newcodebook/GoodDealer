@@ -16,6 +16,7 @@ import test from "node:test";
 const expectedSourceFiles = [
   "adapters/afternic/mod.rs",
   "adapters/afternic/wire.rs",
+  "adapters/aliyun/dns_wire.rs",
   "adapters/aliyun/mod.rs",
   "adapters/aliyun/registrar_wire.rs",
   "adapters/aliyun/signing.rs",
@@ -37,6 +38,7 @@ const expectedSourceFiles = [
   "adapters/sedo/mod.rs",
   "adapters/sedo/portfolio_wire.rs",
   "adapters/sedo/write_wire.rs",
+  "adapters/spaceship/dns_wire.rs",
   "adapters/spaceship/mod.rs",
   "adapters/spaceship/registrar_wire.rs",
   "adapters/spaceship/sellerhub_verification_wire.rs",

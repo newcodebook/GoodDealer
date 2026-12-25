@@ -260,17 +260,25 @@ export const dnsProviderCapabilityDescriptors: readonly DnsProviderCapabilityDes
     platform: "godaddy",
     supportsZoneProvision: false,
     supportsRecordImport: false,
-    supportsVerificationTxtWrite: false,
+    supportsVerificationTxtWrite: true,
     supportsDnssecManage: false,
     authoritativeNameserverPatternHint: "*.domaincontrol.com",
   }),
   dnsProviderCapabilityDescriptorSchema.parse({
     platform: "aliyun",
+    supportsZoneProvision: true,
+    supportsRecordImport: true,
+    supportsVerificationTxtWrite: true,
+    supportsDnssecManage: false,
+    authoritativeNameserverPatternHint: "*.hichina.com / *.alidns.com",
+  }),
+  dnsProviderCapabilityDescriptorSchema.parse({
+    platform: "spaceship",
     supportsZoneProvision: false,
     supportsRecordImport: false,
-    supportsVerificationTxtWrite: false,
+    supportsVerificationTxtWrite: true,
     supportsDnssecManage: false,
-    authoritativeNameserverPatternHint: "*.hichina.com",
+    authoritativeNameserverPatternHint: "*.spaceship.net",
   }),
 ]);
 

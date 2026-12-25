@@ -264,7 +264,7 @@ pub(crate) fn marketplace_descriptor_for(
 
 #[must_use]
 pub fn dns_provider_capability_descriptors() -> &'static [DnsProviderCapabilityDescriptor] {
-    static DESCRIPTORS: [DnsProviderCapabilityDescriptor; 4] = [
+    static DESCRIPTORS: [DnsProviderCapabilityDescriptor; 5] = [
         DnsProviderCapabilityDescriptor {
             platform: "cloudflare",
             supports_zone_provision: true,
@@ -285,17 +285,25 @@ pub fn dns_provider_capability_descriptors() -> &'static [DnsProviderCapabilityD
             platform: "godaddy",
             supports_zone_provision: false,
             supports_record_import: false,
-            supports_verification_txt_write: false,
+            supports_verification_txt_write: true,
             supports_dnssec_manage: false,
             authoritative_nameserver_pattern_hint: "*.domaincontrol.com",
         },
         DnsProviderCapabilityDescriptor {
             platform: "aliyun",
+            supports_zone_provision: true,
+            supports_record_import: true,
+            supports_verification_txt_write: true,
+            supports_dnssec_manage: false,
+            authoritative_nameserver_pattern_hint: "*.hichina.com / *.alidns.com",
+        },
+        DnsProviderCapabilityDescriptor {
+            platform: "spaceship",
             supports_zone_provision: false,
             supports_record_import: false,
-            supports_verification_txt_write: false,
+            supports_verification_txt_write: true,
             supports_dnssec_manage: false,
-            authoritative_nameserver_pattern_hint: "*.hichina.com",
+            authoritative_nameserver_pattern_hint: "*.spaceship.net",
         },
     ];
     &DESCRIPTORS
@@ -1104,7 +1112,7 @@ fn append_dynamic_verification_step(
                 && c.granted_capabilities.contains(&dns_write_cap)
         });
         // Allow polymorphic resolution for any DNS provider whose active connection holds `:dns:write`
-        // unless statically known to lack verification TXT write support (e.g. GoDaddy/Aliyun).
+        // unless statically known to lack verification TXT write support.
         let can_auto_txt = active_dns_conn.is_some()
             && (descriptor_supports_txt || dns_descriptor_for(&zone.platform).is_none());
 
@@ -2321,5 +2329,212 @@ mod tests {
         assert_eq!(plan.steps[2].platform, "porkbun");
         assert_eq!(plan.steps[2].mode, "automatic");
         assert_eq!(plan.steps[3].step_kind, "dns_zone_reconcile_and_succeed");
+    }
+
+    #[test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "verifies Aliyun DNS switch target DAG and dynamic TXT routing for aliyun/godaddy/spaceship"
+    )]
+    fn switch_dns_targets_aliyun_and_routes_txt_verification_to_aliyun_godaddy_spaceship() {
+        let dir = crate::test_tempdir::tempdir().unwrap();
+        let key = LocalDatabaseKey::from_bytes([0x55; 32]);
+        let mut db =
+            BusinessDatabase::open(&dir.path().join("ws.db"), &key, "workspace-local").unwrap();
+        let aliyun_conn = "11111111-1111-4111-8111-111111111111";
+        let pb_conn = "22222222-2222-4222-8222-222222222222";
+        let gd_conn = "33333333-3333-4333-8333-333333333333";
+        let sp_conn = "44444444-4444-4444-8444-444444444444";
+
+        for (cid, plat, label, roles, caps, fp) in [
+            (
+                aliyun_conn,
+                "aliyun",
+                "Aliyun Main",
+                vec!["dns".to_owned(), "registrar".to_owned()],
+                vec![
+                    "aliyun:dns:observe".to_owned(),
+                    "aliyun:dns:write".to_owned(),
+                    "aliyun:registrar:observe".to_owned(),
+                    "aliyun:registrar:write".to_owned(),
+                ],
+                "1".repeat(64),
+            ),
+            (
+                pb_conn,
+                "porkbun",
+                "Porkbun Main",
+                vec!["dns".to_owned(), "registrar".to_owned()],
+                vec![
+                    "porkbun:dns:observe".to_owned(),
+                    "porkbun:registrar:observe".to_owned(),
+                    "porkbun:registrar:write".to_owned(),
+                ],
+                "2".repeat(64),
+            ),
+            (
+                gd_conn,
+                "godaddy",
+                "GoDaddy Main",
+                vec!["dns".to_owned(), "registrar".to_owned()],
+                vec![
+                    "godaddy:dns:observe".to_owned(),
+                    "godaddy:dns:write".to_owned(),
+                    "godaddy:registrar:observe".to_owned(),
+                    "godaddy:registrar:write".to_owned(),
+                ],
+                "3".repeat(64),
+            ),
+            (
+                sp_conn,
+                "spaceship",
+                "Spaceship Main",
+                vec!["dns".to_owned(), "marketplace".to_owned()],
+                vec![
+                    "spaceship:dns:observe".to_owned(),
+                    "spaceship:dns:write".to_owned(),
+                    "spaceship:marketplace:observe".to_owned(),
+                    "spaceship:marketplace:write".to_owned(),
+                ],
+                "4".repeat(64),
+            ),
+        ] {
+            db.connect_provider_connection_guarded(
+                &ConnectProviderInput {
+                    connection_id: cid,
+                    connection_incarnation_id: None,
+                    platform: plat,
+                    display_label: label,
+                    roles: &roles,
+                    granted_capabilities: &caps,
+                    account_fingerprint: &fp,
+                    credential_proof: None,
+                    validation_status: "valid",
+                    at: "2026-12-25T00:00:00Z",
+                },
+                || Ok(()),
+            )
+            .unwrap();
+        }
+
+        db.record_provider_role_scan_guarded(
+            &RoleScanCommitInput {
+                connection_id: pb_conn,
+                device_id: "dev-1",
+                lease_epoch: 1,
+                observed_at: "2026-12-25T00:01:00Z",
+                account_scope_digest: None,
+                payload: RoleScanPayload::Registrar(vec![RegistrarScanItem {
+                    domain: "switch-ali.cc".to_owned(),
+                    registrar_name: Some("porkbun".to_owned()),
+                    registered_on: None,
+                    expires_on: Some("2027-01-01".to_owned()),
+                    auto_renew: Some(true),
+                    registrar_lock: Some(true),
+                    authoritative_nameservers: vec!["curitiba.ns.porkbun.com".to_owned()],
+                    provider_version_token: "r1".to_owned(),
+                    is_active_registration: true,
+                }]),
+            },
+            || Ok(()),
+        )
+        .unwrap();
+        for (cid, domain, ns) in [
+            (pb_conn, "switch-ali.cc", "curitiba.ns.porkbun.com"),
+            (aliyun_conn, "ali-zone.cc", "dns1.hichina.com"),
+            (gd_conn, "gd-zone.cc", "ns01.domaincontrol.com"),
+            (sp_conn, "sp-zone.cc", "launch1.spaceship.net"),
+        ] {
+            db.record_provider_role_scan_guarded(
+                &RoleScanCommitInput {
+                    connection_id: cid,
+                    device_id: "dev-1",
+                    lease_epoch: 1,
+                    observed_at: "2026-12-25T00:02:00Z",
+                    account_scope_digest: None,
+                    payload: RoleScanPayload::Dns(vec![DnsZoneScanItem {
+                        domain: domain.to_owned(),
+                        zone_status: "active".to_owned(),
+                        authoritative_nameservers: vec![ns.to_owned()],
+                        dnssec_status: "inactive".to_owned(),
+                        availability: "available".to_owned(),
+                        records: vec![DnsRecordScanItem {
+                            record_key: "a-1".to_owned(),
+                            record_type: "A".to_owned(),
+                            owner_name_ascii: domain.to_owned(),
+                            ttl_seconds: Some(300),
+                            priority: None,
+                            canonical_value: "192.0.2.1".to_owned(),
+                            proxied: None,
+                        }],
+                        provider_version_token: "d1".to_owned(),
+                        external_zone_id: None,
+                    }]),
+                },
+                || Ok(()),
+            )
+            .unwrap();
+        }
+
+        let switch_plan = resolve_workflow_plan(
+            db.store.raw_connection(),
+            "workspace-local",
+            &WorkflowIntentSpec::SwitchDnsProvider {
+                targets: vec![DnsSwitchTargetSpec {
+                    entity_id: "switch-ali.cc".to_owned(),
+                    target_dns_platform: "aliyun".to_owned(),
+                    target_connection_label: None,
+                    migrate_observed_records: true,
+                }],
+            },
+        )
+        .unwrap();
+        assert_eq!(switch_plan.primary_platform, "aliyun");
+        assert_eq!(switch_plan.steps.len(), 4);
+        assert_eq!(switch_plan.steps[0].platform, "aliyun");
+        assert_eq!(switch_plan.steps[0].step_kind, "dns_zone_provision");
+        assert_eq!(switch_plan.steps[1].step_kind, "dns_record_import");
+        assert_eq!(switch_plan.steps[2].platform, "porkbun");
+        assert_eq!(switch_plan.steps[2].mode, "automatic");
+        assert_eq!(switch_plan.steps[3].step_kind, "dns_zone_reconcile_and_succeed");
+
+        for (domain, expected_dns) in [
+            ("ali-zone.cc", "aliyun"),
+            ("gd-zone.cc", "godaddy"),
+            ("sp-zone.cc", "spaceship"),
+        ] {
+            let plan = resolve_workflow_plan(
+                db.store.raw_connection(),
+                "workspace-local",
+                &WorkflowIntentSpec::PublishListings {
+                    targets: vec![MarketplaceTargetSpec {
+                        entity_id: domain.to_owned(),
+                        target_platforms: vec!["spaceship".to_owned()],
+                        terms: MarketplaceListingTermsSpec {
+                            currency: "USD".to_owned(),
+                            buy_now_cents: Some(150_000),
+                            floor_price_cents: None,
+                            min_offer_cents: None,
+                            auto_accept_cents: None,
+                            hidden: None,
+                            lease_to_own: None,
+                            lease_max_months: None,
+                            for_sale: Some(true),
+                            disclosure_accepted: true,
+                            extensions: None,
+                        },
+                    }],
+                },
+            )
+            .unwrap();
+            assert_eq!(plan.steps.len(), 2, "{domain}");
+            assert_eq!(plan.steps[1].platform, expected_dns, "{domain}");
+            assert_eq!(
+                plan.steps[1].capability,
+                format!("{expected_dns}:dns:write")
+            );
+            assert_eq!(plan.steps[1].step_kind, "dns_verification_txt_publish");
+            assert_eq!(plan.steps[1].mode, "automatic");
+        }
     }
 }

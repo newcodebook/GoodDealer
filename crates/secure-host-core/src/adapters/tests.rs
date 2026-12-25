@@ -24,8 +24,9 @@ use super::registry::AdapterRegistry;
 use super::sedo::SedoAdapter;
 use super::spaceship::SpaceshipAdapter;
 use super::traits::{
-    AdapterContext, AdapterError, AdapterGuard, DnsImportRecord, DnsVerificationTxtAdapter,
-    DnsZoneProvisionAdapter, MarketplaceListingWriteAdapter, MarketplaceOwnershipChallengeAdapter,
+    AdapterContext, AdapterError, AdapterGuard, DnsImportRecord, DnsRecordReadAdapter,
+    DnsVerificationTxtAdapter, DnsZoneInventoryAdapter, DnsZoneProvisionAdapter,
+    MarketplaceListingWriteAdapter, MarketplaceOwnershipChallengeAdapter,
     RegistrarInventoryAdapter, RegistrarNameserverAdapter, VerificationTxtSpec,
 };
 use crate::credentials::ProviderSecret;
@@ -962,66 +963,457 @@ async fn adapter_registry_routes_all_capabilities_cleanly() {
         CloudflareDohProbe::production().unwrap(),
     );
 
+    assert!(registry.registrar_nameserver(ProviderPlatform::Cloudflare).is_none());
+    for p in [
+        ProviderPlatform::Spaceship,
+        ProviderPlatform::Porkbun,
+        ProviderPlatform::Godaddy,
+        ProviderPlatform::Aliyun,
+    ] {
+        assert!(registry.registrar_nameserver(p).is_some(), "{p:?}");
+    }
+    for p in [ProviderPlatform::Cloudflare, ProviderPlatform::Aliyun] {
+        assert!(registry.dns_zone_inventory(p).is_some(), "{p:?}");
+        assert!(registry.dns_zone_provision(p).is_some(), "{p:?}");
+    }
+    assert!(registry.dns_zone_provision(ProviderPlatform::Porkbun).is_none());
+    for p in [
+        ProviderPlatform::Cloudflare,
+        ProviderPlatform::Porkbun,
+        ProviderPlatform::Godaddy,
+        ProviderPlatform::Aliyun,
+        ProviderPlatform::Spaceship,
+    ] {
+        assert!(registry.dns_record_read(p).is_some(), "{p:?}");
+        assert!(registry.dns_verification_txt(p).is_some(), "{p:?}");
+    }
+    for p in [
+        ProviderPlatform::Afternic,
+        ProviderPlatform::Spaceship,
+        ProviderPlatform::Sedo,
+        ProviderPlatform::Atom,
+    ] {
+        assert!(registry.marketplace_write(p).is_some(), "{p:?}");
+    }
+    assert!(registry.marketplace_challenge(ProviderPlatform::Spaceship).is_some());
+}
+
+#[tokio::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "exercises Alidns scan, provision, import, TXT, observe, delete, and negative fences"
+)]
+async fn aliyun_alidns_zone_provision_import_txt_observe_and_delete() {
+    let (origin, root, server) = spawn_tls_mock(vec![
+        // 1. scan_zones -> DescribeDomains
+        ScriptedResponse::json(
+            "200 OK",
+            r#"{"TotalCount":1,"PageNumber":1,"PageSize":100,"Domains":{"Domain":[{"DomainId":"dom-1","DomainName":"aie.cc","DnsServers":{"DnsServer":["dns2.hichina.com","dns1.hichina.com"]}}]}}"#,
+        ),
+        // 2. scan_zones -> DescribeDomainRecords
+        ScriptedResponse::json(
+            "200 OK",
+            r#"{"TotalCount":1,"PageNumber":1,"PageSize":500,"DomainRecords":{"Record":[{"RecordId":"r1","DomainName":"aie.cc","RR":"@","Type":"A","Value":"192.0.2.1","TTL":600}]}}"#,
+        ),
+        // 3. ensure_zone -> DescribeDomainInfo (not found) -> AddDomain
+        ScriptedResponse::json(
+            "400 Bad Request",
+            r#"{"Code":"InvalidDomainName.NoExist","Message":"Domain does not exist"}"#,
+        ),
+        ScriptedResponse::json(
+            "200 OK",
+            r#"{"DomainId":"dom-2","DomainName":"new.cc","DnsServers":{"DnsServer":["dns1.hichina.com","dns2.hichina.com"]}}"#,
+        ),
+        // 4. import_records -> DescribeDomainInfo + DescribeDomainRecords + AddDomainRecord (MX)
+        ScriptedResponse::json(
+            "200 OK",
+            r#"{"DomainId":"dom-2","DomainName":"new.cc","DnsServers":{"DnsServer":["dns1.hichina.com","dns2.hichina.com"]}}"#,
+        ),
+        ScriptedResponse::json(
+            "200 OK",
+            r#"{"TotalCount":1,"PageNumber":1,"PageSize":500,"DomainRecords":{"Record":[{"RecordId":"r10","DomainName":"new.cc","RR":"@","Type":"A","Value":"192.0.2.5","TTL":600}]}}"#,
+        ),
+        ScriptedResponse::json("200 OK", r#"{"RecordId":"r11"}"#),
+        // 5. create_verification_txt -> AddDomainRecord
+        ScriptedResponse::json("200 OK", r#"{"RecordId":"r12"}"#),
+        // 6. observe_zone_activation -> DescribeDomainInfo (not found)
+        ScriptedResponse::json(
+            "400 Bad Request",
+            r#"{"Code":"InvalidDomainName.NoExist","Message":"missing"}"#,
+        ),
+        // 7. delete_zone -> DescribeDomainInfo + DeleteDomain
+        ScriptedResponse::json(
+            "200 OK",
+            r#"{"DomainId":"dom-2","DomainName":"new.cc","DnsServers":{"DnsServer":["dns1.hichina.com"]}}"#,
+        ),
+        ScriptedResponse::json("200 OK", r#"{"DomainName":"new.cc"}"#),
+        // 8. Negative error mappings: InvalidAccessKeyId, Forbidden, Throttling
+        ScriptedResponse::json(
+            "400 Bad Request",
+            r#"{"Code":"InvalidAccessKeyId.NotFound","Message":"bad key"}"#,
+        ),
+        ScriptedResponse::json("403 Forbidden", r#"{"Code":"Forbidden"}"#),
+        ScriptedResponse::json(
+            "400 Bad Request",
+            r#"{"Code":"Throttling.User","Message":"slow down"}"#,
+        ),
+    ])
+    .await;
+
+    let adapter = AliyunAdapter::with_test_origin(&origin, root).unwrap();
+    let secret = ProviderSecret::Aliyun {
+        access_key_id: Zeroizing::new("ali-ak".to_owned()),
+        access_key_secret: Zeroizing::new("ali-sk".to_owned()),
+    };
+    let wrong_secret = ProviderSecret::GoDaddy {
+        pat: Zeroizing::new("wrong".to_owned()),
+    };
+    let mut g = ok_guard();
+    let guard: &mut AdapterGuard<'_> = &mut g;
+
+    let adm_obs = admit(ProviderPlatform::Aliyun, ProviderExecution::DnsObserve);
+    assert_eq!(
+        adapter
+            .scan_zones(ctx(&adm_obs), &wrong_secret, guard)
+            .await
+            .unwrap_err(),
+        AdapterError::InputRejected
+    );
+    let zones = adapter.scan_zones(ctx(&adm_obs), &secret, guard).await.unwrap();
+    assert_eq!(zones.len(), 1);
+    assert_eq!(zones[0].external_zone_id.as_deref(), Some("aie.cc"));
+
+    let adm_prov = admit(ProviderPlatform::Aliyun, ProviderExecution::DnsZoneProvision);
+    let ensured = adapter
+        .ensure_zone(ctx(&adm_prov), &secret, "new.cc", guard)
+        .await
+        .unwrap();
+    assert!(ensured.created_new);
+    assert_eq!(ensured.zone_id, "new.cc");
+
+    let adm_imp = admit(ProviderPlatform::Aliyun, ProviderExecution::DnsRecordImport);
+    let receipt = adapter
+        .import_records(
+            ctx(&adm_imp),
+            &secret,
+            "new.cc",
+            "new.cc",
+            &[
+                DnsImportRecord {
+                    owner_name_ascii: "new.cc".to_owned(),
+                    record_type: "A".to_owned(),
+                    content: "192.0.2.5".to_owned(),
+                    ttl_seconds: 1,
+                    priority: None,
+                    proxied: None,
+                },
+                DnsImportRecord {
+                    owner_name_ascii: "new.cc".to_owned(),
+                    record_type: "MX".to_owned(),
+                    content: "mail.new.cc".to_owned(),
+                    ttl_seconds: 120,
+                    priority: Some(15),
+                    proxied: None,
+                },
+                DnsImportRecord {
+                    owner_name_ascii: "new.cc".to_owned(),
+                    record_type: "SRV".to_owned(),
+                    content: "ignored".to_owned(),
+                    ttl_seconds: 600,
+                    priority: None,
+                    proxied: None,
+                },
+            ],
+            guard,
+        )
+        .await
+        .unwrap();
+    assert_eq!(receipt.imported_count, 1);
+    assert_eq!(receipt.skipped_count, 2);
+
+    let adm_txt = admit(
+        ProviderPlatform::Aliyun,
+        ProviderExecution::DnsVerificationTxtWrite,
+    );
+    assert_eq!(
+        adapter
+            .create_verification_txt(
+                ctx(&adm_txt),
+                &secret,
+                "new.cc",
+                &VerificationTxtSpec {
+                    owner_name_ascii: "_spaceship.new.cc".to_owned(),
+                    txt_value: "bad\nval".to_owned(),
+                },
+                None,
+                guard,
+            )
+            .await
+            .unwrap_err(),
+        AdapterError::InputRejected
+    );
+    adapter
+        .create_verification_txt(
+            ctx(&adm_txt),
+            &secret,
+            "new.cc",
+            &VerificationTxtSpec {
+                owner_name_ascii: "_spaceship.new.cc".to_owned(),
+                txt_value: "v=1 a/b=c".to_owned(),
+            },
+            None,
+            guard,
+        )
+        .await
+        .unwrap();
+
     assert!(
-        registry
-            .registrar_nameserver(ProviderPlatform::Cloudflare)
+        adapter
+            .observe_zone_activation(ctx(&adm_obs), &secret, "new.cc", None, guard)
+            .await
+            .unwrap()
             .is_none()
     );
-    assert!(
-        registry
-            .registrar_nameserver(ProviderPlatform::Spaceship)
-            .is_some()
+    let adm_del = admit(ProviderPlatform::Aliyun, ProviderExecution::DnsZoneDelete);
+    adapter
+        .delete_zone(ctx(&adm_del), &secret, "new.cc", guard)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        adapter
+            .read_zone_records(ctx(&adm_obs), &secret, "new.cc", None, guard)
+            .await
+            .unwrap_err(),
+        AdapterError::AuthenticationRequired
     );
-    assert!(
-        registry
-            .registrar_nameserver(ProviderPlatform::Porkbun)
-            .is_some()
+    assert_eq!(
+        adapter
+            .read_zone_records(ctx(&adm_obs), &secret, "new.cc", None, guard)
+            .await
+            .unwrap_err(),
+        AdapterError::Forbidden
     );
-    assert!(
-        registry
-            .registrar_nameserver(ProviderPlatform::Godaddy)
-            .is_some()
+    assert_eq!(
+        adapter
+            .read_zone_records(ctx(&adm_obs), &secret, "new.cc", None, guard)
+            .await
+            .unwrap_err(),
+        AdapterError::RateLimited {
+            retry_after_seconds: 60
+        }
     );
-    assert!(
-        registry
-            .registrar_nameserver(ProviderPlatform::Aliyun)
-            .is_some()
+
+    let captured = server.await.unwrap();
+    assert_eq!(captured.len(), 14);
+    assert!(captured[0].headers.contains("x-acs-version: 2015-01-09"));
+    assert!(captured[0].headers.contains("host: alidns.aliyuncs.com"));
+    assert!(captured[6].first_line.contains("TTL=600"));
+    assert!(captured[6].first_line.contains("Priority=15"));
+    assert!(captured[7].first_line.contains("Value=v%3D1%20a%2Fb%3Dc"));
+}
+
+#[tokio::test]
+async fn spaceship_dns_record_read_and_verification_txt_lifecycle() {
+    let (origin, root, server) = spawn_tls_mock(vec![
+        ScriptedResponse::json(
+            "200 OK",
+            r#"{"total":2,"items":[{"type":"A","name":"@","address":"192.0.2.8","ttl":300},{"type":"TXT","name":"_spaceship","value":"tok-ok","ttl":300}]}"#,
+        ),
+        ScriptedResponse::no_content(""),
+        ScriptedResponse::json("403 Forbidden", r#"{"detail":"missing scope"}"#),
+        ScriptedResponse {
+            status: "429 Too Many Requests",
+            headers: "Content-Type: application/json\r\nRetry-After: 45\r\n",
+            body: "{}".to_owned(),
+        },
+        ScriptedResponse::json("500 Internal Server Error", "{}"),
+    ])
+    .await;
+
+    let adapter = SpaceshipAdapter::with_test_origin(&origin, root).unwrap();
+    let secret = ProviderSecret::Spaceship {
+        api_key: Zeroizing::new("sp-key".to_owned()),
+        api_secret: Zeroizing::new("sp-secret".to_owned()),
+    };
+    let mut g = ok_guard();
+    let guard: &mut AdapterGuard<'_> = &mut g;
+
+    let adm_obs = admit(ProviderPlatform::Spaceship, ProviderExecution::DnsObserve);
+    let txt_rows = adapter
+        .read_verification_txt(
+            ctx(&adm_obs),
+            &secret,
+            "biteyou.com",
+            "_spaceship.biteyou.com",
+            None,
+            guard,
+        )
+        .await
+        .unwrap();
+    assert_eq!(txt_rows.len(), 1);
+    assert_eq!(txt_rows[0].txt_value, "tok-ok");
+
+    let adm_txt = admit(
+        ProviderPlatform::Spaceship,
+        ProviderExecution::DnsVerificationTxtWrite,
     );
-    assert!(
-        registry
-            .dns_zone_provision(ProviderPlatform::Cloudflare)
-            .is_some()
+    let spec = VerificationTxtSpec {
+        owner_name_ascii: "_spaceship.biteyou.com".to_owned(),
+        txt_value: "new-tok".to_owned(),
+    };
+    adapter
+        .create_verification_txt(ctx(&adm_txt), &secret, "biteyou.com", &spec, None, guard)
+        .await
+        .unwrap();
+    assert_eq!(
+        adapter
+            .create_verification_txt(ctx(&adm_txt), &secret, "biteyou.com", &spec, None, guard)
+            .await
+            .unwrap_err(),
+        AdapterError::Forbidden
     );
-    assert!(
-        registry
-            .dns_zone_provision(ProviderPlatform::Porkbun)
-            .is_none()
+    assert_eq!(
+        adapter
+            .create_verification_txt(ctx(&adm_txt), &secret, "biteyou.com", &spec, None, guard)
+            .await
+            .unwrap_err(),
+        AdapterError::RateLimited {
+            retry_after_seconds: 45
+        }
     );
-    assert!(
-        registry
-            .dns_verification_txt(ProviderPlatform::Cloudflare)
-            .is_some()
+    assert_eq!(
+        adapter
+            .create_verification_txt(ctx(&adm_txt), &secret, "biteyou.com", &spec, None, guard)
+            .await
+            .unwrap_err(),
+        AdapterError::OutcomeUnknown
     );
-    assert!(
-        registry
-            .dns_verification_txt(ProviderPlatform::Porkbun)
-            .is_some()
+
+    let captured = server.await.unwrap();
+    assert_eq!(captured.len(), 5);
+    assert!(captured[1].first_line.starts_with("PUT /api/v1/dns/records/biteyou.com "));
+    let body_json: serde_json::Value = serde_json::from_str(&captured[1].body).unwrap();
+    assert_eq!(body_json["force"], false);
+    assert_eq!(body_json["items"][0]["name"], "_spaceship");
+    assert_eq!(body_json["items"][0]["value"], "new-tok");
+}
+
+#[tokio::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "verifies GoDaddy v3 TXT read, create, owner mismatch, bounds, and HTTP error mapping"
+)]
+async fn godaddy_dns_verification_txt_read_and_create() {
+    let (origin, root, server) = spawn_tls_mock(vec![
+        ScriptedResponse::json(
+            "200 OK",
+            r#"{"items":[{"name":"_spaceship","type":"TXT","data":"gd-tok","ttl":600}],"totalItems":1,"totalPages":1,"links":[]}"#,
+        ),
+        ScriptedResponse::json(
+            "201 Created",
+            r#"{"recordId":"rec-1","name":"_spaceship","type":"TXT","data":"gd-new","ttl":600}"#,
+        ),
+        ScriptedResponse::json(
+            "201 Created",
+            r#"{"recordId":"rec-2","name":"other","type":"TXT","data":"gd-new","ttl":600}"#,
+        ),
+        ScriptedResponse::json("401 Unauthorized", "{}"),
+        ScriptedResponse::json("403 Forbidden", "{}"),
+        ScriptedResponse::json("409 Conflict", "{}"),
+    ])
+    .await;
+
+    let adapter = GoDaddyAdapter::with_test_origin(&origin, root).unwrap();
+    let secret = ProviderSecret::GoDaddy {
+        pat: Zeroizing::new("gd-pat".to_owned()),
+    };
+    let mut g = ok_guard();
+    let guard: &mut AdapterGuard<'_> = &mut g;
+
+    let adm_obs = admit(ProviderPlatform::Godaddy, ProviderExecution::DnsObserve);
+    let rows = adapter
+        .read_verification_txt(
+            ctx(&adm_obs),
+            &secret,
+            "example.com",
+            "_spaceship.example.com",
+            None,
+            guard,
+        )
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].txt_value, "gd-tok");
+
+    let adm_txt = admit(
+        ProviderPlatform::Godaddy,
+        ProviderExecution::DnsVerificationTxtWrite,
     );
-    assert!(
-        registry
-            .marketplace_write(ProviderPlatform::Afternic)
-            .is_some()
+    assert_eq!(
+        adapter
+            .create_verification_txt(
+                ctx(&adm_txt),
+                &secret,
+                "example.com",
+                &VerificationTxtSpec {
+                    owner_name_ascii: "_spaceship.example.com".to_owned(),
+                    txt_value: "x".repeat(513),
+                },
+                None,
+                guard,
+            )
+            .await
+            .unwrap_err(),
+        AdapterError::InputRejected
     );
-    assert!(
-        registry
-            .marketplace_write(ProviderPlatform::Spaceship)
-            .is_some()
+    let spec = VerificationTxtSpec {
+        owner_name_ascii: "_spaceship.example.com".to_owned(),
+        txt_value: "gd-new".to_owned(),
+    };
+    adapter
+        .create_verification_txt(ctx(&adm_txt), &secret, "example.com", &spec, None, guard)
+        .await
+        .unwrap();
+    assert_eq!(
+        adapter
+            .create_verification_txt(ctx(&adm_txt), &secret, "example.com", &spec, None, guard)
+            .await
+            .unwrap_err(),
+        AdapterError::ProtocolRejected
     );
-    assert!(registry.marketplace_write(ProviderPlatform::Sedo).is_some());
-    assert!(registry.marketplace_write(ProviderPlatform::Atom).is_some());
-    assert!(
-        registry
-            .marketplace_challenge(ProviderPlatform::Spaceship)
-            .is_some()
+    assert_eq!(
+        adapter
+            .create_verification_txt(ctx(&adm_txt), &secret, "example.com", &spec, None, guard)
+            .await
+            .unwrap_err(),
+        AdapterError::AuthenticationRequired
     );
+    assert_eq!(
+        adapter
+            .create_verification_txt(ctx(&adm_txt), &secret, "example.com", &spec, None, guard)
+            .await
+            .unwrap_err(),
+        AdapterError::Forbidden
+    );
+    assert_eq!(
+        adapter
+            .create_verification_txt(ctx(&adm_txt), &secret, "example.com", &spec, None, guard)
+            .await
+            .unwrap_err(),
+        AdapterError::ProviderRejected
+    );
+
+    let captured = server.await.unwrap();
+    assert_eq!(captured.len(), 6);
+    assert!(
+        captured[1]
+            .first_line
+            .starts_with("POST /v3/domains/zones/example.com/dns-records ")
+    );
+    let sent: serde_json::Value = serde_json::from_str(&captured[1].body).unwrap();
+    assert_eq!(sent["name"], "_spaceship");
+    assert_eq!(sent["type"], "TXT");
+    assert_eq!(sent["data"], "gd-new");
+    assert_eq!(sent["ttl"], 600);
 }

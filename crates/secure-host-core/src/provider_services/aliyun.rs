@@ -9,8 +9,12 @@ use super::{PlatformService, ProviderCapability, ProviderUnavailableReason as Re
 pub(super) struct AliyunService;
 
 impl PlatformService for AliyunService {
-    const IMPLEMENTED: &'static [ProviderCapability] =
-        &[ProviderCapability::RegistrarDomainObserve];
+    const IMPLEMENTED: &'static [ProviderCapability] = &[
+        ProviderCapability::RegistrarDomainObserve,
+        ProviderCapability::ZoneObserve,
+        ProviderCapability::DnsZoneProvision,
+        ProviderCapability::DnsRecordsObserve,
+    ];
     const DEFAULT_REASON: Reason = Reason::ImplementationPending;
     const CHECKED_FACTS: &'static [(ProviderCapability, Reason)] = &[
         (
