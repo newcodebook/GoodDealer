@@ -280,6 +280,14 @@ export const dnsProviderCapabilityDescriptors: readonly DnsProviderCapabilityDes
     supportsDnssecManage: false,
     authoritativeNameserverPatternHint: "*.spaceship.net",
   }),
+  dnsProviderCapabilityDescriptorSchema.parse({
+    platform: "namecheap",
+    supportsZoneProvision: false,
+    supportsRecordImport: false,
+    supportsVerificationTxtWrite: true,
+    supportsDnssecManage: false,
+    authoritativeNameserverPatternHint: "*.registrar-servers.com",
+  }),
 ]);
 
 export const registrarNameserverModeSchema = z.enum([
@@ -340,6 +348,13 @@ export const registrarNameserverCapabilityDescriptors: readonly RegistrarNameser
       minNameservers: 2,
       maxNameservers: 13,
       pollingIntervalSeconds: 15,
+    }),
+    registrarNameserverCapabilityDescriptorSchema.parse({
+      platform: "namecheap",
+      mode: "automatic_api",
+      minNameservers: 2,
+      maxNameservers: 12,
+      pollingIntervalSeconds: 20,
     }),
     registrarNameserverCapabilityDescriptorSchema.parse({
       platform: "cloudflare",

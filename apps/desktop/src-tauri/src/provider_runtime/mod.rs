@@ -118,6 +118,7 @@ pub(crate) fn parse_platform(raw: &str) -> Result<ProviderPlatform, ProviderRunt
         "atom" => Ok(ProviderPlatform::Atom),
         "cloudflare" => Ok(ProviderPlatform::Cloudflare),
         "godaddy" => Ok(ProviderPlatform::Godaddy),
+        "namecheap" => Ok(ProviderPlatform::Namecheap),
         "porkbun" => Ok(ProviderPlatform::Porkbun),
         "sedo" => Ok(ProviderPlatform::Sedo),
         "spaceship" => Ok(ProviderPlatform::Spaceship),

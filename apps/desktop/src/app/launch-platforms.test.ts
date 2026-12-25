@@ -39,9 +39,9 @@ describe("ADR-0027 launch platforms", () => {
 
   it("are declared once per runtime rather than copied into each read", () => {
     // A copied list could drift from the one pinned above, so no other source may spell out the
-    // platforms; "namecheap" is the marker because no other identifier or copy uses that word.
+    // platforms; "dynadot" is the marker because it has no adapter or identifier outside these two files.
     const copies = [...sources("crates/local-storage/src", ".rs"), ...sources("packages/client-core/src", ".ts"), ...sources("packages/protocol/src", ".ts")]
-      .filter((file) => file.text.includes('"namecheap"'))
+      .filter((file) => file.text.includes('"dynadot"'))
       .map((file) => file.path);
     expect(copies.sort()).toEqual([
       "crates/local-storage/src/active_workspace/launch_platforms.rs",

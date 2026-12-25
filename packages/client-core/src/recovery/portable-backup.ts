@@ -11,6 +11,7 @@ const platformKind = z.enum([
   "atom",
   "cloudflare",
   "godaddy",
+  "namecheap",
   "porkbun",
   "sedo",
   "spaceship",

@@ -85,6 +85,18 @@ describe("Commercial capability policy", () => {
       },
       disabledCapabilities: ["aliyun:dns:observe"],
     })).toThrow(/observation/u);
+    expect(() => createCommercialCapabilityPolicy({
+      planCapabilities: {
+        pro: ["namecheap:dns:observe", "namecheap:dns:write"],
+      },
+      disabledCapabilities: ["namecheap:dns:observe"],
+    })).toThrow(/observation/u);
+    expect(() => createCommercialCapabilityPolicy({
+      planCapabilities: {
+        pro: ["namecheap:registrar:observe", "namecheap:registrar:write"],
+      },
+      disabledCapabilities: ["namecheap:registrar:observe"],
+    })).toThrow(/observation/u);
   });
 
   it("fails closed to empty capabilities for unconfigured plans and enforces exact match without a policy", () => {

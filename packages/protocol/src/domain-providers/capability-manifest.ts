@@ -56,6 +56,7 @@ const implemented: Readonly<Partial<Record<LaunchPlatformKind, readonly DomainPr
   spaceship: ["registrar.domain.observe", "dns.records.observe", "marketplace.listing.observe", "marketplace.price.manage"],
   aliyun: ["registrar.domain.observe", "zone.observe", "dns.zone.provision", "dns.records.observe"],
   godaddy: ["registrar.domain.observe", "dns.records.observe"],
+  namecheap: ["registrar.domain.observe", "dns.records.observe"],
   porkbun: ["registrar.domain.observe", "dns.records.observe"],
   atom: ["marketplace.listing.observe"],
   sedo: ["marketplace.listing.observe"],

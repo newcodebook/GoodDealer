@@ -1802,6 +1802,7 @@ const zhCNDictionary = {
     platformCaveatGoDaddy: "生成 GoDaddy PAT 时建议仅勾选 domains.domain:read，无需选择 Domains & DNS 全包。",
     platformCaveatSpaceship: "同一把 Spaceship API Key / Secret 同时服务注册域名（domains:read）与 SellerHub（sellerhub:read / write），无权限的角色会自动跳过，已开通角色合并显示在一张卡内。",
     platformCaveatAliyun: "支持阿里云中国站账户，建议创建仅含 domain:QueryCommonInfo 权限的 RAM 子账号 AccessKey。",
+    platformCaveatNamecheap: "请在 Namecheap Profile > Tools > API Access 开启 API 访问，并将当前公网 IPv4 加入白名单（ClientIp）。主机记录读取与验证 TXT 写入仅适用于使用 Namecheap BasicDNS / FreeDNS / PremiumDNS 的域名。",
     platformCaveatSedo: "Sedo Basic API 需要 Partner ID、账户用户名、Sign Key 与 API 密码（最多 16 位），将在系统安全窗口中一次录入。",
     platformCaveatAfternic: "Afternic Portfolio API 无细粒度 scope，请为本次连接填写本地备注名；市场库存不代表注册商所有权。",
     platformCaveatCloudflare: "同一组 Cloudflare Account ID 与用户 API 令牌同时服务 DNS Zone（Zone:Read + DNS:Read）、注册域名（Registrar Domains:Read）以及 SellerHub 自动验证 TXT 写入（DNS:Edit）；无读取权限的角色会自动跳过，已开通角色合并显示在一张卡内。",

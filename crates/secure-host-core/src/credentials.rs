@@ -5,6 +5,7 @@
 //! temporary buffers are zeroized on drop.
 
 use std::fmt;
+use std::net::Ipv4Addr;
 use std::sync::Mutex;
 
 use gooddealer_local_storage::ProviderPlatform;
@@ -147,6 +148,11 @@ pub enum ProviderSecret {
         user_id: Zeroizing<String>,
         api_token: Zeroizing<String>,
     },
+    Namecheap {
+        api_user: Zeroizing<String>,
+        api_key: Zeroizing<String>,
+        client_ip: Zeroizing<String>,
+    },
 }
 
 impl fmt::Debug for ProviderSecret {
@@ -172,6 +178,7 @@ impl ProviderSecret {
             Self::Afternic { .. } => ProviderPlatform::Afternic,
             Self::Sedo { .. } => ProviderPlatform::Sedo,
             Self::Atom { .. } => ProviderPlatform::Atom,
+            Self::Namecheap { .. } => ProviderPlatform::Namecheap,
         }
     }
 
@@ -241,6 +248,24 @@ impl ProviderSecret {
                 user_id: valid_digits(&user_id, 32)?,
                 api_token: valid_graphic(&api_token, MAX_FIELD_BYTES)?,
             }),
+            Self::Namecheap {
+                api_user,
+                api_key,
+                client_ip,
+            } => {
+                let norm_user = api_user.trim();
+                let norm_key = api_key.trim();
+                let norm_ip = client_ip.trim();
+                let parsed_ip: Ipv4Addr = norm_ip.parse().map_err(|_| invalid)?;
+                if parsed_ip.is_unspecified() {
+                    return Err(invalid);
+                }
+                Ok(Self::Namecheap {
+                    api_user: valid_graphic(norm_user, 64)?,
+                    api_key: valid_graphic(norm_key, MAX_FIELD_BYTES)?,
+                    client_ip: Zeroizing::new(parsed_ip.to_string()),
+                })
+            }
         }
     }
 
@@ -283,6 +308,10 @@ impl ProviderSecret {
                 hasher.update(partner_id.as_bytes());
                 hasher.update(b"\0");
                 hasher.update(username.to_ascii_lowercase().as_bytes());
+            }
+            Self::Namecheap { api_user, .. } => {
+                hasher.update(b"namecheap\0");
+                hasher.update(api_user.to_ascii_lowercase().as_bytes());
             }
             Self::Spaceship { .. }
             | Self::Porkbun { .. }
@@ -365,6 +394,15 @@ impl ProviderSecret {
                 update_pair(&mut hasher, username, password);
             }
             Self::Atom { user_id, api_token } => update_pair(&mut hasher, user_id, api_token),
+            Self::Namecheap {
+                api_user,
+                api_key,
+                client_ip,
+            } => {
+                update_pair(&mut hasher, api_user, api_key);
+                hasher.update(b"\0");
+                hasher.update(client_ip.as_bytes());
+            }
         }
         Ok(hasher.finalize().into())
     }
@@ -419,6 +457,11 @@ impl ProviderSecret {
                 sign_key: Zeroizing::new((*sign_key).to_owned()),
                 username: Zeroizing::new((*username).to_owned()),
                 password: Zeroizing::new((*password).to_owned()),
+            },
+            (ProviderPlatform::Namecheap, [api_user, api_key, client_ip]) => Self::Namecheap {
+                api_user: Zeroizing::new((*api_user).to_owned()),
+                api_key: Zeroizing::new((*api_key).to_owned()),
+                client_ip: Zeroizing::new((*client_ip).to_owned()),
             },
             _ => return Err(invalid),
         };
@@ -489,6 +532,15 @@ impl ProviderSecret {
                 push_line(&mut out, username, true);
                 push_line(&mut out, sign_key, true);
                 push_line(&mut out, password, false);
+            }
+            Self::Namecheap {
+                api_user,
+                api_key,
+                client_ip,
+            } => {
+                push_line(&mut out, api_user, true);
+                push_line(&mut out, api_key, true);
+                push_line(&mut out, client_ip, false);
             }
         }
         if out.len() > MAX_CAPTURE_BYTES {
@@ -738,10 +790,10 @@ const fn service_for(
         ProviderPlatform::Afternic => Ok(Service::Afternic),
         ProviderPlatform::Sedo => Ok(Service::Sedo),
         ProviderPlatform::Atom => Ok(Service::Atom),
-        ProviderPlatform::TwentyTwoCn
-        | ProviderPlatform::Dynadot
-        | ProviderPlatform::Ename
-        | ProviderPlatform::Namecheap => Err(ProviderCredentialCustodyError::InputRejected),
+        ProviderPlatform::Namecheap => Ok(Service::Namecheap),
+        ProviderPlatform::TwentyTwoCn | ProviderPlatform::Dynadot | ProviderPlatform::Ename => {
+            Err(ProviderCredentialCustodyError::InputRejected)
+        }
     }
 }
 
@@ -843,6 +895,11 @@ fn secret_fields(secret: &ProviderSecret) -> Vec<String> {
         ProviderSecret::Atom { user_id, api_token } => {
             vec![take(user_id), take(api_token)]
         }
+        ProviderSecret::Namecheap {
+            api_user,
+            api_key,
+            client_ip,
+        } => vec![take(api_user), take(api_key), take(client_ip)],
     }
 }
 
@@ -939,6 +996,11 @@ fn secret_from_fields(
             username: take(c),
             password: take(d),
         }),
+        (ProviderPlatform::Namecheap, [a, b, c]) => Ok(ProviderSecret::Namecheap {
+            api_user: take(a),
+            api_key: take(b),
+            client_ip: take(c),
+        }),
         _ => Err(invalid),
     }
 }
@@ -994,6 +1056,7 @@ fn capture_platform_bytes(
         ProviderPlatform::Aliyun => Purpose::Aliyun,
         ProviderPlatform::Afternic => Purpose::Afternic,
         ProviderPlatform::Atom => Purpose::Atom,
+        ProviderPlatform::Namecheap => Purpose::Namecheap,
         _ => return Err(ProviderCredentialCustodyError::InputRejected),
     };
     run_one(purpose, guard)
@@ -1018,6 +1081,7 @@ fn capture_platform_bytes(
         ProviderPlatform::Afternic => Purpose::Afternic,
         ProviderPlatform::Sedo => Purpose::Sedo,
         ProviderPlatform::Atom => Purpose::Atom,
+        ProviderPlatform::Namecheap => Purpose::Namecheap,
         _ => return Err(ProviderCredentialCustodyError::InputRejected),
     };
     let mut stale = None;
@@ -1160,6 +1224,7 @@ mod test_slots {
             Service::Cloudflare => 6,
             Service::GoDaddy => 7,
             Service::Porkbun => 8,
+            Service::Namecheap => 9,
         }
     }
 
@@ -1454,5 +1519,84 @@ mod tests {
             ProviderSecret::decode_portable_bytes(ProviderPlatform::Spaceship, b"key\n"),
             Err(ProviderCredentialCustodyError::InputRejected)
         );
+    }
+
+    #[test]
+    fn namecheap_secret_validates_ipv4_redacts_debug_rotates_in_place_and_round_trips() {
+        let nc = ProviderSecret::Namecheap {
+            api_user: Zeroizing::new("alice".to_owned()),
+            api_key: Zeroizing::new("nc-secret-key-1".to_owned()),
+            client_ip: Zeroizing::new("203.0.113.10".to_owned()),
+        }
+        .validated()
+        .unwrap();
+        let dbg = format!("{nc:?}");
+        assert!(!dbg.contains("nc-secret-key-1"));
+        assert!(dbg.contains("namecheap") && dbg.contains("[REDACTED]"));
+
+        // Invalid IPv4/unspecified/empty fields fail closed.
+        for bad_ip in ["0.0.0.0", "::1", "999.0.0.1", ""] {
+            assert_eq!(
+                ProviderSecret::Namecheap {
+                    api_user: Zeroizing::new("alice".to_owned()),
+                    api_key: Zeroizing::new("nc-secret-key-1".to_owned()),
+                    client_ip: Zeroizing::new(bad_ip.to_owned()),
+                }
+                .validated(),
+                Err(ProviderCredentialCustodyError::InputRejected),
+                "{bad_ip}"
+            );
+        }
+
+        let fp = nc.derive_account_fingerprint("nc-conn").unwrap();
+        let nc_same_user = ProviderSecret::Namecheap {
+            api_user: Zeroizing::new("ALICE".to_owned()),
+            api_key: Zeroizing::new("nc-secret-key-2".to_owned()),
+            client_ip: Zeroizing::new("198.51.100.7".to_owned()),
+        }
+        .validated()
+        .unwrap();
+        assert_eq!(
+            nc_same_user.derive_account_fingerprint("nc-conn").unwrap(),
+            fp
+        );
+        let nc_other_user = ProviderSecret::Namecheap {
+            api_user: Zeroizing::new("bob".to_owned()),
+            api_key: Zeroizing::new("nc-secret-key-3".to_owned()),
+            client_ip: Zeroizing::new("198.51.100.7".to_owned()),
+        }
+        .validated()
+        .unwrap();
+        assert_ne!(
+            nc_other_user.derive_account_fingerprint("nc-conn").unwrap(),
+            fp
+        );
+
+        let encoded = nc.encode_portable_bytes().unwrap();
+        assert_eq!(
+            ProviderSecret::decode_portable_bytes(ProviderPlatform::Namecheap, &encoded).unwrap(),
+            nc
+        );
+
+        let p1 = plan(ProviderPlatform::Namecheap, "nc-conn", 1, Some(fp.clone()));
+        let p2 = plan(ProviderPlatform::Namecheap, "nc-conn", 2, Some(fp));
+        let mut ok = || Ok(());
+        publish_provider_credential_guarded(&p1, &nc, &mut ok).unwrap();
+        assert_eq!(
+            load_provider_credential_guarded(&p1, &mut ok).unwrap(),
+            Some(nc)
+        );
+        assert_eq!(
+            rotate_provider_credential_guarded(&p1, &p2, &nc_other_user, &mut ok),
+            Err(ProviderCredentialCustodyError::CustodyMismatch)
+        );
+        rotate_provider_credential_guarded(&p1, &p2, &nc_same_user, &mut ok).unwrap();
+        assert_eq!(
+            load_provider_credential_guarded(&p2, &mut ok).unwrap(),
+            Some(nc_same_user)
+        );
+        purge_provider_credential_guarded(&p1, &mut ok).unwrap();
+        purge_provider_credential_guarded(&p2, &mut ok).unwrap();
+        assert_eq!(load_provider_credential_guarded(&p2, &mut ok).unwrap(), None);
     }
 }

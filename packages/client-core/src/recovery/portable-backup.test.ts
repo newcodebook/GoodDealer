@@ -103,15 +103,19 @@ it("uses a bounded import intent and rejects response counts or fields outside t
       },
     })).toThrow();
   }
-  expect(() => parsePortableBackupResult({
+  expect(parsePortableBackupResult({
     ...openedWithConns,
     connections: [{ ...openedWithConns.connections[0], platform: "namecheap" }],
+  })).toMatchObject({ connections: [{ platform: "namecheap" }] });
+  expect(() => parsePortableBackupResult({
+    ...openedWithConns,
+    connections: [{ ...openedWithConns.connections[0], platform: "dynadot" }],
   })).toThrow();
   expect(() => parsePortableBackupResult({
     ...credentialOnlyApplied,
     providerRestore: {
       ...credentialOnlyApplied.providerRestore,
-      failed: [{ platform: "namecheap", displayLabel: "NC", reason: "input_rejected" }],
+      failed: [{ platform: "dynadot", displayLabel: "DD", reason: "input_rejected" }],
     },
   })).toThrow();
 });

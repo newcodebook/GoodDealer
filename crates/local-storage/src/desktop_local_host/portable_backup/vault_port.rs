@@ -26,6 +26,7 @@ const ALLOWED_PLATFORMS: &[&str] = &[
     "atom",
     "cloudflare",
     "godaddy",
+    "namecheap",
     "porkbun",
     "sedo",
     "spaceship",
@@ -286,6 +287,12 @@ mod tests {
                 roles: vec!["registrar".to_owned()],
                 credential_payload: None,
             },
+            PortableVaultCredentialEntry {
+                platform: "namecheap".to_owned(),
+                display_label: "NC Manifest".to_owned(),
+                roles: vec!["registrar".to_owned(), "dns".to_owned()],
+                credential_payload: None,
+            },
         ];
         let dbg = format!("{:?}", entries[0]);
         assert!(!dbg.contains("cf-secret-token-value"));
@@ -293,7 +300,7 @@ mod tests {
 
         let wire = encode_vault_bytes(&entries).expect("encode vault");
         let decoded = decode_vault_bytes(&wire).expect("decode vault");
-        assert_eq!(decoded.len(), 2);
+        assert_eq!(decoded.len(), 3);
         assert_eq!(decoded[0].platform, "cloudflare");
         assert_eq!(decoded[0].roles, vec!["dns", "registrar"]);
         assert_eq!(
@@ -301,6 +308,8 @@ mod tests {
             Some(secret_bytes.as_slice())
         );
         assert_eq!(decoded[1].credential_payload, None);
+        assert_eq!(decoded[2].platform, "namecheap");
+        assert_eq!(decoded[2].roles, vec!["dns", "registrar"]);
     }
 
     #[test]
@@ -309,7 +318,6 @@ mod tests {
             br#"{"schemaVersion":2,"entries":[]}"#.as_slice(),
             br#"{"schemaVersion":1,"entries":[],"extra":true}"#.as_slice(),
             br#"{"schemaVersion":1,"entries":[{"platform":"unknown","displayLabel":"x","roles":[],"credentialB64":null}]}"#.as_slice(),
-            br#"{"schemaVersion":1,"entries":[{"platform":"namecheap","displayLabel":"x","roles":[],"credentialB64":null}]}"#.as_slice(),
             br#"{"schemaVersion":1,"entries":[{"platform":"dynadot","displayLabel":"x","roles":[],"credentialB64":null}]}"#.as_slice(),
             br#"{"schemaVersion":1,"entries":[{"platform":"ename","displayLabel":"x","roles":[],"credentialB64":null}]}"#.as_slice(),
             br#"{"schemaVersion":1,"entries":[{"platform":"22cn","displayLabel":"x","roles":[],"credentialB64":null}]}"#.as_slice(),

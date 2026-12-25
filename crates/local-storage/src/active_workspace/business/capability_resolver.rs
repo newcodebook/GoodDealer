@@ -264,7 +264,7 @@ pub(crate) fn marketplace_descriptor_for(
 
 #[must_use]
 pub fn dns_provider_capability_descriptors() -> &'static [DnsProviderCapabilityDescriptor] {
-    static DESCRIPTORS: [DnsProviderCapabilityDescriptor; 5] = [
+    static DESCRIPTORS: [DnsProviderCapabilityDescriptor; 6] = [
         DnsProviderCapabilityDescriptor {
             platform: "cloudflare",
             supports_zone_provision: true,
@@ -305,6 +305,14 @@ pub fn dns_provider_capability_descriptors() -> &'static [DnsProviderCapabilityD
             supports_dnssec_manage: false,
             authoritative_nameserver_pattern_hint: "*.spaceship.net",
         },
+        DnsProviderCapabilityDescriptor {
+            platform: "namecheap",
+            supports_zone_provision: false,
+            supports_record_import: false,
+            supports_verification_txt_write: true,
+            supports_dnssec_manage: false,
+            authoritative_nameserver_pattern_hint: "*.registrar-servers.com",
+        },
     ];
     &DESCRIPTORS
 }
@@ -321,7 +329,7 @@ pub(crate) fn dns_descriptor_for(
 #[must_use]
 pub fn registrar_nameserver_capability_descriptors()
 -> &'static [RegistrarNameserverCapabilityDescriptor] {
-    static DESCRIPTORS: [RegistrarNameserverCapabilityDescriptor; 5] = [
+    static DESCRIPTORS: [RegistrarNameserverCapabilityDescriptor; 6] = [
         RegistrarNameserverCapabilityDescriptor {
             platform: "spaceship",
             mode: RegistrarNameserverMode::AutomaticApi,
@@ -349,6 +357,13 @@ pub fn registrar_nameserver_capability_descriptors()
             min_nameservers: 2,
             max_nameservers: 13,
             polling_interval_seconds: 15,
+        },
+        RegistrarNameserverCapabilityDescriptor {
+            platform: "namecheap",
+            mode: RegistrarNameserverMode::AutomaticApi,
+            min_nameservers: 2,
+            max_nameservers: 12,
+            polling_interval_seconds: 20,
         },
         RegistrarNameserverCapabilityDescriptor {
             platform: "cloudflare",
@@ -2536,5 +2551,167 @@ mod tests {
             assert_eq!(plan.steps[1].step_kind, "dns_verification_txt_publish");
             assert_eq!(plan.steps[1].mode, "automatic");
         }
+    }
+
+    #[test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "exercises Namecheap registrar SwitchDnsProvider and DNS TXT verification routing"
+    )]
+    fn namecheap_registrar_switches_dns_and_routes_txt_verification() {
+        let dir = crate::test_tempdir::tempdir().unwrap();
+        let key = LocalDatabaseKey::from_bytes([0x66; 32]);
+        let mut db =
+            BusinessDatabase::open(&dir.path().join("ws.db"), &key, "workspace-local").unwrap();
+        let nc_conn = "55555555-5555-4555-8555-555555555555";
+        let ali_conn = "66666666-6666-4666-8666-666666666666";
+        let sp_conn = "77777777-7777-4777-8777-777777777777";
+        for (cid, plat, label, roles, caps, fp) in [
+            (
+                nc_conn,
+                "namecheap",
+                "Namecheap Main",
+                vec!["dns".to_owned(), "registrar".to_owned()],
+                vec![
+                    "namecheap:dns:observe".to_owned(),
+                    "namecheap:dns:write".to_owned(),
+                    "namecheap:registrar:observe".to_owned(),
+                    "namecheap:registrar:write".to_owned(),
+                ],
+                "5".repeat(64),
+            ),
+            (
+                ali_conn,
+                "aliyun",
+                "Aliyun Main",
+                vec!["dns".to_owned()],
+                vec!["aliyun:dns:observe".to_owned(), "aliyun:dns:write".to_owned()],
+                "6".repeat(64),
+            ),
+            (
+                sp_conn,
+                "spaceship",
+                "Spaceship Main",
+                vec!["marketplace".to_owned()],
+                vec![
+                    "spaceship:marketplace:observe".to_owned(),
+                    "spaceship:marketplace:write".to_owned(),
+                ],
+                "7".repeat(64),
+            ),
+        ] {
+            db.connect_provider_connection_guarded(
+                &ConnectProviderInput {
+                    connection_id: cid,
+                    connection_incarnation_id: None,
+                    platform: plat,
+                    display_label: label,
+                    roles: &roles,
+                    granted_capabilities: &caps,
+                    account_fingerprint: &fp,
+                    credential_proof: None,
+                    validation_status: "valid",
+                    at: "2026-12-25T00:00:00Z",
+                },
+                || Ok(()),
+            )
+            .unwrap();
+        }
+        db.record_provider_role_scan_guarded(
+            &RoleScanCommitInput {
+                connection_id: nc_conn,
+                device_id: "dev-1",
+                lease_epoch: 1,
+                observed_at: "2026-12-25T00:01:00Z",
+                account_scope_digest: None,
+                payload: RoleScanPayload::Registrar(vec![RegistrarScanItem {
+                    domain: "nc-demo.com".to_owned(),
+                    registrar_name: Some("namecheap".to_owned()),
+                    registered_on: None,
+                    expires_on: Some("2027-06-01".to_owned()),
+                    auto_renew: Some(true),
+                    registrar_lock: Some(true),
+                    authoritative_nameservers: vec!["dns1.registrar-servers.com".to_owned()],
+                    provider_version_token: "r1".to_owned(),
+                    is_active_registration: true,
+                }]),
+            },
+            || Ok(()),
+        )
+        .unwrap();
+        db.record_provider_role_scan_guarded(
+            &RoleScanCommitInput {
+                connection_id: nc_conn,
+                device_id: "dev-1",
+                lease_epoch: 1,
+                observed_at: "2026-12-25T00:02:00Z",
+                account_scope_digest: None,
+                payload: RoleScanPayload::Dns(vec![DnsZoneScanItem {
+                    domain: "nc-demo.com".to_owned(),
+                    zone_status: "active".to_owned(),
+                    authoritative_nameservers: vec!["dns1.registrar-servers.com".to_owned()],
+                    dnssec_status: "inactive".to_owned(),
+                    availability: "available".to_owned(),
+                    records: vec![DnsRecordScanItem {
+                        record_key: "a-1".to_owned(),
+                        record_type: "A".to_owned(),
+                        owner_name_ascii: "nc-demo.com".to_owned(),
+                        ttl_seconds: Some(1800),
+                        priority: None,
+                        canonical_value: "192.0.2.9".to_owned(),
+                        proxied: None,
+                    }],
+                    provider_version_token: "d1".to_owned(),
+                    external_zone_id: None,
+                }]),
+            },
+            || Ok(()),
+        )
+        .unwrap();
+        let switch_plan = resolve_workflow_plan(
+            db.store.raw_connection(),
+            "workspace-local",
+            &WorkflowIntentSpec::SwitchDnsProvider {
+                targets: vec![DnsSwitchTargetSpec {
+                    entity_id: "nc-demo.com".to_owned(),
+                    target_dns_platform: "aliyun".to_owned(),
+                    target_connection_label: None,
+                    migrate_observed_records: true,
+                }],
+            },
+        )
+        .unwrap();
+        assert_eq!(switch_plan.steps[2].platform, "namecheap");
+        assert_eq!(switch_plan.steps[2].mode, "automatic");
+
+        let publish_plan = resolve_workflow_plan(
+            db.store.raw_connection(),
+            "workspace-local",
+            &WorkflowIntentSpec::PublishListings {
+                targets: vec![MarketplaceTargetSpec {
+                    entity_id: "nc-demo.com".to_owned(),
+                    target_platforms: vec!["spaceship".to_owned()],
+                    terms: MarketplaceListingTermsSpec {
+                        currency: "USD".to_owned(),
+                        buy_now_cents: Some(150_000),
+                        floor_price_cents: None,
+                        min_offer_cents: None,
+                        auto_accept_cents: None,
+                        hidden: None,
+                        lease_to_own: None,
+                        lease_max_months: None,
+                        for_sale: Some(true),
+                        disclosure_accepted: true,
+                        extensions: None,
+                    },
+                }],
+            },
+        )
+        .unwrap();
+        assert_eq!(publish_plan.steps.len(), 2);
+        assert_eq!(publish_plan.steps[1].platform, "namecheap");
+        assert_eq!(publish_plan.steps[1].capability, "namecheap:dns:write");
+        assert_eq!(publish_plan.steps[1].step_kind, "dns_verification_txt_publish");
+        assert_eq!(publish_plan.steps[1].mode, "automatic");
     }
 }

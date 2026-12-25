@@ -27,6 +27,7 @@ pub(crate) enum Purpose {
     Sedo,
     GoDaddy,
     Porkbun,
+    Namecheap,
 }
 impl Purpose {
     const fn dialog_spec(self) -> (&'static str, &'static [(&'static str, bool)]) {
@@ -76,6 +77,14 @@ impl Purpose {
             Self::GoDaddy => (
                 "Connect GoDaddy Registrar - GoodDealer",
                 &[("GoDaddy Personal Access Token", true)],
+            ),
+            Self::Namecheap => (
+                "Connect Namecheap - GoodDealer",
+                &[
+                    ("Namecheap API username", false),
+                    ("Namecheap API key", true),
+                    ("Whitelisted Client IPv4", false),
+                ],
             ),
         }
     }

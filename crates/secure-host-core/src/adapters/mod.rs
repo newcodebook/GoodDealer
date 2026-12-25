@@ -7,6 +7,7 @@ pub(crate) mod cloudflare;
 pub(crate) mod doh;
 pub(crate) mod godaddy;
 pub(crate) mod http;
+pub(crate) mod namecheap;
 pub(crate) mod porkbun;
 pub(crate) mod registry;
 pub(crate) mod sedo;

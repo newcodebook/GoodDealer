@@ -9,6 +9,7 @@ use super::atom::AtomAdapter;
 use super::cloudflare::CloudflareAdapter;
 use super::doh::CloudflareDohProbe;
 use super::godaddy::GoDaddyAdapter;
+use super::namecheap::NamecheapAdapter;
 use super::porkbun::PorkbunAdapter;
 use super::sedo::SedoAdapter;
 use super::spaceship::SpaceshipAdapter;
@@ -28,6 +29,7 @@ pub struct AdapterRegistry {
     porkbun: PorkbunAdapter,
     godaddy: GoDaddyAdapter,
     aliyun: AliyunAdapter,
+    namecheap: NamecheapAdapter,
     afternic: AfternicAdapter,
     sedo: SedoAdapter,
     atom: AtomAdapter,
@@ -47,6 +49,7 @@ impl AdapterRegistry {
             porkbun: PorkbunAdapter::production()?,
             godaddy: GoDaddyAdapter::production()?,
             aliyun: AliyunAdapter::production()?,
+            namecheap: NamecheapAdapter::production()?,
             afternic: AfternicAdapter::production()?,
             sedo: SedoAdapter::production()?,
             atom: AtomAdapter::production()?,
@@ -62,6 +65,7 @@ impl AdapterRegistry {
         porkbun: PorkbunAdapter,
         godaddy: GoDaddyAdapter,
         aliyun: AliyunAdapter,
+        namecheap: NamecheapAdapter,
         afternic: AfternicAdapter,
         sedo: SedoAdapter,
         atom: AtomAdapter,
@@ -73,6 +77,7 @@ impl AdapterRegistry {
             porkbun,
             godaddy,
             aliyun,
+            namecheap,
             afternic,
             sedo,
             atom,
@@ -92,6 +97,7 @@ impl AdapterRegistry {
             ProviderPlatform::Porkbun => Some(&self.porkbun),
             ProviderPlatform::Godaddy => Some(&self.godaddy),
             ProviderPlatform::Aliyun => Some(&self.aliyun),
+            ProviderPlatform::Namecheap => Some(&self.namecheap),
             _ => None,
         }
     }
@@ -110,6 +116,7 @@ impl AdapterRegistry {
             ProviderPlatform::Porkbun => Some(&self.porkbun),
             ProviderPlatform::Godaddy => Some(&self.godaddy),
             ProviderPlatform::Aliyun => Some(&self.aliyun),
+            ProviderPlatform::Namecheap => Some(&self.namecheap),
             _ => None,
         }
     }
@@ -136,6 +143,7 @@ impl AdapterRegistry {
             ProviderPlatform::Godaddy => Some(&self.godaddy),
             ProviderPlatform::Aliyun => Some(&self.aliyun),
             ProviderPlatform::Spaceship => Some(&self.spaceship),
+            ProviderPlatform::Namecheap => Some(&self.namecheap),
             _ => None,
         }
     }
@@ -152,6 +160,7 @@ impl AdapterRegistry {
             ProviderPlatform::Godaddy => Some(&self.godaddy),
             ProviderPlatform::Aliyun => Some(&self.aliyun),
             ProviderPlatform::Spaceship => Some(&self.spaceship),
+            ProviderPlatform::Namecheap => Some(&self.namecheap),
             _ => None,
         }
     }

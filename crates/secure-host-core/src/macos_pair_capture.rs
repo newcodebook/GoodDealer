@@ -12,6 +12,7 @@ pub(super) enum Purpose {
     SedoAccess,
     GoDaddy,
     Porkbun,
+    Namecheap,
 }
 
 pub(super) enum CaptureError {
@@ -65,6 +66,12 @@ return apiKey & linefeed & apiSecret"#
         }
         Purpose::GoDaddy => {
             r#"return text returned of (display dialog "GoDaddy Personal Access Token" default answer "" with hidden answer)"#
+        }
+        Purpose::Namecheap => {
+            r#"set apiUser to text returned of (display dialog "Namecheap API username" default answer "")
+set apiKey to text returned of (display dialog "Namecheap API key" default answer "" with hidden answer)
+set clientIp to text returned of (display dialog "Whitelisted Public IPv4 (ClientIp)" default answer "")
+return apiUser & linefeed & apiKey & linefeed & clientIp"#
         }
     }
 }

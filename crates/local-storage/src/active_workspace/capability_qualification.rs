@@ -41,6 +41,10 @@ pub(crate) const GODADDY_REGISTRAR_OBSERVE: &str = "godaddy:registrar:observe";
 pub(crate) const GODADDY_REGISTRAR_WRITE: &str = "godaddy:registrar:write";
 pub(crate) const GODADDY_DNS_OBSERVE: &str = "godaddy:dns:observe";
 pub(crate) const GODADDY_DNS_WRITE: &str = "godaddy:dns:write";
+pub(crate) const NAMECHEAP_DNS_OBSERVE: &str = "namecheap:dns:observe";
+pub(crate) const NAMECHEAP_DNS_WRITE: &str = "namecheap:dns:write";
+pub(crate) const NAMECHEAP_REGISTRAR_OBSERVE: &str = "namecheap:registrar:observe";
+pub(crate) const NAMECHEAP_REGISTRAR_WRITE: &str = "namecheap:registrar:write";
 /// Porkbun Zone record read through the same read-only key as the inventory.
 pub(crate) const PORKBUN_DNS_OBSERVE: &str = "porkbun:dns:observe";
 pub(crate) const PORKBUN_DNS_WRITE: &str = "porkbun:dns:write";

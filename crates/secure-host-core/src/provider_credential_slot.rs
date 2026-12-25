@@ -12,6 +12,7 @@ pub(super) enum Service {
     Cloudflare,
     GoDaddy,
     Porkbun,
+    Namecheap,
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
@@ -27,6 +28,7 @@ impl Service {
             Self::Cloudflare => "com.gooddealer.desktop.cloudflare.registrar.v1",
             Self::GoDaddy => "com.gooddealer.desktop.godaddy.registrar.v3",
             Self::Porkbun => "com.gooddealer.desktop.porkbun.registrar.v3",
+            Self::Namecheap => "com.gooddealer.desktop.namecheap.registrar.v1",
         }
     }
 }

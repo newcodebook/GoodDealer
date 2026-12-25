@@ -32,6 +32,10 @@ export const DESKTOP_COMMERCIAL_CAPABILITIES = [
   "godaddy:dns:write",
   "godaddy:registrar:observe",
   "godaddy:registrar:write",
+  "namecheap:dns:observe",
+  "namecheap:dns:write",
+  "namecheap:registrar:observe",
+  "namecheap:registrar:write",
   "porkbun:dns:observe",
   "porkbun:dns:write",
   "porkbun:registrar:observe",
@@ -58,7 +62,7 @@ export const desktopCommercialCapabilitiesSchema = z.array(desktopCommercialCapa
     if (capabilities.includes("atom:marketplace:write") && !capabilities.includes("atom:marketplace:observe")) {
       context.addIssue({ code: "custom", message: "Atom writes require observation for reconciliation" });
     }
-    for (const platform of ["aliyun", "cloudflare", "godaddy", "porkbun", "spaceship"] as const) {
+    for (const platform of ["aliyun", "cloudflare", "godaddy", "namecheap", "porkbun", "spaceship"] as const) {
       if (
         capabilities.includes(`${platform}:dns:write`) &&
         !capabilities.includes(`${platform}:dns:observe`)
@@ -75,7 +79,7 @@ export const desktopCommercialCapabilitiesSchema = z.array(desktopCommercialCapa
     if (capabilities.includes("spaceship:marketplace:write") && !capabilities.includes("spaceship:marketplace:observe")) {
       context.addIssue({ code: "custom", message: "SellerHub writes require observation for reconciliation" });
     }
-    for (const platform of ["aliyun", "godaddy", "porkbun", "spaceship"] as const) {
+    for (const platform of ["aliyun", "godaddy", "namecheap", "porkbun", "spaceship"] as const) {
       if (
         capabilities.includes(`${platform}:registrar:write`) &&
         !capabilities.includes(`${platform}:registrar:observe`)

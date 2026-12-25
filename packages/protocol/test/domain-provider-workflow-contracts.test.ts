@@ -46,18 +46,29 @@ describe("domain provider workflow contracts", () => {
       "godaddy",
       "aliyun",
       "spaceship",
+      "namecheap",
     ]);
     const aliyunDns = dnsProviderCapabilityDescriptors.find((entry) => entry.platform === "aliyun");
     const godaddyDns = dnsProviderCapabilityDescriptors.find((entry) => entry.platform === "godaddy");
     const spaceshipDns = dnsProviderCapabilityDescriptors.find((entry) => entry.platform === "spaceship");
+    const namecheapDns = dnsProviderCapabilityDescriptors.find((entry) => entry.platform === "namecheap");
     expect(aliyunDns?.supportsZoneProvision).toBe(true);
     expect(aliyunDns?.supportsRecordImport).toBe(true);
     expect(aliyunDns?.supportsVerificationTxtWrite).toBe(true);
     expect(godaddyDns?.supportsVerificationTxtWrite).toBe(true);
     expect(spaceshipDns?.supportsVerificationTxtWrite).toBe(true);
+    expect(namecheapDns?.supportsVerificationTxtWrite).toBe(true);
     expect(
       registrarNameserverCapabilityDescriptors.find((entry) => entry.platform === "cloudflare")?.mode,
     ).toBe("official_api_absent");
+    expect(
+      registrarNameserverCapabilityDescriptors.find((entry) => entry.platform === "namecheap"),
+    ).toMatchObject({
+      mode: "automatic_api",
+      minNameservers: 2,
+      maxNameservers: 12,
+      pollingIntervalSeconds: 20,
+    });
     expect(
       registrarNameserverCapabilityDescriptors.find((entry) => entry.platform === "spaceship")?.pollingIntervalSeconds,
     ).toBe(65);

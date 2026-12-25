@@ -18,7 +18,8 @@ use crate::active_workspace::{
         ATOM_MARKETPLACE_OBSERVE, ATOM_MARKETPLACE_WRITE, CLOUDFLARE_DNS_OBSERVE,
         CLOUDFLARE_DNS_VERIFICATION_WRITE, CLOUDFLARE_DNS_WRITE, CLOUDFLARE_REGISTRAR_OBSERVE,
         GODADDY_DNS_OBSERVE, GODADDY_DNS_WRITE, GODADDY_REGISTRAR_OBSERVE, GODADDY_REGISTRAR_WRITE,
-        PORKBUN_DNS_OBSERVE, PORKBUN_DNS_WRITE, PORKBUN_REGISTRAR_OBSERVE, PORKBUN_REGISTRAR_WRITE,
+        NAMECHEAP_DNS_OBSERVE, NAMECHEAP_DNS_WRITE, NAMECHEAP_REGISTRAR_OBSERVE,
+        NAMECHEAP_REGISTRAR_WRITE, PORKBUN_DNS_OBSERVE, PORKBUN_DNS_WRITE, PORKBUN_REGISTRAR_OBSERVE, PORKBUN_REGISTRAR_WRITE,
         SEDO_MARKETPLACE_OBSERVE, SEDO_MARKETPLACE_WRITE, SPACESHIP_DNS_OBSERVE,
         SPACESHIP_DNS_WRITE, SPACESHIP_MARKETPLACE_CREATE, SPACESHIP_MARKETPLACE_OBSERVE,
         SPACESHIP_MARKETPLACE_WRITE, SPACESHIP_REGISTRAR_OBSERVE, SPACESHIP_REGISTRAR_WRITE,
@@ -220,6 +221,17 @@ impl ProviderExecution {
                 &[GODADDY_DNS_OBSERVE, GODADDY_DNS_WRITE]
             }
             (
+                ProviderPlatform::Namecheap,
+                Self::RegistrarObserve | Self::RegistrarNameserverRead,
+            ) => &[NAMECHEAP_REGISTRAR_OBSERVE],
+            (ProviderPlatform::Namecheap, Self::RegistrarNameserverWrite) => {
+                &[NAMECHEAP_REGISTRAR_OBSERVE, NAMECHEAP_REGISTRAR_WRITE]
+            }
+            (ProviderPlatform::Namecheap, Self::DnsObserve) => &[NAMECHEAP_DNS_OBSERVE],
+            (ProviderPlatform::Namecheap, Self::DnsVerificationTxtWrite) => {
+                &[NAMECHEAP_DNS_OBSERVE, NAMECHEAP_DNS_WRITE]
+            }
+            (
                 ProviderPlatform::Porkbun,
                 Self::RegistrarObserve
                 | Self::RegistrarDelegationRead
@@ -237,6 +249,10 @@ impl ProviderExecution {
         Some(required)
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "closed platform-by-execution table mapping each technical operation to signed commercial capabilities"
+    )]
     pub(crate) fn signed_capabilities(
         self,
         platform: ProviderPlatform,
@@ -321,6 +337,17 @@ impl ProviderExecution {
             (ProviderPlatform::Godaddy, Self::DnsObserve) => &[GODADDY_DNS_OBSERVE],
             (ProviderPlatform::Godaddy, Self::DnsVerificationTxtWrite) => {
                 &[GODADDY_DNS_OBSERVE, GODADDY_DNS_WRITE]
+            }
+            (
+                ProviderPlatform::Namecheap,
+                Self::RegistrarObserve | Self::RegistrarNameserverRead,
+            ) => &[NAMECHEAP_REGISTRAR_OBSERVE],
+            (ProviderPlatform::Namecheap, Self::RegistrarNameserverWrite) => {
+                &[NAMECHEAP_REGISTRAR_OBSERVE, NAMECHEAP_REGISTRAR_WRITE]
+            }
+            (ProviderPlatform::Namecheap, Self::DnsObserve) => &[NAMECHEAP_DNS_OBSERVE],
+            (ProviderPlatform::Namecheap, Self::DnsVerificationTxtWrite) => {
+                &[NAMECHEAP_DNS_OBSERVE, NAMECHEAP_DNS_WRITE]
             }
             (
                 ProviderPlatform::Porkbun,
@@ -718,6 +745,21 @@ mod tests {
             ProviderExecution::DnsVerificationTxtWrite
                 .signed_capabilities(ProviderPlatform::Porkbun),
             Some(&[PORKBUN_DNS_OBSERVE, PORKBUN_DNS_WRITE][..])
+        );
+        assert_eq!(
+            ProviderExecution::RegistrarNameserverWrite
+                .signed_capabilities(ProviderPlatform::Namecheap),
+            Some(&[NAMECHEAP_REGISTRAR_OBSERVE, NAMECHEAP_REGISTRAR_WRITE][..])
+        );
+        assert_eq!(
+            ProviderExecution::DnsVerificationTxtWrite
+                .signed_capabilities(ProviderPlatform::Namecheap),
+            Some(&[NAMECHEAP_DNS_OBSERVE, NAMECHEAP_DNS_WRITE][..])
+        );
+        assert!(
+            ProviderExecution::DnsZoneProvision
+                .qualifications(ProviderPlatform::Namecheap)
+                .is_none()
         );
     }
 

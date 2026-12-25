@@ -144,6 +144,8 @@ describe("Desktop authorization Grant issuer", () => {
     [["atom:marketplace:observe", "feature:portfolio"], ["atom:marketplace:observe"]],
     [["godaddy:dns:observe", "godaddy:dns:write"], ["godaddy:dns:observe", "godaddy:dns:write"]],
     [["feature:portfolio", "godaddy:registrar:observe"], ["godaddy:registrar:observe"]],
+    [["namecheap:dns:observe", "namecheap:dns:write"], ["namecheap:dns:observe", "namecheap:dns:write"]],
+    [["namecheap:registrar:observe", "namecheap:registrar:write"], ["namecheap:registrar:observe", "namecheap:registrar:write"]],
     [["feature:portfolio", "porkbun:registrar:observe"], ["porkbun:registrar:observe"]],
     [["feature:portfolio", "porkbun:dns:observe"], ["porkbun:dns:observe"]],
     [["porkbun:dns:observe", "porkbun:dns:write"], ["porkbun:dns:observe", "porkbun:dns:write"]],
@@ -170,6 +172,8 @@ describe("Desktop authorization Grant issuer", () => {
     ["afternic:marketplace:write", "cloudflare:dns:observe"],
     ["aliyun:dns:write", "aliyun:registrar:observe"],
     ["godaddy:dns:write", "godaddy:registrar:observe"],
+    ["namecheap:dns:write", "namecheap:registrar:observe"],
+    ["namecheap:registrar:write", "porkbun:registrar:observe"],
     ["porkbun:dns:write", "porkbun:registrar:observe"],
     ["sedo:marketplace:write", "spaceship:registrar:observe"],
     ["spaceship:dns:write", "spaceship:registrar:observe"],
@@ -180,7 +184,7 @@ describe("Desktop authorization Grant issuer", () => {
       accountId: "account-a", deviceId: "device-a", workspaceId: "workspace-a", activeDeviceLease: lease,
       authoritativeEntitlementSnapshot: { ...commercialSnapshot, featureEntitlements: [write, unrelatedObservation] }, grantRevision: 3,
       trustedNow: "2026-08-30T00:00:00Z",
-    })).rejects.toThrow(/require observation/u);
+    })).rejects.toThrow(/require (?:registrar )?observation/u);
     expect(signer.calls).toBe(0);
   });
 

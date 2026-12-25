@@ -30,6 +30,8 @@ const expectedSourceFiles = [
   "adapters/godaddy/registrar_wire.rs",
   "adapters/http.rs",
   "adapters/mod.rs",
+  "adapters/namecheap/mod.rs",
+  "adapters/namecheap/xml_wire.rs",
   "adapters/porkbun/delegation_wire.rs",
   "adapters/porkbun/dns_wire.rs",
   "adapters/porkbun/mod.rs",

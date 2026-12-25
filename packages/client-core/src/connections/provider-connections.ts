@@ -28,6 +28,7 @@ export const implementedProviderPlatforms = [
   "atom",
   "cloudflare",
   "godaddy",
+  "namecheap",
   "porkbun",
   "sedo",
   "spaceship",

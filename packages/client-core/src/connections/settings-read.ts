@@ -123,6 +123,7 @@ const officialApiPlatforms: ReadonlySet<SettingsConnection["providerKind"]> = ne
   "spaceship",
   "aliyun",
   "godaddy",
+  "namecheap",
   "porkbun",
   "atom",
   "sedo",

@@ -40,13 +40,13 @@ pub(crate) fn default_label(platform: ProviderPlatform) -> &'static str {
         ProviderPlatform::Atom => "Atom",
         ProviderPlatform::Cloudflare => "Cloudflare",
         ProviderPlatform::Godaddy => "GoDaddy",
+        ProviderPlatform::Namecheap => "Namecheap",
         ProviderPlatform::Porkbun => "Porkbun",
         ProviderPlatform::Sedo => "Sedo",
         ProviderPlatform::Spaceship => "Spaceship",
-        ProviderPlatform::TwentyTwoCn
-        | ProviderPlatform::Dynadot
-        | ProviderPlatform::Ename
-        | ProviderPlatform::Namecheap => "Provider",
+        ProviderPlatform::TwentyTwoCn | ProviderPlatform::Dynadot | ProviderPlatform::Ename => {
+            "Provider"
+        }
     }
 }
 
@@ -330,7 +330,10 @@ fn is_duplicate_connection(
 ) -> bool {
     let uses_external_identity = matches!(
         platform,
-        ProviderPlatform::Cloudflare | ProviderPlatform::Atom | ProviderPlatform::Sedo
+        ProviderPlatform::Cloudflare
+            | ProviderPlatform::Atom
+            | ProviderPlatform::Sedo
+            | ProviderPlatform::Namecheap
     );
     for record in active_records {
         if record.platform != platform.kind() {

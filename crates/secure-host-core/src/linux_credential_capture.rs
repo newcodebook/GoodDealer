@@ -30,6 +30,7 @@ pub(super) enum Purpose {
     Sedo,
     GoDaddy,
     Porkbun,
+    Namecheap,
 }
 impl Purpose {
     const fn title(self) -> &'static str {
@@ -42,6 +43,7 @@ impl Purpose {
             Self::Sedo => "GoodDealer — Connect Sedo",
             Self::GoDaddy => "GoodDealer — Connect GoDaddy Registrar",
             Self::Porkbun => "GoodDealer — Connect Porkbun",
+            Self::Namecheap => "GoodDealer — Connect Namecheap",
         }
     }
 }
@@ -211,6 +213,20 @@ fn capture_controls(purpose: Purpose, form: &Form) -> (gtk::Grid, gtk::Button, g
         grid.attach(&cancel, 0, 4, 1, 1);
         grid.attach(&connect, 1, 4, 1, 1);
         (cancel, connect, 5)
+    } else if purpose == Purpose::Namecheap {
+        attach_row(&grid, 0, "Namecheap _username", &form.key);
+        attach_row(&grid, 1, "Namecheap API _key", &form.secret);
+        attach_row(
+            &grid,
+            2,
+            "Whitelisted _Client IPv4",
+            form.third.as_ref().expect("namecheap client IPv4 entry"),
+        );
+        let cancel = gtk::Button::with_label("Cancel");
+        let connect = gtk::Button::with_label("Connect Namecheap");
+        grid.attach(&cancel, 0, 3, 1, 1);
+        grid.attach(&connect, 1, 3, 1, 1);
+        (cancel, connect, 4)
     } else {
         let (first_label, second_label, submit_label) = match purpose {
             Purpose::Afternic => (
@@ -244,7 +260,7 @@ fn capture_controls(purpose: Purpose, form: &Form) -> (gtk::Grid, gtk::Button, g
                 "Porkbun _Secret API key",
                 "Connect Porkbun",
             ),
-            Purpose::Sedo => unreachable!("handled above"),
+            Purpose::Sedo | Purpose::Namecheap => unreachable!("handled above"),
         };
         if !first_label.is_empty() {
             attach_row(&grid, 0, first_label, &form.key);
@@ -292,6 +308,21 @@ fn wire_activate_focus(purpose: Purpose, form: &Form, connect: &gtk::Button) {
         });
         return;
     }
+    if let Some(third) = &form.third {
+        let next_secret = form.secret.clone();
+        form.key.connect_activate(move |_| {
+            next_secret.grab_focus();
+        });
+        let next_third = third.clone();
+        form.secret.connect_activate(move |_| {
+            next_third.grab_focus();
+        });
+        let submit_btn = connect.clone();
+        third.connect_activate(move |_| {
+            submit_btn.emit_clicked();
+        });
+        return;
+    }
     if purpose != Purpose::GoDaddy {
         let next_secret = form.secret.clone();
         form.key.connect_activate(move |_| {
@@ -304,6 +335,29 @@ fn wire_activate_focus(purpose: Purpose, form: &Form, connect: &gtk::Button) {
     });
 }
 
+fn build_form(purpose: Purpose, sender: SyncSender<Event>, cancelled: Arc<AtomicBool>) -> Rc<Form> {
+    let key_plain = matches!(purpose, Purpose::Cloudflare | Purpose::Namecheap);
+    let third = matches!(purpose, Purpose::Sedo | Purpose::Namecheap).then(|| {
+        entry(
+            purpose == Purpose::Sedo,
+            if purpose == Purpose::Namecheap {
+                15
+            } else {
+                512
+            },
+        )
+    });
+    Rc::new(Form {
+        key: entry(!key_plain, if key_plain { 64 } else { 512 }),
+        secret: entry(true, second_field_limit(purpose)),
+        third,
+        fourth: (purpose == Purpose::Sedo).then(|| entry(true, 512)),
+        sender,
+        cancelled,
+        completed: Cell::new(false),
+    })
+}
+
 fn open_capture(purpose: Purpose, sender: SyncSender<Event>, cancelled: Arc<AtomicBool>) {
     let window = gtk::Window::new(gtk::WindowType::Toplevel);
     window.set_title(purpose.title());
@@ -311,22 +365,7 @@ fn open_capture(purpose: Purpose, sender: SyncSender<Event>, cancelled: Arc<Atom
     window.set_resizable(false);
     window.set_position(gtk::WindowPosition::Center);
     window.set_border_width(20);
-    let form = Rc::new(Form {
-        key: entry(
-            purpose != Purpose::Cloudflare,
-            if purpose == Purpose::Cloudflare {
-                64
-            } else {
-                512
-            },
-        ),
-        secret: entry(true, second_field_limit(purpose)),
-        third: (purpose == Purpose::Sedo).then(|| entry(true, 512)),
-        fourth: (purpose == Purpose::Sedo).then(|| entry(true, 512)),
-        sender,
-        cancelled,
-        completed: Cell::new(false),
-    });
+    let form = build_form(purpose, sender, cancelled);
     let (grid, cancel, connect) = capture_controls(purpose, &form);
     wire_activate_focus(purpose, &form, &connect);
     window.add(&grid);
@@ -345,10 +384,12 @@ fn open_capture(purpose: Purpose, sender: SyncSender<Event>, cancelled: Arc<Atom
         }
         let secret = Zeroizing::new(submitted.secret.text().as_bytes().to_vec());
         bytes.extend_from_slice(&secret);
-        if let (Some(third), Some(fourth)) = (&submitted.third, &submitted.fourth) {
+        if let Some(third) = &submitted.third {
             bytes.push(b'\n');
             let third_bytes = Zeroizing::new(third.text().as_bytes().to_vec());
             bytes.extend_from_slice(&third_bytes);
+        }
+        if let Some(fourth) = &submitted.fourth {
             bytes.push(b'\n');
             let fourth_bytes = Zeroizing::new(fourth.text().as_bytes().to_vec());
             bytes.extend_from_slice(&fourth_bytes);
@@ -526,6 +567,20 @@ mod tests {
             });
             entries.push(third);
             entries.push(fourth);
+        } else if purpose == Purpose::Namecheap {
+            let third = grid
+                .child_at(1, 2)
+                .and_then(|child| child.downcast::<gtk::Entry>().ok())
+                .expect("namecheap client IPv4 entry");
+            assert!(gtk::prelude::EntryExt::is_visible(&third));
+            key.expect("namecheap username entry").set_text("nc_canary_user");
+            secret.set_text("native_canary_key_1234");
+            third.set_text(if matches!(case, NativeCase::Invalid) {
+                "0.0.0.0"
+            } else {
+                "203.0.113.10"
+            });
+            entries.push(third);
         } else {
             let (first, second) = match purpose {
                 Purpose::Aliyun => ("NativeCanaryAccessKeyId", "native_canary_secret_1234"),
@@ -538,7 +593,7 @@ mod tests {
                     "0123456789abcdef0123456789abcdef",
                     "native_canary_token_1234",
                 ),
-                Purpose::Sedo => unreachable!("handled above"),
+                Purpose::Sedo | Purpose::Namecheap => unreachable!("handled above"),
             };
             if let Some(key) = key {
                 key.set_text(first);
@@ -590,11 +645,11 @@ mod tests {
             if let Some(key) = &key {
                 assert_eq!(
                     gtk::prelude::EntryExt::is_visible(key),
-                    purpose == Purpose::Cloudflare
+                    matches!(purpose, Purpose::Cloudflare | Purpose::Namecheap)
                 );
                 assert_eq!(
                     key.max_length(),
-                    if purpose == Purpose::Cloudflare {
+                    if matches!(purpose, Purpose::Cloudflare | Purpose::Namecheap) {
                         64
                     } else {
                         512
@@ -607,7 +662,7 @@ mod tests {
                 assert_eq!(key_label.mnemonic_widget(), Some(key.clone().upcast()));
                 assert_eq!(
                     key.input_purpose(),
-                    if purpose == Purpose::Cloudflare {
+                    if matches!(purpose, Purpose::Cloudflare | Purpose::Namecheap) {
                         gtk::InputPurpose::FreeForm
                     } else {
                         gtk::InputPurpose::Password
@@ -616,7 +671,11 @@ mod tests {
             }
             let entries = fill_native_inputs(&grid, purpose, case, key.as_ref(), &secret);
 
-            let button_row = if purpose == Purpose::Sedo { 4 } else { 2 };
+            let button_row = match purpose {
+                Purpose::Sedo => 4,
+                Purpose::Namecheap => 3,
+                _ => 2,
+            };
             match case {
                 NativeCase::Submit | NativeCase::Invalid => {
                     let button = grid
@@ -669,6 +728,7 @@ mod tests {
                 Purpose::Atom => ProviderPlatform::Atom,
                 Purpose::GoDaddy => ProviderPlatform::Godaddy,
                 Purpose::Porkbun => ProviderPlatform::Porkbun,
+                Purpose::Namecheap => ProviderPlatform::Namecheap,
                 Purpose::Sedo => ProviderPlatform::Sedo,
                 Purpose::Afternic => ProviderPlatform::Afternic,
             };

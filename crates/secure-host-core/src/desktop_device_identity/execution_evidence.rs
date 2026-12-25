@@ -383,6 +383,8 @@ fn is_commercial_write_capability(value: &str) -> bool {
             | "cloudflare:dns:write"
             | "godaddy:dns:write"
             | "godaddy:registrar:write"
+            | "namecheap:dns:write"
+            | "namecheap:registrar:write"
             | "porkbun:dns:write"
             | "porkbun:registrar:write"
             | "sedo:marketplace:write"
@@ -1053,6 +1055,11 @@ mod tests {
                 "godaddy:dns:write",
             ),
             (
+                "namecheap",
+                "dns_verification_txt_publish",
+                "namecheap:dns:write",
+            ),
+            (
                 "spaceship",
                 "dns_verification_txt_publish",
                 "spaceship:dns:write",
@@ -1084,6 +1091,7 @@ mod tests {
         dns_audit["payloadRedacted"]["requiredCapabilities"] = json!([
             "aliyun:dns:write",
             "godaddy:dns:write",
+            "namecheap:dns:write",
             "spaceship:dns:write"
         ]);
         rehash(&mut dns_audit);

@@ -19,6 +19,7 @@ use super::atom::AtomAdapter;
 use super::cloudflare::CloudflareAdapter;
 use super::doh::CloudflareDohProbe;
 use super::godaddy::GoDaddyAdapter;
+use super::namecheap::NamecheapAdapter;
 use super::porkbun::PorkbunAdapter;
 use super::registry::AdapterRegistry;
 use super::sedo::SedoAdapter;
@@ -957,6 +958,7 @@ async fn adapter_registry_routes_all_capabilities_cleanly() {
         PorkbunAdapter::with_test_origin(origin, root.clone()).unwrap(),
         GoDaddyAdapter::with_test_origin(origin, root.clone()).unwrap(),
         AliyunAdapter::with_test_origin(origin, root.clone()).unwrap(),
+        NamecheapAdapter::with_test_origin(origin, root.clone()).unwrap(),
         AfternicAdapter::with_test_origin(origin, root.clone()).unwrap(),
         SedoAdapter::with_test_origin(origin, root.clone()).unwrap(),
         AtomAdapter::with_test_origin(origin, root).unwrap(),
@@ -969,6 +971,7 @@ async fn adapter_registry_routes_all_capabilities_cleanly() {
         ProviderPlatform::Porkbun,
         ProviderPlatform::Godaddy,
         ProviderPlatform::Aliyun,
+        ProviderPlatform::Namecheap,
     ] {
         assert!(registry.registrar_nameserver(p).is_some(), "{p:?}");
     }
@@ -976,17 +979,21 @@ async fn adapter_registry_routes_all_capabilities_cleanly() {
         assert!(registry.dns_zone_inventory(p).is_some(), "{p:?}");
         assert!(registry.dns_zone_provision(p).is_some(), "{p:?}");
     }
+    assert!(registry.dns_zone_inventory(ProviderPlatform::Namecheap).is_none());
     assert!(registry.dns_zone_provision(ProviderPlatform::Porkbun).is_none());
+    assert!(registry.dns_zone_provision(ProviderPlatform::Namecheap).is_none());
     for p in [
         ProviderPlatform::Cloudflare,
         ProviderPlatform::Porkbun,
         ProviderPlatform::Godaddy,
         ProviderPlatform::Aliyun,
         ProviderPlatform::Spaceship,
+        ProviderPlatform::Namecheap,
     ] {
         assert!(registry.dns_record_read(p).is_some(), "{p:?}");
         assert!(registry.dns_verification_txt(p).is_some(), "{p:?}");
     }
+    assert!(registry.marketplace_inventory(ProviderPlatform::Namecheap).is_none());
     for p in [
         ProviderPlatform::Afternic,
         ProviderPlatform::Spaceship,
@@ -1416,4 +1423,185 @@ async fn godaddy_dns_verification_txt_read_and_create() {
     assert_eq!(sent["type"], "TXT");
     assert_eq!(sent["data"], "gd-new");
     assert_eq!(sent["ttl"], 600);
+}
+
+fn nc_xml_ok(body: impl Into<String>) -> ScriptedResponse {
+    ScriptedResponse {
+        status: "200 OK",
+        headers: "Content-Type: text/xml; charset=utf-8\r\n",
+        body: body.into(),
+    }
+}
+
+#[tokio::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "end-to-end TLS mock covering Namecheap POST-only auth, pagination, multi-label SLD/TLD, lossless setHosts, fail-closed guards, and XML error mapping"
+)]
+async fn namecheap_registrar_ns_and_dns_txt_end_to_end() {
+    let hosts_ok = r#"<ApiResponse Status="OK"><CommandResponse Type="namecheap.domains.dns.getHosts"><DomainDNSGetHostsResult Domain="shop.co.uk" EmailType="MX" IsUsingOurDNS="true"><host HostId="1" Name="@" Type="A" Address="192.0.2.9" MXPref="10" TTL="1800" IsActive="true" /><host HostId="2" Name="@" Type="MX" Address="mail.shop.co.uk." MXPref="15" TTL="1800" IsActive="true" /><host HostId="3" Name="_existing" Type="TXT" Address="tok-same" MXPref="10" TTL="1800" IsActive="true" /></DomainDNSGetHostsResult></CommandResponse></ApiResponse>"#;
+    let err_xml = |code: &str| {
+        format!(
+            r#"<ApiResponse Status="ERROR"><Errors><Error Number="{code}">err</Error></Errors></ApiResponse>"#
+        )
+    };
+    let (origin, root, server) = spawn_tls_mock(vec![
+        // 1-2. scan_registrations (2 pages)
+        nc_xml_ok(r#"<ApiResponse Status="OK"><CommandResponse Type="namecheap.domains.getList"><DomainGetListResult><Domain ID="10" Name="shop.co.uk" Created="01/05/2024" Expires="01/05/2028" IsExpired="false" IsLocked="true" AutoRenew="true" /></DomainGetListResult><Paging><TotalItems>2</TotalItems><CurrentPage>1</CurrentPage><PageSize>1</PageSize></Paging></CommandResponse></ApiResponse>"#),
+        nc_xml_ok(r#"<ApiResponse Status="OK"><CommandResponse Type="namecheap.domains.getList"><DomainGetListResult><Domain ID="11" Name="alpha.com" Created="02/06/2024" Expires="02/06/2027" IsExpired="false" IsLocked="false" AutoRenew="false" /></DomainGetListResult><Paging><TotalItems>2</TotalItems><CurrentPage>2</CurrentPage><PageSize>1</PageSize></Paging></CommandResponse></ApiResponse>"#),
+        // 3. read_nameservers on shop.co.uk
+        nc_xml_ok(r#"<ApiResponse Status="OK"><CommandResponse Type="namecheap.domains.dns.getList"><DomainDNSGetListResult Domain="shop.co.uk" IsUsingOurDNS="true"><Nameserver>dns2.registrar-servers.com</Nameserver><Nameserver>dns1.registrar-servers.com</Nameserver></DomainDNSGetListResult></CommandResponse></ApiResponse>"#),
+        // 4. update_nameservers on shop.co.uk
+        nc_xml_ok(r#"<ApiResponse Status="OK"><CommandResponse Type="namecheap.domains.dns.setCustom"><DomainDNSSetCustomResult Domain="shop.co.uk" Updated="true" /></CommandResponse></ApiResponse>"#),
+        // 5. read_zone_records
+        nc_xml_ok(hosts_ok),
+        // 6. read_verification_txt
+        nc_xml_ok(hosts_ok),
+        // 7. create_verification_txt (idempotent existing -> no setHosts call)
+        nc_xml_ok(hosts_ok),
+        // 8-9. create_verification_txt (append -> getHosts + setHosts)
+        nc_xml_ok(hosts_ok),
+        nc_xml_ok(r#"<ApiResponse Status="OK"><CommandResponse Type="namecheap.domains.dns.setHosts"><DomainDNSSetHostsResult Domain="shop.co.uk" IsSuccess="true" /></CommandResponse></ApiResponse>"#),
+        // 10. fail-closed: IsUsingOurDNS=false
+        nc_xml_ok(r#"<ApiResponse Status="OK"><CommandResponse Type="namecheap.domains.dns.getHosts"><DomainDNSGetHostsResult Domain="shop.co.uk" IsUsingOurDNS="false" /></CommandResponse></ApiResponse>"#),
+        // 11. fail-closed: inactive host
+        nc_xml_ok(r#"<ApiResponse Status="OK"><CommandResponse Type="namecheap.domains.dns.getHosts"><DomainDNSGetHostsResult Domain="shop.co.uk" IsUsingOurDNS="true"><host HostId="1" Name="@" Type="A" Address="192.0.2.9" TTL="1800" IsActive="false" /></DomainDNSGetHostsResult></CommandResponse></ApiResponse>"#),
+        // 12. fail-closed: SRV host
+        nc_xml_ok(r#"<ApiResponse Status="OK"><CommandResponse Type="namecheap.domains.dns.getHosts"><DomainDNSGetHostsResult Domain="shop.co.uk" IsUsingOurDNS="true"><host HostId="1" Name="_sip._tcp" Type="SRV" Address="sip.shop.co.uk" TTL="1800" IsActive="true" /></DomainDNSGetHostsResult></CommandResponse></ApiResponse>"#),
+        // 13-17. XML error mappings
+        nc_xml_ok(err_xml("1011102")),
+        nc_xml_ok(err_xml("1011150")),
+        nc_xml_ok(err_xml("2019166")),
+        nc_xml_ok(err_xml("2030288")),
+        nc_xml_ok(err_xml("500000")),
+    ])
+    .await;
+
+    let adapter = NamecheapAdapter::with_test_origin(&origin, root).unwrap();
+    let secret = ProviderSecret::Namecheap {
+        api_user: Zeroizing::new("ncuser".to_owned()),
+        api_key: Zeroizing::new("nc-top-secret-key".to_owned()),
+        client_ip: Zeroizing::new("203.0.113.5".to_owned()),
+    };
+    let wrong_secret = ProviderSecret::GoDaddy {
+        pat: Zeroizing::new("wrong".to_owned()),
+    };
+    let mut g = ok_guard();
+    let guard: &mut AdapterGuard<'_> = &mut g;
+
+    let adm_reg = admit(ProviderPlatform::Namecheap, ProviderExecution::RegistrarObserve);
+    assert_eq!(
+        adapter.scan_registrations(ctx(&adm_reg), &wrong_secret, guard).await.unwrap_err(),
+        AdapterError::InputRejected
+    );
+    let domains = adapter.scan_registrations(ctx(&adm_reg), &secret, guard).await.unwrap();
+    assert_eq!(domains.len(), 2);
+    assert_eq!(domains[0].domain, "alpha.com");
+    assert_eq!(domains[1].domain, "shop.co.uk");
+
+    let adm_ns_r = admit(
+        ProviderPlatform::Namecheap,
+        ProviderExecution::RegistrarNameserverRead,
+    );
+    assert_eq!(
+        adapter.read_nameservers(ctx(&adm_ns_r), &secret, "shop.co.uk", guard).await.unwrap(),
+        vec!["dns1.registrar-servers.com", "dns2.registrar-servers.com"]
+    );
+    let adm_ns_w = admit(
+        ProviderPlatform::Namecheap,
+        ProviderExecution::RegistrarNameserverWrite,
+    );
+    let ns_receipt = adapter
+        .update_nameservers(
+            ctx(&adm_ns_w),
+            &secret,
+            "shop.co.uk",
+            &[
+                "anna.ns.cloudflare.com".to_owned(),
+                "bob.ns.cloudflare.com".to_owned(),
+            ],
+            guard,
+        )
+        .await
+        .unwrap();
+    assert!(ns_receipt.reconcile_required);
+
+    let adm_dns_observe = admit(ProviderPlatform::Namecheap, ProviderExecution::DnsObserve);
+    let recs = adapter
+        .read_zone_records(ctx(&adm_dns_observe), &secret, "shop.co.uk", None, guard)
+        .await
+        .unwrap();
+    assert_eq!(recs.len(), 3);
+    let txts = adapter
+        .read_verification_txt(ctx(&adm_dns_observe), &secret, "shop.co.uk", "_existing.shop.co.uk", None, guard)
+        .await
+        .unwrap();
+    assert_eq!(txts[0].txt_value, "tok-same");
+
+    let adm_txt = admit(
+        ProviderPlatform::Namecheap,
+        ProviderExecution::DnsVerificationTxtWrite,
+    );
+    adapter
+        .create_verification_txt(
+            ctx(&adm_txt),
+            &secret,
+            "shop.co.uk",
+            &VerificationTxtSpec {
+                owner_name_ascii: "_existing.shop.co.uk".to_owned(),
+                txt_value: "tok-same".to_owned(),
+            },
+            None,
+            guard,
+        )
+        .await
+        .unwrap();
+    let new_spec = VerificationTxtSpec {
+        owner_name_ascii: "_spaceship.shop.co.uk".to_owned(),
+        txt_value: "tok-new".to_owned(),
+    };
+    adapter
+        .create_verification_txt(ctx(&adm_txt), &secret, "shop.co.uk", &new_spec, None, guard)
+        .await
+        .unwrap();
+
+    for _ in 0..3 {
+        assert_eq!(
+            adapter
+                .create_verification_txt(ctx(&adm_txt), &secret, "shop.co.uk", &new_spec, None, guard)
+                .await
+                .unwrap_err(),
+            AdapterError::ProviderRejected
+        );
+    }
+    for expected in [
+        AdapterError::AuthenticationRequired,
+        AdapterError::Forbidden,
+        AdapterError::NotFound,
+        AdapterError::ProviderRejected,
+        AdapterError::RateLimited {
+            retry_after_seconds: 60,
+        },
+    ] {
+        assert_eq!(
+            adapter
+                .read_nameservers(ctx(&adm_ns_r), &secret, "shop.co.uk", guard)
+                .await
+                .unwrap_err(),
+            expected
+        );
+    }
+
+    let captured = server.await.unwrap();
+    assert_eq!(captured.len(), 17);
+    for req in &captured {
+        assert_eq!(req.first_line, "POST /xml.response HTTP/1.1");
+        assert!(!req.first_line.contains("ApiKey"));
+        assert!(!req.first_line.contains("nc-top-secret-key"));
+    }
+    assert!(captured[2].body.contains("SLD=shop&TLD=co.uk"));
+    assert!(captured[8].body.contains("EmailType=MX"));
+    assert!(captured[8].body.contains("MXPref2=15"));
+    assert!(captured[8].body.contains("HostName4=_spaceship"));
+    assert!(captured[8].body.contains("Address4=tok-new"));
 }

@@ -27,9 +27,9 @@
 | --- | --- | --- | --- |
 | Cloudflare | Registrar Inventory + DNS Zone/Record Read + DNS Verification TXT + DNS Zone Provision/Import/Delete | 统一多角色账户连接（自动探测 `dns`/`registrar`）、原地轮换、多 Zone 扫描与 TXT 摘要脱敏过滤、一键切换 DNS 目标建区与安全导记录、SellerHub TXT 自动验证；Cloudflare Registrar 无官方改 NS API 时自动转为受导人工任务 | 历史 V1 Linux 受控实盘已验；V2 架构单测/契约全过，Milestone 7 待实盘复验 |
 | Afternic | Marketplace Inventory + Listing Write（`Create`/`Update`/`Reprice`/`Delist`/`OwnershipReview`） | 整美元规则描述符校验、BuyNow/Floor/MinOffer/HidePrice/LeaseToOwn 条款编排、统一工作流预览与对账 | 历史 V1 Linux 受控实盘已验；V2 单测/契约全过，Milestone 7 待实盘复验 |
-| Spaceship | Registrar Inventory + Registrar Nameserver R/W + DNS Record Read + DNS Verification TXT（`force: false`）+ SellerHub Inventory/Write/Ownership Challenge | Registrar + DNS + SellerHub 单凭证多角色接入、改价（含分位美元）与 `0ms` 锚点、上架前 DNS 门禁与自动 TXT 验证（支持 Spaceship/Cloudflare/阿里云/Porkbun/GoDaddy）、`>=65s` 间隔 NS 轮询与 DoH 对账 | 历史 V1 Linux 受控实盘已验；V2 DNS 读写与单测/契约全过，待实盘复验 |
+| Spaceship | Registrar Inventory + Registrar Nameserver R/W + DNS Record Read + DNS Verification TXT（`force: false`）+ SellerHub Inventory/Write/Ownership Challenge | Registrar + DNS + SellerHub 单凭证多角色接入、改价（含分位美元）与 `0ms` 锚点、上架前 DNS 门禁与自动 TXT 验证（支持 Spaceship/Cloudflare/阿里云/Porkbun/GoDaddy/Namecheap）、`>=65s` 间隔 NS 轮询与 DoH 对账 | 历史 V1 Linux 受控实盘已验；V2 DNS 读写与单测/契约全过，待实盘复验 |
 | Atom | Marketplace Inventory + Listing Write（Standard 上下架） | 连接接入与统一工作流发布/下架执行图 | 匿名认证错误已取证；实盘接入待最终账号授权与 Milestone 7 验收 |
-| Namecheap | 未实现实际 Adapter | 未实现（仅能力清单声明） | 未取得 |
+| Namecheap | Registrar Inventory + Registrar Nameserver R/W + DNS Record Read + DNS Verification TXT（POST 表单体鉴权 + 无损 `setHosts` 守卫） | 统一连接（API 用户名 / Key / 白名单公网 IPv4）、多级后缀 `SLD`/`TLD` 拆分、自动探测 `registrar` + `dns`、改 NS（含 `SwitchDnsProvider` 源端）与 TXT 验证写入 | 官方 XML 契约已核对，mock-TLS 与单测全过，待真实账号与资格验收 |
 | Dynadot | 未实现实际 Adapter | 未实现（仅能力清单声明） | 未取得 |
 | GoDaddy | Registrar Inventory + Registrar Nameserver R/W + DNS Record Read + DNS Verification TXT | 统一连接、资产/续费读取、通用改 NS、DNS 记录观察与 Domains v3 自动 TXT 验证写入 | 历史 V1 Linux 实盘读取已验；V2 TXT 写入单测已过，待实盘复验 |
 | Porkbun | Registrar Inventory + Registrar Nameserver R/W + DNS Record Read + DNS Verification TXT | 统一连接、域名/DNS/委派读取与 TXT 验证写入 | 历史 V1 Linux 实盘读取已验；Milestone 7 待复验 |
@@ -40,10 +40,10 @@
 
 - 以下综述 ADR-0036 正交终态下的本地存储、原生宿主与 Provider 执行证据边界（旧版 V1 按平台拆分的表、命令与兼容状态机已移除，对应历史环境切替须经 Milestone 7 洁净重建完成）：
   - **本地迁移与统一模型**：本地工作区通过 `provider_platform_v2.sql` 与 `workflow_and_evidence_v2.sql` 收敛至单一 `local_provider_connections`、`provider_role_scans`、`provider_dns_zones`、`registrar_delegation_observations`、`marketplace_immediate_anchors`、`dns_verification_txt_digests`、`operation_plan_steps`、`workflow_step_reconciliations`、`workflow_effective_attempts`（视图）与 `manual_tasks`。
-  - **统一凭据托管与原地轮换**：`crates/secure-host-core/src/credentials.rs` 与 `apps/desktop/src-tauri/src/provider_runtime/connections.rs` 统一接管 8 个已实现平台的多角色预检、单凭据 OS Keychain 托管、`account_fingerprint` 同账号约束、原地 `credential_generation` 递增轮换/升权以及撤销清理（支持 Linux GTK、Windows Win32 与 macOS 原生掩码窗口）。
+  - **统一凭据托管与原地轮换**：`crates/secure-host-core/src/credentials.rs` 与 `apps/desktop/src-tauri/src/provider_runtime/connections.rs` 统一接管 9 个已实现平台的多角色预检、单凭据 OS Keychain 托管、`account_fingerprint` 同账号约束、原地 `credential_generation` 递增轮换/升权以及撤销清理（支持 Linux GTK、Windows Win32 与 macOS 原生掩码窗口）。
   - **统一执行证据 V2（`ProviderExecutionEvidenceV2`）**：[provider_action_evidence.rs](../crates/local-storage/src/active_workspace/business/provider_action_evidence.rs) 与 [execution_evidence.rs](../crates/secure-host-core/src/desktop_device_identity/execution_evidence.rs) 将全部外部写操作批准签名收敛为单一定长用途（`sign_provider_action_approval_transcript` / `sign_device_audit_event_transcript` / `sign_execution_fact_transcript`），经 Cloud `202612120001`（`audit-provider-execution-evidence-v2`）与 `202612120002`（`execution-provider-action-evidence-v2`）迁移与本机 3 流封链/drain 对账对接，不构造无真实执行证据的空证明。
   - **工作流与实盘验证脚本**：[live_investor_suite](../apps/desktop/src-tauri/src/live_investor_suite/mod.rs) 已接入 V2 API（含 `stage1` 6 平台刷新/委派/Outbox、`stage2` 双市场并发与双进程冷启动恢复、`stage3` SellerHub+Cloudflare DNS 因果联动、`stage4` 一键切换 DNS 并干净回滚、`export-backup` 与 `import-backup`），仅在 `--features development-qualification` 且明确人工批准触发 Milestone 7 后于受控实体域名（`aie.cc` / `biteyou.com`）运行。
-  - **共享开发 Cloud 与平台范围**：Active Grant 的 `commercialAuthority v2` 包含 27 项商业能力：Afternic、Atom、Sedo、Spaceship 市场 observe/write，Cloudflare 与阿里云 `Alidns` DNS observe/write（含 Zone Provision/Record Import/Zone Delete/TXT Write），GoDaddy/Porkbun/Spaceship DNS observe/write（TXT 验证写入），以及 Cloudflare/GoDaddy/Porkbun/Spaceship/阿里云 Registrar（含 Registrar NS 更新）。按修订后的 [ADR-0020](adr/0020-commercial-entitlement-and-local-access.md)，本机 Cloud 支持基于 `CommercialCapabilityPolicy`（`bundle:pro-providers` / `disabledCapabilities` kill-switch）与 `202611260001` Grant 修订账本派发能力；共享开发 Cloud VPS 现行基线 `20261225T142606Z-reader-cursor-ttl-fix` 已部署并验证读游标跨 TTL 续租恢复。
+  - **共享开发 Cloud 与平台范围**：Active Grant 的 `commercialAuthority v2` 包含 31 项商业能力：Afternic、Atom、Sedo、Spaceship 市场 observe/write，Cloudflare 与阿里云 `Alidns` DNS observe/write（含 Zone Provision/Record Import/Zone Delete/TXT Write），GoDaddy/Namecheap/Porkbun/Spaceship DNS observe/write（TXT 验证写入），以及 Cloudflare/GoDaddy/Namecheap/Porkbun/Spaceship/阿里云 Registrar（含 Registrar NS 更新）。按修订后的 [ADR-0020](adr/0020-commercial-entitlement-and-local-access.md)，本机 Cloud 支持基于 `CommercialCapabilityPolicy`（`bundle:pro-providers` / `disabledCapabilities` kill-switch）与 `202611260001` Grant 修订账本派发能力；共享开发 Cloud VPS 现行基线 `20261225T142606Z-reader-cursor-ttl-fix` 已部署并验证读游标跨 TTL 续租恢复。
   - **休眠/取消与电源围栏**：[ProviderLane](../apps/desktop/src-tauri/src/provider_lane.rs) 与工作流调度共享 Linux/Windows/macOS `NativePowerGate` 与 `NativeCloudCancelFence`；休眠/退出立即撤销当前 epoch 并由启动恢复逻辑重新接续未完成步骤。
 
 ## 丢机强制接管与首次云恢复
@@ -125,8 +125,8 @@ Native 在发领取前通过原 publication 锁持久化安装资格与 journal 
 
 ## Provider
 
-- 十二个首发平台在 `secure-host-core` 的 `provider_services` 各有一个私有 Service 骨架（ADR-0027“平台 Service 骨架”），镜像协议能力 manifest；统一通过 `admit_provider_execution` 检查角色与资格。Dynadot、易名、Namecheap、22.cn 目前仅保留骨架，没有 Native adapter。
-- 其余 8 个平台（Cloudflare、Afternic、Spaceship、GoDaddy、Porkbun、阿里云、Atom、Sedo）均已实现对应能力 trait Adapter，并在 [domain_provider_contracts](../packages/protocol/src/domain-providers/) 与 [capability_resolver](../crates/local-storage/src/active_workspace/business/capability_resolver.rs) 保持跨语言能力描述符镜像一致。
+- 十二个首发平台在 `secure-host-core` 的 `provider_services` 各有一个私有 Service 骨架（ADR-0027“平台 Service 骨架”），镜像协议能力 manifest；统一通过 `admit_provider_execution` 检查角色与资格。Dynadot、易名、22.cn 目前仅保留骨架，没有 Native adapter。
+- 其余 9 个平台（Cloudflare、Afternic、Spaceship、GoDaddy、Namecheap、Porkbun、阿里云、Atom、Sedo）均已实现对应能力 trait Adapter，并在 [domain_provider_contracts](../packages/protocol/src/domain-providers/) 与 [capability_resolver](../crates/local-storage/src/active_workspace/business/capability_resolver.rs) 保持跨语言能力描述符镜像一致。
 - 默认生产构建通过 [Host 生产资格登记](../crates/local-storage/src/active_workspace/capability_qualification.rs) 与 Grant 商业权限双门禁控制执行准入；开发与真机联调可通过 `--features development-qualification` 在独立资格测试路径验证受控域名工作流。
 - [执行证据本地来源](../crates/local-storage/src/active_workspace/business/provider_action_evidence.rs)与 [设备证据签名器](../crates/secure-host-core/src/desktop_device_identity/execution_evidence.rs) 对所有 V2 批准、装置审计和执行事实签名并持久化三流封链。
 

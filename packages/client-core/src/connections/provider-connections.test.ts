@@ -101,8 +101,11 @@ describe("V2 unified provider connections contract", () => {
     expect(() =>
       providerConnectionConnectRequestSchema.parse({ schemaVersion: 1, platform: "cloudflare" }),
     ).toThrow();
+    expect(
+      providerConnectionConnectRequestSchema.parse({ schemaVersion: 2, platform: "namecheap" }).platform,
+    ).toBe("namecheap");
     expect(() =>
-      providerConnectionConnectRequestSchema.parse({ schemaVersion: 2, platform: "namecheap" }),
+      providerConnectionConnectRequestSchema.parse({ schemaVersion: 2, platform: "dynadot" }),
     ).toThrow();
     expect(() =>
       providerConnectionConnectRequestSchema.parse({ schemaVersion: 2, platform: "cloudflare", secret: "sk" }),

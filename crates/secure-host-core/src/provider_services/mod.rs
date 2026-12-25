@@ -513,10 +513,17 @@ fn execution_unavailable_reason(
                 | DnsObserve
                 | DnsVerificationTxtWrite
         ),
-        ProviderPlatform::TwentyTwoCn
-        | ProviderPlatform::Dynadot
-        | ProviderPlatform::Ename
-        | ProviderPlatform::Namecheap => false,
+        ProviderPlatform::Namecheap => matches!(
+            execution,
+            RegistrarObserve
+                | RegistrarNameserverRead
+                | RegistrarNameserverWrite
+                | DnsObserve
+                | DnsVerificationTxtWrite
+        ),
+        ProviderPlatform::TwentyTwoCn | ProviderPlatform::Dynadot | ProviderPlatform::Ename => {
+            false
+        }
     };
     if executable {
         None
@@ -760,6 +767,32 @@ mod tests {
                 ProviderUnavailableReason::PlatformFactsPending
             ))
         );
+    }
+
+    #[test]
+    fn namecheap_executions_admit_only_reviewed_registrar_and_dns_actions() {
+        for exec in [
+            ProviderExecution::RegistrarObserve,
+            ProviderExecution::RegistrarNameserverRead,
+            ProviderExecution::RegistrarNameserverWrite,
+            ProviderExecution::DnsObserve,
+            ProviderExecution::DnsVerificationTxtWrite,
+        ] {
+            let adm = ProviderAdmission::for_test(ProviderPlatform::Namecheap, exec, None);
+            admit_provider_execution(ProviderPlatform::Namecheap, exec, &adm, None).unwrap();
+        }
+        for refused in [
+            ProviderExecution::DnsZoneProvision,
+            ProviderExecution::MarketplaceObserve,
+        ] {
+            let adm = ProviderAdmission::for_test(ProviderPlatform::Namecheap, refused, None);
+            assert_eq!(
+                admit_provider_execution(ProviderPlatform::Namecheap, refused, &adm, None),
+                Err(ProviderAdmissionRefusal::NotExecutable(
+                    ProviderUnavailableReason::PlatformFactsPending
+                ))
+            );
+        }
     }
 
     #[test]

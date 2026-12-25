@@ -23,6 +23,7 @@ export interface PlatformCatalogEntry {
     | "platformCaveatGoDaddy"
     | "platformCaveatPorkbun"
     | "platformCaveatAliyun"
+    | "platformCaveatNamecheap"
     | "platformCaveatAtom"
     | "platformCaveatSedo"
     | "platformCaveatPlanned";
@@ -35,9 +36,9 @@ const platformOrder: readonly LaunchPlatformKind[] = [
   "porkbun",
   "godaddy",
   "aliyun",
+  "namecheap",
   "atom",
   "sedo",
-  "namecheap",
   "dynadot",
   "ename",
   "22cn",
@@ -65,6 +66,7 @@ const implementedPlatforms: ReadonlySet<LaunchPlatformKind> = new Set([
   "porkbun",
   "godaddy",
   "aliyun",
+  "namecheap",
   "atom",
   "sedo",
 ]);
@@ -85,7 +87,7 @@ const minimalScopesByPlatform: Readonly<Record<LaunchPlatformKind, readonly stri
   ],
   atom: ["Seller User ID", "Seller API Token"],
   sedo: ["Partner ID", "Username", "Sign Key", "API Password"],
-  namecheap: [],
+  namecheap: ["API Access", "API Username & Key", "Whitelisted Client IPv4"],
   dynadot: [],
   ename: [],
   "22cn": [],
@@ -100,7 +102,7 @@ const caveatKeyByPlatform: Readonly<Record<LaunchPlatformKind, PlatformCatalogEn
   aliyun: "platformCaveatAliyun",
   atom: "platformCaveatAtom",
   sedo: "platformCaveatSedo",
-  namecheap: "platformCaveatPlanned",
+  namecheap: "platformCaveatNamecheap",
   dynadot: "platformCaveatPlanned",
   ename: "platformCaveatPlanned",
   "22cn": "platformCaveatPlanned",

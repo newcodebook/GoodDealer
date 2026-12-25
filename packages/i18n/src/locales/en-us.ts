@@ -1973,6 +1973,7 @@ const enUSDictionary = {
     platformCaveatGoDaddy: "When creating a GoDaddy PAT, select only domains.domain:read rather than the full Domains & DNS bundle.",
     platformCaveatSpaceship: "One Spaceship API key & secret serves both registered domains (domains:read) and SellerHub (sellerhub:read / write). Roles returning 403 are skipped automatically; granted roles share one card.",
     platformCaveatAliyun: "Supports Alibaba Cloud mainland accounts. Use a RAM AccessKey scoped to domain:QueryCommonInfo.",
+    platformCaveatNamecheap: "Enable API Access in Namecheap Profile > Tools > API Access and whitelist your current public IPv4 address (ClientIp). Host record reads and TXT writes apply only when the domain uses Namecheap BasicDNS, FreeDNS, or PremiumDNS.",
     platformCaveatSedo: "Sedo Basic API requires Partner ID, username, sign key, and API password (up to 16 chars), entered together in the native prompt.",
     platformCaveatAfternic: "Afternic Portfolio API has no per-scope tokens. Set a recognizable local label; marketplace inventory does not prove registrar ownership.",
     platformCaveatCloudflare: "One Cloudflare Account ID & user API token serves DNS Zones (Zone:Read + DNS:Read), Registrar (Registrar Domains:Read), and automated SellerHub verification TXT writes (DNS:Edit). Read roles returning 403 are skipped automatically; granted roles share one card.",
