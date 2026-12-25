@@ -14,6 +14,7 @@ it("uses a bounded import intent and rejects response counts or fields outside t
     planId,
     additions: 1,
     filled: 0,
+    restorableCredentials: 0,
     total: 1,
     next: null,
     rows: [{ entityId: "approved.example", disposition: "add" }],
@@ -21,6 +22,8 @@ it("uses a bounded import intent and rejects response counts or fields outside t
   expect(parsePortableBackupResult(preview)).toEqual(preview);
   const { filled: _, ...addOnly } = preview;
   expect(parsePortableBackupResult(addOnly)).toEqual(preview);
+  const { restorableCredentials: __, ...withoutRestorable } = preview;
+  expect(parsePortableBackupResult(withoutRestorable)).toEqual(preview);
   expect(() => parsePortableBackupResult({ ...preview, additions: 0 })).toThrow();
   expect(() => parsePortableBackupResult({ ...preview, next: "approved.example" })).toThrow();
   expect(() => parsePortableBackupResult({ ...preview, recoveryMaterial: "native-only" })).toThrow();
@@ -43,4 +46,72 @@ it("uses a bounded import intent and rejects response counts or fields outside t
   })).toThrow();
   expect(parsePortableBackupResult({ state: "import_applied", additions: 0, filled: 1 }))
     .toEqual({ state: "import_applied", additions: 0, filled: 1 });
+
+  // ADR-0037: V3 credential vault metadata and strict secret-field rejection.
+  const createWithCreds = { action: "create", locale: "zh-CN", includeProviderCredentials: true };
+  expect(portableBackupIntentSchema.parse(createWithCreds)).toEqual(createWithCreds);
+  expect(portableBackupIntentSchema.safeParse({ ...createWithCreds, apiKey: "secret" }).success).toBe(false);
+
+  const previewWithCreds = { action: "preview_import", viewId: "portable-0123456789abcdef0123456789abcdef", restoreProviderCredentials: true };
+  expect(portableBackupIntentSchema.parse(previewWithCreds)).toEqual(previewWithCreds);
+
+  const openedWithConns = {
+    state: "opened",
+    viewId: "portable-0123456789abcdef0123456789abcdef",
+    createdAt: "2026-12-25T00:00:00Z",
+    rows: [],
+    next: null,
+    connections: [{ platform: "cloudflare", displayLabel: "Main CF", roles: ["dns", "registrar"], hasCredential: true }],
+  };
+  expect(parsePortableBackupResult(openedWithConns)).toEqual(openedWithConns);
+  expect(() => parsePortableBackupResult({
+    ...openedWithConns,
+    connections: [{ ...openedWithConns.connections[0], credentialPayload: "leak" }],
+  })).toThrow();
+  expect(() => parsePortableBackupResult({
+    ...openedWithConns,
+    connections: [{ ...openedWithConns.connections[0], apiKey: "leak" }],
+  })).toThrow();
+
+  const credentialOnlyApplied = {
+    state: "import_applied",
+    additions: 0,
+    filled: 0,
+    providerRestore: { restored: 1, alreadyConnected: 2, failed: [{ platform: "aliyun", displayLabel: "Ali", reason: "credential_rejected" }] },
+  };
+  expect(parsePortableBackupResult(credentialOnlyApplied)).toEqual(credentialOnlyApplied);
+  expect(() => parsePortableBackupResult({ state: "import_applied", additions: 0, filled: 0 })).toThrow();
+
+  // ADR-0037 alignment: 60-unit CJK labels (180 UTF-8 bytes) pass; >120 UTF-16, Cf bidi, and
+  // unimplemented launch platforms are rejected consistently with Host vault_port.rs.
+  const cjk60 = "中文账号".repeat(15);
+  expect(cjk60.length).toBe(60);
+  expect(parsePortableBackupResult({
+    ...openedWithConns,
+    connections: [{ ...openedWithConns.connections[0], displayLabel: cjk60 }],
+  })).toMatchObject({ connections: [{ displayLabel: cjk60 }] });
+  for (const badLabel of ["a".repeat(121), "bad\u202Ertl", "bad\u200Bzwsp"]) {
+    expect(() => parsePortableBackupResult({
+      ...openedWithConns,
+      connections: [{ ...openedWithConns.connections[0], displayLabel: badLabel }],
+    })).toThrow();
+    expect(() => parsePortableBackupResult({
+      ...credentialOnlyApplied,
+      providerRestore: {
+        ...credentialOnlyApplied.providerRestore,
+        failed: [{ platform: "aliyun", displayLabel: badLabel, reason: "credential_rejected" }],
+      },
+    })).toThrow();
+  }
+  expect(() => parsePortableBackupResult({
+    ...openedWithConns,
+    connections: [{ ...openedWithConns.connections[0], platform: "namecheap" }],
+  })).toThrow();
+  expect(() => parsePortableBackupResult({
+    ...credentialOnlyApplied,
+    providerRestore: {
+      ...credentialOnlyApplied.providerRestore,
+      failed: [{ platform: "namecheap", displayLabel: "NC", reason: "input_rejected" }],
+    },
+  })).toThrow();
 });

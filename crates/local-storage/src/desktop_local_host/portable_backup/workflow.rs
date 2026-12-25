@@ -4,8 +4,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::{
-    OfflineDataset, PortableArtifactRejected, RecoveryMaterial, Selection, codec,
+    OfflineDataset, PortableArtifactRejected, PortableConnectionSummary,
+    PortableCredentialRestoreSummary, PortableVaultCredentialEntry, RecoveryMaterial, Selection,
+    codec,
     native_file::{Publication, SelectedPath},
+    vault_port,
 };
 use crate::desktop_local_host::{
     BusinessDatabaseError, DesktopBackupError, DesktopLocalHost, DesktopLocalHostError,
@@ -36,6 +39,8 @@ enum Locale {
 enum Action {
     Create {
         locale: Locale,
+        #[serde(default)]
+        include_provider_credentials: bool,
     },
     Open {
         locale: Locale,
@@ -52,6 +57,8 @@ enum Action {
         view_id: String,
         #[serde(default)]
         fill_missing_fields: bool,
+        #[serde(default)]
+        restore_provider_credentials: bool,
     },
     ImportPage {
         plan_id: String,
@@ -75,6 +82,11 @@ struct Request {
     intent: Action,
 }
 
+#[allow(clippy::trivially_copy_pass_by_ref, reason = "serde skip_serializing_if passes reference")]
+fn is_zero(value: &usize) -> bool {
+    *value == 0
+}
+
 #[derive(Serialize)]
 #[serde(
     tag = "state",
@@ -87,6 +99,8 @@ enum Response {
         created_at: String,
         rows: Vec<DomainAssetProjectionRow>,
         next: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        connections: Vec<PortableConnectionSummary>,
     },
     ImportPreview {
         plan_id: String,
@@ -95,12 +109,16 @@ enum Response {
         additions: usize,
         #[serde(skip_serializing_if = "Option::is_none")]
         filled: Option<std::num::NonZeroUsize>,
+        #[serde(skip_serializing_if = "is_zero")]
+        restorable_credentials: usize,
         total: usize,
     },
     ImportApplied {
         additions: usize,
         #[serde(skip_serializing_if = "Option::is_none")]
         filled: Option<std::num::NonZeroUsize>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        provider_restore: Option<PortableCredentialRestoreSummary>,
     },
     ImportCancelled,
     Cancelled,
@@ -125,7 +143,10 @@ impl DesktopLocalHost {
             .try_lock()
             .map_err(|_| DesktopBackupError::OperationRejected)?;
         let response = match request.intent {
-            Action::Create { locale } => self.create_portable_backup(locale)?,
+            Action::Create {
+                locale,
+                include_provider_credentials,
+            } => self.create_portable_backup(locale, include_provider_credentials)?,
             Action::Open { locale } => selection.open(locale)?,
             Action::Page { view_id, after } => {
                 selection.get(&view_id)?.page(view_id, Some(&after))?
@@ -134,7 +155,13 @@ impl DesktopLocalHost {
             Action::PreviewImport {
                 view_id,
                 fill_missing_fields,
-            } => self.preview_portable_import(&mut selection, &view_id, fill_missing_fields)?,
+                restore_provider_credentials,
+            } => self.preview_portable_import(
+                &mut selection,
+                &view_id,
+                fill_missing_fields,
+                restore_provider_credentials,
+            )?,
             Action::ImportPage { plan_id, after } => {
                 self.page_portable_import(&selection, &plan_id, &after)?
             }
@@ -154,7 +181,11 @@ impl DesktopLocalHost {
         serde_json::to_value(response).map_err(|_| DesktopBackupError::StorageRejected)
     }
 
-    fn create_portable_backup(&self, locale: Locale) -> Result<Response, DesktopBackupError> {
+    fn create_portable_backup(
+        &self,
+        locale: Locale,
+        include_provider_credentials: bool,
+    ) -> Result<Response, DesktopBackupError> {
         // The authority epoch is captured before presenting the dialogs and checked again after
         // they close. Nothing from the old workspace can be exported under a replacement Grant.
         let epoch = {
@@ -171,7 +202,35 @@ impl DesktopLocalHost {
         let Some(key_file) = select(locale, FilePurpose::SaveMaterial)? else {
             return Ok(Response::Cancelled);
         };
-        self.write_portable_backup(epoch, &artifact, &key_file)
+        self.write_portable_backup(epoch, &artifact, &key_file, include_provider_credentials)
+    }
+
+    /// Admits read-only portable backup export (including optional encrypted provider vault
+    /// snapshot) under either `Active` authority or an unexpired `VerifiedLocalContinuation`.
+    ///
+    /// # Errors
+    ///
+    /// Rejects `Standby`, locked, expired, or uninitialized workspace authority.
+    pub fn begin_portable_export_epoch(&self) -> Result<u64, DesktopBackupError> {
+        let state = self
+            .authority_publication
+            .lock()
+            .map_err(|_| DesktopBackupError::StorageRejected)?;
+        self.require_portable_export(&state, state.applied_authority_epoch)?;
+        Ok(state.applied_authority_epoch)
+    }
+
+    /// Rechecks that the previously admitted portable export `epoch` remains authorized.
+    ///
+    /// # Errors
+    ///
+    /// Fails closed when authority transitions, locks, expires, or changes epoch.
+    pub fn recheck_portable_export_epoch(&self, epoch: u64) -> Result<(), DesktopBackupError> {
+        let state = self
+            .authority_publication
+            .lock()
+            .map_err(|_| DesktopBackupError::StorageRejected)?;
+        self.require_portable_export(&state, epoch)
     }
 
     fn require_portable_export(
@@ -209,41 +268,61 @@ impl DesktopLocalHost {
         epoch: u64,
         artifact: &SelectedPath,
         key_file: &SelectedPath,
+        include_provider_credentials: bool,
     ) -> Result<Response, DesktopBackupError> {
         if artifact.same_destination(key_file).map_err(file_error)? {
             return Err(DesktopBackupError::OperationRejected);
         }
+        let (projection, active_connections) = {
+            let state = self
+                .authority_publication
+                .lock()
+                .map_err(|_| DesktopBackupError::StorageRejected)?;
+            self.require_portable_export(&state, epoch)?;
+            let mut runtime = self
+                .runtime_state
+                .lock()
+                .map_err(|_| DesktopBackupError::StorageRejected)?;
+            let business = runtime
+                .as_mut()
+                .ok_or(DesktopBackupError::AuthorityRejected)?
+                .business
+                .database_for_backup_mut();
+            let projection = business.backup_source().snapshot().map_err(map_database_error)?;
+            let connections = business
+                .list_provider_connections()
+                .map_err(map_database_error)?
+                .into_iter()
+                .filter(|record| {
+                    record.lifecycle_status == "active" && record.credential_use_state == "active"
+                })
+                .collect::<Vec<_>>();
+            drop(runtime);
+            if state
+                .authority
+                .as_ref()
+                .map(|authority| authority.workspace_id.as_str())
+                != Some(projection.workspace_id())
+            {
+                return Err(DesktopBackupError::AuthorityRejected);
+            }
+            (projection, connections)
+        };
+        // Release `authority_publication` and `runtime_state` before invoking the vault port so
+        // its native adapter can call `host.begin_portable_export_epoch()` without deadlocking.
+        let vault_bytes =
+            self.collect_vault_bytes(&active_connections, include_provider_credentials)?;
+
         let state = self
             .authority_publication
             .lock()
             .map_err(|_| DesktopBackupError::StorageRejected)?;
         let check = || self.require_portable_export(&state, epoch);
         check()?;
-        let mut runtime = self
-            .runtime_state
-            .lock()
-            .map_err(|_| DesktopBackupError::StorageRejected)?;
-        let projection = runtime
-            .as_mut()
-            .ok_or(DesktopBackupError::AuthorityRejected)?
-            .business
-            .database_for_backup_mut()
-            .backup_source()
-            .snapshot()
-            .map_err(map_database_error)?;
-        drop(runtime);
-        if state
-            .authority
-            .as_ref()
-            .map(|authority| authority.workspace_id.as_str())
-            != Some(projection.workspace_id())
-        {
-            return Err(DesktopBackupError::AuthorityRejected);
-        }
         let material = RecoveryMaterial::generate().map_err(file_error)?;
         let created_at = u64::try_from(current_unix_seconds()?)
             .map_err(|_| DesktopBackupError::OperationRejected)?;
-        let ciphertext = codec::seal(
+        let ciphertext = codec::seal_v3(
             &material,
             codec::Manifest {
                 created_at,
@@ -251,8 +330,10 @@ impl DesktopLocalHost {
                 projection_digest: *projection.source_proof_digest(),
             },
             &projection.data_frames(),
+            vault_bytes.as_deref().map(Vec::as_slice),
         )
         .map_err(file_error)?;
+        drop(vault_bytes);
         let encoded = material.encode().map_err(file_error)?;
         check()?;
         let fence = || check().map_err(|_| PortableArtifactRejected);
@@ -271,6 +352,47 @@ impl DesktopLocalHost {
             Err(_) => Response::MaterialSaved,
         })
     }
+
+    fn collect_vault_bytes(
+        &self,
+        active_connections: &[crate::ProviderConnectionRecord],
+        include_provider_credentials: bool,
+    ) -> Result<Option<zeroize::Zeroizing<Vec<u8>>>, DesktopBackupError> {
+        let vault_entries: Vec<PortableVaultCredentialEntry> = if include_provider_credentials {
+            if active_connections.is_empty() {
+                Vec::new()
+            } else {
+                let port = self
+                    .portable_credential_vault
+                    .get()
+                    .ok_or(DesktopBackupError::OperationRejected)?;
+                let entries = port.snapshot_credentials(active_connections)?;
+                if entries.len() != active_connections.len()
+                    || entries.iter().any(|entry| entry.credential_payload.is_none())
+                {
+                    return Err(DesktopBackupError::OperationRejected);
+                }
+                entries
+            }
+        } else {
+            active_connections
+                .iter()
+                .map(|record| PortableVaultCredentialEntry {
+                    platform: record.platform.clone(),
+                    display_label: record.display_label.clone(),
+                    roles: record.roles.clone(),
+                    credential_payload: None,
+                })
+                .collect()
+        };
+        if vault_entries.is_empty() {
+            Ok(None)
+        } else {
+            vault_port::encode_vault_bytes(&vault_entries)
+                .map(Some)
+                .map_err(file_error)
+        }
+    }
 }
 
 pub(super) struct ImportPlan {
@@ -282,6 +404,8 @@ pub(super) struct ImportPlan {
     revision: u64,
     rows: Vec<PortableImportRow>,
     fill_missing_fields: bool,
+    restore_provider_credentials: bool,
+    restorable_credentials: usize,
 }
 
 impl ImportPlan {
@@ -314,6 +438,7 @@ impl ImportPlan {
             next: (end < self.rows.len()).then(|| self.rows[end - 1].entity_id.clone()),
             additions: self.count(PortableImportDisposition::Add),
             filled: self.fill_count(),
+            restorable_credentials: self.restorable_credentials,
             total: self.rows.len(),
             rows: rows.to_vec(),
         })
@@ -341,11 +466,20 @@ impl DesktopLocalHost {
         selection: &mut Selection,
         view_id: &str,
         fill_missing_fields: bool,
+        restore_provider_credentials: bool,
     ) -> Result<Response, DesktopBackupError> {
-        let candidate = selection
-            .get(view_id)?
-            .import_candidate(view_id)
-            .map_err(file_error)?;
+        let offline = selection.get(view_id)?;
+        let candidate = offline.import_candidate(view_id).map_err(file_error)?;
+        let restorable_credentials = if restore_provider_credentials {
+            offline
+                .connections()
+                .map_err(file_error)?
+                .into_iter()
+                .filter(|conn| conn.has_credential)
+                .count()
+        } else {
+            0
+        };
         let id = random_identifier("portable-import")?;
         let plan = self
             .with_authorized_business(false, |runtime, authority, epoch, restriction| {
@@ -367,6 +501,8 @@ impl DesktopLocalHost {
                     revision,
                     rows,
                     fill_missing_fields,
+                    restore_provider_credentials,
+                    restorable_credentials,
                 })
             })
             .map_err(import_host_error)?;
@@ -398,53 +534,89 @@ impl DesktopLocalHost {
         plan_id: &str,
     ) -> Result<Response, DesktopBackupError> {
         let plan = selection.get_import_plan(plan_id)?;
-        let candidate = selection
-            .get(&plan.view_id)?
+        let additions = plan.count(PortableImportDisposition::Add);
+        let filled = plan.fill_count();
+        let domain_changes = additions + filled.map_or(0, std::num::NonZeroUsize::get);
+        let should_restore_creds =
+            plan.restore_provider_credentials && plan.restorable_credentials > 0;
+        if domain_changes == 0 && !should_restore_creds {
+            return Err(DesktopBackupError::OperationRejected);
+        }
+        let offline = selection.get(&plan.view_id)?;
+        let candidate = offline
             .import_candidate(&plan.view_id)
             .map_err(file_error)?;
-        self.with_authorized_business(true, |runtime, authority, epoch, _| {
-            plan.require_current(epoch, &authority.digest, &authority.workspace_id)?;
-            let has_generation_capacity = runtime.has_read_generation_capacity();
-            let database = runtime.database_for_backup_mut();
-            if database.workspace_id() != authority.workspace_id {
-                return Err(BusinessDatabaseError::WorkspaceRejected);
-            }
-            let snapshot = RestoreAuthoritySnapshot {
-                authority_snapshot_digest: hex_digest(&authority.digest),
-                source_device_id: authority.device_id.clone(),
-                active_lease_epoch: authority.lease_epoch,
-                committed_at: format_timestamp(
-                    current_unix_seconds().map_err(|_| BusinessDatabaseError::MutationStale)?,
-                ),
-            };
-            let request = RestoreRequest {
-                operation_id: plan_id,
-                expected_current_revision: plan.revision,
-                expected_candidate_set_version: candidate.candidate_set_version,
-                expected_authority_snapshot_digest: &snapshot.authority_snapshot_digest,
-            };
-            let receipt = database.import_portable_backup_guarded(
-                &candidate,
-                &request,
-                &plan.rows,
-                plan.fill_missing_fields,
-                &snapshot,
-                |replay| {
-                    if !replay && !has_generation_capacity {
-                        return Err(BusinessDatabaseError::SequenceExhausted);
-                    }
-                    self.require_business_commit_fence(epoch, authority)
-                },
-            )?;
-            if receipt.disposition == "committed" {
-                runtime.advance_read_generation_after_sync_commit();
-            }
-            Ok(())
-        })
-        .map_err(import_host_error)?;
+        if domain_changes > 0 {
+            self.with_authorized_business(true, |runtime, authority, epoch, _| {
+                plan.require_current(epoch, &authority.digest, &authority.workspace_id)?;
+                let has_generation_capacity = runtime.has_read_generation_capacity();
+                let database = runtime.database_for_backup_mut();
+                if database.workspace_id() != authority.workspace_id {
+                    return Err(BusinessDatabaseError::WorkspaceRejected);
+                }
+                let snapshot = RestoreAuthoritySnapshot {
+                    authority_snapshot_digest: hex_digest(&authority.digest),
+                    source_device_id: authority.device_id.clone(),
+                    active_lease_epoch: authority.lease_epoch,
+                    committed_at: format_timestamp(
+                        current_unix_seconds().map_err(|_| BusinessDatabaseError::MutationStale)?,
+                    ),
+                };
+                let request = RestoreRequest {
+                    operation_id: plan_id,
+                    expected_current_revision: plan.revision,
+                    expected_candidate_set_version: candidate.candidate_set_version,
+                    expected_authority_snapshot_digest: &snapshot.authority_snapshot_digest,
+                };
+                let receipt = database.import_portable_backup_guarded(
+                    &candidate,
+                    &request,
+                    &plan.rows,
+                    plan.fill_missing_fields,
+                    &snapshot,
+                    |replay| {
+                        if !replay && !has_generation_capacity {
+                            return Err(BusinessDatabaseError::SequenceExhausted);
+                        }
+                        self.require_business_commit_fence(epoch, authority)
+                    },
+                )?;
+                if receipt.disposition == "committed" {
+                    runtime.advance_read_generation_after_sync_commit();
+                }
+                Ok(())
+            })
+            .map_err(import_host_error)?;
+        } else {
+            self.with_authorized_business(false, |_, authority, epoch, restriction| {
+                if restriction != RuntimeRestriction::Active {
+                    return Err(BusinessDatabaseError::MutationStale);
+                }
+                plan.require_current(epoch, &authority.digest, &authority.workspace_id)
+            })
+            .map_err(import_host_error)?;
+        }
+        // All `DesktopLocalHost` locks are released before invoking the vault port so its native
+        // adapter can call `host.begin_native_cloud_run()` without deadlocking.
+        let provider_restore = if should_restore_creds {
+            let credential_entries = offline
+                .vault_entries()
+                .map_err(file_error)?
+                .into_iter()
+                .filter(|entry| entry.credential_payload.is_some())
+                .collect::<Vec<_>>();
+            let port = self
+                .portable_credential_vault
+                .get()
+                .ok_or(DesktopBackupError::OperationRejected)?;
+            Some(port.restore_credentials(&credential_entries)?)
+        } else {
+            None
+        };
         Ok(Response::ImportApplied {
-            additions: plan.count(PortableImportDisposition::Add),
-            filled: plan.fill_count(),
+            additions,
+            filled,
+            provider_restore,
         })
     }
 }
@@ -518,6 +690,7 @@ impl OfflineDataset {
             ),
             rows,
             next,
+            connections: self.connections().map_err(file_error)?,
         })
     }
 
@@ -642,6 +815,8 @@ mod tests {
             r#"{"schemaVersion":2,"intent":{"action":"open","locale":"en-US"}}"#,
             r#"{"schemaVersion":1,"intent":{"action":"open","locale":"en-US","path":"arbitrary"}}"#,
             r#"{"schemaVersion":1,"intent":{"action":"open","locale":"en-US","recoveryKey":"arbitrary"}}"#,
+            r#"{"schemaVersion":1,"intent":{"action":"create","locale":"en-US","apiKey":"secret"}}"#,
+            r#"{"schemaVersion":1,"intent":{"action":"create","locale":"en-US","credentialPayload":"secret"}}"#,
             r#"{"schemaVersion":1,"intent":{"action":"import","locale":"en-US"}}"#,
             r#"{"schemaVersion":1,"intent":{"action":"preview_import","viewId":"portable-fixture","fillMissingFields":"true"}}"#,
         ] {
@@ -704,19 +879,19 @@ mod tests {
             host.installation_context_gate
                 .store(true, Ordering::Release);
             assert_eq!(
-                host.write_portable_backup(epoch, &artifact, &key).err(),
+                host.write_portable_backup(epoch, &artifact, &key, false).err(),
                 Some(DesktopBackupError::AuthorityRejected)
             );
             host.installation_context_gate
                 .store(false, Ordering::Release);
             assert!(matches!(
-                host.write_portable_backup(epoch, &artifact, &key),
+                host.write_portable_backup(epoch, &artifact, &key, false),
                 Ok(Response::BackupSaved)
             ));
             let partial_key = select("partial.gdkey");
             let saved_artifact = artifact.read_artifact().unwrap();
             assert!(matches!(
-                host.write_portable_backup(epoch, &artifact, &partial_key),
+                host.write_portable_backup(epoch, &artifact, &partial_key, false),
                 Ok(Response::MaterialSaved)
             ));
             assert_eq!(*artifact.read_artifact().unwrap(), *saved_artifact);
@@ -726,7 +901,8 @@ mod tests {
                 host.write_portable_backup(
                     epoch + 1,
                     &select("stale.gdbk"),
-                    &select("stale.gdkey")
+                    &select("stale.gdkey"),
+                    false
                 )
                 .err(),
                 Some(DesktopBackupError::AuthorityRejected)
@@ -825,7 +1001,7 @@ mod tests {
             .unwrap();
             let epoch = host.transition_requested_epoch.load(Ordering::Acquire);
             assert!(matches!(
-                host.write_portable_backup(epoch, &artifact, &key_file),
+                host.write_portable_backup(epoch, &artifact, &key_file, false),
                 Ok(Response::BackupSaved)
             ));
         }
@@ -1070,7 +1246,7 @@ mod tests {
         .unwrap();
         let epoch = src_host.transition_requested_epoch.load(Ordering::Acquire);
         assert!(matches!(
-            src_host.write_portable_backup(epoch, artifact, key_file),
+            src_host.write_portable_backup(epoch, artifact, key_file, false),
             Ok(Response::BackupSaved)
         ));
     }
@@ -1146,6 +1322,425 @@ mod tests {
                     currency: "USD".into(),
                     amount: usd.into(),
                 })
+            );
+        }
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "verifies v3 vault snapshot, zero-secret view/export, credential-only restore, manifest-only mode, and fail-closed guards"
+    )]
+    fn v3_portable_backup_vault_round_trips_credentials_without_leaking_to_renderer_or_json() {
+        use std::sync::{Arc, Mutex};
+        use zeroize::Zeroizing;
+
+        struct MockVault {
+            snapshot_calls: Mutex<usize>,
+            restored: Mutex<Vec<PortableVaultCredentialEntry>>,
+            fail_snapshot: bool,
+        }
+
+        impl super::super::PortableCredentialVaultPort for MockVault {
+            fn snapshot_credentials(
+                &self,
+                connections: &[crate::ProviderConnectionRecord],
+            ) -> Result<Vec<PortableVaultCredentialEntry>, DesktopBackupError> {
+                *self.snapshot_calls.lock().unwrap() += 1;
+                if self.fail_snapshot {
+                    return Err(DesktopBackupError::OperationRejected);
+                }
+                Ok(connections
+                    .iter()
+                    .map(|c| PortableVaultCredentialEntry {
+                        platform: c.platform.clone(),
+                        display_label: c.display_label.clone(),
+                        roles: c.roles.clone(),
+                        credential_payload: Some(Zeroizing::new(
+                            format!("secret-payload-for-{}", c.platform).into_bytes(),
+                        )),
+                    })
+                    .collect())
+            }
+
+            fn restore_credentials(
+                &self,
+                entries: &[PortableVaultCredentialEntry],
+            ) -> Result<PortableCredentialRestoreSummary, DesktopBackupError> {
+                *self.restored.lock().unwrap() = entries.to_vec();
+                Ok(PortableCredentialRestoreSummary {
+                    restored: entries.len(),
+                    already_connected: 0,
+                    failed: Vec::new(),
+                })
+            }
+        }
+
+        let seed_source = |dir: &std::path::Path| {
+            let mut db = BusinessDatabase::open(
+                &dir.join("workspace.db"),
+                &LocalDatabaseKey::from_bytes([0x51; 32]),
+                "source-ws",
+            )
+            .unwrap();
+            db.upsert_domain_asset(
+                "vault-domain",
+                "2026-12-25T00:00:00Z",
+                &DomainAssetWrite {
+                    entity_id: "vault.example".into(),
+                    note: Some("owned".into()),
+                    portfolio_id: None,
+                    tags: vec!["core".into()],
+                    target_price: None,
+                },
+            )
+            .unwrap();
+            db.connect_provider_connection_guarded(
+                &crate::active_workspace::business::ConnectProviderInput {
+                    connection_id: "11111111-1111-4111-8111-111111111111",
+                    connection_incarnation_id: Some("22222222-2222-4222-8222-222222222222"),
+                    platform: "cloudflare",
+                    display_label: "Main CF",
+                    roles: &["registrar".to_owned(), "dns".to_owned()],
+                    granted_capabilities: &[
+                        "cloudflare:dns:observe".to_owned(),
+                        "cloudflare:registrar:observe".to_owned(),
+                    ],
+                    account_fingerprint:
+                        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                    credential_proof: Some(
+                        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    ),
+                    validation_status: "valid",
+                    at: "2026-12-25T00:00:00Z",
+                },
+                || Ok(()),
+            )
+            .unwrap();
+            db
+        };
+
+        let files = crate::test_tempdir::tempdir().unwrap();
+        let artifact = SelectedPath::admit(&files.path().join("vault.gdbk")).unwrap();
+        let key_file = SelectedPath::admit(&files.path().join("vault.gdkey")).unwrap();
+        let manifest_artifact = SelectedPath::admit(&files.path().join("manifest.gdbk")).unwrap();
+        let manifest_key = SelectedPath::admit(&files.path().join("manifest.gdkey")).unwrap();
+
+        // Fail closed when include_provider_credentials=true with active connections and no port.
+        {
+            let src = crate::test_tempdir::tempdir().unwrap();
+            let host = DesktopLocalHost::development(
+                seed_source(src.path()),
+                src.path().join("native-no-port"),
+                "acct",
+                "source-ws",
+                "dev",
+            )
+            .unwrap();
+            let epoch = host.transition_requested_epoch.load(Ordering::Acquire);
+            assert_eq!(
+                host.write_portable_backup(epoch, &artifact, &key_file, true)
+                    .err(),
+                Some(DesktopBackupError::OperationRejected)
+            );
+            // Manifest-only export still succeeds without a vault port.
+            assert!(matches!(
+                host.write_portable_backup(epoch, &manifest_artifact, &manifest_key, false),
+                Ok(Response::BackupSaved)
+            ));
+        }
+
+        // Fail closed when vault snapshot errors.
+        {
+            let src = crate::test_tempdir::tempdir().unwrap();
+            let host = DesktopLocalHost::development(
+                seed_source(src.path()),
+                src.path().join("native-fail-port"),
+                "acct",
+                "source-ws",
+                "dev",
+            )
+            .unwrap();
+            host.attach_portable_credential_vault(Arc::new(MockVault {
+                snapshot_calls: Mutex::new(0),
+                restored: Mutex::new(Vec::new()),
+                fail_snapshot: true,
+            }))
+            .unwrap();
+            let epoch = host.transition_requested_epoch.load(Ordering::Acquire);
+            assert_eq!(
+                host.write_portable_backup(epoch, &artifact, &key_file, true)
+                    .err(),
+                Some(DesktopBackupError::OperationRejected)
+            );
+        }
+
+        // Successful export with encrypted vault.
+        {
+            let src = crate::test_tempdir::tempdir().unwrap();
+            let host = DesktopLocalHost::development(
+                seed_source(src.path()),
+                src.path().join("native-ok"),
+                "acct",
+                "source-ws",
+                "dev",
+            )
+            .unwrap();
+            let vault = Arc::new(MockVault {
+                snapshot_calls: Mutex::new(0),
+                restored: Mutex::new(Vec::new()),
+                fail_snapshot: false,
+            });
+            host.attach_portable_credential_vault(Arc::clone(&vault) as _)
+                .unwrap();
+            assert_eq!(
+                host.attach_portable_credential_vault(Arc::clone(&vault) as _),
+                Err(DesktopBackupError::OperationRejected)
+            );
+            let epoch = host.transition_requested_epoch.load(Ordering::Acquire);
+            assert!(matches!(
+                host.write_portable_backup(epoch, &artifact, &key_file, true),
+                Ok(Response::BackupSaved)
+            ));
+            assert_eq!(*vault.snapshot_calls.lock().unwrap(), 1);
+        }
+
+        // Target already has `vault.example` so restore is credential-only (additions=0, filled=0).
+        let target_dir = crate::test_tempdir::tempdir().unwrap();
+        let mut target_db = BusinessDatabase::open(
+            &target_dir.path().join("workspace.db"),
+            &LocalDatabaseKey::from_bytes([0x52; 32]),
+            "target-ws",
+        )
+        .unwrap();
+        target_db
+            .upsert_domain_asset(
+                "existing",
+                "2026-12-25T00:00:00Z",
+                &DomainAssetWrite {
+                    entity_id: "vault.example".into(),
+                    note: Some("owned".into()),
+                    portfolio_id: None,
+                    tags: vec!["core".into()],
+                    target_price: None,
+                },
+            )
+            .unwrap();
+        let target_host = DesktopLocalHost::development(
+            target_db,
+            target_dir.path().join("native-target"),
+            "acct",
+            "target-ws",
+            "dev-target",
+        )
+        .unwrap();
+        let target_vault = Arc::new(MockVault {
+            snapshot_calls: Mutex::new(0),
+            restored: Mutex::new(Vec::new()),
+            fail_snapshot: false,
+        });
+        target_host
+            .attach_portable_credential_vault(Arc::clone(&target_vault) as _)
+            .unwrap();
+
+        let call = |intent: Value| {
+            let wire = serde_json::to_vec(&serde_json::json!({"schemaVersion":1,"intent":intent}))
+                .unwrap();
+            target_host.portable_backup(&wire)
+        };
+
+        // Open manifest-only backup: hasCredential must be false.
+        {
+            let mut sel = target_host.portable_backup_selection.lock().unwrap();
+            let resp = sel.open_files(&manifest_artifact, &manifest_key).unwrap();
+            let json = serde_json::to_value(resp).unwrap();
+            assert_eq!(json["connections"][0]["platform"], "cloudflare");
+            assert_eq!(json["connections"][0]["hasCredential"], false);
+        }
+
+        // Open vaulted backup: Renderer response and JSON export must never contain secrets.
+        let view_id = {
+            let mut sel = target_host.portable_backup_selection.lock().unwrap();
+            let resp = sel.open_files(&artifact, &key_file).unwrap();
+            let json = serde_json::to_value(&resp).unwrap();
+            assert!(!json.to_string().contains("secret-payload-for-cloudflare"));
+            assert_eq!(json["connections"][0]["platform"], "cloudflare");
+            assert_eq!(json["connections"][0]["displayLabel"], "Main CF");
+            assert_eq!(json["connections"][0]["hasCredential"], true);
+            let Response::Opened { view_id, .. } = resp else {
+                panic!("expected opened");
+            };
+            let copy_dest = SelectedPath::admit(&files.path().join("domains-only.json")).unwrap();
+            let offline = sel.get(&view_id).unwrap();
+            assert_eq!(
+                copy_dest.publish_with(|out| offline.write_copy(out), || Ok(())),
+                Ok(Publication::Durable)
+            );
+            let copy_text = String::from_utf8(copy_dest.read_bounded(10_000).unwrap().to_vec()).unwrap();
+            assert!(!copy_text.contains("secret-payload-for-cloudflare"));
+            assert!(!copy_text.contains("Main CF"));
+            view_id
+        };
+
+        let preview = call(serde_json::json!({
+            "action": "preview_import",
+            "viewId": view_id,
+            "restoreProviderCredentials": true
+        }))
+        .unwrap();
+        assert_eq!(preview["additions"], 0);
+        assert_eq!(preview["restorableCredentials"], 1);
+
+        let applied = call(serde_json::json!({
+            "action": "apply_import",
+            "planId": preview["planId"]
+        }))
+        .unwrap();
+        assert_eq!(
+            applied,
+            serde_json::json!({
+                "state": "import_applied",
+                "additions": 0,
+                "providerRestore": {
+                    "restored": 1,
+                    "alreadyConnected": 0,
+                    "failed": []
+                }
+            })
+        );
+        let restored = target_vault.restored.lock().unwrap();
+        assert_eq!(restored.len(), 1);
+        assert_eq!(restored[0].platform, "cloudflare");
+        assert_eq!(
+            restored[0].credential_payload.as_deref().map(Vec::as_slice),
+            Some(b"secret-payload-for-cloudflare".as_slice())
+        );
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    struct EpochCheckingVault {
+        host: std::sync::Arc<DesktopLocalHost>,
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    impl super::super::PortableCredentialVaultPort for EpochCheckingVault {
+        fn snapshot_credentials(
+            &self,
+            connections: &[crate::ProviderConnectionRecord],
+        ) -> Result<Vec<PortableVaultCredentialEntry>, DesktopBackupError> {
+            let epoch = self.host.begin_portable_export_epoch()?;
+            self.host.recheck_portable_export_epoch(epoch)?;
+            Ok(connections
+                .iter()
+                .map(|record| PortableVaultCredentialEntry {
+                    platform: record.platform.clone(),
+                    display_label: record.display_label.clone(),
+                    roles: record.roles.clone(),
+                    credential_payload: Some(zeroize::Zeroizing::new(b"cont-secret".to_vec())),
+                })
+                .collect())
+        }
+
+        fn restore_credentials(
+            &self,
+            _entries: &[PortableVaultCredentialEntry],
+        ) -> Result<PortableCredentialRestoreSummary, DesktopBackupError> {
+            Err(DesktopBackupError::AuthorityRejected)
+        }
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn portable_export_epoch_admits_verified_local_continuation_and_rejects_other_states() {
+        use std::sync::Arc;
+        let src = crate::test_tempdir::tempdir().unwrap();
+        let files = crate::test_tempdir::tempdir().unwrap();
+        let mut db = BusinessDatabase::open(
+            &src.path().join("workspace.db"),
+            &LocalDatabaseKey::from_bytes([0x61; 32]),
+            "cont-ws",
+        )
+        .unwrap();
+        db.upsert_domain_asset(
+            "cont",
+            "2026-12-25T00:00:00Z",
+            &DomainAssetWrite {
+                entity_id: "continuation.example".into(),
+                note: None,
+                portfolio_id: None,
+                tags: Vec::new(),
+                target_price: None,
+            },
+        )
+        .unwrap();
+        db.connect_provider_connection_guarded(
+            &crate::active_workspace::business::ConnectProviderInput {
+                connection_id: "11111111-1111-4111-8111-111111111111",
+                connection_incarnation_id: None,
+                platform: "cloudflare",
+                display_label: "CF Cont",
+                roles: &["dns".to_owned()],
+                granted_capabilities: &["cloudflare:dns:observe".to_owned()],
+                account_fingerprint: &"a".repeat(64),
+                credential_proof: None,
+                validation_status: "valid",
+                at: "2026-12-25T00:00:00Z",
+            },
+            || Ok(()),
+        )
+        .unwrap();
+        let host = Arc::new(
+            DesktopLocalHost::development(
+                db,
+                src.path().join("native-cont"),
+                "acct",
+                "cont-ws",
+                "dev",
+            )
+            .unwrap(),
+        );
+        {
+            let mut state = host.authority_publication.lock().unwrap();
+            state.restriction = RuntimeRestriction::CommercialReadOnly;
+            state.authority.as_mut().unwrap().kind =
+                WorkspaceAuthorityKind::VerifiedLocalContinuation;
+        }
+        host.attach_portable_credential_vault(Arc::new(EpochCheckingVault {
+            host: Arc::clone(&host),
+        }))
+        .unwrap();
+        let epoch = host.begin_portable_export_epoch().unwrap();
+        assert_eq!(host.recheck_portable_export_epoch(epoch), Ok(()));
+        assert_eq!(
+            host.recheck_portable_export_epoch(epoch + 1),
+            Err(DesktopBackupError::AuthorityRejected)
+        );
+        let artifact = SelectedPath::admit(&files.path().join("cont.gdbk")).unwrap();
+        let key_file = SelectedPath::admit(&files.path().join("cont.gdkey")).unwrap();
+        assert!(matches!(
+            host.write_portable_backup(epoch, &artifact, &key_file, true),
+            Ok(Response::BackupSaved)
+        ));
+
+        for (restriction, kind) in [
+            (RuntimeRestriction::Standby, WorkspaceAuthorityKind::Standby),
+            (
+                RuntimeRestriction::SecurityLocked,
+                WorkspaceAuthorityKind::Active,
+            ),
+        ] {
+            let mut state = host.authority_publication.lock().unwrap();
+            state.restriction = restriction;
+            state.authority.as_mut().unwrap().kind = kind;
+            drop(state);
+            assert_eq!(
+                host.begin_portable_export_epoch(),
+                Err(DesktopBackupError::AuthorityRejected)
+            );
+            assert_eq!(
+                host.recheck_portable_export_epoch(epoch),
+                Err(DesktopBackupError::AuthorityRejected)
             );
         }
     }

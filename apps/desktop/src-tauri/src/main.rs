@@ -11,6 +11,7 @@ mod native_cloud_runtime;
 mod native_cloud_session;
 mod oauth_loopback;
 mod oauth_runtime;
+mod portable_vault;
 mod projection_lane;
 mod provider_ipc;
 mod provider_lane;
@@ -174,6 +175,9 @@ fn setup_native_app(
         &oauth,
         &on_workspace_changed,
     );
+    let _ = local_host.attach_portable_credential_vault(Arc::new(
+        portable_vault::NativePortableCredentialVault::new(cloud.provider_lane()),
+    ));
     app.manage(cloud.device_switch());
     app.manage(cloud.target_bootstrap());
     app.manage(cloud.target_installation());

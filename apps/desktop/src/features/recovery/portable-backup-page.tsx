@@ -19,6 +19,8 @@ export function PortableBackupPage({ locale, windowFrame, canCreate, onBack, onI
   const copy = getCapabilityCopy(locale, "recovery");
   const [page, setPage] = useState<BackupPage | null>(null);
   const [importPreview, setImportPreview] = useState<PortableBackupImportPreview | null>(null);
+  const [includeProviderCredentials, setIncludeProviderCredentials] = useState(true);
+  const [restoreProviderCredentials, setRestoreProviderCredentials] = useState(true);
   const [fillMissingFields, setFillMissingFields] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -41,22 +43,38 @@ export function PortableBackupPage({ locale, windowFrame, canCreate, onBack, onI
           if (intent.action === "open") {
             setImportPreview(null);
             setFillMissingFields(false);
+            setRestoreProviderCredentials(result.connections.some((conn) => conn.hasCredential));
           }
           break;
         case "import_preview": setImportPreview(result); break;
         case "import_cancelled": setImportPreview(null); break;
-        case "import_applied":
+        case "import_applied": {
           setImportPreview(null);
+          const parts: string[] = [];
           if (result.filled > 0) {
-            setNotice(copy.portableImportFillResult
+            parts.push(copy.portableImportFillResult
               .replace("{additions}", formatNumber(locale, result.additions))
               .replace("{filled}", formatNumber(locale, result.filled)));
-          } else {
-            setNotice(result.additions === 1 ? copy.portableImportOne :
-              copy.portableImportResult.replace("{count}", formatNumber(locale, result.additions)));
+          } else if (result.additions === 1) {
+            parts.push(copy.portableImportOne);
+          } else if (result.additions > 1) {
+            parts.push(copy.portableImportResult.replace("{count}", formatNumber(locale, result.additions)));
           }
+          if (result.providerRestore !== undefined) {
+            parts.push(copy.portableProviderRestoreSummary
+              .replace("{restored}", formatNumber(locale, result.providerRestore.restored))
+              .replace("{alreadyConnected}", formatNumber(locale, result.providerRestore.alreadyConnected)));
+            if (result.providerRestore.failed.length > 0) {
+              const details = result.providerRestore.failed
+                .map((item) => `${item.platform} (${item.displayLabel}: ${item.reason})`)
+                .join(", ");
+              parts.push(copy.portableProviderRestoreFailed.replace("{details}", details));
+            }
+          }
+          setNotice(parts.join(" "));
           onImported?.();
           break;
+        }
         case "closed": onBack(); break;
         case "cancelled": setNotice(copy.portableCancelled); break;
         case "backup_saved": setNotice(copy.portableSaved); break;
@@ -82,6 +100,8 @@ export function PortableBackupPage({ locale, windowFrame, canCreate, onBack, onI
     }
   };
 
+  const hasVaultedCredentials = page?.connections.some((conn) => conn.hasCredential) ?? false;
+
   return (
     <div className="runtime-status-window">
       <NativeWindow locale={locale} windowFrame={windowFrame} context={copy.portableTitle}>
@@ -95,7 +115,9 @@ export function PortableBackupPage({ locale, windowFrame, canCreate, onBack, onI
               {copy.portableOpen}
             </Button>
             {canCreate ? (
-              <Button variant="secondary" disabled={busy} onClick={() => { void work({ action: "create", locale }); }}>
+              <Button variant="secondary" disabled={busy} onClick={() => {
+                void work({ action: "create", locale, includeProviderCredentials });
+              }}>
                 {copy.portableCreate}
               </Button>
             ) : null}
@@ -105,12 +127,41 @@ export function PortableBackupPage({ locale, windowFrame, canCreate, onBack, onI
               else void work({ action: "close", viewId: page.viewId });
             }}>{copy.portableBack}</Button>
           </div>
-          {canCreate ? <p className="gd-t-meta">{copy.portableCreateHint}</p> : null}
+          {canCreate ? (
+            <>
+              <p><Checkbox
+                label={copy.portableIncludeCredentials}
+                checked={includeProviderCredentials}
+                disabled={busy}
+                onChange={(event) => { setIncludeProviderCredentials(event.currentTarget.checked); }}
+              /></p>
+              <p className="gd-t-meta">{copy.portableCreateHint}</p>
+            </>
+          ) : null}
           {busy ? <p>{copy.portableWorking}</p> : null}
           <p role="status">{notice}</p>
           {page === null ? null : (
             <section aria-label={copy.portableOpen}>
               <p>{copy.portableCreatedAt} <time dateTime={page.createdAt}>{formatDate(locale, Date.parse(page.createdAt), { dateStyle: "medium" })}</time></p>
+              {page.connections.length === 0 ? null : (
+                <table>
+                  <caption>{copy.portableConnectionsTitle}</caption>
+                  <thead><tr>
+                    <th scope="col">{copy.portablePlatform}</th>
+                    <th scope="col">{copy.portableConnectionLabel}</th>
+                    <th scope="col">{copy.portableRoles}</th>
+                    <th scope="col">{copy.portableCredentialStatus}</th>
+                  </tr></thead>
+                  <tbody>{page.connections.map((conn, index) => (
+                    <tr key={`${conn.platform}-${conn.displayLabel}-${index}`}>
+                      <th scope="row">{conn.platform}</th>
+                      <td>{conn.displayLabel}</td>
+                      <td>{conn.roles.join(", ") || "—"}</td>
+                      <td>{conn.hasCredential ? copy.portableCredentialIncluded : copy.portableCredentialManifestOnly}</td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+              )}
               {page.rows.length === 0 ? <p>{copy.portableEmpty}</p> : (
                 <table>
                   <caption>{copy.portableDomain}</caption>
@@ -131,19 +182,34 @@ export function PortableBackupPage({ locale, windowFrame, canCreate, onBack, onI
                 </table>
               )}
               {canCreate && importPreview === null ? (
-                <p><Checkbox
-                  label={copy.portableImportFillOption}
-                  checked={fillMissingFields}
-                  disabled={busy}
-                  onChange={(event) => { setFillMissingFields(event.currentTarget.checked); }}
-                /></p>
+                <>
+                  <p><Checkbox
+                    label={copy.portableImportFillOption}
+                    checked={fillMissingFields}
+                    disabled={busy}
+                    onChange={(event) => { setFillMissingFields(event.currentTarget.checked); }}
+                  /></p>
+                  {hasVaultedCredentials ? (
+                    <p><Checkbox
+                      label={copy.portableRestoreCredentials}
+                      checked={restoreProviderCredentials}
+                      disabled={busy}
+                      onChange={(event) => { setRestoreProviderCredentials(event.currentTarget.checked); }}
+                    /></p>
+                  ) : null}
+                </>
               ) : null}
               <div className="portable-backup-actions">
                 <Button variant="secondary" disabled={busy} onClick={() => {
                   void work({ action: "export", viewId: page.viewId, locale });
                 }}>{copy.portableExport}</Button>
                 {canCreate && importPreview === null ? <Button variant="secondary" disabled={busy} onClick={() => {
-                  void work({ action: "preview_import", viewId: page.viewId, fillMissingFields });
+                  void work({
+                    action: "preview_import",
+                    viewId: page.viewId,
+                    fillMissingFields,
+                    restoreProviderCredentials: hasVaultedCredentials && restoreProviderCredentials,
+                  });
                 }}>{copy.portablePreviewImport}</Button> : null}
                 {page.next === null ? null : <Button variant="secondary" disabled={busy} onClick={() => {
                   if (page.next !== null) void work({ action: "page", viewId: page.viewId, after: page.next });
@@ -160,6 +226,8 @@ export function PortableBackupPage({ locale, windowFrame, canCreate, onBack, onI
                 .replace("{total}", formatNumber(locale, importPreview.total))}</p>
               {importPreview.filled > 0 ? <p>{copy.portableImportFillSummary
                 .replace("{filled}", formatNumber(locale, importPreview.filled))}</p> : null}
+              {importPreview.restorableCredentials > 0 ? <p>{copy.portableRestoreCredentialsSummary
+                .replace("{count}", formatNumber(locale, importPreview.restorableCredentials))}</p> : null}
               {importPreview.rows.length === 0 ? null : <table>
                 <caption>{copy.portableImportStatus}</caption>
                 <thead><tr><th scope="col">{copy.portableDomain}</th><th scope="col">{copy.portableImportStatus}</th></tr></thead>
@@ -193,9 +261,13 @@ export function PortableBackupPage({ locale, windowFrame, canCreate, onBack, onI
                 <Button variant="secondary" disabled={busy} onClick={() => {
                   void work({ action: "cancel_import", planId: importPreview.planId });
                 }}>{copy.portableImportCancel}</Button>
-                <Button variant="primary" disabled={busy || importPreview.additions + importPreview.filled === 0} onClick={() => {
-                  void work({ action: "apply_import", planId: importPreview.planId });
-                }}>{copy.portableImportConfirm}</Button>
+                <Button
+                  variant="primary"
+                  disabled={busy || (importPreview.additions + importPreview.filled + importPreview.restorableCredentials) === 0}
+                  onClick={() => {
+                    void work({ action: "apply_import", planId: importPreview.planId });
+                  }}
+                >{copy.portableImportConfirm}</Button>
               </div>
             </section>
           ) : null}

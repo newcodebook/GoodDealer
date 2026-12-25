@@ -28,6 +28,7 @@
 | [ADR-0034](0034-unified-domain-read-model-and-host-listing-actions.md) | 统一域名读模型与 Host 判定的挂牌操作 |
 | [ADR-0035](0035-unified-provider-connections-hub-and-onboarding.md) | 统一平台连接中心、四步接入流与多平台首次引导 |
 | [ADR-0036](0036-domain-capability-adapters-and-unified-execution.md) | 领域能力适配器、统一工作流引擎、执行证据 v2 与一键切换 DNS 服务商 |
+| [ADR-0037](0037-portable-backup-encrypted-credential-vault.md) | 独立便携备份 v3（`GDBK\0V3\0`）与可选加密平台凭据保险库 |
 
 修改决策时同步更新受影响合同、当前文档和引用。开发缺口不能缩减已接受的产品目标；技术实现进度不写回为
 产品排除项。跨主题引用指向拥有该规则的 ADR，不复制整套政策。

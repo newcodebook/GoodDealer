@@ -9,8 +9,14 @@ mod native_file;
 #[cfg(windows)]
 #[path = "portable_backup/native_windows.rs"]
 mod native_file;
+mod vault_port;
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]
 mod workflow;
+
+pub use vault_port::{
+    PortableConnectionSummary, PortableCredentialRestoreFailure, PortableCredentialRestoreSummary,
+    PortableCredentialVaultPort, PortableVaultCredentialEntry,
+};
 
 #[cfg(windows)]
 use crate::windows_private_files::PrivateSnapshotDirectory as OfflineDirectory;
@@ -48,7 +54,7 @@ impl<'a> BoundedOutput<'a> {
 
 impl Write for BoundedOutput<'_> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        let limit = codec::artifact_len(codec::MAX_PROJECTION_LEN);
+        let limit = codec::max_artifact_len();
         if bytes.len() > limit - self.written {
             return Err(io::ErrorKind::InvalidData.into());
         }
@@ -96,6 +102,10 @@ impl OfflineDataset {
             &frames,
         )
         .map_err(|_| PortableArtifactRejected)?;
+        let vault_entries = match opened.vault() {
+            Some(bytes) => vault_port::decode_vault_bytes(bytes)?,
+            None => Vec::new(),
+        };
         let directory = private_snapshot_directory().map_err(|_| PortableArtifactRejected)?;
         let mut key = Zeroizing::new([0; 32]);
         getrandom::fill(key.as_mut()).map_err(|_| PortableArtifactRejected)?;
@@ -109,54 +119,9 @@ impl OfflineDataset {
         drop(key);
         let transaction = database.transaction().map_err(database_error)?;
         transaction
-            .execute_batch(
-                "CREATE TABLE recovered_assets (
-                entity_id TEXT PRIMARY KEY NOT NULL,
-                note TEXT,
-                portfolio_id TEXT,
-                currency TEXT,
-                target_price TEXT,
-                CHECK ((currency IS NULL)=(target_price IS NULL))
-             ) STRICT;
-             CREATE TABLE recovered_asset_tags (
-                entity_id TEXT NOT NULL REFERENCES recovered_assets(entity_id),
-                tag TEXT NOT NULL,
-                PRIMARY KEY (entity_id,tag)
-             ) STRICT;
-             CREATE TABLE authenticated_projection (
-                singleton INTEGER PRIMARY KEY CHECK (singleton=1),
-                payload BLOB NOT NULL
-             ) STRICT;",
-            )
+            .execute_batch(OFFLINE_SCHEMA_SQL)
             .map_err(database_error)?;
-        {
-            let mut insert = transaction.prepare(
-                "INSERT INTO recovered_assets (entity_id,note,portfolio_id,currency,target_price)
-                 VALUES (?1,?2,?3,?4,?5)",
-            ).map_err(database_error)?;
-            let mut insert_tag = transaction
-                .prepare("INSERT INTO recovered_asset_tags (entity_id,tag) VALUES (?1,?2)")
-                .map_err(database_error)?;
-            for row in &candidate.body.assets {
-                let (currency, amount) = row.target_price.as_ref().map_or((None, None), |money| {
-                    (Some(money.currency.as_str()), Some(money.amount.as_str()))
-                });
-                insert
-                    .execute(params![
-                        row.entity_id,
-                        row.note,
-                        row.portfolio_id,
-                        currency,
-                        amount
-                    ])
-                    .map_err(database_error)?;
-                for tag in &row.tags {
-                    insert_tag
-                        .execute(params![row.entity_id, tag])
-                        .map_err(database_error)?;
-                }
-            }
-        }
+        insert_offline_assets(&transaction, &candidate.body.assets)?;
         // Rebuilding an import candidate reads the authenticated representation from the same
         // isolated SQLCipher connection, with its original generation facts intact.
         transaction
@@ -165,6 +130,9 @@ impl OfflineDataset {
                 [opened.authenticated_projection()],
             )
             .map_err(database_error)?;
+        if let Some(vault_bytes) = opened.vault() {
+            insert_offline_vault(&transaction, vault_bytes, &vault_entries)?;
+        }
         transaction.commit().map_err(database_error)?;
         database
             .pragma_update(None, "query_only", true)
@@ -252,6 +220,151 @@ impl OfflineDataset {
         }
         Ok(window)
     }
+
+    fn connections(&self) -> Result<Vec<PortableConnectionSummary>, PortableArtifactRejected> {
+        let mut statement = self
+            .database
+            .prepare(
+                "SELECT platform,display_label,roles_json,has_credential
+                 FROM recovered_provider_connections ORDER BY ordinal",
+            )
+            .map_err(database_error)?;
+        let rows = statement
+            .query_map([], |row| {
+                let platform: String = row.get(0)?;
+                let display_label: String = row.get(1)?;
+                let roles_json: String = row.get(2)?;
+                let has_credential: i64 = row.get(3)?;
+                Ok((platform, display_label, roles_json, has_credential))
+            })
+            .map_err(database_error)?;
+        let mut result = Vec::new();
+        for item in rows {
+            let (platform, display_label, roles_json, has_credential) =
+                item.map_err(database_error)?;
+            let roles: Vec<String> =
+                serde_json::from_str(&roles_json).map_err(|_| PortableArtifactRejected)?;
+            result.push(PortableConnectionSummary {
+                platform,
+                display_label,
+                roles,
+                has_credential: has_credential == 1,
+            });
+        }
+        Ok(result)
+    }
+
+    fn vault_entries(&self) -> Result<Vec<PortableVaultCredentialEntry>, PortableArtifactRejected> {
+        let mut statement = self
+            .database
+            .prepare("SELECT payload FROM authenticated_vault WHERE singleton=1")
+            .map_err(database_error)?;
+        let mut rows = statement.query([]).map_err(database_error)?;
+        let Some(row) = rows.next().map_err(database_error)? else {
+            return Ok(Vec::new());
+        };
+        let payload: Zeroizing<Vec<u8>> = row.get::<_, Vec<u8>>(0).map(Zeroizing::new).map_err(database_error)?;
+        vault_port::decode_vault_bytes(&payload)
+    }
+}
+
+const OFFLINE_SCHEMA_SQL: &str = "CREATE TABLE recovered_assets (
+    entity_id TEXT PRIMARY KEY NOT NULL,
+    note TEXT,
+    portfolio_id TEXT,
+    currency TEXT,
+    target_price TEXT,
+    CHECK ((currency IS NULL)=(target_price IS NULL))
+ ) STRICT;
+ CREATE TABLE recovered_asset_tags (
+    entity_id TEXT NOT NULL REFERENCES recovered_assets(entity_id),
+    tag TEXT NOT NULL,
+    PRIMARY KEY (entity_id,tag)
+ ) STRICT;
+ CREATE TABLE authenticated_projection (
+    singleton INTEGER PRIMARY KEY CHECK (singleton=1),
+    payload BLOB NOT NULL
+ ) STRICT;
+ CREATE TABLE recovered_provider_connections (
+    ordinal INTEGER PRIMARY KEY NOT NULL,
+    platform TEXT NOT NULL,
+    display_label TEXT NOT NULL,
+    roles_json TEXT NOT NULL,
+    has_credential INTEGER NOT NULL CHECK (has_credential IN (0, 1))
+ ) STRICT;
+ CREATE TABLE authenticated_vault (
+    singleton INTEGER PRIMARY KEY CHECK (singleton=1),
+    payload BLOB NOT NULL
+ ) STRICT;";
+
+fn insert_offline_assets(
+    transaction: &rusqlite::Transaction<'_>,
+    assets: &[super::source::SensitiveAsset],
+) -> Result<(), PortableArtifactRejected> {
+    let mut insert = transaction
+        .prepare(
+            "INSERT INTO recovered_assets (entity_id,note,portfolio_id,currency,target_price)
+             VALUES (?1,?2,?3,?4,?5)",
+        )
+        .map_err(database_error)?;
+    let mut insert_tag = transaction
+        .prepare("INSERT INTO recovered_asset_tags (entity_id,tag) VALUES (?1,?2)")
+        .map_err(database_error)?;
+    for row in assets {
+        let (currency, amount) = row.target_price.as_ref().map_or((None, None), |money| {
+            (Some(money.currency.as_str()), Some(money.amount.as_str()))
+        });
+        insert
+            .execute(params![
+                row.entity_id,
+                row.note,
+                row.portfolio_id,
+                currency,
+                amount
+            ])
+            .map_err(database_error)?;
+        for tag in &row.tags {
+            insert_tag
+                .execute(params![row.entity_id, tag])
+                .map_err(database_error)?;
+        }
+    }
+    Ok(())
+}
+
+fn insert_offline_vault(
+    transaction: &rusqlite::Transaction<'_>,
+    vault_bytes: &[u8],
+    vault_entries: &[PortableVaultCredentialEntry],
+) -> Result<(), PortableArtifactRejected> {
+    let mut insert_conn = transaction
+        .prepare(
+            "INSERT INTO recovered_provider_connections (ordinal,platform,display_label,roles_json,has_credential)
+             VALUES (?1,?2,?3,?4,?5)",
+        )
+        .map_err(database_error)?;
+    for (index, entry) in vault_entries.iter().enumerate() {
+        let roles_json =
+            serde_json::to_string(&entry.roles).map_err(|_| PortableArtifactRejected)?;
+        let ordinal = i64::try_from(index).map_err(|_| PortableArtifactRejected)?;
+        insert_conn
+            .execute(params![
+                ordinal,
+                entry.platform,
+                entry.display_label,
+                roles_json,
+                i64::from(entry.credential_payload.is_some()),
+            ])
+            .map_err(database_error)?;
+    }
+    drop(insert_conn);
+    transaction
+        .execute(
+            "INSERT INTO authenticated_vault (singleton,payload) VALUES (1,?1)",
+            [vault_bytes],
+        )
+        .map_err(database_error)?;
+    Ok(())
 }
 
 fn database_error(_: rusqlite::Error) -> PortableArtifactRejected {
@@ -290,7 +403,7 @@ fn an_exported_workspace_can_be_read_after_removing_the_source_database_and_key(
             projection_digest: *projection.source_proof_digest(),
         };
         let material = RecoveryMaterial::generate().unwrap();
-        let artifact = codec::seal(&material, manifest, &projection.data_frames()).unwrap();
+        let artifact = codec::seal_v3(&material, manifest, &projection.data_frames(), None).unwrap();
         assert_eq!(
             selected.publish(&artifact, || Ok(())),
             Ok(native_file::Publication::Durable)

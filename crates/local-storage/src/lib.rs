@@ -245,7 +245,8 @@ pub use desktop_local_host::{
 pub use desktop_local_host::{
     DesktopBackupError, DesktopBackupExportStatus, DesktopBackupRestoreStatus,
     DesktopHostAuthorizationStatus, DesktopLocalHost, DesktopLocalHostError,
-    DesktopVerifiedBackupArtifact,
+    DesktopVerifiedBackupArtifact, PortableConnectionSummary, PortableCredentialRestoreFailure,
+    PortableCredentialRestoreSummary, PortableCredentialVaultPort, PortableVaultCredentialEntry,
 };
 pub use desktop_native_cloud::{
     DesktopCheckpointExchange, DesktopCloudflareProjectionClaim,

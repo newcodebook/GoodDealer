@@ -16,6 +16,10 @@ pub(crate) mod forced_takeover;
 mod native_backup;
 mod normal_handoff;
 mod portable_backup;
+pub use portable_backup::{
+    PortableConnectionSummary, PortableCredentialRestoreFailure, PortableCredentialRestoreSummary,
+    PortableCredentialVaultPort, PortableVaultCredentialEntry,
+};
 pub(crate) mod provider;
 mod recovery;
 mod restore;
@@ -740,6 +744,8 @@ pub struct DesktopLocalHost {
     /// Lock order begins here for every backup selection or operation.
     operation_selection: Mutex<HostOperationState>,
     portable_backup_selection: Mutex<portable_backup::Selection>,
+    portable_credential_vault:
+        std::sync::OnceLock<Arc<dyn portable_backup::PortableCredentialVaultPort>>,
     /// Authority and publication are fenced while the operation lock is held.
     authority_publication: Mutex<WorkspaceAuthorityState>,
     /// The aggregate, not Desktop composition, owns the database and sync coordinator together.
@@ -779,6 +785,21 @@ impl Default for DesktopLocalHost {
 }
 
 impl DesktopLocalHost {
+    /// Attaches the one-shot Native Provider credential vault port used exclusively by offline
+    /// user-owned portable backups (`GDBK\0V3\0`, ADR-0037). Never sends credentials to Cloud.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DesktopBackupError::OperationRejected`] if a vault port was already attached.
+    pub fn attach_portable_credential_vault(
+        &self,
+        port: Arc<dyn portable_backup::PortableCredentialVaultPort>,
+    ) -> Result<(), DesktopBackupError> {
+        self.portable_credential_vault
+            .set(port)
+            .map_err(|_| DesktopBackupError::OperationRejected)
+    }
+
     /// Constructs the production fail-closed boundary.
     ///
     /// No path, key, binding selector, native handle, plaintext, or authority assertion is
@@ -798,6 +819,7 @@ impl DesktopLocalHost {
             provider_connection_generation: Arc::new(AtomicU64::new(0)),
             operation_selection: Mutex::new(HostOperationState::default()),
             portable_backup_selection: Mutex::default(),
+            portable_credential_vault: std::sync::OnceLock::new(),
             authority_publication: Mutex::new(WorkspaceAuthorityState::default()),
             runtime_state: Mutex::new(None),
             #[cfg_attr(not(unix), cfg(any()))]

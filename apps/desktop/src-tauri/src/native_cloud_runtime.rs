@@ -453,6 +453,10 @@ impl NativeCloudCoordinator {
         Arc::clone(&self.target_installation)
     }
 
+    pub(crate) fn provider_lane(&self) -> ProviderLaneHandle {
+        self.provider.clone()
+    }
+
     pub(crate) fn cancel(&self) {
         self.session.close_mutation_admission();
         self.cancel_fence.cancel();
@@ -660,6 +664,10 @@ async fn run_provider_operation(
                 step_advance: resolved_ok.then_some(StepAdvance::ContinueImmediately),
             }
         }
+        ProviderOperation::SnapshotPortableVault { .. }
+        | ProviderOperation::RestorePortableVault { .. } => {
+            run_portable_vault_operation(&ctx, request.operation, request.reply).await
+        }
         other => run_connection_operation(&ctx, other, request.reply).await,
     };
 
@@ -674,6 +682,60 @@ async fn run_provider_operation(
         ctx.projection.wake();
     }
     summary.step_advance
+}
+
+async fn run_portable_vault_operation(
+    ctx: &ProviderExecutionContext,
+    operation: ProviderOperation,
+    reply: Option<tokio::sync::oneshot::Sender<Result<ProviderOperationOutcome, &'static str>>>,
+) -> OperationOutcomeSummary {
+    let (cf_touched, outcome_res) = match operation {
+        ProviderOperation::SnapshotPortableVault { connections } => {
+            let res = connections::snapshot_for_portable_vault(
+                &ctx.host,
+                &ctx.cancel_fence,
+                &connections,
+            );
+            (
+                false,
+                res.map(ProviderOperationOutcome::PortableVaultSnapshotted)
+                    .map_err(map_portable_vault_error),
+            )
+        }
+        ProviderOperation::RestorePortableVault { entries } => {
+            let res = connections::restore_from_portable_vault(
+                &ctx.host,
+                &ctx.registry,
+                &ctx.cancel_fence,
+                &entries,
+            )
+            .await;
+            let cf = res.as_ref().is_ok_and(|&(_, touched)| touched);
+            (
+                cf,
+                res.map(|(summary, _)| {
+                    ProviderOperationOutcome::PortableVaultRestored(Box::new(summary))
+                })
+                .map_err(map_portable_vault_error),
+            )
+        }
+        _ => unreachable!("handled before run_portable_vault_operation"),
+    };
+    if let Some(reply_tx) = reply {
+        let _ = reply_tx.send(outcome_res);
+    }
+    OperationOutcomeSummary {
+        record: None,
+        cf_touched,
+        step_advance: None,
+    }
+}
+
+fn map_portable_vault_error(error: gooddealer_local_storage::DesktopBackupError) -> &'static str {
+    match error {
+        gooddealer_local_storage::DesktopBackupError::AuthorityRejected => "authority_rejected",
+        _ => "operation_rejected",
+    }
 }
 
 fn map_conn_outcome<T>(
@@ -775,7 +837,10 @@ async fn run_connection_operation(
                 ProviderOperationOutcome::DomainObserved
             })
         }
-        ProviderOperation::WorkflowStep | ProviderOperation::ManualTaskRecheck { .. } => {
+        ProviderOperation::WorkflowStep
+        | ProviderOperation::ManualTaskRecheck { .. }
+        | ProviderOperation::SnapshotPortableVault { .. }
+        | ProviderOperation::RestorePortableVault { .. } => {
             unreachable!("handled before run_connection_operation")
         }
     };

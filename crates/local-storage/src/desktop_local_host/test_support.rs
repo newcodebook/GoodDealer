@@ -150,6 +150,7 @@ impl DesktopLocalHost {
             provider_connection_generation: Arc::new(AtomicU64::new(0)),
             operation_selection: Mutex::new(HostOperationState::default()),
             portable_backup_selection: Mutex::default(),
+            portable_credential_vault: std::sync::OnceLock::new(),
             authority_publication: Mutex::new(WorkspaceAuthorityState {
                 authority: Some(authority),
                 backup: BackupArtifactState {

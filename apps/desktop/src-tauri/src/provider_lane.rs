@@ -7,7 +7,9 @@ use std::sync::{
     atomic::{AtomicBool, AtomicU8, Ordering},
 };
 
-use gooddealer_local_storage::ProviderConnectionRecord;
+use gooddealer_local_storage::{
+    PortableCredentialRestoreSummary, PortableVaultCredentialEntry, ProviderConnectionRecord,
+};
 use gooddealer_secure_host_core::NativePowerGate;
 use tokio::sync::{Notify, mpsc, oneshot, watch};
 use tokio::time::Instant;
@@ -39,6 +41,12 @@ pub(crate) enum ProviderOperation {
     ManualTaskRecheck {
         task_id: String,
     },
+    SnapshotPortableVault {
+        connections: Vec<ProviderConnectionRecord>,
+    },
+    RestorePortableVault {
+        entries: Vec<PortableVaultCredentialEntry>,
+    },
     WorkflowStep,
 }
 
@@ -50,6 +58,8 @@ pub(crate) enum ProviderOperationOutcome {
     Revoked(Box<ProviderConnectionRecord>),
     DomainObserved,
     ManualRecheck { resolved: bool },
+    PortableVaultSnapshotted(Vec<PortableVaultCredentialEntry>),
+    PortableVaultRestored(Box<PortableCredentialRestoreSummary>),
     WorkflowStep(StepAdvance),
 }
 

@@ -88,6 +88,24 @@ pub(crate) async fn connect(
         .map_err(ProviderRuntimeError::from_host)?;
 
     let (admission, secret) = capture_secret_async(host, admission, cancel, platform).await?;
+    connect_with_secret(host, registry, cancel, &admission, platform, label, secret).await
+}
+
+pub(crate) async fn connect_with_secret(
+    host: &Arc<DesktopLocalHost>,
+    registry: &AdapterRegistry,
+    cancel: &Arc<NativeCloudCancelFence>,
+    admission: &DesktopNativeCloudAdmission,
+    platform: ProviderPlatform,
+    display_label: &str,
+    secret: ProviderSecret,
+) -> Result<ProviderConnectionRecord, ProviderRuntimeError> {
+    let label = display_label.trim();
+    let label = if label.is_empty() {
+        default_label(platform)
+    } else {
+        label
+    };
     let connection_id = new_uuid_v4();
     let incarnation_id = new_uuid_v4();
     let account_fingerprint = secret
@@ -99,7 +117,7 @@ pub(crate) async fn connect(
 
     let probe = probe_secret(
         host,
-        &admission,
+        admission,
         registry,
         cancel,
         platform,
@@ -119,7 +137,7 @@ pub(crate) async fn connect(
         expected_account_fingerprint: Some(account_fingerprint.clone()),
     };
     {
-        let mut cred_guard = make_credential_guard(host, &admission, cancel);
+        let mut cred_guard = make_credential_guard(host, admission, cancel);
         publish_provider_credential_guarded(&slot, &secret, &mut *cred_guard)
             .map_err(ProviderRuntimeError::from_custody)?;
     }
@@ -127,7 +145,7 @@ pub(crate) async fn connect(
     let request = DesktopProviderConnectRequest {
         connection_id: Some(connection_id),
         connection_incarnation_id: Some(incarnation_id),
-        platform: platform_raw.to_owned(),
+        platform: platform.kind().to_owned(),
         display_label: label.to_owned(),
         roles: probe.roles.clone(),
         granted_capabilities: probe.capabilities.clone(),
@@ -135,22 +153,202 @@ pub(crate) async fn connect(
         credential_proof: Some(credential_proof),
         validation_status: "valid".to_owned(),
     };
-    let record = match host.connect_provider_connection(&admission, &request) {
+    let record = match host.connect_provider_connection(admission, &request) {
         Ok(record) => record,
         Err(err) => {
-            let mut cred_guard = make_credential_guard(host, &admission, cancel);
+            let mut cred_guard = make_credential_guard(host, admission, cancel);
             let _ = purge_provider_credential_guarded(&slot, &mut *cred_guard);
             return Err(ProviderRuntimeError::from_host(err));
         }
     };
 
-    if let Err(err) = commit_probe_scans(host, &admission, &record, &account_fingerprint, probe) {
-        let mut cred_guard = make_credential_guard(host, &admission, cancel);
+    if let Err(err) = commit_probe_scans(host, admission, &record, &account_fingerprint, probe) {
+        let mut cred_guard = make_credential_guard(host, admission, cancel);
         let _ = purge_provider_credential_guarded(&slot, &mut *cred_guard);
-        let _ = host.revoke_provider_connection(&admission, &record.connection_id, true);
+        let _ = host.revoke_provider_connection(admission, &record.connection_id, true);
         return Err(err);
     }
     Ok(record)
+}
+
+fn make_portable_export_credential_guard<'a>(
+    host: &'a DesktopLocalHost,
+    epoch: u64,
+    cancel: &'a NativeCloudCancelFence,
+) -> Box<gooddealer_secure_host_core::CredentialGuard<'a>> {
+    Box::new(move || {
+        if cancel.is_cancelled() || host.recheck_portable_export_epoch(epoch).is_err() {
+            return Err(gooddealer_secure_host_core::ProviderCredentialCustodyError::AuthorityStale);
+        }
+        Ok(())
+    })
+}
+
+pub(crate) fn snapshot_for_portable_vault(
+    host: &Arc<DesktopLocalHost>,
+    cancel: &Arc<NativeCloudCancelFence>,
+    connections_list: &[ProviderConnectionRecord],
+) -> Result<
+    Vec<gooddealer_local_storage::PortableVaultCredentialEntry>,
+    gooddealer_local_storage::DesktopBackupError,
+> {
+    use gooddealer_local_storage::{DesktopBackupError, PortableVaultCredentialEntry};
+
+    let epoch = host.begin_portable_export_epoch()?;
+    let mut entries = Vec::with_capacity(connections_list.len());
+    for record in connections_list {
+        let slot = slot_plan_from_record(record)
+            .map_err(|_| DesktopBackupError::OperationRejected)?;
+        let mut cred_guard = make_portable_export_credential_guard(host, epoch, cancel);
+        let secret = load_provider_credential_guarded(&slot, &mut *cred_guard)
+            .map_err(|_| DesktopBackupError::OperationRejected)?
+            .ok_or(DesktopBackupError::OperationRejected)?;
+        let payload = secret
+            .encode_portable_bytes()
+            .map_err(|_| DesktopBackupError::OperationRejected)?;
+        entries.push(PortableVaultCredentialEntry {
+            platform: record.platform.clone(),
+            display_label: record.display_label.clone(),
+            roles: record.roles.clone(),
+            credential_payload: Some(payload),
+        });
+    }
+    Ok(entries)
+}
+
+pub(crate) async fn restore_from_portable_vault(
+    host: &Arc<DesktopLocalHost>,
+    registry: &AdapterRegistry,
+    cancel: &Arc<NativeCloudCancelFence>,
+    entries: &[gooddealer_local_storage::PortableVaultCredentialEntry],
+) -> Result<
+    (gooddealer_local_storage::PortableCredentialRestoreSummary, bool),
+    gooddealer_local_storage::DesktopBackupError,
+> {
+    use gooddealer_local_storage::{
+        DesktopBackupError, PortableCredentialRestoreFailure, PortableCredentialRestoreSummary,
+    };
+
+    let admission = host
+        .begin_native_cloud_run()
+        .map_err(|_| DesktopBackupError::AuthorityRejected)?;
+    let existing = host
+        .list_provider_connections()
+        .map_err(|_| DesktopBackupError::AuthorityRejected)?
+        .into_iter()
+        .filter(|record| {
+            record.lifecycle_status == "active" && record.credential_use_state == "active"
+        })
+        .collect::<Vec<_>>();
+
+    let mut restored = 0usize;
+    let mut already_connected = 0usize;
+    let mut failed = Vec::new();
+    let mut active_records = existing;
+    let mut cf_touched = false;
+
+    for entry in entries {
+        let Some(payload) = entry.credential_payload.as_ref() else {
+            continue;
+        };
+        let Ok(platform) = parse_platform(&entry.platform) else {
+            failed.push(PortableCredentialRestoreFailure {
+                platform: entry.platform.clone(),
+                display_label: entry.display_label.clone(),
+                reason: "input_rejected".to_owned(),
+            });
+            continue;
+        };
+        let Ok(secret) = ProviderSecret::decode_portable_bytes(platform, payload.as_slice()) else {
+            failed.push(PortableCredentialRestoreFailure {
+                platform: entry.platform.clone(),
+                display_label: entry.display_label.clone(),
+                reason: "input_rejected".to_owned(),
+            });
+            continue;
+        };
+        let is_duplicate = is_duplicate_connection(
+            host,
+            &admission,
+            cancel,
+            &active_records,
+            platform,
+            &secret,
+        );
+        if is_duplicate {
+            already_connected += 1;
+            continue;
+        }
+        match connect_with_secret(
+            host,
+            registry,
+            cancel,
+            &admission,
+            platform,
+            &entry.display_label,
+            secret,
+        )
+        .await
+        {
+            Ok(record) => {
+                if record.platform == "cloudflare" {
+                    cf_touched = true;
+                }
+                restored += 1;
+                active_records.push(record);
+            }
+            Err(ProviderRuntimeError::AuthorityStale) => {
+                return Err(DesktopBackupError::AuthorityRejected);
+            }
+            Err(err) => {
+                failed.push(PortableCredentialRestoreFailure {
+                    platform: entry.platform.clone(),
+                    display_label: entry.display_label.clone(),
+                    reason: err.code().to_owned(),
+                });
+            }
+        }
+    }
+
+    Ok((
+        PortableCredentialRestoreSummary {
+            restored,
+            already_connected,
+            failed,
+        },
+        cf_touched,
+    ))
+}
+
+fn is_duplicate_connection(
+    host: &Arc<DesktopLocalHost>,
+    admission: &DesktopNativeCloudAdmission,
+    cancel: &Arc<NativeCloudCancelFence>,
+    active_records: &[ProviderConnectionRecord],
+    platform: ProviderPlatform,
+    incoming: &ProviderSecret,
+) -> bool {
+    let uses_external_identity = matches!(
+        platform,
+        ProviderPlatform::Cloudflare | ProviderPlatform::Atom | ProviderPlatform::Sedo
+    );
+    for record in active_records {
+        if record.platform != platform.kind() {
+            continue;
+        }
+        if uses_external_identity
+            && let Ok(fp) = incoming.derive_account_fingerprint(&record.connection_id)
+            && record.account_fingerprint.as_deref() == Some(fp.as_str())
+        {
+            return true;
+        }
+        if let Ok(existing_secret) = load_secret_for_record(host, admission, cancel, record)
+            && existing_secret == *incoming
+        {
+            return true;
+        }
+    }
+    false
 }
 
 pub(crate) async fn rotate(

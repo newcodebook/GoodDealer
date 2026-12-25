@@ -6,7 +6,7 @@ use std::path::{Component, Path, PathBuf, Prefix};
 
 use zeroize::Zeroizing;
 
-use super::codec::{MAX_PROJECTION_LEN, PortableArtifactRejected, artifact_len};
+use super::codec::{PortableArtifactRejected, max_artifact_len};
 use crate::windows_private_files::{
     admit_portable_file, create_portable_file, file_identity, pin_portable_parent,
 };
@@ -62,7 +62,7 @@ impl SelectedPath {
     }
 
     pub(super) fn read_artifact(&self) -> Result<Zeroizing<Vec<u8>>, PortableArtifactRejected> {
-        self.read_bounded(artifact_len(MAX_PROJECTION_LEN))
+        self.read_bounded(max_artifact_len())
     }
 
     pub(super) fn read_bounded(

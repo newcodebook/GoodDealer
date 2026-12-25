@@ -424,6 +424,91 @@ impl ProviderSecret {
         };
         secret.validated()
     }
+
+    /// Encodes a validated secret into the bounded newline-delimited UTF-8 payload used inside an
+    /// offline user-owned portable backup vault (ADR-0037). Never write these bytes to logs,
+    /// Renderer IPC, JSON exports, or Cloud Sync.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ProviderCredentialCustodyError::InputRejected`] if validation fails or the encoded
+    /// payload exceeds `MAX_CAPTURE_BYTES`.
+    pub fn encode_portable_bytes(
+        &self,
+    ) -> Result<Zeroizing<Vec<u8>>, ProviderCredentialCustodyError> {
+        let validated = self.clone().validated()?;
+        let mut out = Zeroizing::new(Vec::new());
+        let push_line = |buf: &mut Zeroizing<Vec<u8>>, value: &str, trailing_newline: bool| {
+            buf.extend_from_slice(value.as_bytes());
+            if trailing_newline {
+                buf.push(b'\n');
+            }
+        };
+        match &validated {
+            Self::Cloudflare { account_id, token } => {
+                push_line(&mut out, account_id, true);
+                push_line(&mut out, token, false);
+            }
+            Self::Spaceship {
+                api_key,
+                api_secret,
+            }
+            | Self::Porkbun {
+                api_key,
+                api_secret,
+            }
+            | Self::Afternic {
+                api_key,
+                api_secret,
+            } => {
+                push_line(&mut out, api_key, true);
+                push_line(&mut out, api_secret, false);
+            }
+            Self::GoDaddy { pat } => {
+                push_line(&mut out, pat, false);
+            }
+            Self::Aliyun {
+                access_key_id,
+                access_key_secret,
+            } => {
+                push_line(&mut out, access_key_id, true);
+                push_line(&mut out, access_key_secret, false);
+            }
+            Self::Atom { user_id, api_token } => {
+                push_line(&mut out, user_id, true);
+                push_line(&mut out, api_token, false);
+            }
+            Self::Sedo {
+                partner_id,
+                sign_key,
+                username,
+                password,
+            } => {
+                // Must match `decode_capture` order: partner_id, username, sign_key, password.
+                push_line(&mut out, partner_id, true);
+                push_line(&mut out, username, true);
+                push_line(&mut out, sign_key, true);
+                push_line(&mut out, password, false);
+            }
+        }
+        if out.len() > MAX_CAPTURE_BYTES {
+            return Err(ProviderCredentialCustodyError::InputRejected);
+        }
+        Ok(out)
+    }
+
+    /// Decodes a portable backup vault payload for `platform` using the exact capture validator.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ProviderCredentialCustodyError::InputRejected`] on unsupported platforms, wrong
+    /// line count, overlong payloads, invalid UTF-8, or malformed credential fields.
+    pub fn decode_portable_bytes(
+        platform: ProviderPlatform,
+        bytes: &[u8],
+    ) -> Result<Self, ProviderCredentialCustodyError> {
+        Self::decode_capture(platform, bytes)
+    }
 }
 
 /// Native OS masked credential capture entrypoint across Linux (GTK), macOS (`osascript`), and
@@ -1288,6 +1373,85 @@ mod tests {
         );
         assert_eq!(
             ProviderSecret::decode_capture(ProviderPlatform::Dynadot, b"key\nsecret\n"),
+            Err(ProviderCredentialCustodyError::InputRejected)
+        );
+    }
+
+    #[test]
+    fn portable_bytes_round_trip_all_eight_platforms_and_reject_bad_payloads() {
+        let cases = [
+            ProviderSecret::Cloudflare {
+                account_id: Zeroizing::new("0123456789abcdef0123456789abcdef".to_owned()),
+                token: Zeroizing::new("cf_portable_tok_123".to_owned()),
+            },
+            ProviderSecret::Spaceship {
+                api_key: Zeroizing::new("sp_key_123".to_owned()),
+                api_secret: Zeroizing::new("sp_secret_456".to_owned()),
+            },
+            ProviderSecret::Porkbun {
+                api_key: Zeroizing::new("pk1_portable".to_owned()),
+                api_secret: Zeroizing::new("sk1_portable".to_owned()),
+            },
+            ProviderSecret::GoDaddy {
+                pat: Zeroizing::new("gd_pat_portable_token".to_owned()),
+            },
+            ProviderSecret::Aliyun {
+                access_key_id: Zeroizing::new("LTAI_portable".to_owned()),
+                access_key_secret: Zeroizing::new("aliyun_secret_portable".to_owned()),
+            },
+            ProviderSecret::Afternic {
+                api_key: Zeroizing::new("af_key_123".to_owned()),
+                api_secret: Zeroizing::new("af_secret_456".to_owned()),
+            },
+            ProviderSecret::Atom {
+                user_id: Zeroizing::new("987654".to_owned()),
+                api_token: Zeroizing::new("atom_tok_portable".to_owned()),
+            },
+            ProviderSecret::Sedo {
+                partner_id: Zeroizing::new("12345".to_owned()),
+                sign_key: Zeroizing::new("sedo_sign_key".to_owned()),
+                username: Zeroizing::new("sedo_user".to_owned()),
+                password: Zeroizing::new("p&=?sedo".to_owned()),
+            },
+        ];
+        for secret in cases {
+            let platform = secret.platform();
+            let encoded = secret.encode_portable_bytes().expect("encode portable");
+            assert!(encoded.len() <= MAX_CAPTURE_BYTES);
+            let decoded = ProviderSecret::decode_portable_bytes(platform, &encoded)
+                .expect("decode portable");
+            assert_eq!(decoded, secret);
+        }
+
+        // Mismatched platform, invalid UTF-8, overlong buffer, and missing/empty fields fail closed.
+        let cf = ProviderSecret::Cloudflare {
+            account_id: Zeroizing::new("0123456789abcdef0123456789abcdef".to_owned()),
+            token: Zeroizing::new("cf_tok".to_owned()),
+        };
+        let cf_bytes = cf.encode_portable_bytes().unwrap();
+        assert_eq!(
+            ProviderSecret::decode_portable_bytes(ProviderPlatform::Godaddy, &cf_bytes),
+            Err(ProviderCredentialCustodyError::InputRejected)
+        );
+        assert_eq!(
+            ProviderSecret::decode_portable_bytes(ProviderPlatform::Atom, &cf_bytes),
+            Err(ProviderCredentialCustodyError::InputRejected)
+        );
+        assert_eq!(
+            ProviderSecret::decode_portable_bytes(ProviderPlatform::Spaceship, &[0xff, 0xfe]),
+            Err(ProviderCredentialCustodyError::InputRejected)
+        );
+        let overlong = vec![b'a'; MAX_CAPTURE_BYTES + 1];
+        assert_eq!(
+            ProviderSecret::decode_portable_bytes(ProviderPlatform::Godaddy, &overlong),
+            Err(ProviderCredentialCustodyError::InputRejected)
+        );
+        assert_eq!(
+            ProviderSecret::decode_portable_bytes(ProviderPlatform::Spaceship, b"only-key"),
+            Err(ProviderCredentialCustodyError::InputRejected)
+        );
+        assert_eq!(
+            ProviderSecret::decode_portable_bytes(ProviderPlatform::Spaceship, b"key\n"),
             Err(ProviderCredentialCustodyError::InputRejected)
         );
     }
