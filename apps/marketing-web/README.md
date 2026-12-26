@@ -7,13 +7,13 @@ Static public marketing site for presentation-only GoodDealer product and locale
 ## Owns
 
 - Astro static-site composition and typed marketing locale content.
-- Presentation-only navigation and calls-to-action whose destinations remain externally qualified.
+- Presentation-only navigation. It links only to sections and locales of this site.
 
 ## Touchpoints
 
 - Imports supported tokens and assets through `../../packages/ui` exports.
 - Uses repository release and verification evidence without owning deployment authority.
-- Hands off account, payment, installer, and product actions only to approved external destinations.
+- Has no account, payment, or installer handoff yet; each is added only to an approved external destination.
 
 ## Change Guide
 
@@ -31,7 +31,8 @@ not an account application, a business API, or evidence that a public deployment
 - MUST: Prerender the site as static output and keep client-side behavior presentation-only.
 - MUST: Import shared UI tokens and assets through `@gooddealer/ui` exports.
 - MUST: Keep locale data typed and separate from Astro presentation components.
-- MUST: Treat account, installer, payment, and product calls to action as future external handoffs, not evidence that their destinations are available.
+- MUST: Leave out account, installer, payment, and product calls to action until their destination is approved, and add each destination origin to the policy allowlist in the same change.
+- MUST: Describe the product as in development, name platforms as testing or planned, and show prices as planned while checkout is closed.
 - MUST: Keep runtime imports from `brand/` out of production source.
 
 ## Boundaries
@@ -43,7 +44,7 @@ not an account application, a business API, or evidence that a public deployment
 
 ## Adversarial Surfaces
 
-- **Static-origin boundary**: Production source has only declared static asset and handoff origins. Verified by: `../../scripts/marketing-web-workflow-policy.test.mjs`.
+- **Static-origin boundary**: Production source has no HTML sinks, and the built site requests no undeclared origin and has no dead link. Source verified by: `../../scripts/marketing-web-workflow-policy.test.mjs`. Build output verified by: `../../scripts/marketing-web-output-policy.mjs`, which the workflow runs after each build.
 - **Design-reference isolation**: Brand material is a reference, not a production runtime import. Verified by: repository boundary checks.
 - **Deployment claim laundering**: Workflow configuration cannot be treated as an observed external deployment. Verified by: review of workflow evidence and external provider records.
 
@@ -58,8 +59,8 @@ potential upload step for a main-branch event, but source configuration and a su
 build do not establish external project identity, credentials, serving state, approval, or deployment.
 
 The current site is therefore a static repository surface. Conversion and download destinations
-must remain visibly unavailable or externally supplied until the corresponding product and release
-decisions exist.
+must remain visibly unavailable until the corresponding product and release decisions exist; the
+availability section states this in both locales.
 
 An observed public deployment would additionally require all of the following external conditions:
 
@@ -76,6 +77,8 @@ None of those conditions is established by this repository or its workflow confi
 ```sh
 pnpm --filter @gooddealer/marketing-web typecheck
 pnpm --filter @gooddealer/marketing-web build
+node scripts/marketing-web-output-policy.mjs
+node --test scripts/marketing-web-workflow-policy.test.mjs
 ```
 
 Passing these commands verifies a static repository build only.

@@ -29,14 +29,14 @@ const titleLines = U.titleBefore.split("\n");
           titleLines.map((ln, i) => (
             <Fragment>
               {ln}
-              {i < titleLines.length - 1 && <br />}
+              {i < titleLines.length - 1 && <Fragment>{" "}<br /></Fragment>}
             </Fragment>
           ))
         }<span style="color:var(--gd-gold)">{U.titleGold}</span>
       </h1>
       <p style="font-size:15.5px;color:var(--text-2);line-height:1.65;margin:0;max-width:500px">{H.sub}</p>
       <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin-top:2px">
-        <a href="#download" class="mk-stamp"><i></i>{H.ctaPrimary}</a>
+        <a href="#demo" class="mk-stamp"><i></i>{H.ctaPrimary}</a>
         <a href="#pricing" class="mk-quiet"
           >{H.ctaSecondary}
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"

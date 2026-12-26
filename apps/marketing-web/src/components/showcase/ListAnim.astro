@@ -74,14 +74,14 @@ const rowY = [70, 98, 126, 154];
         data-lst-dialog
         style="width:242px;background:var(--gd-panel-raised);border:1px solid var(--gd-line-strong);border-radius:9px;padding:14px 16px;transform:scale(.94);transition:transform .32s cubic-bezier(.16,.84,.44,1);box-shadow:0 22px 50px -20px rgba(0,0,0,.85)"
       >
-        <div style={`font-size:12.5px;font-weight:600;color:${T1}`}>提交批量上架任务</div>
+        <div style={`font-size:12.5px;font-weight:600;color:${T1}`}>{U.listDialog}</div>
         <div style={`font-size:11.5px;color:${T2};margin-top:8px;line-height:1.65`}>
           {U.listBody[0]}<b style={`color:${G};font-family:var(--font-mono)`}>{U.listBody[1]}</b>{U.listBody[2]}<b
             style={`color:${G};font-family:var(--font-mono)`}>{U.listBody[3]}</b
           >{U.listBody[4]}
         </div>
         <div style="display:flex;justify-content:flex-end;align-items:center;gap:12px;margin-top:14px">
-          <span style={`font-size:11px;color:${T3}`}>取消</span>
+          <span style={`font-size:11px;color:${T3}`}>{U.listCancel}</span>
           <span
             data-lst-chip
             style={`display:inline-flex;align-items:center;gap:7px;height:27px;padding:0 13px;border-radius:6px;border:1px solid ${G};color:${G};font-size:12px;font-family:var(--font-sans);background:transparent;transform:scale(1);transition:all .12s ease`}
