@@ -4,7 +4,11 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 
-import { adapterCommands, tauriCommandPolicyErrors } from "./tauri-command-policy.mjs";
+import {
+  adapterCommands,
+  isolatedLoginCapabilityErrors,
+  tauriCommandPolicyErrors,
+} from "./tauri-command-policy.mjs";
 
 function writeFile(root, path, source) {
   const destination = join(root, path);
@@ -308,6 +312,30 @@ test("rejects every capability broadening and custom permission surface", (t) =>
   rmSync(capabilityPath);
   symlinkSync("missing-capability", capabilityPath);
   assert.ok(tauriCommandPolicyErrors({ root: capabilitySymlinkRoot }).some((error) => error.includes("symlink")));
+
+  assert.deepEqual(isolatedLoginCapabilityErrors({ webviews: ["local-app"] }, "local-app.json"), []);
+  for (const forbidden of [
+    { webviews: ["*"], permissions: [] },
+    { webviews: ["provider-login-*"], permissions: [] },
+    { webviews: ["local-app", "provider-login-123"], permissions: [] },
+    { webviews: ["local-app"], windows: ["provider-login-123"], permissions: [] },
+    { webviews: ["local-app"], windows: ["*"], permissions: [] },
+  ]) {
+    const capErrors = isolatedLoginCapabilityErrors(forbidden, "extra.json");
+    assert.ok(
+      capErrors.some((error) => error.includes("provider-login") || error.includes("wildcard")),
+      JSON.stringify(forbidden),
+    );
+  }
+  const providerLoginCapRoot = useFixture(t);
+  writeFile(
+    providerLoginCapRoot,
+    "apps/desktop/src-tauri/capabilities/provider-login.json",
+    `${JSON.stringify({ webviews: ["provider-login-*"], permissions: ["core:default"] })}\n`,
+  );
+  const providerLoginErrors = tauriCommandPolicyErrors({ root: providerLoginCapRoot });
+  assert.ok(providerLoginErrors.some((error) => error.includes("inventory")));
+  assert.ok(providerLoginErrors.some((error) => error.includes("provider-login")));
 });
 
 test("rejects JSON, unbounded, or non-aggregate backup IPC composition", (t) => {

@@ -39,11 +39,27 @@ const PROBE_RETRY_INTERVAL: Duration = Duration::from_secs(5);
 const MAX_COOKIE_HEADER_BYTES: usize = 4096;
 
 const ENAME_MANAGE_START_URL: &str = "https://www.ename.net/manage/domainlist";
-const ENAME_MANAGE_COOKIE_URL: &str = "https://www.ename.net/api/manage/domainlist";
+const ENAME_MANAGE_COOKIE_URLS: &[&str] = &[
+    "https://www.ename.net/",
+    "https://www.ename.net/manage/domainlist",
+    "https://www.ename.net/api/manage/domainlist",
+    "https://www.ename.net/api/cloudparse/domaincloudlist",
+    "https://www.ename.net/api/dns/dnseditajax",
+];
 const ENAME_AUCTION_START_URL: &str = "https://auction.ename.com/seller/onsale";
-const ENAME_AUCTION_COOKIE_URL: &str = "https://auction.ename.com/api/seller/onsale";
+const ENAME_AUCTION_COOKIE_URLS: &[&str] = &[
+    "https://auction.ename.com/",
+    "https://auction.ename.com/seller/onsale",
+    "https://auction.ename.com/api/seller/onsale",
+];
 const TWENTY_TWO_CN_START_URL: &str = "https://i.22.cn/Domain/My/";
-const TWENTY_TWO_CN_COOKIE_URL: &str = "https://i.22.cn/ajax/domain/list";
+const TWENTY_TWO_CN_COOKIE_URLS: &[&str] = &[
+    "https://i.22.cn/",
+    "https://i.22.cn/Domain/My/",
+    "https://i.22.cn/ajax/domain/list",
+    "https://i.22.cn/ajax/seller/list",
+    "https://i.22.cn/seller/sell/Editykj",
+];
 
 const PROBE_CONNECTION_ID: &str = "webview-session-probe";
 
@@ -106,6 +122,7 @@ impl Drop for CapturedCookie {
     }
 }
 
+#[derive(Clone, Copy)]
 enum ProbeResult {
     Authenticated,
     Unqualified,
@@ -274,13 +291,12 @@ fn has_required_signing_cookies(stage: CaptureStage, header: &str) -> bool {
     }
 }
 
-fn cookie_target_url(stage: CaptureStage) -> Url {
-    let raw = match stage {
-        CaptureStage::EnameManage => ENAME_MANAGE_COOKIE_URL,
-        CaptureStage::EnameAuction => ENAME_AUCTION_COOKIE_URL,
-        CaptureStage::TwentyTwoCn => TWENTY_TWO_CN_COOKIE_URL,
-    };
-    Url::parse(raw).expect("constant cookie target URL must be valid")
+fn cookie_target_urls(stage: CaptureStage) -> &'static [&'static str] {
+    match stage {
+        CaptureStage::EnameManage => ENAME_MANAGE_COOKIE_URLS,
+        CaptureStage::EnameAuction => ENAME_AUCTION_COOKIE_URLS,
+        CaptureStage::TwentyTwoCn => TWENTY_TWO_CN_COOKIE_URLS,
+    }
 }
 
 fn map_captured_cookies(raw: Vec<tauri::webview::Cookie<'static>>) -> Vec<CapturedCookie> {
@@ -300,10 +316,11 @@ fn map_captured_cookies(raw: Vec<tauri::webview::Cookie<'static>>) -> Vec<Captur
 
 fn classify_probe_error(err: AdapterError) -> ProbeResult {
     match err {
-        // Forbidden confirms the session itself authenticated, even if a secondary gate blocked read.
-        AdapterError::Forbidden => ProbeResult::Authenticated,
         AdapterError::AuthorityStale => ProbeResult::AuthorityStale,
-        AdapterError::AuthenticationRequired
+        // Only Ok(_) proves the same scan used by connect_with_secret -> probe_secret will pass;
+        // Forbidden can come from a WAF or incomplete session gate and must not close the window.
+        AdapterError::Forbidden
+        | AdapterError::AuthenticationRequired
         | AdapterError::InputRejected
         | AdapterError::NotFound
         | AdapterError::RateLimited { .. }
@@ -490,7 +507,7 @@ async fn probe_stage_authenticated(
             .await
             {
                 ProbeResult::Unqualified => {
-                    match probe_dns_zones_authenticated(
+                    probe_dns_zones_authenticated(
                         host,
                         admission,
                         registry,
@@ -499,17 +516,12 @@ async fn probe_stage_authenticated(
                         secret,
                     )
                     .await
-                    {
-                        // Accept once signing cookie EncryptSaltVar is present if neither role is qualified.
-                        ProbeResult::Unqualified => ProbeResult::Authenticated,
-                        other => other,
-                    }
                 }
                 other => other,
             }
         }
         CaptureStage::EnameAuction => {
-            match probe_marketplace_authenticated(
+            probe_marketplace_authenticated(
                 host,
                 admission,
                 registry,
@@ -518,11 +530,6 @@ async fn probe_stage_authenticated(
                 secret,
             )
             .await
-            {
-                // Stage 1 already live-verified manage_cookie and Stage 2 verified secure_key is present.
-                ProbeResult::Unqualified => ProbeResult::Authenticated,
-                other => other,
-            }
         }
     }
 }
@@ -595,6 +602,29 @@ async fn build_login_window(
     .map_err(|_| ProviderRuntimeError::CaptureCancelled)?
 }
 
+fn collect_stage_cookies(
+    window: &WebviewWindow,
+    closed: &AtomicBool,
+    stage: CaptureStage,
+) -> Option<Vec<CapturedCookie>> {
+    // Query every path the adapter calls so RFC 6265 subpath cookies (e.g. /seller) are never lost.
+    let mut merged = Vec::new();
+    let mut any_ok = false;
+    for raw_url in cookie_target_urls(stage) {
+        if closed.load(Ordering::Acquire) {
+            return None;
+        }
+        let Ok(url) = Url::parse(raw_url) else {
+            continue;
+        };
+        if let Ok(raw_cookies) = window.cookies_for_url(url) {
+            any_ok = true;
+            merged.extend(map_captured_cookies(raw_cookies));
+        }
+    }
+    any_ok.then_some(merged)
+}
+
 async fn poll_window_snapshot(
     window: &WebviewWindow,
     closed: &Arc<AtomicBool>,
@@ -612,23 +642,21 @@ async fn poll_window_snapshot(
         if !is_authenticated_landing_url(stage, &current_url) {
             return Ok(PollSnapshot::NotReady);
         }
-        if closed.load(Ordering::Acquire) {
-            return Err(ProviderRuntimeError::CaptureCancelled);
-        }
-        let Ok(raw_primary) = window.cookies_for_url(cookie_target_url(stage)) else {
-            return Ok(PollSnapshot::NotReady);
+        let Some(primary) = collect_stage_cookies(&window, &closed, stage) else {
+            return if closed.load(Ordering::Acquire) {
+                Err(ProviderRuntimeError::CaptureCancelled)
+            } else {
+                Ok(PollSnapshot::NotReady)
+            };
         };
         let manage_refresh = if stage == CaptureStage::EnameAuction && !closed.load(Ordering::Acquire)
         {
-            window
-                .cookies_for_url(cookie_target_url(CaptureStage::EnameManage))
-                .ok()
-                .map(map_captured_cookies)
+            collect_stage_cookies(&window, &closed, CaptureStage::EnameManage)
         } else {
             None
         };
         Ok(PollSnapshot::Ready {
-            primary: map_captured_cookies(raw_primary),
+            primary,
             manage_refresh,
         })
     })
@@ -702,6 +730,26 @@ enum StageStepOutcome {
     Complete(ProviderSecret),
 }
 
+fn stage_outcome_from_probe(
+    stage: CaptureStage,
+    cookie_header: Zeroizing<String>,
+    secret: ProviderSecret,
+    probe: ProbeResult,
+) -> Result<StageStepOutcome, ProviderRuntimeError> {
+    match probe {
+        ProbeResult::Authenticated => match stage {
+            CaptureStage::EnameManage => Ok(StageStepOutcome::AdvanceToAuction(cookie_header)),
+            CaptureStage::TwentyTwoCn | CaptureStage::EnameAuction => {
+                Ok(StageStepOutcome::Complete(secret))
+            }
+        },
+        ProbeResult::AuthorityStale => Err(ProviderRuntimeError::AuthorityStale),
+        // Fail closed immediately instead of hanging until LOGIN_TIMEOUT or accepting unverified cookies.
+        ProbeResult::Unqualified => Err(ProviderRuntimeError::Unqualified),
+        ProbeResult::RetryLater => Ok(StageStepOutcome::Continue),
+    }
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "evaluates one polled login stage against the matching platform adapter"
@@ -741,16 +789,8 @@ async fn evaluate_capture_stage(
     .validated()
     .map_err(ProviderRuntimeError::from_custody)?;
 
-    match probe_stage_authenticated(host, admission, registry, cancel, stage, &secret).await {
-        ProbeResult::Authenticated => match stage {
-            CaptureStage::EnameManage => Ok(StageStepOutcome::AdvanceToAuction(cookie_header)),
-            CaptureStage::TwentyTwoCn | CaptureStage::EnameAuction => {
-                Ok(StageStepOutcome::Complete(secret))
-            }
-        },
-        ProbeResult::AuthorityStale => Err(ProviderRuntimeError::AuthorityStale),
-        ProbeResult::Unqualified | ProbeResult::RetryLater => Ok(StageStepOutcome::Continue),
-    }
+    let probe = probe_stage_authenticated(host, admission, registry, cancel, stage, &secret).await;
+    stage_outcome_from_probe(stage, cookie_header, secret, probe)
 }
 
 #[expect(
@@ -1043,5 +1083,91 @@ mod tests {
             CaptureStage::TwentyTwoCn,
             "ASP.NET_SessionId=sess123"
         ));
+    }
+
+    #[test]
+    fn classify_probe_error_never_treats_forbidden_as_authenticated() {
+        assert!(matches!(
+            classify_probe_error(AdapterError::Forbidden),
+            ProbeResult::RetryLater
+        ));
+        assert!(matches!(
+            classify_probe_error(AdapterError::AuthenticationRequired),
+            ProbeResult::RetryLater
+        ));
+        assert!(matches!(
+            classify_probe_error(AdapterError::AuthorityStale),
+            ProbeResult::AuthorityStale
+        ));
+    }
+
+    #[test]
+    fn unqualified_stage_outcome_fails_closed_immediately() {
+        for stage in [
+            CaptureStage::EnameManage,
+            CaptureStage::EnameAuction,
+            CaptureStage::TwentyTwoCn,
+        ] {
+            let cookie_header = Zeroizing::new("ASP.NET_SessionId=sess123".to_owned());
+            let secret = match stage {
+                CaptureStage::TwentyTwoCn => ProviderSecret::TwentyTwoCn {
+                    session_cookie: cookie_header.clone(),
+                },
+                CaptureStage::EnameManage | CaptureStage::EnameAuction => ProviderSecret::Ename {
+                    manage_cookie: Zeroizing::new("EncryptSaltVar=salt1".to_owned()),
+                    auction_cookie: Zeroizing::new("secure_key=k1".to_owned()),
+                },
+            };
+            assert!(matches!(
+                stage_outcome_from_probe(
+                    stage,
+                    cookie_header,
+                    secret,
+                    ProbeResult::Unqualified
+                ),
+                Err(ProviderRuntimeError::Unqualified)
+            ));
+        }
+    }
+
+    #[test]
+    fn cookie_target_urls_cover_all_adapter_paths() {
+        assert_eq!(
+            cookie_target_urls(CaptureStage::TwentyTwoCn),
+            &[
+                "https://i.22.cn/",
+                "https://i.22.cn/Domain/My/",
+                "https://i.22.cn/ajax/domain/list",
+                "https://i.22.cn/ajax/seller/list",
+                "https://i.22.cn/seller/sell/Editykj",
+            ]
+        );
+        assert!(cookie_target_urls(CaptureStage::EnameManage).contains(&"https://www.ename.net/"));
+        assert!(
+            cookie_target_urls(CaptureStage::EnameManage)
+                .contains(&"https://www.ename.net/api/manage/domainlist")
+        );
+        assert!(
+            cookie_target_urls(CaptureStage::EnameAuction).contains(&"https://auction.ename.com/")
+        );
+        assert!(
+            cookie_target_urls(CaptureStage::EnameAuction)
+                .contains(&"https://auction.ename.com/api/seller/onsale")
+        );
+    }
+
+    #[test]
+    fn merge_cookies_across_paths_preserves_subpath_and_root_cookies() {
+        let merged = vec![
+            cookie("root_sid", "r1", ".22.cn", "/"),
+            cookie("shared", "root_val", ".22.cn", "/"),
+            cookie("seller_token", "s1", "i.22.cn", "/seller"),
+            cookie("shared", "seller_val", "i.22.cn", "/seller"),
+        ];
+        let header = format_cookie_header(&merged, MAX_COOKIE_HEADER_BYTES).unwrap();
+        assert_eq!(
+            header.as_str(),
+            "root_sid=r1; seller_token=s1; shared=seller_val"
+        );
     }
 }
