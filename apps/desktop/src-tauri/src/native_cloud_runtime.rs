@@ -150,6 +150,7 @@ impl NativeCloudCoordinator {
         power: &gooddealer_secure_host_core::NativePowerGate,
         signer: &Arc<crate::oauth_runtime::DesktopOAuthRuntime>,
         on_workspace_changed: &Arc<dyn Fn() + Send + Sync>,
+        app_handle: Option<tauri::AppHandle>,
     ) -> Arc<Self> {
         let last_notified_generation =
             Arc::new(AtomicU64::new(host.business_status().read_generation()));
@@ -360,6 +361,7 @@ impl NativeCloudCoordinator {
                     let workflow_state = Arc::clone(&workflow_state);
                     let notified_gen = Arc::clone(&provider_op_notified_gen);
                     let notifier = Arc::clone(&provider_op_notifier);
+                    let app_handle = app_handle.clone();
                     async move {
                         let notify_host = Arc::clone(&host);
                         let notify_cancel = Arc::clone(&cancel);
@@ -385,6 +387,7 @@ impl NativeCloudCoordinator {
                                 record,
                                 power,
                                 workflow_state,
+                                app_handle,
                             },
                             request,
                             &on_progress,
@@ -602,6 +605,7 @@ struct ProviderExecutionContext {
     record: Arc<ProviderOperationLog>,
     power: gooddealer_secure_host_core::NativePowerGate,
     workflow_state: Arc<tokio::sync::Mutex<WorkflowRunnerState>>,
+    app_handle: Option<tauri::AppHandle>,
 }
 
 struct OperationOutcomeSummary {
@@ -763,6 +767,7 @@ async fn run_connection_operation(
             display_label,
         } => {
             let res = connections::connect(
+                ctx.app_handle.as_ref(),
                 &ctx.host,
                 &ctx.registry,
                 &ctx.cancel_fence,
@@ -780,6 +785,7 @@ async fn run_connection_operation(
             display_label,
         } => {
             let res = connections::rotate(
+                ctx.app_handle.as_ref(),
                 &ctx.host,
                 &ctx.registry,
                 &ctx.cancel_fence,

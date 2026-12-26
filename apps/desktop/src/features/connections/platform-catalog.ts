@@ -93,8 +93,8 @@ const minimalScopesByPlatform: Readonly<Record<LaunchPlatformKind, readonly stri
   sedo: ["Partner ID", "Username", "Sign Key", "API Password"],
   namecheap: ["API Access", "API Username & Key", "Whitelisted Client IPv4"],
   dynadot: [],
-  ename: ["www.ename.net Session Cookie", "auction.ename.com Session Cookie"],
-  "22cn": ["i.22.cn Session Cookie"],
+  ename: ["Official eName Login (www.ename.net + auction.ename.com)"],
+  "22cn": ["Official 22.cn Login (i.22.cn)"],
 };
 
 const caveatKeyByPlatform: Readonly<Record<LaunchPlatformKind, PlatformCatalogEntry["caveatKey"]>> = {

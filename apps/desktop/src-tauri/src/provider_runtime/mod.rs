@@ -2,6 +2,7 @@
 
 pub(crate) mod connections;
 mod crypto;
+mod webview_session_capture;
 mod workflow_dns;
 pub(crate) mod workflow_runner;
 

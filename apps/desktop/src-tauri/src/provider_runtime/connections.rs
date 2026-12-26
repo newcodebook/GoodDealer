@@ -21,6 +21,7 @@ use gooddealer_secure_host_core::{
 use super::{
     ProviderRuntimeError, admit_record_execution, binding_from_record, make_adapter_guard,
     make_credential_guard, new_uuid_v4, parse_platform, sha256_hex, slot_plan_from_record,
+    webview_session_capture,
 };
 use crate::native_cloud_runtime::NativeCloudCancelFence;
 
@@ -71,7 +72,28 @@ async fn capture_secret_async(
     .and_then(|(admission, res)| res.map(|secret| (admission, secret)))
 }
 
+async fn capture_secret_for_platform(
+    app_handle: Option<&tauri::AppHandle>,
+    host: &Arc<DesktopLocalHost>,
+    admission: DesktopNativeCloudAdmission,
+    registry: &AdapterRegistry,
+    cancel: &Arc<NativeCloudCancelFence>,
+    platform: ProviderPlatform,
+) -> Result<(DesktopNativeCloudAdmission, ProviderSecret), ProviderRuntimeError> {
+    if webview_session_capture::supports_webview_capture(platform)
+        && let Some(app) = app_handle
+    {
+        let secret = webview_session_capture::capture_session_via_webview(
+            app, host, &admission, registry, cancel, platform,
+        )
+        .await?;
+        return Ok((admission, secret));
+    }
+    capture_secret_async(host, admission, cancel, platform).await
+}
+
 pub(crate) async fn connect(
+    app_handle: Option<&tauri::AppHandle>,
     host: &Arc<DesktopLocalHost>,
     registry: &AdapterRegistry,
     cancel: &Arc<NativeCloudCancelFence>,
@@ -87,7 +109,9 @@ pub(crate) async fn connect(
         .begin_native_cloud_run()
         .map_err(ProviderRuntimeError::from_host)?;
 
-    let (admission, secret) = capture_secret_async(host, admission, cancel, platform).await?;
+    let (admission, secret) =
+        capture_secret_for_platform(app_handle, host, admission, registry, cancel, platform)
+            .await?;
     connect_with_secret(host, registry, cancel, &admission, platform, label, secret).await
 }
 
@@ -355,6 +379,7 @@ fn is_duplicate_connection(
 }
 
 pub(crate) async fn rotate(
+    app_handle: Option<&tauri::AppHandle>,
     host: &Arc<DesktopLocalHost>,
     registry: &AdapterRegistry,
     cancel: &Arc<NativeCloudCancelFence>,
@@ -374,7 +399,9 @@ pub(crate) async fn rotate(
         .begin_native_cloud_run()
         .map_err(ProviderRuntimeError::from_host)?;
 
-    let (admission, new_secret) = capture_secret_async(host, admission, cancel, platform).await?;
+    let (admission, new_secret) =
+        capture_secret_for_platform(app_handle, host, admission, registry, cancel, platform)
+            .await?;
 
     let new_fp = new_secret
         .derive_account_fingerprint(connection_id)

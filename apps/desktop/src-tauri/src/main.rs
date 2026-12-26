@@ -174,6 +174,7 @@ fn setup_native_app(
         power_gate,
         &oauth,
         &on_workspace_changed,
+        Some(app.handle().clone()),
     );
     let _ = local_host.attach_portable_credential_vault(Arc::new(
         portable_vault::NativePortableCredentialVault::new(cloud.provider_lane()),

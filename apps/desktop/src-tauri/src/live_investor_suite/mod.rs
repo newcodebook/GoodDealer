@@ -784,8 +784,14 @@ impl LiveHarness {
             update_counter.fetch_add(1, Ordering::Relaxed);
         });
         let session = Arc::clone(oauth.session());
-        let cloud =
-            NativeCloudCoordinator::start(&host, &session, &power_gate, &oauth, &on_changed);
+        let cloud = NativeCloudCoordinator::start(
+            &host,
+            &session,
+            &power_gate,
+            &oauth,
+            &on_changed,
+            None,
+        );
         let _ = host.attach_portable_credential_vault(Arc::new(
             crate::portable_vault::NativePortableCredentialVault::new(cloud.provider_lane()),
         ));
