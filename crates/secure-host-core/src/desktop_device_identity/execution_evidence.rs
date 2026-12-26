@@ -376,11 +376,17 @@ fn action_role(action_kind: &str) -> Option<&'static str> {
 fn is_commercial_write_capability(value: &str) -> bool {
     matches!(
         value,
-        "afternic:marketplace:write"
+        "22cn:dns:write"
+            | "22cn:marketplace:write"
+            | "22cn:registrar:write"
+            | "afternic:marketplace:write"
             | "aliyun:dns:write"
             | "aliyun:registrar:write"
             | "atom:marketplace:write"
             | "cloudflare:dns:write"
+            | "ename:dns:write"
+            | "ename:marketplace:write"
+            | "ename:registrar:write"
             | "godaddy:dns:write"
             | "godaddy:registrar:write"
             | "namecheap:dns:write"
@@ -1059,6 +1065,13 @@ mod tests {
                 "dns_verification_txt_publish",
                 "namecheap:dns:write",
             ),
+            ("ename", "dns_verification_txt_publish", "ename:dns:write"),
+            ("ename", "registrar_nameserver_update", "ename:registrar:write"),
+            ("ename", "reprice_listing", "ename:marketplace:write"),
+            ("ename", "delist_listing", "ename:marketplace:write"),
+            ("22cn", "dns_verification_txt_publish", "22cn:dns:write"),
+            ("22cn", "registrar_nameserver_update", "22cn:registrar:write"),
+            ("22cn", "reprice_listing", "22cn:marketplace:write"),
             (
                 "spaceship",
                 "dns_verification_txt_publish",
@@ -1080,7 +1093,15 @@ mod tests {
             );
 
             let mut bad_cap = approval.clone();
-            bad_cap.insert("capability".into(), json!(format!("{platform}:registrar:write")));
+            let wrong_role = if action == "registrar_nameserver_update" {
+                "dns"
+            } else {
+                "registrar"
+            };
+            bad_cap.insert(
+                "capability".into(),
+                json!(format!("{platform}:{wrong_role}:write")),
+            );
             assert!(
                 device
                     .sign_provider_action_approval_transcript(&transcript(APPROVAL_DOMAIN, &bad_cap))
@@ -1089,7 +1110,9 @@ mod tests {
         }
         let mut dns_audit = unsigned(&v["approvalAudit"]);
         dns_audit["payloadRedacted"]["requiredCapabilities"] = json!([
+            "22cn:dns:write",
             "aliyun:dns:write",
+            "ename:dns:write",
             "godaddy:dns:write",
             "namecheap:dns:write",
             "spaceship:dns:write"

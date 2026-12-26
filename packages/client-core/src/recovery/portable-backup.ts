@@ -6,10 +6,12 @@ const locale = z.enum(["zh-CN", "en-US"]);
 const viewId = z.string().regex(/^portable-[a-f0-9]{32}$/u);
 const planId = z.string().regex(/^portable-import-[a-f0-9]{32}$/u);
 const platformKind = z.enum([
+  "22cn",
   "afternic",
   "aliyun",
   "atom",
   "cloudflare",
+  "ename",
   "godaddy",
   "namecheap",
   "porkbun",

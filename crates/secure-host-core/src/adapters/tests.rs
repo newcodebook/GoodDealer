@@ -18,17 +18,20 @@ use super::aliyun::{AliyunAdapter, AliyunTaskStatus};
 use super::atom::AtomAdapter;
 use super::cloudflare::CloudflareAdapter;
 use super::doh::CloudflareDohProbe;
+use super::ename::EnameAdapter;
 use super::godaddy::GoDaddyAdapter;
 use super::namecheap::NamecheapAdapter;
 use super::porkbun::PorkbunAdapter;
 use super::registry::AdapterRegistry;
 use super::sedo::SedoAdapter;
 use super::spaceship::SpaceshipAdapter;
+use super::twenty_two_cn::TwentyTwoCnAdapter;
 use super::traits::{
     AdapterContext, AdapterError, AdapterGuard, DnsImportRecord, DnsRecordReadAdapter,
     DnsVerificationTxtAdapter, DnsZoneInventoryAdapter, DnsZoneProvisionAdapter,
-    MarketplaceListingWriteAdapter, MarketplaceOwnershipChallengeAdapter,
-    RegistrarInventoryAdapter, RegistrarNameserverAdapter, VerificationTxtSpec,
+    MarketplaceInventoryAdapter, MarketplaceListingWriteAdapter,
+    MarketplaceOwnershipChallengeAdapter, RegistrarInventoryAdapter, RegistrarNameserverAdapter,
+    VerificationTxtSpec,
 };
 use crate::credentials::ProviderSecret;
 
@@ -959,6 +962,8 @@ async fn adapter_registry_routes_all_capabilities_cleanly() {
         GoDaddyAdapter::with_test_origin(origin, root.clone()).unwrap(),
         AliyunAdapter::with_test_origin(origin, root.clone()).unwrap(),
         NamecheapAdapter::with_test_origin(origin, root.clone()).unwrap(),
+        EnameAdapter::with_test_origins(origin, root.clone(), origin, root.clone()).unwrap(),
+        TwentyTwoCnAdapter::with_test_origin(origin, root.clone()).unwrap(),
         AfternicAdapter::with_test_origin(origin, root.clone()).unwrap(),
         SedoAdapter::with_test_origin(origin, root.clone()).unwrap(),
         AtomAdapter::with_test_origin(origin, root).unwrap(),
@@ -972,6 +977,8 @@ async fn adapter_registry_routes_all_capabilities_cleanly() {
         ProviderPlatform::Godaddy,
         ProviderPlatform::Aliyun,
         ProviderPlatform::Namecheap,
+        ProviderPlatform::Ename,
+        ProviderPlatform::TwentyTwoCn,
     ] {
         assert!(registry.registrar_nameserver(p).is_some(), "{p:?}");
     }
@@ -979,9 +986,13 @@ async fn adapter_registry_routes_all_capabilities_cleanly() {
         assert!(registry.dns_zone_inventory(p).is_some(), "{p:?}");
         assert!(registry.dns_zone_provision(p).is_some(), "{p:?}");
     }
+    assert!(registry.dns_zone_inventory(ProviderPlatform::Ename).is_some());
+    assert!(registry.dns_zone_provision(ProviderPlatform::Ename).is_none());
     assert!(registry.dns_zone_inventory(ProviderPlatform::Namecheap).is_none());
+    assert!(registry.dns_zone_inventory(ProviderPlatform::TwentyTwoCn).is_none());
     assert!(registry.dns_zone_provision(ProviderPlatform::Porkbun).is_none());
     assert!(registry.dns_zone_provision(ProviderPlatform::Namecheap).is_none());
+    assert!(registry.dns_zone_provision(ProviderPlatform::TwentyTwoCn).is_none());
     for p in [
         ProviderPlatform::Cloudflare,
         ProviderPlatform::Porkbun,
@@ -989,6 +1000,8 @@ async fn adapter_registry_routes_all_capabilities_cleanly() {
         ProviderPlatform::Aliyun,
         ProviderPlatform::Spaceship,
         ProviderPlatform::Namecheap,
+        ProviderPlatform::Ename,
+        ProviderPlatform::TwentyTwoCn,
     ] {
         assert!(registry.dns_record_read(p).is_some(), "{p:?}");
         assert!(registry.dns_verification_txt(p).is_some(), "{p:?}");
@@ -999,7 +1012,10 @@ async fn adapter_registry_routes_all_capabilities_cleanly() {
         ProviderPlatform::Spaceship,
         ProviderPlatform::Sedo,
         ProviderPlatform::Atom,
+        ProviderPlatform::Ename,
+        ProviderPlatform::TwentyTwoCn,
     ] {
+        assert!(registry.marketplace_inventory(p).is_some(), "{p:?}");
         assert!(registry.marketplace_write(p).is_some(), "{p:?}");
     }
     assert!(registry.marketplace_challenge(ProviderPlatform::Spaceship).is_some());
@@ -1604,4 +1620,381 @@ async fn namecheap_registrar_ns_and_dns_txt_end_to_end() {
     assert!(captured[8].body.contains("MXPref2=15"));
     assert!(captured[8].body.contains("HostName4=_spaceship"));
     assert!(captured[8].body.contains("Address4=tok-new"));
+}
+
+fn make_test_ctx<'a>(
+    admission: &'a ProviderAdmission,
+    connection_id: &'a str,
+    connection_digest: &'a str,
+) -> AdapterContext<'a> {
+    AdapterContext {
+        admission,
+        expected_binding: None,
+        connection_id,
+        connection_digest,
+    }
+}
+
+#[tokio::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "exercises eName manage + auction mock origins, signing, OperateProtection, and CNY flows"
+)]
+async fn ename_private_protocol_end_to_end_signing_protection_and_cny_marketplace() {
+    let html_json = |body: &str| ScriptedResponse {
+        status: "200 OK",
+        headers: "Content-Type: text/html; charset=utf-8\r\n",
+        body: body.to_owned(),
+    };
+    let (manage_origin, manage_root, manage_server) = spawn_tls_mock(vec![
+        // 1. scan_registrations page 1 (JSON served as text/html)
+        html_json(
+            r#"{"code":1000,"data":{"page":1,"pageSize":1,"totalCount":2,"dataList":[{"DomainName":"b.com","RegDate":"2020-01-02","ExpDate":"2028-01-02","DNS":["ns2.ename.net","ns1.ename.net"],"DnMyStatus":7}]}}"#,
+        ),
+        // 2. scan_registrations page 2 -> sorts a.com before b.com
+        html_json(
+            r#"{"code":1000,"data":{"page":2,"pageSize":1,"totalCount":2,"dataList":[{"DomainName":"a.com","RegDate":"2021-01-01","ExpDate":"2029-01-01","DNS":["ns1.ename.net"],"DnMyStatus":1}]}}"#,
+        ),
+        // 3. read_nameservers
+        ScriptedResponse::json(
+            "200 OK",
+            r#"{"code":1000,"data":{"domainInfo":{"DomainName":"b.com"},"domainDnsOther":["NS2.ENAME.NET","ns1.ename.net"]}}"#,
+        ),
+        // 4. update_nameservers
+        ScriptedResponse::json("200 OK", r#"{"code":1000,"data":{}}"#),
+        // 5. scan_zones (JSON served as text/html)
+        html_json(
+            r#"{"code":1000,"data":{"list":[{"id":42,"domain":"b.com","cloudParseType":1}],"page":1,"pageSize":20,"maxPage":1,"total":1}}"#,
+        ),
+        // 6. read_zone_records -> OperateProtection 1111 fails closed
+        ScriptedResponse::json(
+            "200 OK",
+            r#"{"code":1111,"msg":"operate protection required","data":{"OperateProtection":{}}}"#,
+        ),
+        // 7. create_verification_txt -> read existing (already present, idempotent)
+        ScriptedResponse::json(
+            "200 OK",
+            r#"{"code":1000,"data":{"list":[{"Id":1,"Name":"_verify","Type":"TXT","Value":"tok-ok","TTL":600}]}}"#,
+        ),
+        // 8. create_verification_txt -> read existing (missing) + 9. POST dnseditajax
+        ScriptedResponse::json("200 OK", r#"{"code":1000,"data":{"list":[]}}"#),
+        ScriptedResponse::json("200 OK", r#"{"code":1000,"data":{}}"#),
+        // 10. auth failure code err10000
+        ScriptedResponse::json("200 OK", r#"{"code":"err10000","msg":"not logged in"}"#),
+    ])
+    .await;
+
+    let (auction_origin, auction_root, auction_server) = spawn_tls_mock(vec![
+        // 1. scan_listings
+        ScriptedResponse::json(
+            "200 OK",
+            r#"{"code":100000,"msg":"success","data":{"data":{"1":{"count":1,"data":[{"id":"101","tid":"202","domain":"b.com","startPrice":"50,000元","typeNum":1,"disable":false}]}}}}"#,
+        ),
+        // 2. reprice_listing -> find onsale, 3. GET updatebuynow, 4. POST doupdatebuynow
+        ScriptedResponse::json(
+            "200 OK",
+            r#"{"code":100000,"msg":"success","data":{"data":{"1":{"count":1,"data":[{"id":"101","tid":"202","domain":"b.com","startPrice":"50,000元","typeNum":1,"disable":false}]}}}}"#,
+        ),
+        ScriptedResponse::json(
+            "200 OK",
+            r#"{"code":100000,"msg":"success","data":{"domain":[{"id":"202","time":"0","date":"2027-01-01","desc":"hi"}],"moneyType":1,"sellerShow":1,"isMobile":0}}"#,
+        ),
+        ScriptedResponse::json("200 OK", r#"{"code":100000,"msg":"success","data":{}}"#),
+        // 5. delist_listing -> find onsale, 6. GET canceltrans, 7. POST docanceltrans
+        ScriptedResponse::json(
+            "200 OK",
+            r#"{"code":100000,"msg":"success","data":{"data":{"1":{"count":1,"data":[{"id":"101","tid":"202","domain":"b.com","startPrice":"60,000元","typeNum":1,"disable":false}]}}}}"#,
+        ),
+        ScriptedResponse::json("200 OK", r#"{"code":100000,"msg":"success","data":{}}"#),
+        ScriptedResponse::json("200 OK", r#"{"code":100000,"msg":"success","data":{}}"#),
+    ])
+    .await;
+
+    let adapter = EnameAdapter::with_test_origins(
+        &manage_origin,
+        manage_root,
+        &auction_origin,
+        auction_root,
+    )
+    .unwrap();
+    let secret = ProviderSecret::Ename {
+        manage_cookie: Zeroizing::new("EncryptSaltVar=salt_test_1; sid=manage_tok".to_owned()),
+        auction_cookie: Zeroizing::new("secure_key=sec_test_1; sid=auction_tok".to_owned()),
+    };
+    let digest = "e".repeat(64);
+    let adm_reg_r = ProviderAdmission::for_test(ProviderPlatform::Ename, ProviderExecution::RegistrarObserve, None);
+    let adm_reg_ns_read = ProviderAdmission::for_test(ProviderPlatform::Ename, ProviderExecution::RegistrarNameserverRead, None);
+    let adm_reg_ns_write = ProviderAdmission::for_test(ProviderPlatform::Ename, ProviderExecution::RegistrarNameserverWrite, None);
+    let adm_zone_read = ProviderAdmission::for_test(ProviderPlatform::Ename, ProviderExecution::DnsObserve, None);
+    let adm_txt_write = ProviderAdmission::for_test(ProviderPlatform::Ename, ProviderExecution::DnsVerificationTxtWrite, None);
+    let adm_mkt_r = ProviderAdmission::for_test(ProviderPlatform::Ename, ProviderExecution::MarketplaceObserve, None);
+    let adm_mkt_p = ProviderAdmission::for_test(ProviderPlatform::Ename, ProviderExecution::MarketplacePriceWrite, None);
+    let adm_mkt_d = ProviderAdmission::for_test(ProviderPlatform::Ename, ProviderExecution::MarketplaceListingDelist, None);
+
+    let mut noop = || Ok(());
+    let guard: &mut AdapterGuard<'_> = &mut noop;
+
+    let regs = adapter.scan_registrations(make_test_ctx(&adm_reg_r, "ename-conn-1", &digest), &secret, guard).await.unwrap();
+    assert_eq!(regs.len(), 2);
+    assert_eq!(regs[0].domain, "a.com");
+    assert_eq!(regs[1].domain, "b.com");
+    assert_eq!(regs[1].registrar_lock, Some(true));
+    assert_eq!(regs[1].authoritative_nameservers, vec!["ns1.ename.net", "ns2.ename.net"]);
+
+    let ns = adapter.read_nameservers(make_test_ctx(&adm_reg_ns_read, "ename-conn-1", &digest), &secret, "b.com", guard).await.unwrap();
+    assert_eq!(ns, vec!["ns1.ename.net", "ns2.ename.net"]);
+    let ns_receipt = adapter
+        .update_nameservers(
+            make_test_ctx(&adm_reg_ns_write, "ename-conn-1", &digest),
+            &secret,
+            "b.com",
+            &["ns1.aliyun.com".to_owned(), "ns2.aliyun.com".to_owned()],
+            guard,
+        )
+        .await
+        .unwrap();
+    assert!(ns_receipt.reconcile_required);
+
+    let zones = adapter.scan_zones(make_test_ctx(&adm_zone_read, "ename-conn-1", &digest), &secret, guard).await.unwrap();
+    assert_eq!(zones.len(), 1);
+    assert_eq!(zones[0].external_zone_id.as_deref(), Some("42"));
+
+    assert_eq!(
+        adapter.read_zone_records(make_test_ctx(&adm_zone_read, "ename-conn-1", &digest), &secret, "b.com", None, guard).await.unwrap_err(),
+        AdapterError::Forbidden
+    );
+    let dup = VerificationTxtSpec {
+        owner_name_ascii: "_verify.b.com".to_owned(),
+        txt_value: "tok-ok".to_owned(),
+    };
+    adapter.create_verification_txt(make_test_ctx(&adm_txt_write, "ename-conn-1", &digest), &secret, "b.com", &dup, None, guard).await.unwrap();
+    let new_txt = VerificationTxtSpec {
+        owner_name_ascii: "_verify.b.com".to_owned(),
+        txt_value: "tok-new".to_owned(),
+    };
+    adapter.create_verification_txt(make_test_ctx(&adm_txt_write, "ename-conn-1", &digest), &secret, "b.com", &new_txt, None, guard).await.unwrap();
+    assert_eq!(
+        adapter.read_zone_records(make_test_ctx(&adm_zone_read, "ename-conn-1", &digest), &secret, "b.com", None, guard).await.unwrap_err(),
+        AdapterError::AuthenticationRequired
+    );
+
+    let listings = adapter.scan_listings(make_test_ctx(&adm_mkt_r, "ename-conn-1", &digest), &secret, guard).await.unwrap();
+    assert_eq!(listings.len(), 1);
+    assert_eq!(listings[0].asking_price_currency.as_deref(), Some("CNY"));
+    assert_eq!(listings[0].asking_price_amount.as_deref(), Some("50000.00"));
+
+    let cny_terms = MarketplaceListingTermsSpec {
+        currency: "CNY".to_owned(),
+        buy_now_cents: Some(6_000_000),
+        floor_price_cents: None,
+        min_offer_cents: None,
+        auto_accept_cents: None,
+        hidden: None,
+        lease_to_own: None,
+        lease_max_months: None,
+        for_sale: None,
+        disclosure_accepted: true,
+        extensions: None,
+    };
+    let repriced = adapter
+        .reprice_listing(make_test_ctx(&adm_mkt_p, "ename-conn-1", &digest), &secret, "b.com", &cny_terms, guard)
+        .await
+        .unwrap();
+    assert_eq!(repriced.currency.as_deref(), Some("CNY"));
+    assert_eq!(repriced.amount.as_deref(), Some("60000.00"));
+
+    let delisted = adapter
+        .delist_listing(make_test_ctx(&adm_mkt_d, "ename-conn-1", &digest), &secret, "b.com", guard)
+        .await
+        .unwrap();
+    assert_eq!(delisted.listing_status, "unlisted");
+    assert_eq!(delisted.for_sale, Some(false));
+
+    assert_eq!(
+        adapter
+            .create_listing(make_test_ctx(&adm_mkt_p, "ename-conn-1", &digest), &secret, "b.com", &cny_terms, guard)
+            .await
+            .unwrap_err(),
+        AdapterError::OfficialApiAbsent
+    );
+
+    let manage_reqs = manage_server.await.unwrap();
+    assert_eq!(manage_reqs.len(), 10);
+    for req in &manage_reqs {
+        assert!(!req.first_line.contains("salt_test_1"));
+        assert!(!req.first_line.contains("manage_tok"));
+        assert!(req.first_line.contains("sign=") || req.body.contains("sign="));
+    }
+    let auction_reqs = auction_server.await.unwrap();
+    assert_eq!(auction_reqs.len(), 7);
+    for req in &auction_reqs {
+        assert!(!req.first_line.contains("sec_test_1"));
+        assert!(!req.first_line.contains("auction_tok"));
+        let lower_headers = req.headers.to_ascii_lowercase();
+        assert!(lower_headers.contains("sign:"));
+        assert!(lower_headers.contains("timestr:"));
+    }
+    assert!(auction_reqs[3].body.contains("\"price\":60000"));
+}
+
+#[tokio::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "exercises 22.cn 302 /SSO, anquanma challenge, DNS TXT, and CNY reprice flows"
+)]
+async fn twenty_two_cn_private_protocol_end_to_end_sso_security_code_and_cny_reprice() {
+    let redirect_sso = ScriptedResponse {
+        status: "302 Found",
+        headers: "Location: /SSO\r\nContent-Type: text/html; charset=utf-8\r\n",
+        body: String::new(),
+    };
+    let (origin, root, server) = spawn_tls_mock(vec![
+        // 1. scan_registrations
+        ScriptedResponse::json(
+            "200 OK",
+            r#"{"totalCount":1,"data":[{"id":77,"domain":"demo.cn","dns":"ns2.22.cn,ns1.22.cn","regdate":"2021-03-04","expdate":"2027-03-04","AutoRenew":"1","lockmemo":"locked"}]}"#,
+        ),
+        // 2. read_nameservers -> lookup domain
+        ScriptedResponse::json(
+            "200 OK",
+            r#"{"totalCount":1,"data":[{"id":77,"domain":"demo.cn","dns":"ns2.22.cn,ns1.22.cn"}]}"#,
+        ),
+        // 3. update_nameservers -> lookup domain, 4. POST modifydomaindns -> anquanma fails closed
+        ScriptedResponse::json(
+            "200 OK",
+            r#"{"totalCount":1,"data":[{"id":77,"domain":"demo.cn","dns":"ns1.22.cn"}]}"#,
+        ),
+        ScriptedResponse::json("200 OK", r#"{"success":false,"msg":"请输入安全码 anquanma"}"#),
+        // 5. create_verification_txt -> lookup domain, 6. list analysis, 7. POST Add
+        ScriptedResponse::json(
+            "200 OK",
+            r#"{"totalCount":1,"data":[{"id":77,"domain":"demo.cn","dns":"ns1.22.cn"}]}"#,
+        ),
+        ScriptedResponse::json("200 OK", r#"{"totalCount":0,"data":[]}"#),
+        ScriptedResponse::json("200 OK", r#"{"success":true}"#),
+        // 8. scan_listings -> active, 9. Myaudit
+        ScriptedResponse::json(
+            "200 OK",
+            r#"{"totalCount":1,"data":[{"Id":501,"Domains":"demo.cn","OCurPrice":150000,"CurPrice":"150,000","TradeType":2}]}"#,
+        ),
+        ScriptedResponse::json(
+            "200 OK",
+            r#"{"totalCount":1,"data":[{"Id":502,"Strdomain":"audit.cn","CurPrice":"8,800","TradeType":2}]}"#,
+        ),
+        // 10. reprice_listing -> active lookup, 11. POST Editykj
+        ScriptedResponse::json(
+            "200 OK",
+            r#"{"totalCount":1,"data":[{"Id":501,"Domains":"demo.cn","OCurPrice":150000,"TradeType":2}]}"#,
+        ),
+        ScriptedResponse::json("200 OK", r#"{"success":true}"#),
+        // 12. 302 redirect to /SSO maps to AuthenticationRequired
+        redirect_sso,
+    ])
+    .await;
+
+    let adapter = TwentyTwoCnAdapter::with_test_origin(&origin, root).unwrap();
+    let secret = ProviderSecret::TwentyTwoCn {
+        session_cookie: Zeroizing::new("ASP.NET_SessionId=sess_22_canary; auth=1".to_owned()),
+    };
+    let digest = "2".repeat(64);
+    let adm_reg_r = ProviderAdmission::for_test(ProviderPlatform::TwentyTwoCn, ProviderExecution::RegistrarObserve, None);
+    let adm_reg_ns_read = ProviderAdmission::for_test(ProviderPlatform::TwentyTwoCn, ProviderExecution::RegistrarNameserverRead, None);
+    let adm_reg_ns_write = ProviderAdmission::for_test(ProviderPlatform::TwentyTwoCn, ProviderExecution::RegistrarNameserverWrite, None);
+    let adm_txt_write = ProviderAdmission::for_test(ProviderPlatform::TwentyTwoCn, ProviderExecution::DnsVerificationTxtWrite, None);
+    let adm_mkt_r = ProviderAdmission::for_test(ProviderPlatform::TwentyTwoCn, ProviderExecution::MarketplaceObserve, None);
+    let adm_mkt_p = ProviderAdmission::for_test(ProviderPlatform::TwentyTwoCn, ProviderExecution::MarketplacePriceWrite, None);
+
+    let mut noop = || Ok(());
+    let guard: &mut AdapterGuard<'_> = &mut noop;
+
+    let regs = adapter.scan_registrations(make_test_ctx(&adm_reg_r, "cn22-conn-1", &digest), &secret, guard).await.unwrap();
+    assert_eq!(regs.len(), 1);
+    assert_eq!(regs[0].domain, "demo.cn");
+    assert_eq!(regs[0].auto_renew, Some(true));
+    assert_eq!(regs[0].registrar_lock, Some(true));
+
+    let ns = adapter.read_nameservers(make_test_ctx(&adm_reg_ns_read, "cn22-conn-1", &digest), &secret, "demo.cn", guard).await.unwrap();
+    assert_eq!(ns, vec!["ns1.22.cn", "ns2.22.cn"]);
+
+    assert_eq!(
+        adapter
+            .update_nameservers(
+                make_test_ctx(&adm_reg_ns_write, "cn22-conn-1", &digest),
+                &secret,
+                "demo.cn",
+                &["ns1.aliyun.com".to_owned(), "ns2.aliyun.com".to_owned()],
+                guard,
+            )
+            .await
+            .unwrap_err(),
+        AdapterError::Forbidden
+    );
+
+    let spec = VerificationTxtSpec {
+        owner_name_ascii: "_spaceship.demo.cn".to_owned(),
+        txt_value: "verify-22".to_owned(),
+    };
+    adapter
+        .create_verification_txt(make_test_ctx(&adm_txt_write, "cn22-conn-1", &digest), &secret, "demo.cn", &spec, None, guard)
+        .await
+        .unwrap();
+
+    let listings = adapter.scan_listings(make_test_ctx(&adm_mkt_r, "cn22-conn-1", &digest), &secret, guard).await.unwrap();
+    assert_eq!(listings.len(), 2);
+    assert_eq!(listings[0].domain, "audit.cn");
+    assert_eq!(listings[0].listing_status, "pending_review");
+    assert_eq!(listings[0].asking_price_amount.as_deref(), Some("8800.00"));
+    assert_eq!(listings[1].domain, "demo.cn");
+    assert_eq!(listings[1].asking_price_currency.as_deref(), Some("CNY"));
+    assert_eq!(listings[1].asking_price_amount.as_deref(), Some("150000.00"));
+
+    let cny_terms = MarketplaceListingTermsSpec {
+        currency: "CNY".to_owned(),
+        buy_now_cents: Some(18_000_000),
+        floor_price_cents: None,
+        min_offer_cents: None,
+        auto_accept_cents: None,
+        hidden: None,
+        lease_to_own: None,
+        lease_max_months: None,
+        for_sale: None,
+        disclosure_accepted: true,
+        extensions: None,
+    };
+    let receipt = adapter
+        .reprice_listing(make_test_ctx(&adm_mkt_p, "cn22-conn-1", &digest), &secret, "demo.cn", &cny_terms, guard)
+        .await
+        .unwrap();
+    assert_eq!(receipt.currency.as_deref(), Some("CNY"));
+    assert_eq!(receipt.amount.as_deref(), Some("180000.00"));
+
+    assert_eq!(
+        adapter
+            .create_listing(make_test_ctx(&adm_mkt_p, "cn22-conn-1", &digest), &secret, "demo.cn", &cny_terms, guard)
+            .await
+            .unwrap_err(),
+        AdapterError::OfficialApiAbsent
+    );
+    assert_eq!(
+        adapter
+            .delist_listing(make_test_ctx(&adm_mkt_p, "cn22-conn-1", &digest), &secret, "demo.cn", guard)
+            .await
+            .unwrap_err(),
+        AdapterError::OfficialApiAbsent
+    );
+    assert_eq!(
+        adapter.scan_registrations(make_test_ctx(&adm_reg_r, "cn22-conn-1", &digest), &secret, guard).await.unwrap_err(),
+        AdapterError::AuthenticationRequired
+    );
+
+    let captured = server.await.unwrap();
+    assert_eq!(captured.len(), 12);
+    for req in &captured {
+        assert!(!req.first_line.contains("sess_22_canary"));
+        assert!(req.first_line.starts_with("POST "));
+    }
+    assert!(captured[6].body.contains("Type=TXT"));
+    assert!(captured[6].body.contains("Name=_spaceship"));
+    assert!(captured[10].body.contains("act=posteditdomain"));
+    assert!(captured[10].body.contains("price=180000"));
 }

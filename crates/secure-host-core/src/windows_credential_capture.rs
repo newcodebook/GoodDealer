@@ -28,6 +28,8 @@ pub(crate) enum Purpose {
     GoDaddy,
     Porkbun,
     Namecheap,
+    Ename,
+    TwentyTwoCn,
 }
 impl Purpose {
     const fn dialog_spec(self) -> (&'static str, &'static [(&'static str, bool)]) {
@@ -85,6 +87,17 @@ impl Purpose {
                     ("Namecheap API key", true),
                     ("Whitelisted Client IPv4", false),
                 ],
+            ),
+            Self::Ename => (
+                "Connect eName - GoodDealer",
+                &[
+                    ("www.ename.net Cookie", true),
+                    ("auction.ename.com Cookie", true),
+                ],
+            ),
+            Self::TwentyTwoCn => (
+                "Connect 22.cn - GoodDealer",
+                &[("i.22.cn Cookie", true)],
             ),
         }
     }
@@ -164,7 +177,9 @@ fn valid_capture_field(value: &str, limit: usize) -> bool {
 }
 
 fn field_limit(purpose: Purpose) -> usize {
-    if purpose == Purpose::GoDaddy {
+    if matches!(purpose, Purpose::Ename | Purpose::TwentyTwoCn) {
+        crate::credentials::MAX_COOKIE_BYTES
+    } else if purpose == Purpose::GoDaddy {
         crate::credentials::MAX_GODADDY_PAT_BYTES
     } else {
         MAX_CHARACTERS

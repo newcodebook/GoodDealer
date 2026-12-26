@@ -189,7 +189,7 @@ export function WorkflowWorkbench({
   const intersectedCurrencies: readonly MarketplaceCurrency[] =
     chosenDescriptors.length === 0
       ? ["USD"]
-      : (["USD", "EUR", "GBP"] as const).filter((code) =>
+      : (["USD", "EUR", "GBP", "CNY"] as const).filter((code) =>
           chosenDescriptors.every((desc) => desc.supportedCurrencies.includes(code)),
         );
   const availableCurrencies: readonly MarketplaceCurrency[] =

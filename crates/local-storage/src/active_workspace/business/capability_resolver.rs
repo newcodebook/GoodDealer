@@ -122,7 +122,7 @@ pub struct RegistrarNameserverCapabilityDescriptor {
     reason = "static catalog declaration for all marketplace platforms"
 )]
 pub fn marketplace_capability_descriptors() -> &'static [MarketplaceCapabilityDescriptor] {
-    static DESCRIPTORS: [MarketplaceCapabilityDescriptor; 4] = [
+    static DESCRIPTORS: [MarketplaceCapabilityDescriptor; 6] = [
         MarketplaceCapabilityDescriptor {
             platform: "afternic",
             supported_currencies: &["USD"],
@@ -249,6 +249,63 @@ pub fn marketplace_capability_descriptors() -> &'static [MarketplaceCapabilityDe
                 domain_language: true,
             },
         },
+        MarketplaceCapabilityDescriptor {
+            platform: "ename",
+            supported_currencies: &["CNY"],
+            price_granularity: "whole_dollars",
+            min_price_cents: 100,
+            min_offer_min_cents: None,
+            max_price_cents: 4_999_999_900,
+            max_batch_size: 500,
+            supports_decimal_cents: false,
+            supports_zero_clearing_price: false,
+            supports_immediate_anchor: true,
+            requires_ownership_verification: false,
+            requires_explicit_disclosure: false,
+            disclosure_code: None,
+            supported_actions: &[
+                MarketplaceActionKind::RepriceListing,
+                MarketplaceActionKind::DelistListing,
+            ],
+            supported_fields: MarketplaceFieldSupport {
+                buy_now_price: true,
+                min_offer_price: false,
+                floor_price: false,
+                lease_to_own: false,
+                auto_accept: false,
+                hide_price: false,
+                for_sale_status: false,
+                fixed_price: false,
+                domain_language: false,
+            },
+        },
+        MarketplaceCapabilityDescriptor {
+            platform: "22cn",
+            supported_currencies: &["CNY"],
+            price_granularity: "whole_dollars",
+            min_price_cents: 100,
+            min_offer_min_cents: None,
+            max_price_cents: 4_999_999_900,
+            max_batch_size: 500,
+            supports_decimal_cents: false,
+            supports_zero_clearing_price: false,
+            supports_immediate_anchor: true,
+            requires_ownership_verification: false,
+            requires_explicit_disclosure: false,
+            disclosure_code: None,
+            supported_actions: &[MarketplaceActionKind::RepriceListing],
+            supported_fields: MarketplaceFieldSupport {
+                buy_now_price: true,
+                min_offer_price: false,
+                floor_price: false,
+                lease_to_own: false,
+                auto_accept: false,
+                hide_price: false,
+                for_sale_status: false,
+                fixed_price: false,
+                domain_language: false,
+            },
+        },
     ];
     &DESCRIPTORS
 }
@@ -264,7 +321,7 @@ pub(crate) fn marketplace_descriptor_for(
 
 #[must_use]
 pub fn dns_provider_capability_descriptors() -> &'static [DnsProviderCapabilityDescriptor] {
-    static DESCRIPTORS: [DnsProviderCapabilityDescriptor; 6] = [
+    static DESCRIPTORS: [DnsProviderCapabilityDescriptor; 8] = [
         DnsProviderCapabilityDescriptor {
             platform: "cloudflare",
             supports_zone_provision: true,
@@ -313,6 +370,22 @@ pub fn dns_provider_capability_descriptors() -> &'static [DnsProviderCapabilityD
             supports_dnssec_manage: false,
             authoritative_nameserver_pattern_hint: "*.registrar-servers.com",
         },
+        DnsProviderCapabilityDescriptor {
+            platform: "ename",
+            supports_zone_provision: false,
+            supports_record_import: false,
+            supports_verification_txt_write: true,
+            supports_dnssec_manage: false,
+            authoritative_nameserver_pattern_hint: "*.ename.net",
+        },
+        DnsProviderCapabilityDescriptor {
+            platform: "22cn",
+            supports_zone_provision: false,
+            supports_record_import: false,
+            supports_verification_txt_write: true,
+            supports_dnssec_manage: false,
+            authoritative_nameserver_pattern_hint: "*.22.cn",
+        },
     ];
     &DESCRIPTORS
 }
@@ -329,7 +402,7 @@ pub(crate) fn dns_descriptor_for(
 #[must_use]
 pub fn registrar_nameserver_capability_descriptors()
 -> &'static [RegistrarNameserverCapabilityDescriptor] {
-    static DESCRIPTORS: [RegistrarNameserverCapabilityDescriptor; 6] = [
+    static DESCRIPTORS: [RegistrarNameserverCapabilityDescriptor; 8] = [
         RegistrarNameserverCapabilityDescriptor {
             platform: "spaceship",
             mode: RegistrarNameserverMode::AutomaticApi,
@@ -363,6 +436,20 @@ pub fn registrar_nameserver_capability_descriptors()
             mode: RegistrarNameserverMode::AutomaticApi,
             min_nameservers: 2,
             max_nameservers: 12,
+            polling_interval_seconds: 20,
+        },
+        RegistrarNameserverCapabilityDescriptor {
+            platform: "ename",
+            mode: RegistrarNameserverMode::AutomaticApi,
+            min_nameservers: 2,
+            max_nameservers: 6,
+            polling_interval_seconds: 20,
+        },
+        RegistrarNameserverCapabilityDescriptor {
+            platform: "22cn",
+            mode: RegistrarNameserverMode::AutomaticApi,
+            min_nameservers: 2,
+            max_nameservers: 6,
             polling_interval_seconds: 20,
         },
         RegistrarNameserverCapabilityDescriptor {
@@ -551,7 +638,7 @@ pub fn validate_marketplace_terms_against_descriptors(
     action_kind: MarketplaceActionKind,
 ) -> Result<(), BusinessDatabaseError> {
     if descriptors.is_empty()
-        || !matches!(terms.currency.as_str(), "USD" | "EUR" | "GBP")
+        || !matches!(terms.currency.as_str(), "USD" | "EUR" | "GBP" | "CNY")
         || terms
             .lease_max_months
             .is_some_and(|m| !(1..=60).contains(&m))
@@ -2713,5 +2800,286 @@ mod tests {
         assert_eq!(publish_plan.steps[1].capability, "namecheap:dns:write");
         assert_eq!(publish_plan.steps[1].step_kind, "dns_verification_txt_publish");
         assert_eq!(publish_plan.steps[1].mode, "automatic");
+    }
+
+    #[test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "exercises eName and 22.cn CNY whole-yuan pricing, DNS TXT routing, and registrar NS switching"
+    )]
+    fn ename_and_22cn_plan_cny_whole_yuan_and_dns_ns_routing() {
+        use crate::MarketplaceListingScanItem;
+        let dir = crate::test_tempdir::tempdir().unwrap();
+        let key = LocalDatabaseKey::from_bytes([0x77; 32]);
+        let mut db =
+            BusinessDatabase::open(&dir.path().join("ws.db"), &key, "workspace-local").unwrap();
+        let ename_conn = "11111111-1111-4111-8111-111111111111";
+        let cn22_conn = "22222222-2222-4222-8222-222222222222";
+        let aliyun_conn = "33333333-3333-4333-8333-333333333333";
+        let sp_conn = "44444444-4444-4444-8444-444444444444";
+        let to_strings = |slice: &[&str]| slice.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        for (cid, plat, label, roles, caps, fp) in [
+            (
+                ename_conn,
+                "ename",
+                "eName",
+                to_strings(&["registrar", "dns", "marketplace"]),
+                to_strings(&[
+                    "ename:dns:observe",
+                    "ename:dns:write",
+                    "ename:marketplace:observe",
+                    "ename:marketplace:write",
+                    "ename:registrar:observe",
+                    "ename:registrar:write",
+                ]),
+                "1".repeat(64),
+            ),
+            (
+                cn22_conn,
+                "22cn",
+                "22.cn",
+                to_strings(&["registrar", "dns", "marketplace"]),
+                to_strings(&[
+                    "22cn:dns:observe",
+                    "22cn:dns:write",
+                    "22cn:marketplace:observe",
+                    "22cn:marketplace:write",
+                    "22cn:registrar:observe",
+                    "22cn:registrar:write",
+                ]),
+                "2".repeat(64),
+            ),
+            (
+                aliyun_conn,
+                "aliyun",
+                "Aliyun",
+                to_strings(&["dns"]),
+                to_strings(&["aliyun:dns:observe", "aliyun:dns:write"]),
+                "3".repeat(64),
+            ),
+            (
+                sp_conn,
+                "spaceship",
+                "Spaceship",
+                to_strings(&["marketplace"]),
+                to_strings(&["spaceship:marketplace:observe", "spaceship:marketplace:write"]),
+                "4".repeat(64),
+            ),
+        ] {
+            db.connect_provider_connection_guarded(
+                &ConnectProviderInput {
+                    connection_id: cid,
+                    connection_incarnation_id: None,
+                    platform: plat,
+                    display_label: label,
+                    roles: &roles,
+                    granted_capabilities: &caps,
+                    account_fingerprint: &fp,
+                    credential_proof: None,
+                    validation_status: "valid",
+                    at: "2026-12-25T00:00:00Z",
+                },
+                || Ok(()),
+            )
+            .unwrap();
+        }
+        for (cid, domain, ns, reg_name, mkt_price) in [
+            (ename_conn, "ename-demo.com", "ns1.ename.net", "ename", "50000.00"),
+            (cn22_conn, "22cn-demo.com", "ns1.22.cn", "22cn", "150000.00"),
+        ] {
+            db.record_provider_role_scan_guarded(
+                &RoleScanCommitInput {
+                    connection_id: cid,
+                    device_id: "dev-1",
+                    lease_epoch: 1,
+                    observed_at: "2026-12-25T00:01:00Z",
+                    account_scope_digest: None,
+                    payload: RoleScanPayload::Registrar(vec![RegistrarScanItem {
+                        domain: domain.to_owned(),
+                        registrar_name: Some(reg_name.to_owned()),
+                        registered_on: None,
+                        expires_on: Some("2027-06-01".to_owned()),
+                        auto_renew: None,
+                        registrar_lock: Some(false),
+                        authoritative_nameservers: vec![ns.to_owned()],
+                        provider_version_token: "r1".to_owned(),
+                        is_active_registration: true,
+                    }]),
+                },
+                || Ok(()),
+            )
+            .unwrap();
+            db.record_provider_role_scan_guarded(
+                &RoleScanCommitInput {
+                    connection_id: cid,
+                    device_id: "dev-1",
+                    lease_epoch: 1,
+                    observed_at: "2026-12-25T00:02:00Z",
+                    account_scope_digest: None,
+                    payload: RoleScanPayload::Dns(vec![DnsZoneScanItem {
+                        domain: domain.to_owned(),
+                        zone_status: "active".to_owned(),
+                        authoritative_nameservers: vec![ns.to_owned()],
+                        dnssec_status: "unknown".to_owned(),
+                        availability: "available".to_owned(),
+                        records: vec![],
+                        provider_version_token: "d1".to_owned(),
+                        external_zone_id: None,
+                    }]),
+                },
+                || Ok(()),
+            )
+            .unwrap();
+            db.record_provider_role_scan_guarded(
+                &RoleScanCommitInput {
+                    connection_id: cid,
+                    device_id: "dev-1",
+                    lease_epoch: 1,
+                    observed_at: "2026-12-25T00:03:00Z",
+                    account_scope_digest: None,
+                    payload: RoleScanPayload::Marketplace(vec![MarketplaceListingScanItem {
+                        domain: domain.to_owned(),
+                        listing_status: "active".to_owned(),
+                        asking_price_currency: Some("CNY".to_owned()),
+                        asking_price_amount: Some(mkt_price.to_owned()),
+                        for_sale: Some(true),
+                        fixed_price: Some(true),
+                        provider_version_token: "m1".to_owned(),
+                        availability: "available".to_owned(),
+                        external_listing_id: Some("12345".to_owned()),
+                    }]),
+                },
+                || Ok(()),
+            )
+            .unwrap();
+        }
+
+        let cny_terms = MarketplaceListingTermsSpec {
+            currency: "CNY".to_owned(),
+            buy_now_cents: Some(8_800_000),
+            floor_price_cents: None,
+            min_offer_cents: None,
+            auto_accept_cents: None,
+            hidden: None,
+            lease_to_own: None,
+            lease_max_months: None,
+            for_sale: None,
+            disclosure_accepted: true,
+            extensions: None,
+        };
+        let ename_desc = marketplace_descriptor_for("ename").unwrap();
+        let cn22_desc = marketplace_descriptor_for("22cn").unwrap();
+
+        assert!(validate_marketplace_terms_against_descriptors(
+            &cny_terms,
+            &[ename_desc, cn22_desc],
+            MarketplaceActionKind::RepriceListing
+        )
+        .is_ok());
+
+        let mut usd_terms = cny_terms.clone();
+        usd_terms.currency = "USD".to_owned();
+        assert!(validate_marketplace_terms_against_descriptors(
+            &usd_terms,
+            &[ename_desc],
+            MarketplaceActionKind::RepriceListing
+        )
+        .is_err());
+        assert!(validate_marketplace_terms_against_descriptors(
+            &usd_terms,
+            &[cn22_desc],
+            MarketplaceActionKind::RepriceListing
+        )
+        .is_err());
+
+        let mut frac_terms = cny_terms.clone();
+        frac_terms.buy_now_cents = Some(8_800_050);
+        assert!(validate_marketplace_terms_against_descriptors(
+            &frac_terms,
+            &[ename_desc],
+            MarketplaceActionKind::RepriceListing
+        )
+        .is_err());
+        assert!(validate_marketplace_terms_against_descriptors(
+            &frac_terms,
+            &[cn22_desc],
+            MarketplaceActionKind::RepriceListing
+        )
+        .is_err());
+
+        assert!(validate_marketplace_terms_against_descriptors(
+            &cny_terms,
+            &[ename_desc],
+            MarketplaceActionKind::DelistListing
+        )
+        .is_ok());
+        assert!(validate_marketplace_terms_against_descriptors(
+            &cny_terms,
+            &[cn22_desc],
+            MarketplaceActionKind::DelistListing
+        )
+        .is_err());
+        assert!(validate_marketplace_terms_against_descriptors(
+            &cny_terms,
+            &[ename_desc],
+            MarketplaceActionKind::CreateListing
+        )
+        .is_err());
+        assert!(validate_marketplace_terms_against_descriptors(
+            &cny_terms,
+            &[cn22_desc],
+            MarketplaceActionKind::CreateListing
+        )
+        .is_err());
+
+        for (domain, expected_plat, expected_cap) in [
+            ("ename-demo.com", "ename", "ename:dns:write"),
+            ("22cn-demo.com", "22cn", "22cn:dns:write"),
+        ] {
+            let switch_plan = resolve_workflow_plan(
+                db.store.raw_connection(),
+                "workspace-local",
+                &WorkflowIntentSpec::SwitchDnsProvider {
+                    targets: vec![DnsSwitchTargetSpec {
+                        entity_id: domain.to_owned(),
+                        target_dns_platform: "aliyun".to_owned(),
+                        target_connection_label: None,
+                        migrate_observed_records: false,
+                    }],
+                },
+            )
+            .unwrap();
+            assert_eq!(switch_plan.steps[1].platform, expected_plat);
+            assert_eq!(switch_plan.steps[1].mode, "automatic");
+
+            let publish_plan = resolve_workflow_plan(
+                db.store.raw_connection(),
+                "workspace-local",
+                &WorkflowIntentSpec::PublishListings {
+                    targets: vec![MarketplaceTargetSpec {
+                        entity_id: domain.to_owned(),
+                        target_platforms: vec!["spaceship".to_owned()],
+                        terms: MarketplaceListingTermsSpec {
+                            currency: "USD".to_owned(),
+                            buy_now_cents: Some(150_000),
+                            floor_price_cents: None,
+                            min_offer_cents: None,
+                            auto_accept_cents: None,
+                            hidden: None,
+                            lease_to_own: None,
+                            lease_max_months: None,
+                            for_sale: Some(true),
+                            disclosure_accepted: true,
+                            extensions: None,
+                        },
+                    }],
+                },
+            )
+            .unwrap();
+            assert_eq!(publish_plan.steps.len(), 2);
+            assert_eq!(publish_plan.steps[1].platform, expected_plat);
+            assert_eq!(publish_plan.steps[1].capability, expected_cap);
+            assert_eq!(publish_plan.steps[1].step_kind, "dns_verification_txt_publish");
+        }
     }
 }

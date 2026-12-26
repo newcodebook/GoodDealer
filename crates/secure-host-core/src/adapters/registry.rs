@@ -8,11 +8,13 @@ use super::aliyun::{AliyunAdapter, AliyunTaskStatus};
 use super::atom::AtomAdapter;
 use super::cloudflare::CloudflareAdapter;
 use super::doh::CloudflareDohProbe;
+use super::ename::EnameAdapter;
 use super::godaddy::GoDaddyAdapter;
 use super::namecheap::NamecheapAdapter;
 use super::porkbun::PorkbunAdapter;
 use super::sedo::SedoAdapter;
 use super::spaceship::SpaceshipAdapter;
+use super::twenty_two_cn::TwentyTwoCnAdapter;
 use super::traits::{
     AdapterContext, AdapterError, AdapterGuard, DnsRecordReadAdapter, DnsVerificationTxtAdapter,
     DnsZoneInventoryAdapter, DnsZoneProvisionAdapter, MarketplaceInventoryAdapter,
@@ -30,6 +32,8 @@ pub struct AdapterRegistry {
     godaddy: GoDaddyAdapter,
     aliyun: AliyunAdapter,
     namecheap: NamecheapAdapter,
+    ename: EnameAdapter,
+    twenty_two_cn: TwentyTwoCnAdapter,
     afternic: AfternicAdapter,
     sedo: SedoAdapter,
     atom: AtomAdapter,
@@ -50,6 +54,8 @@ impl AdapterRegistry {
             godaddy: GoDaddyAdapter::production()?,
             aliyun: AliyunAdapter::production()?,
             namecheap: NamecheapAdapter::production()?,
+            ename: EnameAdapter::production()?,
+            twenty_two_cn: TwentyTwoCnAdapter::production()?,
             afternic: AfternicAdapter::production()?,
             sedo: SedoAdapter::production()?,
             atom: AtomAdapter::production()?,
@@ -66,6 +72,8 @@ impl AdapterRegistry {
         godaddy: GoDaddyAdapter,
         aliyun: AliyunAdapter,
         namecheap: NamecheapAdapter,
+        ename: EnameAdapter,
+        twenty_two_cn: TwentyTwoCnAdapter,
         afternic: AfternicAdapter,
         sedo: SedoAdapter,
         atom: AtomAdapter,
@@ -78,6 +86,8 @@ impl AdapterRegistry {
             godaddy,
             aliyun,
             namecheap,
+            ename,
+            twenty_two_cn,
             afternic,
             sedo,
             atom,
@@ -98,6 +108,8 @@ impl AdapterRegistry {
             ProviderPlatform::Godaddy => Some(&self.godaddy),
             ProviderPlatform::Aliyun => Some(&self.aliyun),
             ProviderPlatform::Namecheap => Some(&self.namecheap),
+            ProviderPlatform::Ename => Some(&self.ename),
+            ProviderPlatform::TwentyTwoCn => Some(&self.twenty_two_cn),
             _ => None,
         }
     }
@@ -117,6 +129,8 @@ impl AdapterRegistry {
             ProviderPlatform::Godaddy => Some(&self.godaddy),
             ProviderPlatform::Aliyun => Some(&self.aliyun),
             ProviderPlatform::Namecheap => Some(&self.namecheap),
+            ProviderPlatform::Ename => Some(&self.ename),
+            ProviderPlatform::TwentyTwoCn => Some(&self.twenty_two_cn),
             _ => None,
         }
     }
@@ -130,6 +144,7 @@ impl AdapterRegistry {
         match platform {
             ProviderPlatform::Cloudflare => Some(&self.cloudflare),
             ProviderPlatform::Aliyun => Some(&self.aliyun),
+            ProviderPlatform::Ename => Some(&self.ename),
             _ => None,
         }
     }
@@ -144,6 +159,8 @@ impl AdapterRegistry {
             ProviderPlatform::Aliyun => Some(&self.aliyun),
             ProviderPlatform::Spaceship => Some(&self.spaceship),
             ProviderPlatform::Namecheap => Some(&self.namecheap),
+            ProviderPlatform::Ename => Some(&self.ename),
+            ProviderPlatform::TwentyTwoCn => Some(&self.twenty_two_cn),
             _ => None,
         }
     }
@@ -161,6 +178,8 @@ impl AdapterRegistry {
             ProviderPlatform::Aliyun => Some(&self.aliyun),
             ProviderPlatform::Spaceship => Some(&self.spaceship),
             ProviderPlatform::Namecheap => Some(&self.namecheap),
+            ProviderPlatform::Ename => Some(&self.ename),
+            ProviderPlatform::TwentyTwoCn => Some(&self.twenty_two_cn),
             _ => None,
         }
     }
@@ -189,6 +208,8 @@ impl AdapterRegistry {
             ProviderPlatform::Spaceship => Some(&self.spaceship),
             ProviderPlatform::Sedo => Some(&self.sedo),
             ProviderPlatform::Atom => Some(&self.atom),
+            ProviderPlatform::Ename => Some(&self.ename),
+            ProviderPlatform::TwentyTwoCn => Some(&self.twenty_two_cn),
             _ => None,
         }
     }
@@ -204,6 +225,8 @@ impl AdapterRegistry {
             ProviderPlatform::Spaceship => Some(&self.spaceship),
             ProviderPlatform::Sedo => Some(&self.sedo),
             ProviderPlatform::Atom => Some(&self.atom),
+            ProviderPlatform::Ename => Some(&self.ename),
+            ProviderPlatform::TwentyTwoCn => Some(&self.twenty_two_cn),
             _ => None,
         }
     }

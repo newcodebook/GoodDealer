@@ -59,6 +59,20 @@ describe("V2 unified provider connections contract", () => {
     expect(
       providerConnectionRefreshRequestSchema.parse({ schemaVersion: 2, platform: "spaceship" }),
     ).toEqual({ schemaVersion: 2, platform: "spaceship" });
+    expect(
+      providerConnectionConnectRequestSchema.parse({
+        schemaVersion: 2,
+        platform: "ename",
+        displayLabel: "Main eName",
+      }),
+    ).toEqual({ schemaVersion: 2, platform: "ename", displayLabel: "Main eName" });
+    expect(
+      providerConnectionConnectRequestSchema.parse({
+        schemaVersion: 2,
+        platform: "22cn",
+        displayLabel: "Main 22.cn",
+      }),
+    ).toEqual({ schemaVersion: 2, platform: "22cn", displayLabel: "Main 22.cn" });
 
     expect(
       providerConnectionRevokeRequestSchema.parse({

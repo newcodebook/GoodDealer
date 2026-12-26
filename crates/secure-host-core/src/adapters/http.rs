@@ -273,6 +273,27 @@ pub(crate) fn canonical_domain(raw: &str) -> Result<String, AdapterError> {
     Ok(trimmed)
 }
 
+/// Canonicalizes a DNS record owner FQDN, allowing underscore labels (e.g. `_verify.example.com`).
+pub(crate) fn canonical_dns_owner(raw: &str) -> Result<String, AdapterError> {
+    let trimmed = raw.trim().trim_end_matches('.').to_ascii_lowercase();
+    if trimmed.is_empty()
+        || trimmed.len() > 253
+        || !trimmed.contains('.')
+        || !trimmed.split('.').all(|label| {
+            !label.is_empty()
+                && label.len() <= 63
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_'))
+        })
+    {
+        return Err(AdapterError::InputRejected);
+    }
+    Ok(trimmed)
+}
+
 pub(crate) fn canonical_nameservers(ns: &[String]) -> Result<Vec<String>, AdapterError> {
     if !(1..=16).contains(&ns.len()) {
         return Err(AdapterError::InputRejected);

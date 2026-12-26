@@ -31,6 +31,8 @@ pub(super) enum Purpose {
     GoDaddy,
     Porkbun,
     Namecheap,
+    Ename,
+    TwentyTwoCn,
 }
 impl Purpose {
     const fn title(self) -> &'static str {
@@ -44,6 +46,8 @@ impl Purpose {
             Self::GoDaddy => "GoodDealer — Connect GoDaddy Registrar",
             Self::Porkbun => "GoodDealer — Connect Porkbun",
             Self::Namecheap => "GoodDealer — Connect Namecheap",
+            Self::Ename => "GoodDealer — Connect eName",
+            Self::TwentyTwoCn => "GoodDealer — Connect 22.cn",
         }
     }
 }
@@ -260,6 +264,12 @@ fn capture_controls(purpose: Purpose, form: &Form) -> (gtk::Grid, gtk::Button, g
                 "Porkbun _Secret API key",
                 "Connect Porkbun",
             ),
+            Purpose::Ename => (
+                "www.ename.net _Cookie",
+                "auction.ename.com _Cookie",
+                "Connect eName",
+            ),
+            Purpose::TwentyTwoCn => ("", "i.22.cn _Cookie", "Connect 22.cn"),
             Purpose::Sedo | Purpose::Namecheap => unreachable!("handled above"),
         };
         if !first_label.is_empty() {
@@ -280,8 +290,20 @@ fn capture_controls(purpose: Purpose, form: &Form) -> (gtk::Grid, gtk::Button, g
     (grid, cancel, connect)
 }
 
+fn first_field_limit(purpose: Purpose) -> i32 {
+    if purpose == Purpose::Ename {
+        i32::try_from(crate::credentials::MAX_COOKIE_BYTES).expect("fixed cookie bound")
+    } else if matches!(purpose, Purpose::Cloudflare | Purpose::Namecheap) {
+        64
+    } else {
+        512
+    }
+}
+
 fn second_field_limit(purpose: Purpose) -> i32 {
-    if purpose == Purpose::GoDaddy {
+    if matches!(purpose, Purpose::Ename | Purpose::TwentyTwoCn) {
+        i32::try_from(crate::credentials::MAX_COOKIE_BYTES).expect("fixed cookie bound")
+    } else if purpose == Purpose::GoDaddy {
         i32::try_from(crate::credentials::MAX_GODADDY_PAT_BYTES).expect("fixed credential bound")
     } else {
         512
@@ -323,7 +345,7 @@ fn wire_activate_focus(purpose: Purpose, form: &Form, connect: &gtk::Button) {
         });
         return;
     }
-    if purpose != Purpose::GoDaddy {
+    if !matches!(purpose, Purpose::GoDaddy | Purpose::TwentyTwoCn) {
         let next_secret = form.secret.clone();
         form.key.connect_activate(move |_| {
             next_secret.grab_focus();
@@ -348,7 +370,7 @@ fn build_form(purpose: Purpose, sender: SyncSender<Event>, cancelled: Arc<Atomic
         )
     });
     Rc::new(Form {
-        key: entry(!key_plain, if key_plain { 64 } else { 512 }),
+        key: entry(!key_plain, first_field_limit(purpose)),
         secret: entry(true, second_field_limit(purpose)),
         third,
         fourth: (purpose == Purpose::Sedo).then(|| entry(true, 512)),
@@ -378,7 +400,7 @@ fn open_capture(purpose: Purpose, sender: SyncSender<Event>, cancelled: Arc<Atom
         // Use the full string slice: glib 0.18 GString::into_bytes truncates the last
         // byte of foreign storage. Credential bytes must be preserved exactly.
         let mut bytes = Zeroizing::new(Vec::new());
-        if purpose != Purpose::GoDaddy {
+        if !matches!(purpose, Purpose::GoDaddy | Purpose::TwentyTwoCn) {
             bytes.extend_from_slice(submitted.key.text().as_bytes());
             bytes.push(b'\n');
         }
@@ -443,7 +465,7 @@ fn open_capture(purpose: Purpose, sender: SyncSender<Event>, cancelled: Arc<Atom
         return;
     }
     window.show_all();
-    if purpose == Purpose::GoDaddy {
+    if matches!(purpose, Purpose::GoDaddy | Purpose::TwentyTwoCn) {
         form.secret.grab_focus();
     } else {
         form.key.grab_focus();
@@ -586,6 +608,8 @@ mod tests {
                 Purpose::Aliyun => ("NativeCanaryAccessKeyId", "native_canary_secret_1234"),
                 Purpose::Atom => ("123", "native_canary_token_1234"),
                 Purpose::GoDaddy => ("", "native_canary_token_1234"),
+                Purpose::TwentyTwoCn => ("", "sid=native_canary_22cn"),
+                Purpose::Ename => ("EncryptSaltVar=canary_salt", "secure_key=canary_key"),
                 Purpose::Afternic | Purpose::Spaceship | Purpose::Porkbun => {
                     ("native_canary_key_1234", "native_canary_secret_1234")
                 }
@@ -641,20 +665,16 @@ mod tests {
                 Some(secret.clone().upcast())
             );
             assert_eq!(secret.input_purpose(), gtk::InputPurpose::Password);
-            assert_eq!(key.is_none(), purpose == Purpose::GoDaddy);
+            assert_eq!(
+                key.is_none(),
+                matches!(purpose, Purpose::GoDaddy | Purpose::TwentyTwoCn)
+            );
             if let Some(key) = &key {
                 assert_eq!(
                     gtk::prelude::EntryExt::is_visible(key),
                     matches!(purpose, Purpose::Cloudflare | Purpose::Namecheap)
                 );
-                assert_eq!(
-                    key.max_length(),
-                    if matches!(purpose, Purpose::Cloudflare | Purpose::Namecheap) {
-                        64
-                    } else {
-                        512
-                    }
-                );
+                assert_eq!(key.max_length(), first_field_limit(purpose));
                 let key_label = grid
                     .child_at(0, 0)
                     .and_then(|child| child.downcast::<gtk::Label>().ok())
@@ -729,6 +749,8 @@ mod tests {
                 Purpose::GoDaddy => ProviderPlatform::Godaddy,
                 Purpose::Porkbun => ProviderPlatform::Porkbun,
                 Purpose::Namecheap => ProviderPlatform::Namecheap,
+                Purpose::Ename => ProviderPlatform::Ename,
+                Purpose::TwentyTwoCn => ProviderPlatform::TwentyTwoCn,
                 Purpose::Sedo => ProviderPlatform::Sedo,
                 Purpose::Afternic => ProviderPlatform::Afternic,
             };

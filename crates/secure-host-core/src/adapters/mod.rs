@@ -5,6 +5,7 @@ pub(crate) mod aliyun;
 pub(crate) mod atom;
 pub(crate) mod cloudflare;
 pub(crate) mod doh;
+pub(crate) mod ename;
 pub(crate) mod godaddy;
 pub(crate) mod http;
 pub(crate) mod namecheap;
@@ -12,6 +13,7 @@ pub(crate) mod porkbun;
 pub(crate) mod registry;
 pub(crate) mod sedo;
 pub(crate) mod spaceship;
+pub(crate) mod twenty_two_cn;
 pub mod traits;
 
 #[cfg(test)]

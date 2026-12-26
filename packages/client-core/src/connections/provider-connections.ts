@@ -23,10 +23,12 @@ const credentialProofSchema = z.string().regex(/^[A-Za-z0-9_-]{32,160}$/u);
 
 /** Platforms currently backed by live capability adapters in `secure-host-core`. */
 export const implementedProviderPlatforms = [
+  "22cn",
   "afternic",
   "aliyun",
   "atom",
   "cloudflare",
+  "ename",
   "godaddy",
   "namecheap",
   "porkbun",

@@ -435,6 +435,10 @@ fn capability_for_execution(execution: ProviderExecution) -> ProviderCapability 
     }
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "closed platform-by-execution allowlist matching ADR-0027 services"
+)]
 fn execution_unavailable_reason(
     platform: ProviderPlatform,
     execution: ProviderExecution,
@@ -521,9 +525,31 @@ fn execution_unavailable_reason(
                 | DnsObserve
                 | DnsVerificationTxtWrite
         ),
-        ProviderPlatform::TwentyTwoCn | ProviderPlatform::Dynadot | ProviderPlatform::Ename => {
-            false
-        }
+        ProviderPlatform::Ename => matches!(
+            execution,
+            RegistrarObserve
+                | RegistrarNameserverRead
+                | RegistrarNameserverWrite
+                | ZoneObserve
+                | DnsObserve
+                | DnsVerificationTxtWrite
+                | MarketplaceObserve
+                | MarketplacePriceWrite
+                | MarketplaceListingDelist
+                | MarketplaceListingWrite
+        ),
+        ProviderPlatform::TwentyTwoCn => matches!(
+            execution,
+            RegistrarObserve
+                | RegistrarNameserverRead
+                | RegistrarNameserverWrite
+                | DnsObserve
+                | DnsVerificationTxtWrite
+                | MarketplaceObserve
+                | MarketplacePriceWrite
+                | MarketplaceListingWrite
+        ),
+        ProviderPlatform::Dynadot => false,
     };
     if executable {
         None
@@ -788,6 +814,63 @@ mod tests {
             let adm = ProviderAdmission::for_test(ProviderPlatform::Namecheap, refused, None);
             assert_eq!(
                 admit_provider_execution(ProviderPlatform::Namecheap, refused, &adm, None),
+                Err(ProviderAdmissionRefusal::NotExecutable(
+                    ProviderUnavailableReason::PlatformFactsPending
+                ))
+            );
+        }
+        for exec in [
+            ProviderExecution::RegistrarObserve,
+            ProviderExecution::RegistrarNameserverRead,
+            ProviderExecution::RegistrarNameserverWrite,
+            ProviderExecution::ZoneObserve,
+            ProviderExecution::DnsObserve,
+            ProviderExecution::DnsVerificationTxtWrite,
+            ProviderExecution::MarketplaceObserve,
+            ProviderExecution::MarketplacePriceWrite,
+            ProviderExecution::MarketplaceListingDelist,
+            ProviderExecution::MarketplaceListingWrite,
+        ] {
+            let adm = ProviderAdmission::for_test(ProviderPlatform::Ename, exec, None);
+            admit_provider_execution(ProviderPlatform::Ename, exec, &adm, None).unwrap();
+        }
+        let ename_create = ProviderAdmission::for_test(
+            ProviderPlatform::Ename,
+            ProviderExecution::MarketplaceListingCreate,
+            None,
+        );
+        assert_eq!(
+            admit_provider_execution(
+                ProviderPlatform::Ename,
+                ProviderExecution::MarketplaceListingCreate,
+                &ename_create,
+                None
+            ),
+            Err(ProviderAdmissionRefusal::NotExecutable(
+                ProviderUnavailableReason::OfficialApiAbsent
+            ))
+        );
+        for exec in [
+            ProviderExecution::RegistrarObserve,
+            ProviderExecution::RegistrarNameserverRead,
+            ProviderExecution::RegistrarNameserverWrite,
+            ProviderExecution::DnsObserve,
+            ProviderExecution::DnsVerificationTxtWrite,
+            ProviderExecution::MarketplaceObserve,
+            ProviderExecution::MarketplacePriceWrite,
+            ProviderExecution::MarketplaceListingWrite,
+        ] {
+            let adm = ProviderAdmission::for_test(ProviderPlatform::TwentyTwoCn, exec, None);
+            admit_provider_execution(ProviderPlatform::TwentyTwoCn, exec, &adm, None).unwrap();
+        }
+        for refused in [
+            ProviderExecution::ZoneObserve,
+            ProviderExecution::MarketplaceListingDelist,
+            ProviderExecution::MarketplaceListingCreate,
+        ] {
+            let adm = ProviderAdmission::for_test(ProviderPlatform::TwentyTwoCn, refused, None);
+            assert_eq!(
+                admit_provider_execution(ProviderPlatform::TwentyTwoCn, refused, &adm, None),
                 Err(ProviderAdmissionRefusal::NotExecutable(
                     ProviderUnavailableReason::PlatformFactsPending
                 ))

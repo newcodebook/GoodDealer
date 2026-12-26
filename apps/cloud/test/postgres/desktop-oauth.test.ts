@@ -1611,6 +1611,12 @@ describe("PostgreSQL Desktop OAuth and refresh persistence", () => {
     await expect(service.issue({ schemaVersion: 5 }, principal)).resolves.toMatchObject({ grant: { commercialAuthority: {
       entitlementRevision: 2, capabilities: ["cloudflare:dns:observe"] } } });
     const capabilities = [
+      "22cn:dns:observe",
+      "22cn:dns:write",
+      "22cn:marketplace:observe",
+      "22cn:marketplace:write",
+      "22cn:registrar:observe",
+      "22cn:registrar:write",
       "afternic:marketplace:observe",
       "afternic:marketplace:write",
       "aliyun:dns:observe",
@@ -1622,6 +1628,12 @@ describe("PostgreSQL Desktop OAuth and refresh persistence", () => {
       "cloudflare:dns:observe",
       "cloudflare:dns:write",
       "cloudflare:registrar:observe",
+      "ename:dns:observe",
+      "ename:dns:write",
+      "ename:marketplace:observe",
+      "ename:marketplace:write",
+      "ename:registrar:observe",
+      "ename:registrar:write",
       "godaddy:dns:observe",
       "godaddy:dns:write",
       "godaddy:registrar:observe",

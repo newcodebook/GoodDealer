@@ -31,7 +31,7 @@ export const nameserverHostSchema = z
   .max(253)
   .regex(/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u);
 
-export const marketplaceCurrencySchema = z.enum(["USD", "EUR", "GBP"]);
+export const marketplaceCurrencySchema = z.enum(["USD", "EUR", "GBP", "CNY"]);
 export const marketplaceDomainLanguageSchema = z.string().regex(/^[a-z]{2}$/u);
 
 export const marketplaceActionKindSchema = z.enum([
@@ -63,7 +63,7 @@ export const marketplaceFieldSupportSchema = z
 export const marketplaceCapabilityDescriptorSchema = z
   .object({
     platform: launchPlatformKindSchema,
-    supportedCurrencies: z.array(marketplaceCurrencySchema).min(1).max(3),
+    supportedCurrencies: z.array(marketplaceCurrencySchema).min(1).max(4),
     priceGranularity: marketplacePriceGranularitySchema,
     minPriceCents: safeUnsignedInteger,
     minOfferMinCents: safePositiveInteger.nullable(),
@@ -218,6 +218,60 @@ export const marketplaceCapabilityDescriptors: readonly MarketplaceCapabilityDes
       domainLanguage: true,
     },
   }),
+  marketplaceCapabilityDescriptorSchema.parse({
+    platform: "ename",
+    supportedCurrencies: ["CNY"],
+    priceGranularity: "whole_dollars",
+    minPriceCents: 100,
+    minOfferMinCents: null,
+    maxPriceCents: 4_999_999_900,
+    maxBatchSize: 500,
+    supportsDecimalCents: false,
+    supportsZeroClearingPrice: false,
+    supportsImmediateAnchor: true,
+    requiresOwnershipVerification: false,
+    requiresExplicitDisclosure: false,
+    disclosureCode: null,
+    supportedActions: ["reprice_listing", "delist_listing"],
+    supportedFields: {
+      buyNowPrice: true,
+      minOfferPrice: false,
+      floorPrice: false,
+      leaseToOwn: false,
+      autoAccept: false,
+      hidePrice: false,
+      forSaleStatus: false,
+      fixedPrice: false,
+      domainLanguage: false,
+    },
+  }),
+  marketplaceCapabilityDescriptorSchema.parse({
+    platform: "22cn",
+    supportedCurrencies: ["CNY"],
+    priceGranularity: "whole_dollars",
+    minPriceCents: 100,
+    minOfferMinCents: null,
+    maxPriceCents: 4_999_999_900,
+    maxBatchSize: 500,
+    supportsDecimalCents: false,
+    supportsZeroClearingPrice: false,
+    supportsImmediateAnchor: true,
+    requiresOwnershipVerification: false,
+    requiresExplicitDisclosure: false,
+    disclosureCode: null,
+    supportedActions: ["reprice_listing"],
+    supportedFields: {
+      buyNowPrice: true,
+      minOfferPrice: false,
+      floorPrice: false,
+      leaseToOwn: false,
+      autoAccept: false,
+      hidePrice: false,
+      forSaleStatus: false,
+      fixedPrice: false,
+      domainLanguage: false,
+    },
+  }),
 ]);
 
 export function marketplaceCapabilityDescriptorFor(
@@ -288,6 +342,22 @@ export const dnsProviderCapabilityDescriptors: readonly DnsProviderCapabilityDes
     supportsDnssecManage: false,
     authoritativeNameserverPatternHint: "*.registrar-servers.com",
   }),
+  dnsProviderCapabilityDescriptorSchema.parse({
+    platform: "ename",
+    supportsZoneProvision: false,
+    supportsRecordImport: false,
+    supportsVerificationTxtWrite: true,
+    supportsDnssecManage: false,
+    authoritativeNameserverPatternHint: "*.ename.net",
+  }),
+  dnsProviderCapabilityDescriptorSchema.parse({
+    platform: "22cn",
+    supportsZoneProvision: false,
+    supportsRecordImport: false,
+    supportsVerificationTxtWrite: true,
+    supportsDnssecManage: false,
+    authoritativeNameserverPatternHint: "*.22.cn",
+  }),
 ]);
 
 export const registrarNameserverModeSchema = z.enum([
@@ -354,6 +424,20 @@ export const registrarNameserverCapabilityDescriptors: readonly RegistrarNameser
       mode: "automatic_api",
       minNameservers: 2,
       maxNameservers: 12,
+      pollingIntervalSeconds: 20,
+    }),
+    registrarNameserverCapabilityDescriptorSchema.parse({
+      platform: "ename",
+      mode: "automatic_api",
+      minNameservers: 2,
+      maxNameservers: 6,
+      pollingIntervalSeconds: 20,
+    }),
+    registrarNameserverCapabilityDescriptorSchema.parse({
+      platform: "22cn",
+      mode: "automatic_api",
+      minNameservers: 2,
+      maxNameservers: 6,
       pollingIntervalSeconds: 20,
     }),
     registrarNameserverCapabilityDescriptorSchema.parse({

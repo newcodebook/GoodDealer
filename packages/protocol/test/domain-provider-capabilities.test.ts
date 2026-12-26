@@ -71,9 +71,11 @@ describe("domain Provider coverage and financial confirmation", () => {
     // Implemented capabilities still require ADR-0027 qualification.
     expect(domainProviderCapabilityManifest.filter(({ reason }) => reason === "qualification_pending")
       .map(({ platform, capabilityId }) => `${platform}:${capabilityId}`)).toEqual([
+        "22cn:registrar.domain.observe", "22cn:dns.records.observe", "22cn:marketplace.listing.observe", "22cn:marketplace.price.manage",
         "aliyun:registrar.domain.observe", "aliyun:zone.observe", "aliyun:dns.zone.provision", "aliyun:dns.records.observe",
         "atom:marketplace.listing.observe",
         "cloudflare:registrar.domain.observe", "cloudflare:zone.observe", "cloudflare:dns.records.observe",
+        "ename:registrar.domain.observe", "ename:zone.observe", "ename:dns.records.observe", "ename:marketplace.listing.observe", "ename:marketplace.price.manage",
         "godaddy:registrar.domain.observe", "godaddy:dns.records.observe",
         "namecheap:registrar.domain.observe", "namecheap:dns.records.observe",
         "porkbun:registrar.domain.observe", "porkbun:dns.records.observe",
@@ -128,9 +130,24 @@ describe("domain Provider coverage and financial confirmation", () => {
       "marketplace.sale.auth-code.deliver", "marketplace.ownership.verify", "marketplace.monitor", "acquisition.bid",
     ]);
     const ename = domainProviderCapabilityManifest.filter(({ platform }) => platform === "ename");
-    // eName publishes no user API, so every capability waits for a private adapter.
-    expect(ename.length).toBeGreaterThan(0);
-    expect(ename.filter(({ reason }) => reason !== "official_api_absent")).toEqual([]);
+    // eName publishes no user API; five capabilities are locally implemented via private protocol
+    // and await qualification, while every remaining capability stays official_api_absent.
+    expect(ename.filter(({ reason }) => reason === "qualification_pending").map(({ capabilityId }) => capabilityId)).toEqual([
+      "registrar.domain.observe",
+      "zone.observe",
+      "dns.records.observe",
+      "marketplace.listing.observe",
+      "marketplace.price.manage",
+    ]);
+    expect(ename.filter(({ reason }) => reason !== "qualification_pending" && reason !== "official_api_absent")).toEqual([]);
+    const twentyTwoCn = domainProviderCapabilityManifest.filter(({ platform }) => platform === "22cn");
+    expect(twentyTwoCn.filter(({ reason }) => reason === "qualification_pending").map(({ capabilityId }) => capabilityId)).toEqual([
+      "registrar.domain.observe",
+      "dns.records.observe",
+      "marketplace.listing.observe",
+      "marketplace.price.manage",
+    ]);
+    expect(twentyTwoCn.filter(({ reason }) => reason !== "qualification_pending" && reason !== "platform_facts_pending")).toEqual([]);
     // Fixed-price creation alone does not make listing management implemented: delisting is missing.
     expect(domainProviderManifestEntry("spaceship", "marketplace.listing.manage")?.reason).toBe("implementation_pending");
     // The record read reports no Zone status or nameservers, so Zone observation is not implemented.

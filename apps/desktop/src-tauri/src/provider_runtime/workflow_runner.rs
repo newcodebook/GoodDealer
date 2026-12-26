@@ -1063,6 +1063,27 @@ mod tests {
             ),
             Ok(ProviderExecution::MarketplaceListingWrite)
         );
+        assert_eq!(
+            execution_for_marketplace_action(
+                ProviderPlatform::Ename,
+                ProviderActionKind::RepriceListing
+            ),
+            Ok(ProviderExecution::MarketplacePriceWrite)
+        );
+        assert_eq!(
+            execution_for_marketplace_action(
+                ProviderPlatform::Ename,
+                ProviderActionKind::DelistListing
+            ),
+            Ok(ProviderExecution::MarketplaceListingDelist)
+        );
+        assert_eq!(
+            execution_for_marketplace_action(
+                ProviderPlatform::TwentyTwoCn,
+                ProviderActionKind::RepriceListing
+            ),
+            Ok(ProviderExecution::MarketplacePriceWrite)
+        );
     }
 
     #[test]

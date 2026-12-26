@@ -52,7 +52,9 @@ export type DomainProviderManifestEntry = z.infer<typeof domainProviderManifestE
  * authority on whether an admitted execution may run.
  */
 const implemented: Readonly<Partial<Record<LaunchPlatformKind, readonly DomainProviderCapabilityId[]>>> = {
+  "22cn": ["registrar.domain.observe", "dns.records.observe", "marketplace.listing.observe", "marketplace.price.manage"],
   cloudflare: ["registrar.domain.observe", "zone.observe", "dns.records.observe"],
+  ename: ["registrar.domain.observe", "zone.observe", "dns.records.observe", "marketplace.listing.observe", "marketplace.price.manage"],
   spaceship: ["registrar.domain.observe", "dns.records.observe", "marketplace.listing.observe", "marketplace.price.manage"],
   aliyun: ["registrar.domain.observe", "zone.observe", "dns.zone.provision", "dns.records.observe"],
   godaddy: ["registrar.domain.observe", "dns.records.observe"],
@@ -327,13 +329,11 @@ const checkedFacts: Readonly<Partial<Record<LaunchPlatformKind, CheckedFacts>>> 
     "acquisition.arrival.reconcile": "implementation_pending",
     "acquisition.monitor": "implementation_pending",
   },
-  // eName (易名), checked 2026-11-25. Its document page (https://www.ename.net/page/docs) lists only
-  // application forms, and its help center (https://help.ename.cn/faq/faqlist?faqName=API) mentions
-  // APIs only in the SSL agreement and the idle-domain agreement, under which eName itself may push
-  // listings to partner platforms. No user-facing API contract is published, so every capability is
-  // on the ADR-0027 private-adapter list.
+  // eName (易名), checked 2026-11-25 and private protocol observed 2026-12-25. No public user API
+  // contract is published; five capabilities are locally implemented via the private session-cookie
+  // adapter (SHA-1 signed www.ename.net + auction.ename.com) and await qualification, while the
+  // rest stay on the ADR-0027 private-adapter list.
   ename: {
-    "registrar.domain.observe": "official_api_absent",
     "registrar.register": "official_api_absent",
     "registrar.renew": "official_api_absent",
     "registrar.restore": "official_api_absent",
@@ -347,15 +347,11 @@ const checkedFacts: Readonly<Partial<Record<LaunchPlatformKind, CheckedFacts>>> 
     "nameservers.manage": "official_api_absent",
     "registrar.glue.manage": "official_api_absent",
     "registrar.monitor": "official_api_absent",
-    "zone.observe": "official_api_absent",
     "dns.zone.provision": "official_api_absent",
-    "dns.records.observe": "official_api_absent",
     "dns.records.manage": "official_api_absent",
     "dnssec.manage": "official_api_absent",
     "dns.monitor": "official_api_absent",
-    "marketplace.listing.observe": "official_api_absent",
     "marketplace.listing.manage": "official_api_absent",
-    "marketplace.price.manage": "official_api_absent",
     "marketplace.sales.observe": "official_api_absent",
     "marketplace.sale.auth-code.deliver": "official_api_absent",
     "marketplace.ownership.verify": "official_api_absent",

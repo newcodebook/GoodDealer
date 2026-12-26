@@ -21,10 +21,12 @@ const MAX_VAULT_WIRE_BYTES: usize = 512 * 1024;
 const VAULT_SCHEMA_VERSION: u8 = 1;
 
 const ALLOWED_PLATFORMS: &[&str] = &[
+    "22cn",
     "afternic",
     "aliyun",
     "atom",
     "cloudflare",
+    "ename",
     "godaddy",
     "namecheap",
     "porkbun",
@@ -293,6 +295,18 @@ mod tests {
                 roles: vec!["registrar".to_owned(), "dns".to_owned()],
                 credential_payload: None,
             },
+            PortableVaultCredentialEntry {
+                platform: "ename".to_owned(),
+                display_label: "eName Manifest".to_owned(),
+                roles: vec!["registrar".to_owned(), "dns".to_owned(), "marketplace".to_owned()],
+                credential_payload: None,
+            },
+            PortableVaultCredentialEntry {
+                platform: "22cn".to_owned(),
+                display_label: "22cn Manifest".to_owned(),
+                roles: vec!["registrar".to_owned(), "dns".to_owned(), "marketplace".to_owned()],
+                credential_payload: None,
+            },
         ];
         let dbg = format!("{:?}", entries[0]);
         assert!(!dbg.contains("cf-secret-token-value"));
@@ -300,7 +314,7 @@ mod tests {
 
         let wire = encode_vault_bytes(&entries).expect("encode vault");
         let decoded = decode_vault_bytes(&wire).expect("decode vault");
-        assert_eq!(decoded.len(), 3);
+        assert_eq!(decoded.len(), 5);
         assert_eq!(decoded[0].platform, "cloudflare");
         assert_eq!(decoded[0].roles, vec!["dns", "registrar"]);
         assert_eq!(
@@ -310,6 +324,8 @@ mod tests {
         assert_eq!(decoded[1].credential_payload, None);
         assert_eq!(decoded[2].platform, "namecheap");
         assert_eq!(decoded[2].roles, vec!["dns", "registrar"]);
+        assert_eq!(decoded[3].platform, "ename");
+        assert_eq!(decoded[4].platform, "22cn");
     }
 
     #[test]
@@ -319,8 +335,6 @@ mod tests {
             br#"{"schemaVersion":1,"entries":[],"extra":true}"#.as_slice(),
             br#"{"schemaVersion":1,"entries":[{"platform":"unknown","displayLabel":"x","roles":[],"credentialB64":null}]}"#.as_slice(),
             br#"{"schemaVersion":1,"entries":[{"platform":"dynadot","displayLabel":"x","roles":[],"credentialB64":null}]}"#.as_slice(),
-            br#"{"schemaVersion":1,"entries":[{"platform":"ename","displayLabel":"x","roles":[],"credentialB64":null}]}"#.as_slice(),
-            br#"{"schemaVersion":1,"entries":[{"platform":"22cn","displayLabel":"x","roles":[],"credentialB64":null}]}"#.as_slice(),
             br#"{"schemaVersion":1,"entries":[{"platform":"cloudflare","displayLabel":"  ","roles":[],"credentialB64":null}]}"#.as_slice(),
             br#"{"schemaVersion":1,"entries":[{"platform":"cloudflare","displayLabel":"ok","roles":["dns","dns"],"credentialB64":null}]}"#.as_slice(),
             br#"{"schemaVersion":1,"entries":[{"platform":"cloudflare","displayLabel":"ok","roles":["invalid"],"credentialB64":null}]}"#.as_slice(),

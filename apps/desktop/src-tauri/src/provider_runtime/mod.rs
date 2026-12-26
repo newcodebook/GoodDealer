@@ -113,10 +113,12 @@ impl ProviderRuntimeError {
 
 pub(crate) fn parse_platform(raw: &str) -> Result<ProviderPlatform, ProviderRuntimeError> {
     match raw {
+        "22cn" => Ok(ProviderPlatform::TwentyTwoCn),
         "afternic" => Ok(ProviderPlatform::Afternic),
         "aliyun" => Ok(ProviderPlatform::Aliyun),
         "atom" => Ok(ProviderPlatform::Atom),
         "cloudflare" => Ok(ProviderPlatform::Cloudflare),
+        "ename" => Ok(ProviderPlatform::Ename),
         "godaddy" => Ok(ProviderPlatform::Godaddy),
         "namecheap" => Ok(ProviderPlatform::Namecheap),
         "porkbun" => Ok(ProviderPlatform::Porkbun),

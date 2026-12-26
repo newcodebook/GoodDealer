@@ -24,6 +24,8 @@ export interface PlatformCatalogEntry {
     | "platformCaveatPorkbun"
     | "platformCaveatAliyun"
     | "platformCaveatNamecheap"
+    | "platformCaveatEname"
+    | "platformCaveatTwentyTwoCn"
     | "platformCaveatAtom"
     | "platformCaveatSedo"
     | "platformCaveatPlanned";
@@ -69,6 +71,8 @@ const implementedPlatforms: ReadonlySet<LaunchPlatformKind> = new Set([
   "namecheap",
   "atom",
   "sedo",
+  "ename",
+  "22cn",
 ]);
 
 const minimalScopesByPlatform: Readonly<Record<LaunchPlatformKind, readonly string[]>> = {
@@ -89,8 +93,8 @@ const minimalScopesByPlatform: Readonly<Record<LaunchPlatformKind, readonly stri
   sedo: ["Partner ID", "Username", "Sign Key", "API Password"],
   namecheap: ["API Access", "API Username & Key", "Whitelisted Client IPv4"],
   dynadot: [],
-  ename: [],
-  "22cn": [],
+  ename: ["www.ename.net Session Cookie", "auction.ename.com Session Cookie"],
+  "22cn": ["i.22.cn Session Cookie"],
 };
 
 const caveatKeyByPlatform: Readonly<Record<LaunchPlatformKind, PlatformCatalogEntry["caveatKey"]>> = {
@@ -104,8 +108,8 @@ const caveatKeyByPlatform: Readonly<Record<LaunchPlatformKind, PlatformCatalogEn
   sedo: "platformCaveatSedo",
   namecheap: "platformCaveatNamecheap",
   dynadot: "platformCaveatPlanned",
-  ename: "platformCaveatPlanned",
-  "22cn": "platformCaveatPlanned",
+  ename: "platformCaveatEname",
+  "22cn": "platformCaveatTwentyTwoCn",
 };
 
 export const launchPlatformCatalog: readonly PlatformCatalogEntry[] = Object.freeze(

@@ -30,6 +30,8 @@ type Notice = "invalid" | "whole_dollars" | "unchanged" | "preview_failed" | "ap
 
 const currencyPrefix = (currency: MarketplaceCurrency): string => {
   switch (currency) {
+    case "CNY":
+      return "¥";
     case "EUR":
       return "€";
     case "GBP":
@@ -365,7 +367,10 @@ export function ListingRepriceDialog({
                 const market = marketOf(target);
                 const rawCurrency = market?.askingPrice?.currency;
                 const rowCurrency: MarketplaceCurrency =
-                  rawCurrency === "EUR" || rawCurrency === "GBP" || rawCurrency === "USD"
+                  rawCurrency === "CNY" ||
+                  rawCurrency === "EUR" ||
+                  rawCurrency === "GBP" ||
+                  rawCurrency === "USD"
                     ? rawCurrency
                     : activeCurrency;
                 return (

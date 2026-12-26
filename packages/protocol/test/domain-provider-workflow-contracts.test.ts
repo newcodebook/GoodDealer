@@ -16,6 +16,8 @@ describe("domain provider workflow contracts", () => {
     const spaceship = marketplaceCapabilityDescriptorFor("spaceship")!;
     const atom = marketplaceCapabilityDescriptorFor("atom")!;
     const sedo = marketplaceCapabilityDescriptorFor("sedo")!;
+    const ename = marketplaceCapabilityDescriptorFor("ename")!;
+    const twentyTwoCn = marketplaceCapabilityDescriptorFor("22cn")!;
 
     expect(afternic.supportsDecimalCents).toBe(false);
     expect(afternic.supportsZeroClearingPrice).toBe(true);
@@ -40,6 +42,13 @@ describe("domain provider workflow contracts", () => {
     expect(sedo.supportedFields.fixedPrice).toBe(true);
     expect(sedo.supportedFields.domainLanguage).toBe(true);
 
+    expect(ename.supportedCurrencies).toEqual(["CNY"]);
+    expect(ename.supportsDecimalCents).toBe(false);
+    expect(ename.supportedActions).toEqual(["reprice_listing", "delist_listing"]);
+    expect(twentyTwoCn.supportedCurrencies).toEqual(["CNY"]);
+    expect(twentyTwoCn.supportsDecimalCents).toBe(false);
+    expect(twentyTwoCn.supportedActions).toEqual(["reprice_listing"]);
+
     expect(dnsProviderCapabilityDescriptors.map((entry) => entry.platform)).toEqual([
       "cloudflare",
       "porkbun",
@@ -47,17 +56,23 @@ describe("domain provider workflow contracts", () => {
       "aliyun",
       "spaceship",
       "namecheap",
+      "ename",
+      "22cn",
     ]);
     const aliyunDns = dnsProviderCapabilityDescriptors.find((entry) => entry.platform === "aliyun");
     const godaddyDns = dnsProviderCapabilityDescriptors.find((entry) => entry.platform === "godaddy");
     const spaceshipDns = dnsProviderCapabilityDescriptors.find((entry) => entry.platform === "spaceship");
     const namecheapDns = dnsProviderCapabilityDescriptors.find((entry) => entry.platform === "namecheap");
+    const enameDns = dnsProviderCapabilityDescriptors.find((entry) => entry.platform === "ename");
+    const twentyTwoCnDns = dnsProviderCapabilityDescriptors.find((entry) => entry.platform === "22cn");
     expect(aliyunDns?.supportsZoneProvision).toBe(true);
     expect(aliyunDns?.supportsRecordImport).toBe(true);
     expect(aliyunDns?.supportsVerificationTxtWrite).toBe(true);
     expect(godaddyDns?.supportsVerificationTxtWrite).toBe(true);
     expect(spaceshipDns?.supportsVerificationTxtWrite).toBe(true);
     expect(namecheapDns?.supportsVerificationTxtWrite).toBe(true);
+    expect(enameDns?.supportsVerificationTxtWrite).toBe(true);
+    expect(twentyTwoCnDns?.supportsVerificationTxtWrite).toBe(true);
     expect(
       registrarNameserverCapabilityDescriptors.find((entry) => entry.platform === "cloudflare")?.mode,
     ).toBe("official_api_absent");
@@ -67,6 +82,22 @@ describe("domain provider workflow contracts", () => {
       mode: "automatic_api",
       minNameservers: 2,
       maxNameservers: 12,
+      pollingIntervalSeconds: 20,
+    });
+    expect(
+      registrarNameserverCapabilityDescriptors.find((entry) => entry.platform === "ename"),
+    ).toMatchObject({
+      mode: "automatic_api",
+      minNameservers: 2,
+      maxNameservers: 6,
+      pollingIntervalSeconds: 20,
+    });
+    expect(
+      registrarNameserverCapabilityDescriptors.find((entry) => entry.platform === "22cn"),
+    ).toMatchObject({
+      mode: "automatic_api",
+      minNameservers: 2,
+      maxNameservers: 6,
       pollingIntervalSeconds: 20,
     });
     expect(

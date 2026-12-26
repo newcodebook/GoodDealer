@@ -44,9 +44,9 @@ pub(crate) fn default_label(platform: ProviderPlatform) -> &'static str {
         ProviderPlatform::Porkbun => "Porkbun",
         ProviderPlatform::Sedo => "Sedo",
         ProviderPlatform::Spaceship => "Spaceship",
-        ProviderPlatform::TwentyTwoCn | ProviderPlatform::Dynadot | ProviderPlatform::Ename => {
-            "Provider"
-        }
+        ProviderPlatform::Ename => "eName",
+        ProviderPlatform::TwentyTwoCn => "22.cn",
+        ProviderPlatform::Dynadot => "Provider",
     }
 }
 

@@ -17,11 +17,13 @@ use crate::provider_credential_slot::Service;
 
 /// Maximum UTF-8 byte length admitted for a `GoDaddy` v3 Personal Access Token.
 pub(crate) const MAX_GODADDY_PAT_BYTES: usize = 4096;
+/// Maximum UTF-8 byte length admitted for a single browser session Cookie header.
+pub(crate) const MAX_COOKIE_BYTES: usize = 4096;
 const MAX_FIELD_BYTES: usize = 512;
 const MAX_SEDO_USERNAME_BYTES: usize = 25;
 const MAX_SEDO_PASSWORD_BYTES: usize = 16;
-const MAX_ENVELOPE_BYTES: usize = 12 * 1024;
-const MAX_CAPTURE_BYTES: usize = 8 * 1024;
+const MAX_ENVELOPE_BYTES: usize = 16 * 1024;
+const MAX_CAPTURE_BYTES: usize = 12 * 1024;
 const MAX_SAFE_GENERATION: u64 = 9_007_199_254_740_991;
 
 static CUSTODY: Mutex<()> = Mutex::new(());
@@ -153,6 +155,13 @@ pub enum ProviderSecret {
         api_key: Zeroizing<String>,
         client_ip: Zeroizing<String>,
     },
+    Ename {
+        manage_cookie: Zeroizing<String>,
+        auction_cookie: Zeroizing<String>,
+    },
+    TwentyTwoCn {
+        session_cookie: Zeroizing<String>,
+    },
 }
 
 impl fmt::Debug for ProviderSecret {
@@ -179,6 +188,8 @@ impl ProviderSecret {
             Self::Sedo { .. } => ProviderPlatform::Sedo,
             Self::Atom { .. } => ProviderPlatform::Atom,
             Self::Namecheap { .. } => ProviderPlatform::Namecheap,
+            Self::Ename { .. } => ProviderPlatform::Ename,
+            Self::TwentyTwoCn { .. } => ProviderPlatform::TwentyTwoCn,
         }
     }
 
@@ -266,6 +277,16 @@ impl ProviderSecret {
                     client_ip: Zeroizing::new(parsed_ip.to_string()),
                 })
             }
+            Self::Ename {
+                manage_cookie,
+                auction_cookie,
+            } => Ok(Self::Ename {
+                manage_cookie: valid_cookie_header(&manage_cookie, MAX_COOKIE_BYTES)?,
+                auction_cookie: valid_cookie_header(&auction_cookie, MAX_COOKIE_BYTES)?,
+            }),
+            Self::TwentyTwoCn { session_cookie } => Ok(Self::TwentyTwoCn {
+                session_cookie: valid_cookie_header(&session_cookie, MAX_COOKIE_BYTES)?,
+            }),
         }
     }
 
@@ -317,7 +338,9 @@ impl ProviderSecret {
             | Self::Porkbun { .. }
             | Self::GoDaddy { .. }
             | Self::Aliyun { .. }
-            | Self::Afternic { .. } => {
+            | Self::Afternic { .. }
+            | Self::Ename { .. }
+            | Self::TwentyTwoCn { .. } => {
                 hasher.update(b"connection\0");
                 hasher.update(validated.platform().kind().as_bytes());
                 hasher.update(b"\0");
@@ -403,6 +426,14 @@ impl ProviderSecret {
                 hasher.update(b"\0");
                 hasher.update(client_ip.as_bytes());
             }
+            Self::Ename {
+                manage_cookie,
+                auction_cookie,
+            } => update_pair(&mut hasher, manage_cookie, auction_cookie),
+            Self::TwentyTwoCn { session_cookie } => {
+                hasher.update(b"\0");
+                hasher.update(session_cookie.as_bytes());
+            }
         }
         Ok(hasher.finalize().into())
     }
@@ -462,6 +493,13 @@ impl ProviderSecret {
                 api_user: Zeroizing::new((*api_user).to_owned()),
                 api_key: Zeroizing::new((*api_key).to_owned()),
                 client_ip: Zeroizing::new((*client_ip).to_owned()),
+            },
+            (ProviderPlatform::Ename, [manage_cookie, auction_cookie]) => Self::Ename {
+                manage_cookie: Zeroizing::new((*manage_cookie).to_owned()),
+                auction_cookie: Zeroizing::new((*auction_cookie).to_owned()),
+            },
+            (ProviderPlatform::TwentyTwoCn, [session_cookie]) => Self::TwentyTwoCn {
+                session_cookie: Zeroizing::new((*session_cookie).to_owned()),
             },
             _ => return Err(invalid),
         };
@@ -541,6 +579,16 @@ impl ProviderSecret {
                 push_line(&mut out, api_user, true);
                 push_line(&mut out, api_key, true);
                 push_line(&mut out, client_ip, false);
+            }
+            Self::Ename {
+                manage_cookie,
+                auction_cookie,
+            } => {
+                push_line(&mut out, manage_cookie, true);
+                push_line(&mut out, auction_cookie, false);
+            }
+            Self::TwentyTwoCn { session_cookie } => {
+                push_line(&mut out, session_cookie, false);
             }
         }
         if out.len() > MAX_CAPTURE_BYTES {
@@ -791,9 +839,9 @@ const fn service_for(
         ProviderPlatform::Sedo => Ok(Service::Sedo),
         ProviderPlatform::Atom => Ok(Service::Atom),
         ProviderPlatform::Namecheap => Ok(Service::Namecheap),
-        ProviderPlatform::TwentyTwoCn | ProviderPlatform::Dynadot | ProviderPlatform::Ename => {
-            Err(ProviderCredentialCustodyError::InputRejected)
-        }
+        ProviderPlatform::Ename => Ok(Service::Ename),
+        ProviderPlatform::TwentyTwoCn => Ok(Service::TwentyTwoCn),
+        ProviderPlatform::Dynadot => Err(ProviderCredentialCustodyError::InputRejected),
     }
 }
 
@@ -900,6 +948,11 @@ fn secret_fields(secret: &ProviderSecret) -> Vec<String> {
             api_key,
             client_ip,
         } => vec![take(api_user), take(api_key), take(client_ip)],
+        ProviderSecret::Ename {
+            manage_cookie,
+            auction_cookie,
+        } => vec![take(manage_cookie), take(auction_cookie)],
+        ProviderSecret::TwentyTwoCn { session_cookie } => vec![take(session_cookie)],
     }
 }
 
@@ -1001,6 +1054,13 @@ fn secret_from_fields(
             api_key: take(b),
             client_ip: take(c),
         }),
+        (ProviderPlatform::Ename, [a, b]) => Ok(ProviderSecret::Ename {
+            manage_cookie: take(a),
+            auction_cookie: take(b),
+        }),
+        (ProviderPlatform::TwentyTwoCn, [a]) => Ok(ProviderSecret::TwentyTwoCn {
+            session_cookie: take(a),
+        }),
         _ => Err(invalid),
     }
 }
@@ -1057,7 +1117,11 @@ fn capture_platform_bytes(
         ProviderPlatform::Afternic => Purpose::Afternic,
         ProviderPlatform::Atom => Purpose::Atom,
         ProviderPlatform::Namecheap => Purpose::Namecheap,
-        _ => return Err(ProviderCredentialCustodyError::InputRejected),
+        ProviderPlatform::Ename => Purpose::Ename,
+        ProviderPlatform::TwentyTwoCn => Purpose::TwentyTwoCn,
+        ProviderPlatform::Sedo | ProviderPlatform::Dynadot => {
+            return Err(ProviderCredentialCustodyError::InputRejected);
+        }
     };
     run_one(purpose, guard)
 }
@@ -1082,7 +1146,9 @@ fn capture_platform_bytes(
         ProviderPlatform::Sedo => Purpose::Sedo,
         ProviderPlatform::Atom => Purpose::Atom,
         ProviderPlatform::Namecheap => Purpose::Namecheap,
-        _ => return Err(ProviderCredentialCustodyError::InputRejected),
+        ProviderPlatform::Ename => Purpose::Ename,
+        ProviderPlatform::TwentyTwoCn => Purpose::TwentyTwoCn,
+        ProviderPlatform::Dynadot => return Err(ProviderCredentialCustodyError::InputRejected),
     };
     let mut stale = None;
     let result = capture(purpose, &mut || match guard() {
@@ -1120,6 +1186,20 @@ fn valid_graphic(
         return Err(ProviderCredentialCustodyError::InputRejected);
     }
     Ok(Zeroizing::new(value.to_owned()))
+}
+
+fn valid_cookie_header(
+    raw: &str,
+    max_bytes: usize,
+) -> Result<Zeroizing<String>, ProviderCredentialCustodyError> {
+    let trimmed = raw.trim();
+    if !(1..=max_bytes).contains(&trimmed.len())
+        || !trimmed.bytes().all(|b| (0x20..=0x7E).contains(&b))
+        || !trimmed.contains('=')
+    {
+        return Err(ProviderCredentialCustodyError::InputRejected);
+    }
+    Ok(Zeroizing::new(trimmed.to_owned()))
 }
 
 fn valid_digits(
@@ -1225,6 +1305,8 @@ mod test_slots {
             Service::GoDaddy => 7,
             Service::Porkbun => 8,
             Service::Namecheap => 9,
+            Service::Ename => 10,
+            Service::TwentyTwoCn => 11,
         }
     }
 
@@ -1598,5 +1680,107 @@ mod tests {
         purge_provider_credential_guarded(&p1, &mut ok).unwrap();
         purge_provider_credential_guarded(&p2, &mut ok).unwrap();
         assert_eq!(load_provider_credential_guarded(&p2, &mut ok).unwrap(), None);
+    }
+
+    #[test]
+    fn ename_and_22cn_cookie_secrets_validate_redact_rotate_and_round_trip() {
+        let ename = ProviderSecret::Ename {
+            manage_cookie: Zeroizing::new("EncryptSaltVar=salt123; sid=abc".to_owned()),
+            auction_cookie: Zeroizing::new("secure_key=k999; aid=xyz".to_owned()),
+        }
+        .validated()
+        .unwrap();
+        let dbg_ename = format!("{ename:?}");
+        assert!(!dbg_ename.contains("salt123") && !dbg_ename.contains("k999"));
+        assert!(dbg_ename.contains("ename") && dbg_ename.contains("[REDACTED]"));
+
+        let cn22 = ProviderSecret::TwentyTwoCn {
+            session_cookie: Zeroizing::new("ASP.NET_SessionId=sess123; auth=ok".to_owned()),
+        }
+        .validated()
+        .unwrap();
+        let dbg_22 = format!("{cn22:?}");
+        assert!(!dbg_22.contains("sess123"));
+        assert!(dbg_22.contains("22cn") && dbg_22.contains("[REDACTED]"));
+
+        // CRLF, NUL, missing '=', empty, and over-4096 cookies fail closed.
+        let over = format!("k={}", "a".repeat(MAX_COOKIE_BYTES));
+        for bad in ["", "   ", "noequals", "a=1\r\nX-Inject: 1", "a=1\0b=2", over.as_str()] {
+            assert_eq!(
+                ProviderSecret::TwentyTwoCn {
+                    session_cookie: Zeroizing::new(bad.to_owned()),
+                }
+                .validated(),
+                Err(ProviderCredentialCustodyError::InputRejected)
+            );
+        }
+
+        // Connection-bound fingerprints allow rotating expired browser cookies in place.
+        let ename_fp = ename.derive_account_fingerprint("ename-conn").unwrap();
+        let ename_rotated = ProviderSecret::Ename {
+            manage_cookie: Zeroizing::new("EncryptSaltVar=salt456; sid=def".to_owned()),
+            auction_cookie: Zeroizing::new("secure_key=k888; aid=uvw".to_owned()),
+        }
+        .validated()
+        .unwrap();
+        assert_eq!(
+            ename_rotated.derive_account_fingerprint("ename-conn").unwrap(),
+            ename_fp
+        );
+
+        let cn22_fp = cn22.derive_account_fingerprint("cn22-conn").unwrap();
+        let cn22_rotated = ProviderSecret::TwentyTwoCn {
+            session_cookie: Zeroizing::new("ASP.NET_SessionId=sess999; auth=new".to_owned()),
+        }
+        .validated()
+        .unwrap();
+        assert_eq!(
+            cn22_rotated.derive_account_fingerprint("cn22-conn").unwrap(),
+            cn22_fp
+        );
+
+        // Portable round-trip matches both platforms and rejects cross-platform decode.
+        let ename_bytes = ename.encode_portable_bytes().unwrap();
+        assert_eq!(
+            ProviderSecret::decode_portable_bytes(ProviderPlatform::Ename, &ename_bytes).unwrap(),
+            ename
+        );
+        let cn22_bytes = cn22.encode_portable_bytes().unwrap();
+        assert_eq!(
+            ProviderSecret::decode_portable_bytes(ProviderPlatform::TwentyTwoCn, &cn22_bytes)
+                .unwrap(),
+            cn22
+        );
+        assert_eq!(
+            ProviderSecret::decode_portable_bytes(ProviderPlatform::Ename, &cn22_bytes),
+            Err(ProviderCredentialCustodyError::InputRejected)
+        );
+        assert_eq!(
+            ProviderSecret::decode_portable_bytes(ProviderPlatform::TwentyTwoCn, &ename_bytes),
+            Err(ProviderCredentialCustodyError::InputRejected)
+        );
+
+        let mut ok = || Ok(());
+        let p1 = plan(ProviderPlatform::Ename, "ename-conn", 1, Some(ename_fp.clone()));
+        let p2 = plan(ProviderPlatform::Ename, "ename-conn", 2, Some(ename_fp));
+        publish_provider_credential_guarded(&p1, &ename, &mut ok).unwrap();
+        rotate_provider_credential_guarded(&p1, &p2, &ename_rotated, &mut ok).unwrap();
+        assert_eq!(
+            load_provider_credential_guarded(&p2, &mut ok).unwrap(),
+            Some(ename_rotated)
+        );
+        purge_provider_credential_guarded(&p1, &mut ok).unwrap();
+        purge_provider_credential_guarded(&p2, &mut ok).unwrap();
+
+        let q1 = plan(ProviderPlatform::TwentyTwoCn, "cn22-conn", 1, Some(cn22_fp.clone()));
+        let q2 = plan(ProviderPlatform::TwentyTwoCn, "cn22-conn", 2, Some(cn22_fp));
+        publish_provider_credential_guarded(&q1, &cn22, &mut ok).unwrap();
+        rotate_provider_credential_guarded(&q1, &q2, &cn22_rotated, &mut ok).unwrap();
+        assert_eq!(
+            load_provider_credential_guarded(&q2, &mut ok).unwrap(),
+            Some(cn22_rotated)
+        );
+        purge_provider_credential_guarded(&q1, &mut ok).unwrap();
+        purge_provider_credential_guarded(&q2, &mut ok).unwrap();
     }
 }

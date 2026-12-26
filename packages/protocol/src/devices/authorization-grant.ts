@@ -17,6 +17,12 @@ export const DESKTOP_AUTHORIZATION_GRANT_OPERATION_ID =
   "devices.authorizationGrant.issue" as const;
 
 export const DESKTOP_COMMERCIAL_CAPABILITIES = [
+  "22cn:dns:observe",
+  "22cn:dns:write",
+  "22cn:marketplace:observe",
+  "22cn:marketplace:write",
+  "22cn:registrar:observe",
+  "22cn:registrar:write",
   "afternic:marketplace:observe",
   "afternic:marketplace:write",
   "aliyun:dns:observe",
@@ -28,6 +34,12 @@ export const DESKTOP_COMMERCIAL_CAPABILITIES = [
   "cloudflare:dns:observe",
   "cloudflare:dns:write",
   "cloudflare:registrar:observe",
+  "ename:dns:observe",
+  "ename:dns:write",
+  "ename:marketplace:observe",
+  "ename:marketplace:write",
+  "ename:registrar:observe",
+  "ename:registrar:write",
   "godaddy:dns:observe",
   "godaddy:dns:write",
   "godaddy:registrar:observe",
@@ -56,13 +68,19 @@ export const desktopCommercialCapabilitiesSchema = z.array(desktopCommercialCapa
     if (capabilities.some((value, index) => index > 0 && capabilities[index - 1]! >= value)) {
       context.addIssue({ code: "custom", message: "commercial capabilities must be strictly ascending" });
     }
+    if (capabilities.includes("22cn:marketplace:write") && !capabilities.includes("22cn:marketplace:observe")) {
+      context.addIssue({ code: "custom", message: "22.cn writes require observation for reconciliation" });
+    }
     if (capabilities.includes("afternic:marketplace:write") && !capabilities.includes("afternic:marketplace:observe")) {
       context.addIssue({ code: "custom", message: "Afternic writes require observation for reconciliation" });
     }
     if (capabilities.includes("atom:marketplace:write") && !capabilities.includes("atom:marketplace:observe")) {
       context.addIssue({ code: "custom", message: "Atom writes require observation for reconciliation" });
     }
-    for (const platform of ["aliyun", "cloudflare", "godaddy", "namecheap", "porkbun", "spaceship"] as const) {
+    if (capabilities.includes("ename:marketplace:write") && !capabilities.includes("ename:marketplace:observe")) {
+      context.addIssue({ code: "custom", message: "eName writes require observation for reconciliation" });
+    }
+    for (const platform of ["22cn", "aliyun", "cloudflare", "ename", "godaddy", "namecheap", "porkbun", "spaceship"] as const) {
       if (
         capabilities.includes(`${platform}:dns:write`) &&
         !capabilities.includes(`${platform}:dns:observe`)
@@ -79,7 +97,7 @@ export const desktopCommercialCapabilitiesSchema = z.array(desktopCommercialCapa
     if (capabilities.includes("spaceship:marketplace:write") && !capabilities.includes("spaceship:marketplace:observe")) {
       context.addIssue({ code: "custom", message: "SellerHub writes require observation for reconciliation" });
     }
-    for (const platform of ["aliyun", "godaddy", "namecheap", "porkbun", "spaceship"] as const) {
+    for (const platform of ["22cn", "aliyun", "ename", "godaddy", "namecheap", "porkbun", "spaceship"] as const) {
       if (
         capabilities.includes(`${platform}:registrar:write`) &&
         !capabilities.includes(`${platform}:registrar:observe`)

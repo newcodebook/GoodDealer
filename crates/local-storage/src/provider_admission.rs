@@ -17,12 +17,17 @@ use crate::active_workspace::{
         ALIYUN_DNS_OBSERVE, ALIYUN_DNS_WRITE, ALIYUN_REGISTRAR_OBSERVE, ALIYUN_REGISTRAR_WRITE,
         ATOM_MARKETPLACE_OBSERVE, ATOM_MARKETPLACE_WRITE, CLOUDFLARE_DNS_OBSERVE,
         CLOUDFLARE_DNS_VERIFICATION_WRITE, CLOUDFLARE_DNS_WRITE, CLOUDFLARE_REGISTRAR_OBSERVE,
-        GODADDY_DNS_OBSERVE, GODADDY_DNS_WRITE, GODADDY_REGISTRAR_OBSERVE, GODADDY_REGISTRAR_WRITE,
-        NAMECHEAP_DNS_OBSERVE, NAMECHEAP_DNS_WRITE, NAMECHEAP_REGISTRAR_OBSERVE,
-        NAMECHEAP_REGISTRAR_WRITE, PORKBUN_DNS_OBSERVE, PORKBUN_DNS_WRITE, PORKBUN_REGISTRAR_OBSERVE, PORKBUN_REGISTRAR_WRITE,
-        SEDO_MARKETPLACE_OBSERVE, SEDO_MARKETPLACE_WRITE, SPACESHIP_DNS_OBSERVE,
-        SPACESHIP_DNS_WRITE, SPACESHIP_MARKETPLACE_CREATE, SPACESHIP_MARKETPLACE_OBSERVE,
-        SPACESHIP_MARKETPLACE_WRITE, SPACESHIP_REGISTRAR_OBSERVE, SPACESHIP_REGISTRAR_WRITE,
+        ENAME_DNS_OBSERVE, ENAME_DNS_WRITE, ENAME_MARKETPLACE_OBSERVE, ENAME_MARKETPLACE_WRITE,
+        ENAME_REGISTRAR_OBSERVE, ENAME_REGISTRAR_WRITE, GODADDY_DNS_OBSERVE, GODADDY_DNS_WRITE,
+        GODADDY_REGISTRAR_OBSERVE, GODADDY_REGISTRAR_WRITE, NAMECHEAP_DNS_OBSERVE,
+        NAMECHEAP_DNS_WRITE, NAMECHEAP_REGISTRAR_OBSERVE, NAMECHEAP_REGISTRAR_WRITE,
+        PORKBUN_DNS_OBSERVE, PORKBUN_DNS_WRITE, PORKBUN_REGISTRAR_OBSERVE,
+        PORKBUN_REGISTRAR_WRITE, SEDO_MARKETPLACE_OBSERVE, SEDO_MARKETPLACE_WRITE,
+        SPACESHIP_DNS_OBSERVE, SPACESHIP_DNS_WRITE, SPACESHIP_MARKETPLACE_CREATE,
+        SPACESHIP_MARKETPLACE_OBSERVE, SPACESHIP_MARKETPLACE_WRITE, SPACESHIP_REGISTRAR_OBSERVE,
+        SPACESHIP_REGISTRAR_WRITE, TWENTY_TWO_CN_DNS_OBSERVE, TWENTY_TWO_CN_DNS_WRITE,
+        TWENTY_TWO_CN_MARKETPLACE_OBSERVE, TWENTY_TWO_CN_MARKETPLACE_WRITE,
+        TWENTY_TWO_CN_REGISTRAR_OBSERVE, TWENTY_TWO_CN_REGISTRAR_WRITE,
     },
     launch_platforms::LAUNCH_PLATFORMS,
 };
@@ -231,6 +236,44 @@ impl ProviderExecution {
             (ProviderPlatform::Namecheap, Self::DnsVerificationTxtWrite) => {
                 &[NAMECHEAP_DNS_OBSERVE, NAMECHEAP_DNS_WRITE]
             }
+            (ProviderPlatform::Ename, Self::RegistrarObserve | Self::RegistrarNameserverRead) => {
+                &[ENAME_REGISTRAR_OBSERVE]
+            }
+            (ProviderPlatform::Ename, Self::RegistrarNameserverWrite) => {
+                &[ENAME_REGISTRAR_OBSERVE, ENAME_REGISTRAR_WRITE]
+            }
+            (ProviderPlatform::Ename, Self::ZoneObserve | Self::DnsObserve) => &[ENAME_DNS_OBSERVE],
+            (ProviderPlatform::Ename, Self::DnsVerificationTxtWrite) => {
+                &[ENAME_DNS_OBSERVE, ENAME_DNS_WRITE]
+            }
+            (ProviderPlatform::Ename, Self::MarketplaceObserve) => &[ENAME_MARKETPLACE_OBSERVE],
+            (
+                ProviderPlatform::Ename,
+                Self::MarketplacePriceWrite
+                | Self::MarketplaceListingDelist
+                | Self::MarketplaceListingWrite,
+            ) => &[ENAME_MARKETPLACE_OBSERVE, ENAME_MARKETPLACE_WRITE],
+            (
+                ProviderPlatform::TwentyTwoCn,
+                Self::RegistrarObserve | Self::RegistrarNameserverRead,
+            ) => &[TWENTY_TWO_CN_REGISTRAR_OBSERVE],
+            (ProviderPlatform::TwentyTwoCn, Self::RegistrarNameserverWrite) => {
+                &[TWENTY_TWO_CN_REGISTRAR_OBSERVE, TWENTY_TWO_CN_REGISTRAR_WRITE]
+            }
+            (ProviderPlatform::TwentyTwoCn, Self::DnsObserve) => &[TWENTY_TWO_CN_DNS_OBSERVE],
+            (ProviderPlatform::TwentyTwoCn, Self::DnsVerificationTxtWrite) => {
+                &[TWENTY_TWO_CN_DNS_OBSERVE, TWENTY_TWO_CN_DNS_WRITE]
+            }
+            (ProviderPlatform::TwentyTwoCn, Self::MarketplaceObserve) => {
+                &[TWENTY_TWO_CN_MARKETPLACE_OBSERVE]
+            }
+            (
+                ProviderPlatform::TwentyTwoCn,
+                Self::MarketplacePriceWrite | Self::MarketplaceListingWrite,
+            ) => &[
+                TWENTY_TWO_CN_MARKETPLACE_OBSERVE,
+                TWENTY_TWO_CN_MARKETPLACE_WRITE,
+            ],
             (
                 ProviderPlatform::Porkbun,
                 Self::RegistrarObserve
@@ -349,6 +392,44 @@ impl ProviderExecution {
             (ProviderPlatform::Namecheap, Self::DnsVerificationTxtWrite) => {
                 &[NAMECHEAP_DNS_OBSERVE, NAMECHEAP_DNS_WRITE]
             }
+            (ProviderPlatform::Ename, Self::RegistrarObserve | Self::RegistrarNameserverRead) => {
+                &[ENAME_REGISTRAR_OBSERVE]
+            }
+            (ProviderPlatform::Ename, Self::RegistrarNameserverWrite) => {
+                &[ENAME_REGISTRAR_OBSERVE, ENAME_REGISTRAR_WRITE]
+            }
+            (ProviderPlatform::Ename, Self::ZoneObserve | Self::DnsObserve) => &[ENAME_DNS_OBSERVE],
+            (ProviderPlatform::Ename, Self::DnsVerificationTxtWrite) => {
+                &[ENAME_DNS_OBSERVE, ENAME_DNS_WRITE]
+            }
+            (ProviderPlatform::Ename, Self::MarketplaceObserve) => &[ENAME_MARKETPLACE_OBSERVE],
+            (
+                ProviderPlatform::Ename,
+                Self::MarketplacePriceWrite
+                | Self::MarketplaceListingDelist
+                | Self::MarketplaceListingWrite,
+            ) => &[ENAME_MARKETPLACE_OBSERVE, ENAME_MARKETPLACE_WRITE],
+            (
+                ProviderPlatform::TwentyTwoCn,
+                Self::RegistrarObserve | Self::RegistrarNameserverRead,
+            ) => &[TWENTY_TWO_CN_REGISTRAR_OBSERVE],
+            (ProviderPlatform::TwentyTwoCn, Self::RegistrarNameserverWrite) => {
+                &[TWENTY_TWO_CN_REGISTRAR_OBSERVE, TWENTY_TWO_CN_REGISTRAR_WRITE]
+            }
+            (ProviderPlatform::TwentyTwoCn, Self::DnsObserve) => &[TWENTY_TWO_CN_DNS_OBSERVE],
+            (ProviderPlatform::TwentyTwoCn, Self::DnsVerificationTxtWrite) => {
+                &[TWENTY_TWO_CN_DNS_OBSERVE, TWENTY_TWO_CN_DNS_WRITE]
+            }
+            (ProviderPlatform::TwentyTwoCn, Self::MarketplaceObserve) => {
+                &[TWENTY_TWO_CN_MARKETPLACE_OBSERVE]
+            }
+            (
+                ProviderPlatform::TwentyTwoCn,
+                Self::MarketplacePriceWrite | Self::MarketplaceListingWrite,
+            ) => &[
+                TWENTY_TWO_CN_MARKETPLACE_OBSERVE,
+                TWENTY_TWO_CN_MARKETPLACE_WRITE,
+            ],
             (
                 ProviderPlatform::Porkbun,
                 Self::RegistrarObserve
@@ -675,6 +756,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "verifies cross-platform execution admission isolation across all platforms"
+    )]
     fn execution_qualifications_do_not_cross_platforms() {
         assert!(
             ProviderExecution::MarketplaceObserve
@@ -759,6 +844,36 @@ mod tests {
         assert!(
             ProviderExecution::DnsZoneProvision
                 .qualifications(ProviderPlatform::Namecheap)
+                .is_none()
+        );
+        assert_eq!(
+            ProviderExecution::MarketplaceListingDelist
+                .signed_capabilities(ProviderPlatform::Ename),
+            Some(&[ENAME_MARKETPLACE_OBSERVE, ENAME_MARKETPLACE_WRITE][..])
+        );
+        assert!(
+            ProviderExecution::MarketplaceListingCreate
+                .qualifications(ProviderPlatform::Ename)
+                .is_none()
+        );
+        assert_eq!(
+            ProviderExecution::MarketplacePriceWrite
+                .signed_capabilities(ProviderPlatform::TwentyTwoCn),
+            Some(
+                &[
+                    TWENTY_TWO_CN_MARKETPLACE_OBSERVE,
+                    TWENTY_TWO_CN_MARKETPLACE_WRITE
+                ][..]
+            )
+        );
+        assert!(
+            ProviderExecution::MarketplaceListingDelist
+                .qualifications(ProviderPlatform::TwentyTwoCn)
+                .is_none()
+        );
+        assert!(
+            ProviderExecution::ZoneObserve
+                .qualifications(ProviderPlatform::TwentyTwoCn)
                 .is_none()
         );
     }

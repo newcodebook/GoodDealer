@@ -107,6 +107,14 @@ it("uses a bounded import intent and rejects response counts or fields outside t
     ...openedWithConns,
     connections: [{ ...openedWithConns.connections[0], platform: "namecheap" }],
   })).toMatchObject({ connections: [{ platform: "namecheap" }] });
+  expect(parsePortableBackupResult({
+    ...openedWithConns,
+    connections: [{ ...openedWithConns.connections[0], platform: "ename" }],
+  })).toMatchObject({ connections: [{ platform: "ename" }] });
+  expect(parsePortableBackupResult({
+    ...openedWithConns,
+    connections: [{ ...openedWithConns.connections[0], platform: "22cn" }],
+  })).toMatchObject({ connections: [{ platform: "22cn" }] });
   expect(() => parsePortableBackupResult({
     ...openedWithConns,
     connections: [{ ...openedWithConns.connections[0], platform: "dynadot" }],

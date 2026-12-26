@@ -86,10 +86,10 @@ export function parseRepriceCents(
   return cents;
 }
 
-const allMarketplaceCurrencies: readonly MarketplaceCurrency[] = ["USD", "EUR", "GBP"];
+const allMarketplaceCurrencies: readonly MarketplaceCurrency[] = ["USD", "EUR", "GBP", "CNY"];
 
 function isMarketplaceCurrency(value: string | undefined): value is MarketplaceCurrency {
-  return value === "USD" || value === "EUR" || value === "GBP";
+  return value === "USD" || value === "EUR" || value === "GBP" || value === "CNY";
 }
 
 /**

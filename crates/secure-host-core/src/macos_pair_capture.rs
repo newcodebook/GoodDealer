@@ -13,6 +13,8 @@ pub(super) enum Purpose {
     GoDaddy,
     Porkbun,
     Namecheap,
+    Ename,
+    TwentyTwoCn,
 }
 
 pub(super) enum CaptureError {
@@ -73,6 +75,14 @@ set apiKey to text returned of (display dialog "Namecheap API key" default answe
 set clientIp to text returned of (display dialog "Whitelisted Public IPv4 (ClientIp)" default answer "")
 return apiUser & linefeed & apiKey & linefeed & clientIp"#
         }
+        Purpose::Ename => {
+            r#"set manageCookie to text returned of (display dialog "www.ename.net Cookie" default answer "" with hidden answer)
+set auctionCookie to text returned of (display dialog "auction.ename.com Cookie" default answer "" with hidden answer)
+return manageCookie & linefeed & auctionCookie"#
+        }
+        Purpose::TwentyTwoCn => {
+            r#"return text returned of (display dialog "i.22.cn Cookie" default answer "" with hidden answer)"#
+        }
     }
 }
 
@@ -86,6 +96,10 @@ pub(super) fn capture(
         time::{Duration, Instant},
     };
     let output_bound = match purpose {
+        Purpose::Ename => u64::try_from(crate::credentials::MAX_COOKIE_BYTES * 2 + 4)
+            .expect("fixed cookie bound"),
+        Purpose::TwentyTwoCn => u64::try_from(crate::credentials::MAX_COOKIE_BYTES + 3)
+            .expect("fixed cookie bound"),
         Purpose::GoDaddy => u64::try_from(crate::credentials::MAX_GODADDY_PAT_BYTES + 2)
             .expect("fixed credential bound"),
         _ => 1027,

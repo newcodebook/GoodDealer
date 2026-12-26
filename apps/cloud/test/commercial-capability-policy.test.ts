@@ -97,6 +97,19 @@ describe("Commercial capability policy", () => {
       },
       disabledCapabilities: ["namecheap:registrar:observe"],
     })).toThrow(/observation/u);
+    for (const [observe, write] of [
+      ["22cn:dns:observe", "22cn:dns:write"],
+      ["22cn:marketplace:observe", "22cn:marketplace:write"],
+      ["22cn:registrar:observe", "22cn:registrar:write"],
+      ["ename:dns:observe", "ename:dns:write"],
+      ["ename:marketplace:observe", "ename:marketplace:write"],
+      ["ename:registrar:observe", "ename:registrar:write"],
+    ] as const) {
+      expect(() => createCommercialCapabilityPolicy({
+        planCapabilities: { pro: [observe, write] },
+        disabledCapabilities: [observe],
+      })).toThrow(/observation/u);
+    }
   });
 
   it("fails closed to empty capabilities for unconfigured plans and enforces exact match without a policy", () => {
