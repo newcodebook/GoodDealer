@@ -1,6 +1,6 @@
 ---
-// 1 · 统一归集 — JS-driven BATCH import. Domain assets come ONLY from REGISTRARS (Spaceship / Namecheap /
-// Dynadot / 阿里云). Connecting a registrar pulls a WHOLE BATCH (a random-sized group) of domains: a visible
+// 1 · 统一归集 — JS-driven BATCH import. Domain assets come ONLY from REGISTRARS (Spaceship / GoDaddy /
+// Porkbun / 阿里云). Connecting a registrar pulls a WHOLE BATCH (a random-sized group) of domains: a visible
 // batch PACKET (registrar · count · sample domains) flies as ONE unit along the line to the library, then its
 // N rows insert at the BOTTOM together and the table steps up N rows. Rhythmic, batch by batch — not one-by-one,
 // not a marquee. Reduced-motion → static filled table (the server-rendered BASE rows, script never starts).
@@ -21,20 +21,23 @@ const P = "var(--gd-panel)";
 const T1 = "var(--text-1)";
 const T3 = "var(--text-3)";
 const mono = "font-family:var(--font-mono)";
+// Registrar names are proper nouns except Alibaba Cloud, whose short label is localized. The client script reads it
+// back from data-agg-alibaba, so both renderings stay in the page language.
+const ALI = U.aggAlibaba;
 const srcs: [string, number][] = [
   ["Spaceship", 34],
-  ["Namecheap", 82],
-  ["Dynadot", 130],
-  ["阿里云", 178],
+  ["GoDaddy", 82],
+  ["Porkbun", 130],
+  [ALI, 178],
 ];
 const paths = srcs.map(([, y]) => `M116,${y} L226,206`); // straight lines to the BOTTOM entry (match packet flight)
-const BASE = [
-  ["nova.xyz", "Dynadot", "28-04"],
-  ["deal.io", "Namecheap", "27-03"],
-  ["vault.co", "Dynadot", "26-09"],
+const BASE: [string, string, string][] = [
+  ["nova.xyz", "Porkbun", "28-04"],
+  ["deal.io", "GoDaddy", "27-03"],
+  ["vault.co", "Porkbun", "26-09"],
   ["coin.xyz", "Spaceship", "28-01"],
   ["market.dev", "Spaceship", "26-10"],
-  ["get.app", "阿里云", "27-02"],
+  ["get.app", ALI, "27-02"],
 ];
 const RH = 30;
 const top = 58;
@@ -43,7 +46,7 @@ const VIS = 6;
 
 <Win title={U.aggWin}>
   <div style="padding:6px 10px 2px">
-    <svg viewBox="0 0 440 236" width="100%" style="display:block" aria-hidden="true" data-mk-agg>
+    <svg viewBox="0 0 440 236" width="100%" style="display:block" aria-hidden="true" data-mk-agg data-agg-alibaba={ALI}>
       <defs><clipPath id="libclip"><rect x="232" y="46" width="198" height="168"></rect></clipPath></defs>
       {paths.map((p) => <path data-agg-path d={p} stroke={G} stroke-width="1" opacity="0.1" fill="none" />)}
       {
@@ -61,7 +64,7 @@ const VIS = 6;
       <rect x="232" y="14" width="198" height="206" rx="8" fill={P} stroke={L}></rect>
       <text x="242" y="32" fill={T3} font-size="10.5" style={mono}>{U.aggDomain}</text>
       <text x="330" y="32" fill={T3} font-size="10.5" style={mono}>{U.aggRegistrar}</text>
-      <text x="424" y="32" fill={T3} font-size="10.5" text-anchor="end" style={mono}>到期</text>
+      <text x="424" y="32" fill={T3} font-size="10.5" text-anchor="end" style={mono}>{U.aggExpiry}</text>
       <line x1="232" y1="44" x2="430" y2="44" stroke={LS}></line>
       <g clip-path="url(#libclip)">
         <g data-agg-rows>
@@ -95,19 +98,20 @@ const VIS = 6;
   // Same constants and beat loop as the reference AggregateAnim (Showcase.jsx).
   type Row = { d: string; reg: string; exp: string };
   const SRC_Y = [34, 82, 130, 178];
+  const ALIBABA = document.querySelector<SVGSVGElement>("[data-mk-agg]")?.dataset.aggAlibaba ?? "Alibaba";
   const BATCHES: { s: number; reg: string; ds: [string, string][] }[] = [
     { s: 0, reg: "Spaceship", ds: [["example.com", "26-11"], ["coin.xyz", "28-01"], ["market.dev", "26-10"], ["nova.xyz", "28-04"]] },
-    { s: 1, reg: "Namecheap", ds: [["deal.io", "27-03"], ["flip.io", "26-12"]] },
-    { s: 2, reg: "Dynadot", ds: [["vault.co", "26-09"], ["hodl.co", "27-06"], ["get.app", "27-02"]] },
-    { s: 3, reg: "阿里云", ds: [["alpha.io", "27-08"], ["beta.co", "28-02"]] },
+    { s: 1, reg: "GoDaddy", ds: [["deal.io", "27-03"], ["flip.io", "26-12"]] },
+    { s: 2, reg: "Porkbun", ds: [["vault.co", "26-09"], ["hodl.co", "27-06"], ["get.app", "27-02"]] },
+    { s: 3, reg: ALIBABA, ds: [["alpha.io", "27-08"], ["beta.co", "28-02"]] },
   ];
   const BASE: Row[] = [
-    ["nova.xyz", "Dynadot", "28-04"],
-    ["deal.io", "Namecheap", "27-03"],
-    ["vault.co", "Dynadot", "26-09"],
+    ["nova.xyz", "Porkbun", "28-04"],
+    ["deal.io", "GoDaddy", "27-03"],
+    ["vault.co", "Porkbun", "26-09"],
     ["coin.xyz", "Spaceship", "28-01"],
     ["market.dev", "Spaceship", "26-10"],
-    ["get.app", "阿里云", "27-02"],
+    ["get.app", ALIBABA, "27-02"],
   ].map((r) => ({ d: r[0]!, reg: r[1]!, exp: r[2]! }));
   const RH = 30;
   const TOP = 58;

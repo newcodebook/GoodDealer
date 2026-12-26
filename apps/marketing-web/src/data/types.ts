@@ -1,7 +1,5 @@
-// Content model for the marketing site. Structure mirrors brand/ui_kits/marketing-web
-// data.en.js / data.zh.js (window.MK_DATA) verbatim, minus the kit-only `lang` /
-// `assetBase` fields — assets are resolved through @gooddealer/ui imports here, and the
-// page language lives in PageMeta.
+// Content model for the marketing site. Assets are resolved through
+// @gooddealer/ui imports, and the page language lives in PageMeta.
 
 export interface PageMeta {
   lang: string;
@@ -55,9 +53,7 @@ export interface Plan {
   price: number;
   unit: string;
   period: string;
-  cta: string;
   sub?: string;
-  popular?: boolean;
   gold?: boolean;
 }
 
@@ -68,7 +64,8 @@ export interface FaqItem {
 
 export interface PlatformItem {
   name: string;
-  releaseTarget?: boolean;
+  /** testing = adapter under test; planned = named only. Neither means generally available. */
+  status: "testing" | "planned";
 }
 
 export interface PlatformCategory {
@@ -107,10 +104,9 @@ export interface MkData {
   planFeatures: string[];
   planNote: string;
   faq: FaqItem[];
-  download: {
+  availability: {
     title: string;
     sub: string;
-    platforms: [string, string][];
     note: string;
   };
   platforms: {
@@ -120,10 +116,11 @@ export interface MkData {
   };
   footer: {
     tagline: string;
-    cols: [string, string[]][];
+    /** Column title, then [section id, label] in-page anchors. */
+    cols: [string, [string, string][]][];
   };
   ui: {
-    shell: { login: string; download: string; footerLegal: string; footerLang: string };
+    shell: { availability: string; footerLegal: string; otherLang: { label: string; href: string; lang: string } };
     hero: { eyebrowSub: string; titleBefore: string; titleGold: string };
     benefits: { tag: string; tagSub: string; h2: string; lead: string; from: string; to: string };
     pillars: { tag: string; tagSub: string; h2: string; lead: string };
@@ -136,14 +133,20 @@ export interface MkData {
       aggSrc: string;
       aggDomain: string;
       aggRegistrar: string;
+      aggExpiry: string;
+      /** Short label for the registrar column; the panel has no room for the full name. */
+      aggAlibaba: string;
       aggNote: string;
       listWin: string;
       listListed: string;
       listDone: string;
       listBody: [string, string, string, string, string];
+      listDialog: string;
+      listCancel: string;
       listConfirm: string;
       listNote: string;
       verifyWin: string;
+      verifyLive: string;
       verifyHead: string;
       verifyDomain: string;
       verifyPlatform: string;
@@ -153,9 +156,11 @@ export interface MkData {
       verifyOk: string;
       verifyNote: string;
       syncWin: string;
+      syncBin: string;
+      syncDevice: string;
       syncNote: string;
     };
-    platforms: { tag: string; tagSub: string; h2: string; lead: string; soon: string; footerNote: string };
+    platforms: { tag: string; tagSub: string; h2: string; lead: string; planned: string; footerNote: string };
     security: {
       tag: string;
       tagSub: string;
@@ -164,8 +169,8 @@ export interface MkData {
       arrow: { label: string; sub: string };
       cloudNode: SecurityNodeUi;
     };
-    pricing: { tag: string; tagSub: string; h2: string; popular: string; oneTime: string };
+    pricing: { tag: string; tagSub: string; h2: string; oneTime: string };
     faq: { tag: string; tagSub: string; h2: string };
-    download: { tag: string; tagSub: string };
+    availability: { tag: string; tagSub: string };
   };
 }

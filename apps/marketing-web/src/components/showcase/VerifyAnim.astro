@@ -33,7 +33,7 @@ const rowY = [82, 110, 138, 166];
     <svg viewBox="0 0 440 200" width="100%" style="display:block" aria-hidden="true">
       <!-- operation preface — a pulsing live dot (not a spinner) marks it running automatically, for a batch -->
       <circle class="mk-dotpulse" cx="20" cy="17" r="4" fill={G}></circle>
-      <text x="32" y="22" fill={G} font-size="11.5" style={mono}>自动执行中</text>
+      <text x="32" y="22" fill={G} font-size="11.5" style={mono}>{U.verifyLive}</text>
       <text x="108" y="22" fill={T3} font-size="10.5" style={mono}>{U.verifyHead}</text>
       <!-- header -->
       <text x="16" y="52" fill={T3} font-size="10" style={mono}>{U.verifyDomain}</text>

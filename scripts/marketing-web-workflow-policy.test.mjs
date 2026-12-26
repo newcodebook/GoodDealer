@@ -9,7 +9,6 @@ const setupNodeAction = "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c
 export const MARKETING_ALLOWED_EXTERNAL_ORIGINS = Object.freeze([
   "https://fonts.googleapis.com",
   "https://cdn.fontshare.com",
-  "https://app.gooddealer.com",
 ]);
 export const FIXED_MARKETING_DEPLOY_COMMAND = "pnpm exec wrangler pages deploy dist --project-name gooddealer-marketing --branch main";
 
@@ -242,7 +241,6 @@ test("static surface allows exactly the declared origins and ignores JSON-LD met
     '<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite"}</script>',
     '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono">',
     "<style>@font-face{src:url('https://cdn.fontshare.com/font.woff2')}</style>",
-    '<a href="https://app.gooddealer.com">Sign in</a>',
     '<img src="/_astro/mark.svg">',
   ].join("\n");
   const knownLocalAssets = new Set(["/_astro/mark.svg"]);
