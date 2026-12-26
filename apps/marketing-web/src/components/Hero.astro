@@ -29,7 +29,7 @@ const titleLines = U.titleBefore.split("\n");
           titleLines.map((ln, i) => (
             <Fragment>
               {ln}
-              {i < titleLines.length - 1 && <br />}
+              {i < titleLines.length - 1 && <Fragment>{" "}<br /></Fragment>}
             </Fragment>
           ))
         }<span style="color:var(--gd-gold)">{U.titleGold}</span>

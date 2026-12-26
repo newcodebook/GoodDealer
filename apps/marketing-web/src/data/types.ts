@@ -83,9 +83,6 @@ export interface SecurityNodeUi {
 export interface MkData {
   nav: [string, string][];
   hero: {
-    eyebrow: string;
-    title: string;
-    titleGold?: string;
     sub: string;
     ctaPrimary: string;
     ctaSecondary: string;

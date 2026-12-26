@@ -14,6 +14,7 @@ on:
       - pnpm-workspace.yaml
       - .node-version
       - .github/workflows/marketing-web.yml
+      - scripts/marketing-web-output-policy.mjs
       - scripts/marketing-web-workflow-policy.test.mjs
   push:
     branches: [main]
@@ -24,6 +25,7 @@ on:
       - pnpm-workspace.yaml
       - .node-version
       - .github/workflows/marketing-web.yml
+      - scripts/marketing-web-output-policy.mjs
       - scripts/marketing-web-workflow-policy.test.mjs
 
 concurrency:
@@ -60,6 +62,8 @@ jobs:
         run: pnpm --filter @gooddealer/marketing-web typecheck
       - name: Build @gooddealer/marketing-web
         run: pnpm --filter @gooddealer/marketing-web build
+      - name: Verify built site policy
+        run: node scripts/marketing-web-output-policy.mjs
 
   deploy:
     name: Deploy to Cloudflare Pages
@@ -83,6 +87,8 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Build @gooddealer/marketing-web
         run: pnpm --filter @gooddealer/marketing-web build
+      - name: Verify built site policy
+        run: node scripts/marketing-web-output-policy.mjs
       - name: Deploy to Cloudflare Pages
         working-directory: apps/marketing-web
         env:

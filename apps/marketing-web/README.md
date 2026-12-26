@@ -44,7 +44,7 @@ not an account application, a business API, or evidence that a public deployment
 
 ## Adversarial Surfaces
 
-- **Static-origin boundary**: Production source has only declared static asset origins. Verified by: `../../scripts/marketing-web-workflow-policy.test.mjs`.
+- **Static-origin boundary**: Production source has no HTML sinks, and the built site requests no undeclared origin and has no dead link. Source verified by: `../../scripts/marketing-web-workflow-policy.test.mjs`. Build output verified by: `../../scripts/marketing-web-output-policy.mjs`, which the workflow runs after each build.
 - **Design-reference isolation**: Brand material is a reference, not a production runtime import. Verified by: repository boundary checks.
 - **Deployment claim laundering**: Workflow configuration cannot be treated as an observed external deployment. Verified by: review of workflow evidence and external provider records.
 
@@ -77,6 +77,8 @@ None of those conditions is established by this repository or its workflow confi
 ```sh
 pnpm --filter @gooddealer/marketing-web typecheck
 pnpm --filter @gooddealer/marketing-web build
+node scripts/marketing-web-output-policy.mjs
+node --test scripts/marketing-web-workflow-policy.test.mjs
 ```
 
 Passing these commands verifies a static repository build only.

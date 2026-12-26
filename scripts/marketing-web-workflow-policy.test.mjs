@@ -3,14 +3,18 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import test from "node:test";
 
+import {
+  MARKETING_ALLOWED_EXTERNAL_ORIGINS,
+  marketingOutputErrors,
+  marketingSourceErrors,
+  readMarketingSource,
+} from "./marketing-web-output-policy.mjs";
+
 const root = resolve(import.meta.dirname, "..");
 const checkoutAction = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1";
 const setupNodeAction = "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1";
-export const MARKETING_ALLOWED_EXTERNAL_ORIGINS = Object.freeze([
-  "https://fonts.googleapis.com",
-  "https://cdn.fontshare.com",
-]);
 export const FIXED_MARKETING_DEPLOY_COMMAND = "pnpm exec wrangler pages deploy dist --project-name gooddealer-marketing --branch main";
+export const MARKETING_OUTPUT_POLICY_COMMAND = "node scripts/marketing-web-output-policy.mjs";
 
 const read = (path) => readFileSync(resolve(root, path), "utf8").replaceAll("\r\n", "\n");
 const count = (source, needle) => source.split(needle).length - 1;
@@ -60,42 +64,8 @@ function exactSecretReferences(source) {
   return [...source.matchAll(/\bsecrets\.([A-Z0-9_]+)/gu)].map((match) => match[1]);
 }
 
-function externalOrigins(source) {
-  const withoutJsonLd = source.replace(
-    /<script\b(?=[^>]*\btype\s*=\s*["']application\/ld\+json["'])[^>]*>[\s\S]*?<\/script\s*>/giu,
-    "",
-  );
-  const urls = [];
-  for (const match of withoutJsonLd.matchAll(/\b(?:src|href)\s*=\s*(["'])(.*?)\1/giu)) urls.push(match[2]);
-  for (const match of withoutJsonLd.matchAll(/\burl\(\s*(["']?)(https?:[^'"\s)]+)\1\s*\)/giu)) urls.push(match[2]);
-  for (const match of withoutJsonLd.matchAll(/@import\s+(["'])(https?:[^'"\s]+)\1/giu)) urls.push(match[2]);
-  return [...new Set(urls
-    .filter((url) => /^https?:\/\//u.test(url))
-    .map((url) => new URL(url).origin))].sort();
-}
-
 export function marketingDeployIsEligible(eventName, ref) {
   return eventName === "push" && ref === "refs/heads/main";
-}
-
-export function externalOriginsPassPolicy(origins, allowedOrigins = MARKETING_ALLOWED_EXTERNAL_ORIGINS) {
-  const allowed = new Set(allowedOrigins);
-  return allowed.size === MARKETING_ALLOWED_EXTERNAL_ORIGINS.length
-    && MARKETING_ALLOWED_EXTERNAL_ORIGINS.every((origin) => allowed.has(origin))
-    && origins.every((origin) => allowed.has(origin));
-}
-
-export function staticAssetClosurePassesPolicy(markup, knownLocalAssets = new Set()) {
-  if (/data:\s*image\/svg(?:\+xml)?/iu.test(markup)) return false;
-  for (const match of markup.matchAll(/\b(?:src|href)\s*=\s*(["'])(.*?)\1/giu)) {
-    const reference = match[2];
-    if (!reference || reference.startsWith("#") || /^(?:https?:|mailto:|tel:)/iu.test(reference)) continue;
-    if (reference.startsWith("//") || reference.startsWith("data:")) return false;
-    const path = reference.split(/[?#]/u, 1)[0];
-    if (path.includes("../")) return false;
-    if (path.startsWith("/") && knownLocalAssets.size > 0 && !knownLocalAssets.has(path)) return false;
-  }
-  return true;
 }
 
 export function marketingWorkflowPassesPolicy(workflow, readme) {
@@ -144,7 +114,13 @@ export function marketingWorkflowPassesPolicy(workflow, readme) {
     && deployRuns.length === 1
     && deployRuns[0] === FIXED_MARKETING_DEPLOY_COMMAND
     && deploy.indexOf("pnpm install --frozen-lockfile") < deploy.indexOf("pnpm --filter @gooddealer/marketing-web build")
-    && deploy.indexOf("pnpm --filter @gooddealer/marketing-web build") < deploy.indexOf(FIXED_MARKETING_DEPLOY_COMMAND)
+    && deploy.indexOf("pnpm --filter @gooddealer/marketing-web build") < deploy.indexOf(MARKETING_OUTPUT_POLICY_COMMAND)
+    && deploy.indexOf(MARKETING_OUTPUT_POLICY_COMMAND) < deploy.indexOf(FIXED_MARKETING_DEPLOY_COMMAND)
+    && check.includes("pnpm --filter @gooddealer/marketing-web build")
+    && check.indexOf("pnpm --filter @gooddealer/marketing-web build") < check.indexOf(MARKETING_OUTPUT_POLICY_COMMAND)
+    && runBlocks(check).filter((run) => run === MARKETING_OUTPUT_POLICY_COMMAND).length === 1
+    && runBlocks(deploy).filter((run) => run === MARKETING_OUTPUT_POLICY_COMMAND).length === 1
+    && count(workflow, "      - scripts/marketing-web-output-policy.mjs\n") === 2
     && !/actions\/download-artifact|wrangler\s+pages\s+project\s+create|continue-on-error\s*:/iu.test(workflow)
     && !/github\.event\.inputs|\binputs\.[A-Za-z_]/u.test(workflow)
     && !hasUnsafeRunContent
@@ -160,14 +136,11 @@ export function marketingWorkflowPassesPolicy(workflow, readme) {
     ].every((limitation) => readme.includes(limitation));
 }
 
-export function marketingStaticSurfacePassesPolicy({ aggregate, astroConfig, markup, knownLocalAssets }) {
-  return !/innerHTML|outerHTML|insertAdjacentHTML|document\.write|data:\s*image\/svg(?:\+xml)?/iu.test(aggregate)
-    && aggregate.includes("document.createElementNS")
+export function marketingAnimationSourcePassesPolicy({ aggregate, astroConfig }) {
+  return aggregate.includes("document.createElementNS")
     && aggregate.includes("textContent")
     && aggregate.includes("replaceChildren")
-    && /assetsInlineLimit:\s*0/u.test(astroConfig)
-    && staticAssetClosurePassesPolicy(markup, knownLocalAssets)
-    && externalOriginsPassPolicy(externalOrigins(markup));
+    && /assetsInlineLimit:\s*0/u.test(astroConfig);
 }
 
 const workflow = read(".github/workflows/marketing-web.yml");
@@ -222,6 +195,11 @@ test("workflow policy rejects provenance, deployment-target, secret, input, and 
     ["shell error masking", (source) => source.replace(FIXED_MARKETING_DEPLOY_COMMAND, `set +e\n          ${FIXED_MARKETING_DEPLOY_COMMAND}`)],
     ["workflow error masking", (source) => source.replace("timeout-minutes: 15", "timeout-minutes: 15\n    continue-on-error: true")],
     ["artifact promotion", (source) => source.replace("      - name: Build @gooddealer/marketing-web\n        run: pnpm --filter @gooddealer/marketing-web build", "      - uses: actions/download-artifact@v7\n      - name: Build @gooddealer/marketing-web\n        run: pnpm --filter @gooddealer/marketing-web build")],
+    ["unchecked pull-request build", (source) => source.replace(`        run: ${MARKETING_OUTPUT_POLICY_COMMAND}\n`, "        run: node --version\n")],
+    ["unchecked deployment build", (source) => {
+      const at = source.lastIndexOf(MARKETING_OUTPUT_POLICY_COMMAND);
+      return `${source.slice(0, at)}node --version${source.slice(at + MARKETING_OUTPUT_POLICY_COMMAND.length)}`;
+    }],
     ["missing check dependency", (source) => source.replace("    needs: check\n", "")],
   ];
   for (const [name, mutate] of mutations) assert.equal(marketingWorkflowPassesPolicy(mutate(workflow), readme), false, name);
@@ -236,41 +214,71 @@ test("README rejects unsupported provider, rollback, and monitoring claims", () 
   ]) assert.equal(marketingWorkflowPassesPolicy(workflow, `${readme}${claim}`), false, claim);
 });
 
-test("static surface allows exactly the declared origins and ignores JSON-LD metadata", () => {
-  const markup = [
-    '<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite"}</script>',
-    '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono">',
-    "<style>@font-face{src:url('https://cdn.fontshare.com/font.woff2')}</style>",
-    '<img src="/_astro/mark.svg">',
-  ].join("\n");
-  const knownLocalAssets = new Set(["/_astro/mark.svg"]);
-  assert.deepEqual(externalOrigins(markup), [...MARKETING_ALLOWED_EXTERNAL_ORIGINS].sort());
-  assert.equal(marketingStaticSurfacePassesPolicy({ aggregate, astroConfig, markup, knownLocalAssets }), true);
-  assert.equal(marketingStaticSurfacePassesPolicy({
-    aggregate,
-    astroConfig,
-    markup: `${markup}<script src="https://fourth-origin.invalid/app.js"></script>`,
-    knownLocalAssets,
-  }), false);
-  assert.equal(staticAssetClosurePassesPolicy('<img src="data:image/svg+xml;base64,PHN2Zy8+">'), false);
-  assert.equal(staticAssetClosurePassesPolicy('<img src="/missing.svg">', knownLocalAssets), false);
-});
-
-test("static surface rejects DOM sink, data-SVG, and emitted-asset policy regressions", () => {
-  const markup = '<img src="/_astro/mark.svg">';
-  const knownLocalAssets = new Set(["/_astro/mark.svg"]);
-  for (const sink of ["innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "data:image/svg+xml"]) {
-    assert.equal(marketingStaticSurfacePassesPolicy({
-      aggregate: `${aggregate}\n${sink}`,
-      astroConfig,
-      markup,
-      knownLocalAssets,
-    }), false, sink);
-  }
-  assert.equal(marketingStaticSurfacePassesPolicy({
+test("animation source builds DOM nodes and keeps assets external", () => {
+  assert.equal(marketingAnimationSourcePassesPolicy({ aggregate, astroConfig }), true);
+  assert.equal(marketingAnimationSourcePassesPolicy({
     aggregate,
     astroConfig: astroConfig.replace("assetsInlineLimit: 0", "assetsInlineLimit: 4096"),
-    markup,
-    knownLocalAssets,
   }), false);
+});
+
+test("every marketing source file avoids HTML sinks and inline SVG", () => {
+  const source = readMarketingSource();
+  assert.ok(source.size > 20, "the scan must cover the whole source tree");
+  assert.deepEqual(marketingSourceErrors(source), []);
+  for (const regression of [
+    "node.innerHTML = value",
+    "node.outerHTML = value",
+    "node.insertAdjacentHTML('beforeend', value)",
+    "document.write(value)",
+    "url(data:image/svg+xml;base64,PHN2Zy8+)",
+    "<div set:html={value} />",
+  ]) assert.equal(marketingSourceErrors(new Map([["components/SiteShell.astro", regression]])).length, 1, regression);
+});
+
+const page = (body) => `<!doctype html><html lang="en"><head><script type="application/ld+json">{"@context":"https://schema.org"}</script></head><body><main id="top">${body}</main></body></html>`;
+const output = (body, extra = []) => new Map([
+  ["index.html", page(body)],
+  ["zh/index.html", page('<section id="faq"></section>')],
+  ["_astro/mark.svg", '<svg xmlns="http://www.w3.org/2000/svg"></svg>'],
+  ["_astro/mono.woff2", null],
+  ["_astro/site.css", "@font-face{src:url(/_astro/mono.woff2)}"],
+  ["_astro/site.js", 'document.createElementNS("http://www.w3.org/2000/svg","g")'],
+  ...extra,
+]);
+
+test("output policy accepts a self-contained site with working links", () => {
+  assert.deepEqual(MARKETING_ALLOWED_EXTERNAL_ORIGINS, []);
+  assert.deepEqual(marketingOutputErrors(output(
+    '<a href="#top">Top</a><a href="/zh/">中文</a><a href="/zh/#faq">FAQ</a><a href="mailto:a@example.invalid">Mail</a>'
+    + '<img src="/_astro/mark.svg" alt=""><link rel="stylesheet" href="/_astro/site.css"><script type="module" src="/_astro/site.js"></script>',
+  )), []);
+});
+
+test("output policy rejects external origins, dead links, missing files, and script injection", () => {
+  for (const [name, files] of [
+    ["external script", output('<script src="https://tracker.invalid/a.js"></script>')],
+    ["protocol-relative script", output('<script src="//tracker.invalid/a.js"></script>')],
+    ["external link", output('<a href="https://app.gooddealer.com">Sign in</a>')],
+    ["remote font stylesheet", output('<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono">')],
+    ["external srcset", output('<img src="/_astro/mark.svg" srcset="/_astro/mark.svg 1x, https://cdn.invalid/m.png 2x">')],
+    ["external inline style", output('<div style="background:url(https://cdn.invalid/a.png)"></div>')],
+    ["external style element", output("<style>@import 'https://cdn.invalid/a.css';</style>")],
+    ["external stylesheet font", output("", [["_astro/x.css", "@font-face{src:url('https://cdn.fontshare.com/f.woff2')}"]])],
+    ["script beacon", output("", [["_astro/x.js", 'fetch("https://tracker.invalid/collect")']])],
+    ["inline script beacon", output('<script>new WebSocket("wss://tracker.invalid")</script>')],
+    ["dead link", output('<a href="#">Changelog</a>')],
+    ["empty link", output('<a href="">Changelog</a>')],
+    ["link without target", output("<a>Changelog</a>")],
+    ["missing anchor", output('<a href="#download">Download</a>')],
+    ["missing anchor on another page", output('<a href="/zh/#download">Download</a>')],
+    ["missing page", output('<a href="/privacy/">Privacy</a>')],
+    ["missing asset", output('<img src="/_astro/missing.svg" alt="">')],
+    ["missing stylesheet asset", output("", [["_astro/x.css", "a{background:url(/_astro/missing.png)}"]])],
+    ["script URL", output('<a href="javascript:alert(1)">Run</a>')],
+    ["event handler", output('<div onclick="run()"></div>')],
+    ["emitted DOM sink", output("", [["_astro/x.js", "node.innerHTML=value"]])],
+    ["inline SVG data", output('<img src="data:image/svg+xml;base64,PHN2Zy8+" alt="">')],
+    ["no pages", new Map([["_astro/site.css", ""]])],
+  ]) assert.notDeepEqual(marketingOutputErrors(files), [], name);
 });
