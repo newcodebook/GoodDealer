@@ -1,0 +1,37 @@
+---
+import type { Locale } from "../../data/localize";
+import { routeLabel, routePath, routes, routeSummary, type RouteKey } from "../../data/routes";
+import { siteCopy } from "../../data/site-copy";
+import Icon from "./Icon.astro";
+
+interface Props {
+  route: RouteKey;
+  locale: Locale;
+  current: boolean;
+}
+const { route, locale, current } = Astro.props;
+const entry = routes[route];
+const badges = siteCopy(locale).badges;
+---
+
+<a class="entry" href={routePath(route, locale)} aria-current={current ? "page" : undefined}>
+  <span class="mk-chip"><Icon name={entry.icon} /></span>
+  <span class="text">
+    <span class="name">
+      {routeLabel(route, locale)}
+      {entry.badge && <span class:list={["mk-badge", entry.badge === "target" && "mk-badge--gold"]}>{badges[entry.badge]}</span>}
+    </span>
+    <span class="sum">{routeSummary(route, locale)}</span>
+  </span>
+</a>
+
+<style>
+  .entry{display:flex;gap:var(--space-3);align-items:flex-start;padding:9px 10px;border-radius:var(--radius-md);text-decoration:none;color:var(--text-1);transition:background-color var(--dur-fast) var(--ease-out)}
+  .entry:hover{background:var(--gd-panel-hover)}
+  .entry:hover .mk-chip{color:var(--gd-gold);border-color:var(--gd-line-hover)}
+  .text{display:grid;gap:1px;min-width:0}
+  .name{display:flex;align-items:center;gap:7px;font-size:13.5px;font-weight:var(--weight-semibold);line-height:1.4;color:var(--text-1)}
+  .sum{font-size:0.75rem;line-height:1.48;color:var(--text-3);transition:color var(--dur-fast) var(--ease-out)}
+  .entry:hover .sum{color:var(--text-2)}
+  .entry[aria-current] .name{text-decoration:underline;text-decoration-color:var(--gd-gold);text-underline-offset:4px}
+</style>

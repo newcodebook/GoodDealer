@@ -38,12 +38,19 @@ describe("Stripe test provider configuration", () => {
       monthlyPriceId: "price_monthly",
       policy: { subscriptionPlan: "pro", offlineGraceSeconds: 259_200 },
     });
+    for (const apiKey of ["rk_test_fixture", "rkcs_test_fixture"]) {
+      expect(parseStripeTestProviderConfiguration({
+        ...configuration(), stripe: { ...configuration().stripe, apiKey },
+      }).apiKey).toBe(apiKey);
+    }
   });
 
-  it("rejects live keys, unexpected fields, unsafe return URLs, and unordered features", () => {
-    expect(() => parseStripeTestProviderConfiguration({
-      ...configuration(), stripe: { ...configuration().stripe, apiKey: "sk_live_fixture" },
-    })).toThrow(/test API key/u);
+  it("rejects live keys, publishable keys, unexpected fields, unsafe return URLs, and unordered features", () => {
+    for (const apiKey of ["sk_live_fixture", "rk_live_fixture", "rkcs_live_fixture", "pk_test_fixture"]) {
+      expect(() => parseStripeTestProviderConfiguration({
+        ...configuration(), stripe: { ...configuration().stripe, apiKey },
+      })).toThrow(/test API key/u);
+    }
     expect(() => parseStripeTestProviderConfiguration({ ...configuration(), unexpected: true })).toThrow(/invalid/u);
     expect(() => parseStripeTestProviderConfiguration({
       ...configuration(), returnUrls: { ...configuration().returnUrls, successUrl: "https://evil.example/billing/success" },
@@ -54,11 +61,58 @@ describe("Stripe test provider configuration", () => {
     })).toThrow(/strictly ascending/u);
   });
 
-  it("rejects a policy whose plans could never obtain a Desktop Grant", () => {
+  it("accepts explicit local-only, Afternic, and SellerHub policies without inventing features", () => {
+    for (const features of [["feature:portfolio", "feature:provider-read"],
+      ["afternic:marketplace:observe", "afternic:marketplace:write"],
+      ["spaceship:marketplace:observe", "spaceship:marketplace:write"]]) {
+      expect(parseStripeTestProviderConfiguration({
+        ...configuration(), policy: { ...configuration().policy, featureEntitlements: features },
+      }).policy.featureEntitlements).toEqual(features);
+    }
+  });
+
+  it("accepts separated providerCapabilities, bundle entitlements, and kill-switches while rejecting unsafe kill-switches", () => {
+    const base = configuration();
+    const separated = parseStripeTestProviderConfiguration({
+      ...base,
+      policy: {
+        ...base.policy,
+        featureEntitlements: ["bundle:pro-providers", "feature:portfolio", "feature:provider-read"],
+        providerCapabilities: ["afternic:marketplace:observe", "afternic:marketplace:write", "cloudflare:dns:observe"],
+        disabledCapabilities: ["afternic:marketplace:write"],
+      },
+    });
+    expect(separated.policy.providerCapabilities).toEqual([
+      "afternic:marketplace:observe",
+      "afternic:marketplace:write",
+      "cloudflare:dns:observe",
+    ]);
+    expect(separated.policy.disabledCapabilities).toEqual(["afternic:marketplace:write"]);
+
+    expect(() => parseStripeTestProviderConfiguration({
+      ...base,
+      policy: {
+        ...base.policy,
+        featureEntitlements: ["bundle:pro-providers", "feature:portfolio"],
+        providerCapabilities: ["afternic:marketplace:observe", "afternic:marketplace:write"],
+        disabledCapabilities: ["afternic:marketplace:observe"],
+      },
+    })).toThrow(/disabled capabilities leave an invalid Provider capability dependency/u);
+
+    expect(() => parseStripeTestProviderConfiguration({
+      ...base,
+      policy: {
+        ...base.policy,
+        featureEntitlements: ["bundle:pro-providers", "feature:portfolio"],
+      },
+    })).toThrow(/requires explicit providerCapabilities/u);
+  });
+
+  it("rejects writes without their explicit observation dependency", () => {
     expect(() => parseStripeTestProviderConfiguration({
       ...configuration(), policy: { ...configuration().policy,
-        featureEntitlements: ["feature:portfolio", "feature:provider-read"] },
-    })).toThrow(/Desktop Grant capability/u);
+        featureEntitlements: ["afternic:marketplace:write", "cloudflare:dns:observe"] },
+    })).toThrow(/capability dependency/u);
   });
 
   it("accepts only namespaced lowercase capability names", () => {

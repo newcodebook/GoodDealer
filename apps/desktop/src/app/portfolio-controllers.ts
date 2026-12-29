@@ -1,6 +1,7 @@
 import type {
   AssetLibraryViewModel,
   AssetLibraryWindowRequest,
+  CanonicalDomainName,
   DomainDetailViewModel,
   LocalDomainAssetMutationReceipt,
   PortfolioReadErrorCode,
@@ -8,7 +9,7 @@ import type {
   ValidatedPortfolioPresentationPort,
 } from "@gooddealer/client-core";
 
-import { LocalReadError, type LocalBusinessPort, type LocalBusinessStatus } from "../adapters/tauri";
+import { LocalReadError, LocalWriteError, type LocalBusinessPort, type LocalBusinessStatus } from "../adapters/tauri";
 
 export interface PortfolioRequestToken { readonly generation: number; readonly identity: string; }
 
@@ -20,8 +21,19 @@ export function createPortfolioReadCoordinator() {
   return {
     acceptHostGeneration(value: number) { if (value !== hostGeneration) { hostGeneration = value; generation += 1; } },
     begin(identity: string): PortfolioRequestToken { return { generation: ++generation, identity }; },
-    commit<T>(token: PortfolioRequestToken, identity: string, responseGeneration: number, value: T, accept: (value: T) => void): boolean {
-      if (!mounted || token.generation !== generation || token.identity !== identity || responseGeneration !== hostGeneration) return false;
+    commit<T>(
+      token: PortfolioRequestToken,
+      identity: string,
+      responseGeneration: number,
+      value: T,
+      accept: (value: T) => void,
+      onStale?: () => void,
+    ): boolean {
+      if (!mounted || token.generation !== generation || token.identity !== identity) return false;
+      if (responseGeneration !== hostGeneration) {
+        onStale?.();
+        return false;
+      }
       accept(value);
       return true;
     },
@@ -31,6 +43,10 @@ export function createPortfolioReadCoordinator() {
       return true;
     },
     invalidate() { generation += 1; },
+    // React StrictMode (and any remount of the same ref) runs cleanup then setup again on one
+    // controller, so mounting must be reversible; requests begun before the unmount stay fenced
+    // because unmount advanced the generation.
+    mount() { mounted = true; },
     unmount() { mounted = false; generation += 1; },
   };
 }
@@ -41,13 +57,16 @@ export interface PortfolioReadController {
     request: AssetLibraryWindowRequest,
     accept: (value: AssetLibraryViewModel) => void,
     reject: (error: unknown) => void,
+    onStale?: () => void,
   ): Promise<void>;
   loadDomainDetail(
     entityId: string,
     accept: (value: DomainDetailViewModel) => void,
     reject: (error: unknown) => void,
+    onStale?: () => void,
   ): Promise<void>;
   invalidate(): void;
+  mount(): void;
   unmount(): void;
 }
 
@@ -69,10 +88,11 @@ export interface PortfolioMutationController {
     reject: (error: unknown) => void,
   ): Promise<void>;
   invalidate(): void;
+  mount(): void;
   unmount(): void;
 }
 
-/** A committed receipt is published only with a fresh Active status at the receipt generation. */
+/** A committed receipt is published only with a fresh Active status at or after the receipt generation. */
 export function createPortfolioMutationController(port: LocalBusinessPort): PortfolioMutationController {
   let generation = 0;
   let mounted = true;
@@ -90,7 +110,7 @@ export function createPortfolioMutationController(port: LocalBusinessPort): Port
         if (
           nextStatus.state !== "active"
           || !nextStatus.capabilities.includes("workspace:mutate")
-          || nextStatus.readGeneration !== receipt.readGeneration
+          || nextStatus.readGeneration < receipt.readGeneration
           || receipt.readGeneration < token.expectedReadGeneration
         ) return;
         accept({ receipt, status: nextStatus });
@@ -99,6 +119,7 @@ export function createPortfolioMutationController(port: LocalBusinessPort): Port
       }
     },
     invalidate() { generation += 1; },
+    mount() { mounted = true; },
     unmount() { mounted = false; generation += 1; },
   };
 }
@@ -110,37 +131,41 @@ export function createPortfolioReadController(port: ValidatedPortfolioPresentati
     read: () => Promise<T>,
     accept: (value: T) => void,
     reject: (error: unknown) => void,
+    onStale?: () => void,
   ) => {
     const token = coordinator.begin(identity);
     try {
       const value = await read();
-      coordinator.commit(token, identity, value.readGeneration, value, accept);
+      coordinator.commit(token, identity, value.readGeneration, value, accept, onStale);
     } catch (error) {
       coordinator.commitCurrent(token, identity, () => reject(error));
     }
   };
   return {
     acceptHostGeneration: (value) => coordinator.acceptHostGeneration(value),
-    loadAssetLibrary: async (request, accept, reject) => execute(
+    loadAssetLibrary: async (request, accept, reject, onStale) => execute(
       `list:${request.startIndex}:${request.size}:${request.query}`,
       async () => port.loadAssetLibrary(request),
       accept,
       reject,
+      onStale,
     ),
-    loadDomainDetail: async (entityId, accept, reject) => execute(
+    loadDomainDetail: async (entityId, accept, reject, onStale) => execute(
       `detail:${entityId}`,
       async () => port.loadDomainDetail(entityId),
       accept,
       reject,
+      onStale,
     ),
     invalidate: () => coordinator.invalidate(),
+    mount: () => coordinator.mount(),
     unmount: () => coordinator.unmount(),
   };
 }
 
-/** A successful zero-row projection is an explicit empty state, not a ready table with no data. */
-export function presentAssetLibraryRead(value: AssetLibraryViewModel): PortfolioReadState<AssetLibraryViewModel> {
-  return value.totalRows === 0 ? { state: "empty" } : { state: "ready", data: value };
+/** An empty unfiltered workspace is an explicit empty state; zero filtered matches keep the library chrome ready. */
+export function presentAssetLibraryRead(value: AssetLibraryViewModel, hasQuery = false): PortfolioReadState<AssetLibraryViewModel> {
+  return value.totalRows === 0 && !hasQuery ? { state: "empty" } : { state: "ready", data: value };
 }
 
 export function presentPortfolioReadError(
@@ -173,4 +198,32 @@ function isPortfolioReadErrorCode(code: string): code is PortfolioReadErrorCode 
   return code === "LOCAL_WORKSPACE_REJECTED" || code === "LOCAL_STORAGE_REJECTED" || code === "LOCAL_SCHEMA_REJECTED"
     || code === "LOCAL_PROJECTION_REJECTED" || code === "LOCAL_REVISION_REJECTED"
     || code === "LOCAL_RESPONSE_REJECTED";
+}
+
+/**
+ * Adds one domain through the mutation controller. A committed first-generation add resolves
+ * `added`; an eligible confirmed tombstone resolves `re-adding` with its provisional mutation;
+ * unsettled tombstones and existing rows keep distinct outcomes. Superseded receipts fail closed.
+ */
+export function addDomainAsset(
+  port: LocalBusinessPort,
+  controller: PortfolioMutationController,
+  domain: CanonicalDomainName,
+  expectedReadGeneration: number,
+): Promise<{ readonly outcome: "added" | "re-adding"; readonly accepted: AcceptedPortfolioMutation } | { readonly outcome: "exists" | "deleted" | "blocked" | "pending" | "failed" }> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const settle = (value: Parameters<typeof resolve>[0]) => { if (!settled) { settled = true; resolve(value); } };
+    void controller.execute(
+      `create:${domain}`,
+      expectedReadGeneration,
+      async () => port.createDomainAsset({
+        mutationId: crypto.randomUUID(),
+        expectedReadGeneration,
+        asset: { entityId: domain, note: null, portfolioId: null, tags: [], targetPrice: null },
+      }),
+      (accepted) => settle({ outcome: accepted.receipt.operation === "re_add" ? "re-adding" : "added", accepted }),
+      (error) => settle({ outcome: !(error instanceof LocalWriteError) ? "failed" : error.code === "DESKTOP_LOCAL_ASSET_EXISTS" ? "exists" : error.code === "DESKTOP_LOCAL_ASSET_DELETED" ? "deleted" : error.code === "DESKTOP_LOCAL_ASSET_RE_ADD_BLOCKED" ? "blocked" : "pending" }),
+    ).finally(() => settle({ outcome: "failed" }));
+  });
 }

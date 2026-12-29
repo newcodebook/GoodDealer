@@ -1,0 +1,56 @@
+---
+import type { Locale } from "../data/localize";
+import { siteCopy } from "../data/site-copy";
+import type { AuditRow } from "../data/types";
+import RichText from "./ui/RichText.astro";
+import StatusPill from "./ui/StatusPill.astro";
+
+interface Props {
+  locale: Locale;
+  caption: string;
+  rows: AuditRow[];
+}
+const { locale, caption, rows } = Astro.props;
+const { audit } = siteCopy(locale);
+---
+
+<div class="frame mk-scroll" role="region" aria-label={caption}>
+  <table>
+    <caption class="visually-hidden">{caption}</caption>
+    <thead>
+      <tr><th scope="col">{audit.control}</th><th scope="col">{audit.status}</th><th scope="col">{audit.detail}</th><th scope="col">{audit.evidenceLabel}</th></tr>
+    </thead>
+    <tbody>
+      {
+        rows.map((row) => (
+          <tr>
+            <th scope="row"><RichText text={row.control} locale={locale} /></th>
+            <td><StatusPill status={row.status} locale={locale} /></td>
+            <td><RichText text={row.detail} locale={locale} /></td>
+            <td class="ref">{row.evidence}</td>
+          </tr>
+        ))
+      }
+    </tbody>
+  </table>
+</div>
+
+<script>
+  import "../scripts/table-scroll";
+</script>
+
+<style>
+  .frame{border:1px solid var(--mk-border);border-radius:var(--radius-lg);background:var(--gd-panel-raised);box-shadow:var(--mk-rim),var(--mk-shadow-tray)}
+  table{min-width:820px}
+  th,td{padding:14px var(--space-4);border-block-end:1px solid var(--gd-line);text-align:start;vertical-align:top;font-size:0.875rem;line-height:1.55}
+  tbody tr{transition:background-color var(--dur-fast) var(--ease-out)}
+  tbody tr:hover{background:color-mix(in oklab,var(--gd-panel-hover) 32%,transparent)}
+  tbody tr:last-child > *{border-block-end:0}
+  thead th{padding-block:11px;background:color-mix(in oklab,var(--gd-chrome) 62%,transparent);font-family:var(--font-mono);font-size:0.6875rem;font-weight:var(--weight-medium);letter-spacing:0.08em;text-transform:uppercase;color:var(--text-3)}
+  :lang(zh) thead th{font-family:var(--font-sans);font-size:0.75rem;font-weight:var(--weight-medium);letter-spacing:0.04em;text-transform:none;color:var(--text-2)}
+  tbody th{width:23%;font-weight:var(--weight-semibold)}
+  td{color:var(--text-2)}
+  td:nth-child(2){width:150px}
+  td:nth-child(2) :global(.mk-pill){margin-block-start:2px}
+  .ref{width:190px;font-family:var(--font-mono);font-size:0.75rem;font-variant-ligatures:none}
+</style>

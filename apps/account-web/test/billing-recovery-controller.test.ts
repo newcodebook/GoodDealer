@@ -176,6 +176,30 @@ describe("Account Web billing recovery controller", () => {
     expect(store.value).toEqual({ state: "pending", request: replacement });
   });
 
+  it("seals an unknown pending custody record on deterministic rejection and returns false otherwise", async () => {
+    const emptyStore = new MemoryStore();
+    const emptyController = new AccountBillingRecoveryController(
+      new BillingClient({ async send() { throw new Error("must not send"); } }),
+      emptyStore,
+    );
+    const deterministicRejection = {
+      schemaVersion: 1,
+      code: "COMMERCIAL_CHECKOUT_REJECTED",
+      retryable: false,
+      retryAfterSeconds: null,
+      correlationId: "billing-correlation",
+    };
+    await expect(emptyController.markPendingDeterministicallyRejected(deterministicRejection)).resolves.toBe(false);
+
+    const pendingStore = new MemoryStore({ state: "pending", request });
+    const pendingController = new AccountBillingRecoveryController(
+      new BillingClient({ async send() { throw new Error("must not send"); } }),
+      pendingStore,
+    );
+    await expect(pendingController.markPendingDeterministicallyRejected(deterministicRejection)).resolves.toBe(true);
+    expect(pendingStore.value).toEqual({ state: "deterministically_rejected", requestId: request.requestId });
+  });
+
   it("does not seal a deterministic rejection after its session fence expires", async () => {
     const store = new MemoryStore({ state: "pending", request });
     const controller = new AccountBillingRecoveryController(

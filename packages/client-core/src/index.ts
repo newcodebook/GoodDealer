@@ -11,3 +11,13 @@ export * from "./operations/index";
 export * from "./sync/index";
 export * from "./recovery/index";
 export * from "./backup/index";
+export {
+  parsePortableBackupResult,
+  portableBackupIntentSchema,
+  type PortableBackupConnectionSummary,
+  type PortableBackupImportPreview,
+  type PortableBackupIntent,
+  type PortableBackupPage,
+  type PortableBackupProviderRestoreSummary,
+  type PortableBackupResult,
+} from "./recovery/portable-backup";

@@ -5,21 +5,27 @@ import {
   GlobeIcon,
   HistoryIcon,
   InboxIcon,
+  KeyRoundIcon,
   ListChecksIcon,
+  ReceiptIcon,
+  RefreshCwIcon,
   SettingsIcon,
   ShieldIcon,
+  type ToastItem,
 } from "@gooddealer/ui";
-import type { ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 
 import { DesktopShell, type DesktopShellStatus, type ShellNavigationSection } from "../../src/app-shell";
 import type { DesignWindowPlatform } from "../screen-registry";
-import { mockSyncSnapshot } from "./workspace-fixtures";
+import { initialMockAssets, mockSyncSnapshot } from "./workspace-fixtures";
 
 /** Kit navigation ids → design host screen ids, so the mock rail navigates between designed screens. */
 export const navigationScreenIds: Readonly<Record<string, string>> = {
   assets: "asset-library",
+  renewals: "renew-desk",
   sales: "sales-desk",
   dns: "dns-verify",
+  platforms: "platforms",
   batch: "batch-preview",
   conflicts: "conflict-center",
   inbox: "task-inbox",
@@ -36,13 +42,14 @@ function mockNavigation(locale: Locale): readonly ShellNavigationSection[] {
       items: [
         { id: "assets", label: copy.assetLibrary, icon: <GlobeIcon /> },
         { id: "sales", label: copy.sales, icon: <CoinsIcon /> },
-        { id: "dns", label: copy.dns, icon: <ShieldIcon /> },
+        { id: "platforms", label: copy.platforms, icon: <KeyRoundIcon /> },
       ],
     },
     {
       id: "execution",
       label: copy.execution,
       items: [
+        { id: "dns", label: copy.dns, icon: <ShieldIcon /> },
         { id: "batch", label: copy.batches, icon: <ListChecksIcon /> },
         { id: "conflicts", label: copy.conflicts, icon: <AlertTriangleIcon />, count: 6, tone: "danger" },
         { id: "inbox", label: copy.manualTasks, icon: <InboxIcon />, count: 4, tone: "warning" },
@@ -53,14 +60,19 @@ function mockNavigation(locale: Locale): readonly ShellNavigationSection[] {
   ];
 }
 
-export function mockShellStatus(pendingMutationCount: number, syncing: boolean, standby = false): DesktopShellStatus {
+export function mockShellStatus(
+  pendingMutationCount: number,
+  syncing: boolean,
+  standby = false,
+  providerSummary = { providers: 4, accounts: 3 },
+): DesktopShellStatus {
   return {
     sync: mockSyncSnapshot(pendingMutationCount, syncing),
     device: { name: "MacBook Pro", role: standby ? "standby" : "active" },
     peerDevice: { name: "Mac mini", role: standby ? "active" : "standby" },
     leaseEpoch: 41,
     license: "annual",
-    providerSummary: { providers: 4, accounts: 3 },
+    providerSummary,
   };
 }
 
@@ -74,19 +86,79 @@ export interface MockShellProps {
   readonly onNavigateScreen: (screenId: string) => void;
   readonly onRefresh?: () => void;
   readonly banner?: ReactNode;
+  readonly toasts?: readonly ToastItem[];
+  readonly onDismissToast?: (id: string) => void;
   readonly children?: ReactNode;
 }
 
+const mockRouteChords: Readonly<Record<string, string>> = {
+  assets: "g d",
+  sales: "g s",
+  platforms: "g p",
+  dns: "g n",
+  batch: "g b",
+  conflicts: "g c",
+  inbox: "g m",
+  history: "g h",
+};
+
 /** The production DesktopShell, fed mock navigation and status for design review. */
-export function MockShell({ locale, platform, activeNavigationId, title, crumb, status, onNavigateScreen, onRefresh, banner, children }: MockShellProps) {
+export function MockShell({ locale, platform, activeNavigationId, title, crumb, status, onNavigateScreen, onRefresh, banner, toasts, onDismissToast, children }: MockShellProps) {
+  const shellCopy = getPresentationCopy(locale, "shell");
+  const [commandQuery, setCommandQuery] = useState("");
   const navigation = mockNavigation(locale);
-  const commands = navigation.flatMap((section) => section.items.map((item) => ({
-    id: item.id,
-    label: item.label,
-    icon: item.icon,
-    group: section.label ?? getPresentationCopy(locale, "shell").settings,
-  })));
+  const domainCommands = useMemo(
+    () => initialMockAssets().map(({ row }) => ({
+      id: `domain:${row.domain}`,
+      label: row.domain,
+      textValue: `${row.domain} ${row.registrar ?? ""} ${row.tags.join(" ")}`,
+      icon: <GlobeIcon />,
+      group: shellCopy.commandGroupDomains,
+      ...(row.registrar === null ? {} : { meta: row.registrar }),
+    })),
+    [shellCopy.commandGroupDomains],
+  );
+  const actionCommands = [
+    ...(onRefresh === undefined ? [] : [{ id: "action:refresh", label: shellCopy.commandRefreshData, icon: <RefreshCwIcon />, group: shellCopy.commandGroupActions }]),
+    { id: "action:renewals", label: shellCopy.commandOpenRenewals, icon: <ReceiptIcon />, group: shellCopy.commandGroupActions },
+  ];
+  const navCommands = navigation.flatMap((section) => section.items.flatMap((item) => {
+    const hint = mockRouteChords[item.id];
+    return [
+      {
+        id: item.id,
+        label: item.label,
+        icon: item.icon,
+        group: section.label ?? shellCopy.commandGroupNavigation,
+        ...(hint === undefined ? {} : { meta: hint }),
+      },
+      ...(item.id === "assets"
+        ? [{ id: "renewals", label: getPresentationCopy(locale, "renewalDesk").title, icon: <ReceiptIcon />, group: section.label ?? shellCopy.commandGroupNavigation }]
+        : []),
+    ];
+  }));
+  const commands = [...domainCommands, ...actionCommands, ...navCommands];
+  const shortcuts = useMemo(() => {
+    const map: Record<string, () => void> = {};
+    for (const [navId, chord] of Object.entries(mockRouteChords)) {
+      const screenId = navigationScreenIds[navId];
+      if (screenId !== undefined) map[chord.replace(" ", "+")] = () => onNavigateScreen(screenId);
+    }
+    return map;
+  }, [onNavigateScreen]);
   const go = (id: string) => {
+    if (id === "action:refresh") {
+      onRefresh?.();
+      return;
+    }
+    if (id === "action:renewals") {
+      onNavigateScreen("renew-desk");
+      return;
+    }
+    if (id.startsWith("domain:")) {
+      onNavigateScreen("domain-detail");
+      return;
+    }
     const screenId = navigationScreenIds[id];
     if (screenId !== undefined) onNavigateScreen(screenId);
   };
@@ -101,7 +173,12 @@ export function MockShell({ locale, platform, activeNavigationId, title, crumb, 
       status={status}
       windowFrame={{ platform, framed: true }}
       commands={commands}
+      commandQuery={commandQuery}
+      onCommandQueryChange={setCommandQuery}
       onCommand={go}
+      shortcuts={shortcuts}
+      {...(toasts === undefined ? {} : { toasts })}
+      {...(onDismissToast === undefined ? {} : { onDismissToast })}
       {...(onRefresh === undefined ? {} : { onRefresh })}
       banner={banner}
     >

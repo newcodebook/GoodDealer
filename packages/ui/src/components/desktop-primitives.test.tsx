@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import {
   Badge, Banner, BatchBar, ComparisonValueCard, DiffValue, KeyValueList, KeyValueRow,
-  KpiStat, Money, Panel, ProgressBar, StatusDot, Stepper, Tag, Toolbar, Tooltip,
+  KpiStat, Money, Panel, ProgressBar, StatusDot, Stepper, Table, Tag, Toolbar, Tooltip,
 } from "../index";
 
 describe("desktop visual primitive contracts", () => {
@@ -18,10 +18,15 @@ describe("desktop visual primitive contracts", () => {
     expect(html).toContain('width:100%');
   });
 
-  it("renders multi-tone segmented progress", () => {
+  it("renders multi-tone segmented progress and native indeterminate progress without value", () => {
     const html = renderToStaticMarkup(<ProgressBar segments={[{ value: 60, tone: "success" }, { value: 20, tone: "danger" }]}/>);
     expect(html).toContain("gd-progress-segment--success");
     expect(html).toContain("gd-progress-segment--danger");
+
+    const native = renderToStaticMarkup(<ProgressBar indeterminate label="Syncing"/>);
+    expect(native.startsWith("<progress")).toBe(true);
+    expect(native).toContain('aria-label="Syncing"');
+    expect(native).not.toContain("value=");
   });
 
   it("keeps null batch state out of the tree and count in visible state", () => {
@@ -59,5 +64,22 @@ describe("desktop visual primitive contracts", () => {
     expect(html).toContain("gd-diff-old");
     expect(html).toContain('role="tooltip"');
     expect(html).toContain('role="alert"');
+  });
+
+  it("highlights activeRowKey with data-active without altering aria-selected", () => {
+    const html = renderToStaticMarkup(
+      <Table
+        columns={[{ key: "domain", label: "Domain" }]}
+        rows={[{ id: "a.com", domain: "a.com" }, { id: "b.com", domain: "b.com" }]}
+        selectable
+        selected={["a.com"]}
+        activeRowKey="b.com"
+      />,
+    );
+    expect(html).toContain('gd-row--selected"');
+    expect(html).toContain('data-active="true" class="gd-row--active"');
+    const rowB = html.match(/<tr(?:(?!<\/tr>).)*?b\.com<\/td><\/tr>/u)?.[0] ?? "";
+    expect(rowB).toContain('aria-selected="false"');
+    expect(rowB).toContain('data-active="true"');
   });
 });

@@ -1,9 +1,10 @@
-import type { DomainDetailViewModel } from "@gooddealer/client-core";
+import { amountSign, launchPlatformNames, subtractAmounts, type DomainDetailViewModel, type MarketListing } from "@gooddealer/client-core";
 import { formatNumber, getPresentationCopy, type Locale } from "@gooddealer/i18n";
 import {
   Badge,
   Banner,
   Button,
+  Checkbox,
   ChevronLeftIcon,
   Dialog,
   ExternalLinkIcon,
@@ -13,70 +14,113 @@ import {
   MetricStrip,
   Money,
   Panel,
+  RefreshCwIcon,
+  Select,
+  Skeleton,
   Switch,
   Table,
   Tag,
+  Textarea,
 } from "@gooddealer/ui";
 import keyholeUrl from "@gooddealer/ui/assets/icons/keyhole.svg";
 import { shellTableLabels } from "../../../app-shell";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { assetRowStatus, parseTargetPriceInput } from "../asset-library/asset-library-contract";
-import { AssetStatusBadge, daysUntil, formatAssetMoney, todayIso } from "../asset-presentation";
+import { AssetStatusBadge, formatAssetAmount, formatAssetMoney } from "../asset-presentation";
 import type { DomainDetailPresentation, DomainDetailSections, DomainDnsRecord, DomainListing } from "./domain-detail-contract";
+import { repriceKey, type RepriceScope } from "./listing-reprice";
 import "./domain-detail.css";
 
 export interface DomainDetailProps {
   readonly locale: Locale;
   readonly presentation: DomainDetailPresentation;
   readonly sections?: DomainDetailSections;
+  readonly backLabel?: string;
   readonly onBack: () => void;
-  readonly onTargetPriceCommit?: (amount: string) => void;
+  readonly onTargetPriceCommit?: (amount: string, currency?: string) => void | Promise<void>;
+  readonly onDetailsCommit?: (patch: { readonly note: string | null; readonly tags: readonly string[] }) => void | Promise<void>;
+  readonly onDeleteAsset?: () => void | Promise<void>;
+  /** Opens the listing price change for every market (`all`) or one market's `repriceKey`. */
+  readonly onRepriceListing?: (scope: RepriceScope) => void;
   readonly onAutoRenewChange?: (enabled: boolean) => void;
   readonly onTransferLockChange?: (locked: boolean) => void;
   readonly onList?: () => void;
   readonly onDelist?: () => void;
   readonly onChangeNameserver?: () => void;
+  readonly onSwitchDns?: () => void;
+  readonly onObserveDomain?: () => void | Promise<void>;
+  readonly observingDomain?: boolean;
   readonly onEditRecords?: () => void;
   readonly onOpenRegistrar?: () => void;
   readonly onOpenConflicts?: () => void;
-  readonly referenceDate?: string;
 }
 
-type DetailDialog = "price" | "delist" | null;
+type DetailDialog = "price" | "delist" | "delete" | null;
+const defaultCurrencies = ["USD", "CNY", "EUR"] as const;
 
 /** Domain detail: identity header, value ribbon, registration and ownership, listings, DNS, history. */
 export function DomainDetail({
   locale,
   presentation,
   sections = {},
+  backLabel,
   onBack,
   onTargetPriceCommit,
+  onDetailsCommit,
+  onDeleteAsset,
+  onRepriceListing,
   onAutoRenewChange,
   onTransferLockChange,
   onList,
   onDelist,
   onChangeNameserver,
+  onSwitchDns,
+  onObserveDomain,
+  observingDomain = false,
   onEditRecords,
   onOpenRegistrar,
   onOpenConflicts,
-  referenceDate = todayIso(),
 }: DomainDetailProps) {
   const copy = getPresentationCopy(locale, "domainDetail");
   const libraryCopy = getPresentationCopy(locale, "assetLibrary");
   const [dialog, setDialog] = useState<DetailDialog>(null);
   const [priceInput, setPriceInput] = useState("");
+  const [priceCurrency, setPriceCurrency] = useState("USD");
   const [priceError, setPriceError] = useState<string | null>(null);
+  const [deleteAck, setDeleteAck] = useState(false);
+  const [savingPrice, setSavingPrice] = useState(false);
+  const [deletingAsset, setDeletingAsset] = useState(false);
+  const [editingDetails, setEditingDetails] = useState(false);
+  const [savingDetails, setSavingDetails] = useState(false);
+  const [noteDraft, setNoteDraft] = useState("");
+  const [tagsDraft, setTagsDraft] = useState("");
+  const readyAssetId = presentation.state === "ready" ? presentation.data.asset.id : null;
+  useEffect(() => {
+    setEditingDetails(false);
+    setSavingDetails(false);
+    setSavingPrice(false);
+    setDeletingAsset(false);
+    setDialog(null);
+    setDeleteAck(false);
+  }, [readyAssetId]);
 
   const back = (
-    <Button size="sm" variant="ghost" icon={<ChevronLeftIcon size={15} />} onClick={onBack}>{libraryCopy.title}</Button>
+    <Button size="sm" variant="ghost" icon={<ChevronLeftIcon size={15} />} onClick={onBack}>{backLabel ?? libraryCopy.title}</Button>
   );
   if (presentation.state !== "ready") {
     const message = presentation.state === "loading" ? copy.loading : presentation.state === "asset-not-found" ? copy.notFound : copy.unavailable;
     return (
-      <section className="domain-detail" aria-label={copy.title} data-state={presentation.state}>
+      <section className="domain-detail" aria-label={copy.title} data-state={presentation.state} aria-busy={presentation.state === "loading" || undefined}>
         <header className="domain-detail-head">{back}</header>
-        <p className="domain-detail-state gd-t-body-2" role="status">{message}</p>
+        {presentation.state === "loading" ? (
+          <div className="domain-detail-skeleton" role="status" aria-busy="true">
+            <Skeleton lines={4} />
+            <span className="gd-t-meta">{message}</span>
+          </div>
+        ) : (
+          <p className="domain-detail-state gd-t-body-2" role="status">{message}</p>
+        )}
       </section>
     );
   }
@@ -84,35 +128,111 @@ export function DomainDetail({
   const view: DomainDetailViewModel = presentation.data;
   const { asset } = view;
   const canEdit = view.freshness.canEdit;
-  const listings = sections.listings;
+  // Production listings are each market's own listing from the Host (ADR-0034), so a price the
+  // markets disagree on still shows per market; the design host may still supply a richer section.
+  const listings = sections.listings ?? marketRows(view.marketListings);
   const status = assetRowStatus(asset, listings === undefined ? undefined : { dnsProvider: null, platforms: listings.map((listing) => listing.platform) });
   const listed = status !== "unlisted" && status !== "sold";
   // A sold asset has no price left to manage; its listing history stays visible read-only.
   const canEditPrice = canEdit && status !== "sold" && onTargetPriceCommit !== undefined;
-  const expiringSoon = asset.expiresOn !== null && daysUntil(asset.expiresOn, referenceDate) <= 60;
+  const canReprice = canEdit && onRepriceListing !== undefined && listings.some((listing) => listing.canReprice === true);
+  const expiringSoon = asset.expiring;
   const money = (amount: string, currency: string) => formatAssetMoney(locale, amount, currency);
   const gain = asset.targetPrice !== null && asset.acquisitionCost !== null && asset.targetPrice.currency === asset.acquisitionCost.currency
-    ? Number(asset.targetPrice.amount) - Number(asset.acquisitionCost.amount)
+    ? amountSign(subtractAmounts(asset.targetPrice.amount, asset.acquisitionCost.amount))
     : null;
 
   const openPriceDialog = () => {
     setPriceInput(asset.targetPrice?.amount ?? "");
+    setPriceCurrency(asset.targetPrice?.currency ?? "USD");
     setPriceError(null);
     setDialog("price");
   };
   const submitPrice = () => {
+    if (savingPrice) return;
     const amount = parseTargetPriceInput(priceInput);
     if (amount === null) { setPriceError(copy.invalidPrice); return; }
-    if (amount === asset.targetPrice?.amount) { setPriceError(copy.unchangedPrice); return; }
-    onTargetPriceCommit?.(amount);
-    setDialog(null);
+    if (asset.targetPrice !== null && amount === asset.targetPrice.amount && priceCurrency === asset.targetPrice.currency) {
+      setPriceError(copy.unchangedPrice);
+      return;
+    }
+    try {
+      const pending = onTargetPriceCommit?.(amount, priceCurrency);
+      if (pending instanceof Promise) {
+        setSavingPrice(true);
+        void pending.then(
+          () => { setDialog(null); },
+          () => { /* Keep price dialog open on failure. */ },
+        ).finally(() => { setSavingPrice(false); });
+      } else {
+        setDialog(null);
+      }
+    } catch {
+      // Keep price dialog open on synchronous throw.
+    }
+  };
+  const confirmDelete = () => {
+    if (deletingAsset || !deleteAck) return;
+    try {
+      const pending = onDeleteAsset?.();
+      if (pending instanceof Promise) {
+        setDeletingAsset(true);
+        void pending.then(
+          () => { setDialog(null); },
+          () => { /* Keep delete dialog open on failure. */ },
+        ).finally(() => { setDeletingAsset(false); });
+      } else {
+        setDialog(null);
+      }
+    } catch {
+      // Keep delete dialog open on synchronous throw.
+    }
+  };
+  const currencyOptions = [
+    ...new Set([...defaultCurrencies, ...(asset.targetPrice ? [asset.targetPrice.currency] : [])]),
+  ].map((code) => ({ value: code, label: code }));
+  const startEditDetails = () => {
+    setNoteDraft(asset.note ?? "");
+    setTagsDraft(asset.tags.join(", "));
+    setEditingDetails(true);
+  };
+  const saveDetails = () => {
+    if (savingDetails) return;
+    const trimmedNote = noteDraft.trim();
+    const tags = [...new Set(
+      tagsDraft
+        .split(/[,，]/u)
+        .map((entry) => entry.trim())
+        .filter((entry) => entry.length > 0)
+        .map((entry) => entry.slice(0, 64)),
+    )].slice(0, 128);
+    if (onDetailsCommit === undefined) {
+      setEditingDetails(false);
+      return;
+    }
+    try {
+      const pending = onDetailsCommit({ note: trimmedNote === "" ? null : trimmedNote, tags });
+      if (pending instanceof Promise) {
+        setSavingDetails(true);
+        void pending.then(
+          () => { setEditingDetails(false); },
+          () => { /* Keep draft intact when persistence fails. */ },
+        ).finally(() => { setSavingDetails(false); });
+      } else {
+        setEditingDetails(false);
+      }
+    } catch {
+      // Preserve draft & keep the editor open on failure.
+    }
   };
 
   const listingBadge = (listing: DomainListing) => listing.status === "sold"
-    ? <Badge tone="gold">SOLD</Badge>
+    ? <Badge tone="gold" mono={false}>{libraryCopy.sold}</Badge>
     : listing.status === "pending"
       ? <Badge tone="warning" mono={false}>{copy.listingPending}</Badge>
-      : <Badge tone="success" mono={false}>{copy.listingActive}</Badge>;
+      : listing.status === "unconfirmed"
+        ? <Badge mono={false}>{copy.listingUnconfirmed}</Badge>
+        : <Badge tone="success" mono={false}>{copy.listingActive}</Badge>;
 
   return (
     <section className="domain-detail" aria-label={copy.title} data-state="ready">
@@ -124,12 +244,28 @@ export function DomainDetail({
           {asset.tags.map((tag) => <Tag key={tag} {...(tag.startsWith("portfolio") ? { color: "var(--gd-blue)" } : {})}>{tag}</Tag>)}
         </span>
         <span className="domain-detail-actions">
+          {canEdit && onObserveDomain !== undefined ? (
+            <Button
+              size="sm"
+              disabled={observingDomain}
+              icon={<RefreshCwIcon size={13} className={observingDomain ? "gd-spin-icon" : undefined} />}
+              onClick={() => void onObserveDomain()}
+            >
+              {copy.switchDnsObserveDomain}
+            </Button>
+          ) : null}
+          {canEdit && onSwitchDns !== undefined ? (
+            <Button size="sm" onClick={onSwitchDns}>{copy.switchDnsAction}</Button>
+          ) : null}
           {canEditPrice ? <Button size="sm" onClick={openPriceDialog}>{copy.editPrice}</Button> : null}
           {canEdit && listed && onDelist !== undefined ? <Button size="sm" onClick={() => setDialog("delist")}>{copy.delist}</Button> : null}
           {canEdit && status === "unlisted" && onList !== undefined ? <Button size="sm" variant="primary" onClick={onList}>{copy.list}</Button> : null}
           {onOpenRegistrar === undefined ? null : (
             <Button size="sm" variant="ghost" icon={<ExternalLinkIcon size={13} />} onClick={onOpenRegistrar}>{copy.openRegistrar}</Button>
           )}
+          {canEdit && onDeleteAsset !== undefined ? (
+            <Button size="sm" variant="ghost" onClick={() => { setDeleteAck(false); setDialog("delete"); }}>{copy.deleteAsset}</Button>
+          ) : null}
         </span>
       </header>
       <MetricStrip
@@ -141,7 +277,7 @@ export function DomainDetail({
             tone: "gold",
             value: asset.targetPrice === null ? "—" : money(asset.targetPrice.amount, asset.targetPrice.currency),
             ...(gain === null || asset.targetPrice === null ? {} : {
-              meta: `${gain >= 0 ? copy.unrealizedGain : copy.unrealizedLoss}${money(String(Math.abs(gain)), asset.targetPrice.currency)}`,
+              meta: `${gain.sign < 0 ? copy.unrealizedLoss : copy.unrealizedGain}${money(gain.magnitude, asset.targetPrice.currency)}`,
             }),
           },
           { key: "status", label: copy.currentStatus, mono: false, value: <AssetStatusBadge locale={locale} status={status} /> },
@@ -169,7 +305,7 @@ export function DomainDetail({
             <Panel title={copy.registration}>
               <KeyValueList>
                 <KeyValueRow label={copy.registrar} value={asset.registrar ?? "—"} />
-                <KeyValueRow label={copy.registeredOn} value={asset.acquiredOn ?? "—"} mono tone="muted" />
+                <KeyValueRow label={copy.registeredOn} value={asset.registeredOn ?? "—"} mono tone="muted" />
                 <KeyValueRow label={copy.expiry} value={<span className={expiringSoon ? "domain-detail-expiring" : undefined}>{asset.expiresOn ?? "—"}</span>} mono />
                 {asset.acquisitionCost === null ? null : (
                   <KeyValueRow label={copy.acquisitionCost} value={money(asset.acquisitionCost.amount, asset.acquisitionCost.currency)} mono tone="muted" />
@@ -178,6 +314,7 @@ export function DomainDetail({
                   label={copy.autoRenew}
                   value={asset.autoRenew === null ? "—" : (
                     <Switch
+                      ariaLabel={copy.autoRenew}
                       checked={asset.autoRenew}
                       disabled={!canEdit || onAutoRenewChange === undefined}
                       onChange={() => onAutoRenewChange?.(!asset.autoRenew)}
@@ -188,6 +325,7 @@ export function DomainDetail({
                   label={copy.transferLock}
                   value={asset.registrarLock === null ? "—" : (
                     <Switch
+                      ariaLabel={copy.transferLock}
                       checked={asset.registrarLock}
                       disabled={!canEdit || onTransferLockChange === undefined}
                       onChange={() => onTransferLockChange?.(!asset.registrarLock)}
@@ -209,6 +347,53 @@ export function DomainDetail({
               </KeyValueList>
               {sections.dns === undefined ? null : <p className="domain-detail-hint gd-t-meta">{copy.nameserverHint}</p>}
             </Panel>
+            <Panel
+              title={copy.noteAndTags}
+              {...(canEdit && onDetailsCommit !== undefined && !editingDetails ? {
+                actions: <Button size="sm" variant="ghost" onClick={startEditDetails}>{copy.editNoteAndTags}</Button>,
+              } : {})}
+            >
+              {editingDetails ? (
+                <div className="domain-detail-notes-form">
+                  <Textarea
+                    label={copy.noteLabel}
+                    maxLength={10_000}
+                    placeholder={copy.notePlaceholder}
+                    value={noteDraft}
+                    onChange={(event) => setNoteDraft(event.currentTarget.value)}
+                  />
+                  <Input
+                    label={copy.tagsLabel}
+                    placeholder={copy.tagsPlaceholder}
+                    value={tagsDraft}
+                    onChange={(event) => setTagsDraft(event.currentTarget.value)}
+                  />
+                  <div className="domain-detail-notes-actions">
+                    <Button size="sm" disabled={savingDetails} onClick={() => setEditingDetails(false)}>{copy.cancel}</Button>
+                    <Button size="sm" variant="primary" disabled={savingDetails} onClick={saveDetails}>{copy.saveNoteAndTags}</Button>
+                  </div>
+                </div>
+              ) : (
+                <div className="domain-detail-notes">
+                  <div className="domain-detail-notes-field">
+                    <span className="gd-t-label">{copy.noteLabel}</span>
+                    <p className={`domain-detail-note-text${asset.note === null ? " domain-detail-note-text--empty" : ""}`}>
+                      {asset.note ?? copy.noNote}
+                    </p>
+                  </div>
+                  <div className="domain-detail-notes-field">
+                    <span className="gd-t-label">{copy.tagsLabel}</span>
+                    {asset.tags.length === 0 ? (
+                      <span className="domain-detail-note-text domain-detail-note-text--empty">{copy.noTags}</span>
+                    ) : (
+                      <div className="domain-detail-tags">
+                        {asset.tags.map((tag) => <Tag key={tag} {...(tag.startsWith("portfolio") ? { color: "var(--gd-blue)" } : {})}>{tag}</Tag>)}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </Panel>
             {sections.ownership === undefined ? null : (
               <Panel
                 title={copy.ownershipVerification}
@@ -221,8 +406,6 @@ export function DomainDetail({
                   <p className="gd-t-body-2">
                     {copy.ownershipVia} <span className="domain-detail-code domain-detail-code--strong">{sections.ownership.txtHost}</span>{" "}
                     {sections.ownership.lastVerifiedLabel === null ? null : <>{copy.ownershipVerifiedSuffix} {sections.ownership.lastVerifiedLabel}</>}
-                    <br />
-                    {copy.credentialNote}
                   </p>
                 </div>
               </Panel>
@@ -233,8 +416,8 @@ export function DomainDetail({
               <Panel
                 flush
                 title={copy.salesListings}
-                {...(listed && canEditPrice ? {
-                  actions: <Button size="sm" variant="ghost" onClick={openPriceDialog}>{copy.reprice}</Button>,
+                {...(canReprice ? {
+                  actions: <Button size="sm" variant="ghost" onClick={() => onRepriceListing?.("all")}>{copy.repriceAllAction}</Button>,
                 } : {})}
               >
                 {listings.length === 0 ? (
@@ -246,19 +429,24 @@ export function DomainDetail({
                   <Table<DomainListing>
                     {...shellTableLabels(locale)}
                     density="compact"
-                    rowKey="platform"
+                    rowKey={(row, index) => row.marketKey ?? `${row.platform}:${index}`}
                     columns={[
                       { key: "platform", label: copy.platform },
                       { key: "status", label: copy.status, render: listingBadge },
-                      { key: "price", label: copy.price, numeric: true, render: (row) => <Money amount={row.price === null ? null : Number(row.price.amount)} /> },
-                      { key: "updatedLabel", label: copy.updated, numeric: true, muted: true },
+                      { key: "price", label: copy.price, numeric: true, render: (row) => <Money amount={row.price === null ? null : formatAssetAmount(locale, row.price.amount)} currency={row.price?.currency ?? "USD"} showCurrency={row.price !== null && row.price.currency !== "USD"} /> },
+                      ...(canReprice ? [{
+                        key: "reprice", label: copy.repriceColumn, numeric: true,
+                        render: (row: DomainListing) => row.canReprice === true && row.marketKey !== undefined
+                          ? <Button size="sm" variant="ghost" onClick={() => onRepriceListing?.(row.marketKey!)}>{copy.reprice}</Button>
+                          : null,
+                      }] : [{ key: "updatedLabel", label: copy.updated, numeric: true, muted: true }]),
                     ]}
                     rows={listings}
                   />
                 )}
               </Panel>
             )}
-            {sections.dns === undefined ? null : (
+            {sections.dns === undefined || sections.dns.records.length === 0 ? null : (
               <Panel
                 flush
                 title={copy.dnsRecords}
@@ -299,10 +487,15 @@ export function DomainDetail({
       </div>
       <Dialog
         open={dialog === "price"}
-        onClose={() => setDialog(null)}
+        onClose={() => { if (!savingPrice) setDialog(null); }}
         title={`${copy.editPrice} · ${asset.domain}`}
         width={420}
-        footer={<><Button onClick={() => setDialog(null)}>{copy.cancel}</Button><Button variant="primary" onClick={submitPrice}>{copy.saveAndSync}</Button></>}
+        footer={(
+          <>
+            <Button disabled={savingPrice} onClick={() => setDialog(null)}>{copy.cancel}</Button>
+            <Button variant="primary" disabled={savingPrice} icon={savingPrice ? <RefreshCwIcon size={12} className="gd-spin-icon" /> : undefined} onClick={submitPrice}>{copy.saveAndSync}</Button>
+          </>
+        )}
       >
         <div className="domain-detail-price">
           <div className="domain-detail-price-row">
@@ -313,17 +506,28 @@ export function DomainDetail({
               </span>
             </span>
             <span className="domain-detail-code--faint">→</span>
-            <Input
-              mono
-              prefix="$"
-              aria-label={copy.proposedPrice}
-              inputMode="decimal"
-              value={priceInput}
-              autoFocus
-              onChange={(event) => { setPriceInput(event.currentTarget.value); setPriceError(null); }}
-              onKeyDown={(event) => { if (event.key === "Enter") submitPrice(); }}
-              {...(priceError === null ? {} : { error: priceError })}
-            />
+            <div className="domain-detail-price-inputs">
+              <Select
+                size="sm"
+                aria-label={copy.currencyLabel}
+                disabled={savingPrice}
+                options={currencyOptions}
+                value={priceCurrency}
+                onChange={(event) => setPriceCurrency(event.currentTarget.value)}
+              />
+              <Input
+                mono
+                id={`${asset.id}-target-price`}
+                aria-label={copy.proposedPrice}
+                disabled={savingPrice}
+                inputMode="decimal"
+                value={priceInput}
+                autoFocus
+                onChange={(event) => { setPriceInput(event.currentTarget.value); setPriceError(null); }}
+                onKeyDown={(event) => { if (event.key === "Enter" && !savingPrice) submitPrice(); }}
+                {...(priceError === null ? {} : { error: priceError })}
+              />
+            </div>
           </div>
           <span className="gd-t-meta">{copy.priceChangeHint}</span>
         </div>
@@ -343,6 +547,47 @@ export function DomainDetail({
       >
         <p className="gd-t-body"><span className="domain-detail-code domain-detail-code--strong">{asset.domain}</span> {copy.delistBody}</p>
       </Dialog>
+      <Dialog
+        open={dialog === "delete"}
+        onClose={() => { if (!deletingAsset) setDialog(null); }}
+        title={copy.deleteAssetTitle.replace("{domain}", asset.domain)}
+        width={440}
+        danger
+        footer={(
+          <>
+            <Button disabled={deletingAsset} onClick={() => setDialog(null)}>{copy.cancel}</Button>
+            <Button variant="danger" disabled={!deleteAck || deletingAsset} icon={deletingAsset ? <RefreshCwIcon size={12} className="gd-spin-icon" /> : undefined} onClick={confirmDelete}>
+              {copy.deleteAssetConfirm}
+            </Button>
+          </>
+        )}
+      >
+        <div className="domain-detail-delete">
+          <p className="gd-t-body">{copy.deleteAssetBody.replace("{domain}", asset.domain)}</p>
+          <div className="domain-detail-delete-ack">
+            <Checkbox
+              checked={deleteAck}
+              disabled={deletingAsset}
+              onChange={() => setDeleteAck((value) => !value)}
+              label={copy.deleteAssetAck.replace("{domain}", asset.domain)}
+            />
+          </div>
+        </div>
+      </Dialog>
     </section>
   );
+}
+
+/** One row per market listing the domain, each with its own state and price from the Host. */
+function marketRows(markets: readonly MarketListing[]): readonly DomainListing[] {
+  return markets.map((market) => ({
+    platform: launchPlatformNames[market.marketplace],
+    status: market.listingStatus === "active" ? "active"
+      : market.listingStatus === "sold" ? "sold"
+        : market.listingStatus === "draft" ? "pending" : "unconfirmed",
+    price: market.askingPrice,
+    updatedLabel: "—",
+    marketKey: repriceKey(market),
+    canReprice: market.actions.includes("change_price"),
+  }));
 }

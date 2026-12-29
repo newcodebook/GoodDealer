@@ -3,11 +3,17 @@ use gooddealer_local_storage::{
     DesktopApplicationRootError, DesktopAssetLibraryReadRequest, DesktopBackupError,
     DesktopBackupExportStatus, DesktopBackupRestoreStatus, DesktopConflict,
     DesktopConflictCenterView, DesktopConflictFreshness, DesktopConflictResolveRequest,
+    DesktopDelegationObservationRequest, DesktopDeviceLease, DesktopDomainAssetCreateRequest,
     DesktopDomainAssetDeleteRequest, DesktopDomainAssetEditRequest, DesktopDomainAssetWrite,
     DesktopDomainDetailReadRequest, DesktopHostAuthorizationStatus, DesktopLocalBusinessState,
     DesktopLocalBusinessStatus, DesktopLocalHost, DesktopLocalHostError,
-    DesktopVerifiedBackupArtifact, DomainAssetMutationReceipt, DomainDetailAsset,
-    DomainDetailReadSnapshot, Money, PortfolioReadFreshness,
+    DesktopProviderConnectRequest, DesktopProviderRoleScanRequest, DesktopProviderRotateRequest,
+    DesktopVerifiedBackupArtifact, DnsProviderCapabilityDescriptor, DomainAssetMutationReceipt,
+    DomainDetailAsset, DomainDetailReadSnapshot, MarketplaceCapabilityDescriptor, Money,
+    PortfolioReadFreshness, ProviderAdmission, ProviderAdmissionError, ProviderConnectionRecord,
+    ProviderExecution, ProviderPlatform, ProviderRole, ProviderStoredCredentialBinding,
+    RegistrarNameserverCapabilityDescriptor, WorkflowIntentSpec, WorkflowPlanPreview,
+    WorkflowPlanStatus,
 };
 
 fn name<T>() {}
@@ -28,6 +34,19 @@ fn dependent_crate_can_name_only_the_reviewed_local_host_contract() {
     name::<DesktopAssetLibraryReadRequest>();
     name::<DesktopDomainDetailReadRequest>();
     name::<DesktopDomainAssetEditRequest>();
+    name::<DesktopDomainAssetCreateRequest>();
+    name::<DesktopProviderConnectRequest>();
+    name::<DesktopProviderRotateRequest>();
+    name::<DesktopProviderRoleScanRequest>();
+    name::<DesktopDelegationObservationRequest>();
+    name::<ProviderConnectionRecord>();
+    name::<DnsProviderCapabilityDescriptor>();
+    name::<MarketplaceCapabilityDescriptor>();
+    name::<RegistrarNameserverCapabilityDescriptor>();
+    name::<WorkflowIntentSpec>();
+    name::<WorkflowPlanPreview>();
+    name::<WorkflowPlanStatus>();
+    name::<DesktopDeviceLease>();
     name::<DesktopDomainAssetDeleteRequest>();
     name::<DesktopDomainAssetWrite>();
     name::<DesktopConflictResolveRequest>();
@@ -42,6 +61,12 @@ fn dependent_crate_can_name_only_the_reviewed_local_host_contract() {
     name::<DesktopConflictCenterView>();
     name::<DesktopConflictFreshness>();
     name::<DesktopConflict>();
+    name::<ProviderAdmission>();
+    name::<ProviderAdmissionError>();
+    name::<ProviderExecution>();
+    name::<ProviderPlatform>();
+    name::<ProviderRole>();
+    name::<ProviderStoredCredentialBinding>();
 }
 
 #[test]
@@ -56,10 +81,13 @@ fn rebootstrap_backends_fakes_capabilities_and_evidence_are_not_root_exports() {
         "pub mod rebootstrap_runtime",
         "pub use desktop_custody",
         "pub use rebootstrap_runtime",
+        "ProviderLiveness",
+        "EvidenceSigner",
+        "ExecutionEvidenceContext",
     ] {
         assert!(
             !public_surface.contains(forbidden),
-            "private rebootstrap implementation leaked through the crate root: {forbidden}"
+            "private rebootstrap or internal evidence type leaked through the crate root: {forbidden}"
         );
     }
 }

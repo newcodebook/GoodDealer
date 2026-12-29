@@ -1,0 +1,63 @@
+---
+import type { Locale } from "../data/localize";
+import type { AppScreen, IconName } from "../data/types";
+import MintedCtaGroup, { type CtaTarget } from "./MintedCtaGroup.astro";
+import AppStage from "./ui/AppStage.astro";
+import RichText from "./ui/RichText.astro";
+
+interface Props {
+  locale: Locale;
+  lines: readonly [string, string];
+  lead: string;
+  primary: CtaTarget;
+  secondary: CtaTarget;
+  note: string;
+  facts: { value: string; label: string }[];
+  plates: { plate: string; name: string }[];
+  stage: { label: string; tabs: { label: string; icon: IconName; screen: AppScreen }[] };
+}
+const { locale, lines, lead, primary, secondary, note, facts, plates, stage } = Astro.props;
+---
+
+<section class="hero mk-band--ink">
+  <div class="mk-wrap">
+    <div class="intro">
+      <h1 class="mk-h1" id="main-heading" tabindex="-1">{lines[0]}<br />{lines[1]}</h1>
+      <p class="mk-lead">{lead}</p>
+      <MintedCtaGroup locale={locale} primary={primary} secondary={secondary} variant="capsule" />
+      <p class="mk-meta">{note}</p>
+    </div>
+    <ul class="proof">
+      {facts.map((fact) => <li class="fact"><b>{fact.value}</b><span><RichText text={fact.label} locale={locale} /></span></li>)}
+      {plates.map((item) => <li><i aria-hidden="true">{item.plate}</i><span class="name">{item.name}</span></li>)}
+    </ul>
+    <AppStage id="home-stage" locale={locale} label={stage.label} tabs={stage.tabs} />
+  </div>
+</section>
+
+<style>
+  .hero{position:relative;padding-block:68px var(--mk-band-y);overflow-x:clip;isolation:isolate}
+  .hero::before{content:"";position:absolute;inset:0 0 auto;height:min(620px,78%);background:var(--mk-spot-gold);pointer-events:none;z-index:-1}
+  .hero::after{content:"";position:absolute;inset:0 0 auto;height:min(660px,82%);pointer-events:none;z-index:-1;background:radial-gradient(circle 280px at 50% 180px,transparent 278px,color-mix(in oklab,var(--gd-gold) 8%,transparent) 279px,transparent 280px),radial-gradient(circle 420px at 50% 180px,transparent 418px,color-mix(in oklab,var(--gd-line-strong) 42%,transparent) 419px,transparent 420px),linear-gradient(to right,color-mix(in oklab,var(--gd-line-strong) 34%,transparent) 1px,transparent 1px) 50% 0/56px 56px,linear-gradient(to bottom,color-mix(in oklab,var(--gd-line-strong) 34%,transparent) 1px,transparent 1px) 50% 0/56px 56px;mask-image:radial-gradient(ellipse 68% 72% at 50% 34%,rgb(0 0 0 / .9) 0%,rgb(0 0 0 / .35) 54%,transparent 82%)}
+  .hero > .mk-wrap{position:relative}
+  .intro{display:grid;justify-items:center;gap:0;text-align:center}
+  .intro .mk-h1{max-width:54rem}
+  .intro .mk-lead{max-width:52ch;margin-block-start:var(--space-5);text-wrap:balance}
+  :lang(zh) .intro .mk-lead{max-width:29.5ic;text-wrap:pretty}
+  .intro > :nth-child(3){margin-block-start:var(--space-6)}
+  .intro .mk-meta{margin-block-start:var(--space-3)}
+  /* Shared hairlines between cells without dimming foreground text contrast. */
+  .proof{display:grid;grid-template-columns:repeat(4,1fr);margin-block-start:44px;border-block:1px solid var(--mk-hairline);background:linear-gradient(180deg,color-mix(in oklab,var(--gd-panel) 44%,transparent),color-mix(in oklab,var(--gd-chrome) 32%,transparent))}
+  .proof li{display:flex;align-items:center;justify-content:center;gap:12px;min-height:76px;padding:var(--space-3);border-block-end:1px solid var(--mk-hairline);border-inline-end:1px solid var(--mk-hairline);color:var(--text-2);transition:background-color var(--dur-base) var(--ease-out)}
+  .proof li:hover{background:color-mix(in oklab,var(--gd-panel) 58%,transparent)}
+  .proof li:nth-child(4n){border-inline-end:0}
+  .proof li:nth-child(n+5){border-block-end:0}
+  .fact b{font-family:var(--font-mono);font-size:1.625rem;font-weight:var(--weight-semibold);font-variant-numeric:tabular-nums lining-nums;font-variant-ligatures:none;color:var(--text-1);letter-spacing:-.015em}
+  .fact span{font-size:0.8125rem;line-height:1.4;text-align:start;max-width:12rem}
+  .proof i{display:grid;place-items:center;min-width:2rem;min-height:2rem;padding:0.25rem;border:1px solid color-mix(in oklab,var(--gd-line-hover) 92%,var(--gd-text-faint));border-radius:var(--radius-md);background:linear-gradient(180deg,var(--gd-panel-hover),var(--gd-chrome));box-shadow:inset 0 1px 0 color-mix(in oklab,var(--gd-text) 9%,transparent),0 2px 6px rgb(0 0 0 / .45);font:var(--weight-medium) 0.6875rem/1 var(--font-mono);color:var(--text-2);transition:border-color var(--dur-base) var(--ease-out),color var(--dur-base) var(--ease-out)}
+  .proof li:hover i{border-color:color-mix(in oklab,var(--gd-gold) 42%,var(--mk-border));color:var(--text-1)}
+  .name{font-size:0.9375rem;font-weight:var(--weight-medium);letter-spacing:-0.01em;color:color-mix(in oklab,var(--gd-text) 84%,var(--gd-text-muted));transition:color var(--dur-base) var(--ease-out)}
+  .proof li:hover .name{color:var(--text-1)}
+  @media (max-width:760px){.hero{padding-block-start:56px}.proof{grid-template-columns:repeat(2,1fr);margin-block-start:40px}.proof li{min-height:72px}.proof li:nth-child(2n){border-inline-end:0}.proof li:nth-child(n+5){border-block-end:1px solid var(--mk-hairline)}.proof li:nth-child(n+7){border-block-end:0}}
+  @media (max-width:420px){.proof li{flex-direction:column;gap:6px;text-align:center}.fact span{text-align:center}}
+</style>

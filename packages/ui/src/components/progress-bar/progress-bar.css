@@ -1,1 +1,55 @@
 .gd-progress{display:flex;width:100%;overflow:hidden}.gd-progress--track{background:var(--gd-line)}.gd-progress-segment{transition:width var(--dur-slow) var(--ease-out)}.gd-progress-segment--sync{background:var(--gd-blue)}.gd-progress-segment--gold{background:var(--gd-gold)}.gd-progress-segment--success{background:var(--gd-success)}.gd-progress-segment--warning{background:var(--gd-warning)}.gd-progress-segment--danger{background:var(--gd-danger)}.gd-progress-segment--neutral{background:var(--gd-viz-drawdown)}
+
+progress.gd-progress-native{
+  appearance:none;
+  border:0 solid;
+  display:block;
+  width:100%;
+  overflow:clip;
+  container-type:inline-size;
+  --progress-bar-radius:1e5px;
+  border-radius:var(--progress-bar-radius);
+  background:transparent;
+  --progress-bar-indeterminate-size:34%;
+  --progress-bar-indeterminate-animation-duration:1.4s;
+}
+progress.gd-progress-native.gd-progress-native--track{background:var(--gd-line)}
+.gd-progress-native--sync{--gd-progress-fill:var(--gd-blue)}
+.gd-progress-native--gold{--gd-progress-fill:var(--gd-gold)}
+.gd-progress-native--success{--gd-progress-fill:var(--gd-success)}
+.gd-progress-native--warning{--gd-progress-fill:var(--gd-warning)}
+.gd-progress-native--danger{--gd-progress-fill:var(--gd-danger)}
+.gd-progress-native--neutral{--gd-progress-fill:var(--gd-viz-drawdown)}
+progress.gd-progress-native::-webkit-progress-bar{background:transparent}
+progress.gd-progress-native:indeterminate{
+  --progress-bar-animation:gd-progress-indeterminate var(--progress-bar-indeterminate-animation-duration) infinite linear;
+}
+progress.gd-progress-native:dir(rtl):indeterminate{
+  --progress-bar-animation:gd-progress-indeterminate var(--progress-bar-indeterminate-animation-duration) infinite linear reverse;
+}
+progress.gd-progress-native::-webkit-progress-value{
+  background:var(--gd-progress-fill,var(--gd-blue));
+  border-radius:var(--progress-bar-radius);
+  animation:var(--progress-bar-animation,revert-rule);
+}
+progress.gd-progress-native::-moz-progress-bar{
+  background:var(--gd-progress-fill,var(--gd-blue));
+  border-radius:var(--progress-bar-radius);
+  animation:var(--progress-bar-animation,revert-rule);
+}
+@keyframes gd-progress-indeterminate{
+  from,to{inline-size:var(--progress-bar-indeterminate-size);margin-right:auto}
+  from{translate:-100%}
+  to{translate:100cqi}
+}
+@media (prefers-reduced-motion:reduce){
+  progress.gd-progress-native{--progress-bar-indeterminate-animation-duration:10s}
+}
+@media (forced-colors:active){
+  progress.gd-progress-native{
+    forced-color-adjust:none;
+    --gd-progress-fill:Highlight;
+    background:Canvas;
+    border:1px solid CanvasText;
+  }
+}

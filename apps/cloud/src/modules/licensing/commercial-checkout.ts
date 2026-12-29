@@ -13,7 +13,7 @@ import {
 
 import type { DatabaseQuery, IdentityCapabilityTransactionRunner } from "../../db/index";
 import type { PublicPrincipal } from "../../entrypoints/ports/public-session";
-import type { CommercialAggregateRepositoryPort, CommercialBillingStatus, FirstPurchaseRefundStatus,
+import type { ClaimedApprovalRedirect, CommercialAggregateRepositoryPort, CommercialBillingStatus, FirstPurchaseRefundStatus,
   ProviderResourceFact } from "./commercial-domain";
 import { commercialCheckoutRequestDigest } from "./commercial-checkout-identity";
 import { ProviderDispatchExecutor, ProviderDispatchManualResolutionError } from "./provider-dispatch-executor";
@@ -83,11 +83,19 @@ export class CommercialCheckoutApplicationService implements CommercialCheckoutA
     const credential = accountWebCredential(principal); if (credential === null) return null;
     const definition = this.catalog.resolve(request.provider, request.offer, request.campaignCode);
     const requestDigest = commercialCheckoutRequestDigest(definition);
-    const plan = await this.transactions.withAccountCredential(credential, "purchase_reserve", (transaction) =>
-      this.repository.reservePurchase(transaction, { requestId: request.requestId, provider: definition.provider,
-        purchaseKind: definition.purchaseKind, offer: definition.offer, providerCatalogItem: definition.providerItemId,
-        campaignCode: definition.campaignCode, expectedGrossMinor: definition.amountMinor,
-        expectedCurrency: definition.currency, requestDigest }));
+    let plan;
+    try {
+      plan = await this.transactions.withAccountCredential(credential, "purchase_reserve", (transaction) =>
+        this.repository.reservePurchase(transaction, { requestId: request.requestId, provider: definition.provider,
+          purchaseKind: definition.purchaseKind, offer: definition.offer, providerCatalogItem: definition.providerItemId,
+          campaignCode: definition.campaignCode, expectedGrossMinor: definition.amountMinor,
+          expectedCurrency: definition.currency, requestDigest }));
+    } catch (error) {
+      if (isPgErrorCode(error, "55P03") || isPgErrorCode(error, "23505")) {
+        throw new CommercialPurchaseConflictError("commercial purchase slot or request conflicts");
+      }
+      throw error;
+    }
     const execution = await this.dispatch.create(plan.work, plan.purchaseAttemptId, definition);
     if (execution.outcome === "rejected") throw new CommercialCheckoutCreationRejectedError();
     if (execution.outcome !== "confirmed") throw new CommercialCheckoutCreationUnknownError();
@@ -189,29 +197,39 @@ export class CommercialCheckoutApplicationService implements CommercialCheckoutA
   async claimApprovalRedirect(rawHandle: string, principal: PublicPrincipal): Promise<string | null> {
     const credential = accountWebCredential(principal);
     if (credential === null || !/^[A-Za-z0-9_-]{43}$/u.test(rawHandle)) return null;
-    const handle = Buffer.from(rawHandle, "base64url"); if (handle.byteLength !== 32) return null;
-    const claim = await this.transactions.withAccountCredential(credential, "billing_approval_redirect", (transaction) =>
-      this.repository.claimApprovalRedirect(transaction, handle));
-    let outcome: "consumed" | "expired" | "manual_resolution" = "expired";
+    const handle = Buffer.from(rawHandle, "base64url");
     try {
-      let url: string;
-      if (claim.providerResourceKind === "checkout_session"
-        || claim.provider === "paypal" && ["order", "subscription"].includes(claim.providerResourceKind)) {
-        url = await this.dispatch.readApprovalUrl(claim.provider, claim.providerResourceKind,
-          claim.providerResourceId, { purchaseAttemptId: claim.expectedPurchaseAttemptId,
-            purchaseKind: claim.expectedPurchaseKind,
-            offer: claim.expectedOffer, providerItemId: claim.expectedProviderCatalogItem,
-            amountMinor: claim.expectedAmountMinor, currency: claim.expectedCurrency });
-      } else {
-        url = await this.dispatch.readApprovalUrl(claim.provider, claim.providerResourceKind, claim.providerResourceId);
+      if (handle.byteLength !== 32) return null;
+      let claim: ClaimedApprovalRedirect;
+      try {
+        claim = await this.transactions.withAccountCredential(credential, "billing_approval_redirect", (transaction) =>
+          this.repository.claimApprovalRedirect(transaction, handle));
+      } catch (error) {
+        if (isPgErrorCode(error, "40001")) return null;
+        throw error;
       }
-      outcome = "consumed"; return url;
-    } catch (error) {
-      if (error instanceof ProviderDispatchManualResolutionError) outcome = "manual_resolution";
-      throw error;
+      let outcome: "consumed" | "expired" | "manual_resolution" = "expired";
+      try {
+        let url: string;
+        if (claim.providerResourceKind === "checkout_session"
+          || claim.provider === "paypal" && ["order", "subscription"].includes(claim.providerResourceKind)) {
+          url = await this.dispatch.readApprovalUrl(claim.provider, claim.providerResourceKind,
+            claim.providerResourceId, { purchaseAttemptId: claim.expectedPurchaseAttemptId,
+              purchaseKind: claim.expectedPurchaseKind,
+              offer: claim.expectedOffer, providerItemId: claim.expectedProviderCatalogItem,
+              amountMinor: claim.expectedAmountMinor, currency: claim.expectedCurrency });
+        } else {
+          url = await this.dispatch.readApprovalUrl(claim.provider, claim.providerResourceKind, claim.providerResourceId);
+        }
+        outcome = "consumed"; return url;
+      } catch (error) {
+        if (error instanceof ProviderDispatchManualResolutionError) outcome = "manual_resolution";
+        throw error;
+      } finally {
+        await this.transactions.withAccountCredential(credential, "billing_approval_redirect", (transaction) =>
+          this.repository.completeApprovalRedirect(transaction, claim.claimId, outcome));
+      }
     } finally {
-      await this.transactions.withAccountCredential(credential, "billing_approval_redirect", (transaction) =>
-        this.repository.completeApprovalRedirect(transaction, claim.claimId, outcome));
       handle.fill(0);
     }
   }
@@ -261,3 +279,6 @@ function checkoutKey(provider: BillingProvider, offer: CommercialOffer, campaign
 function normalizeCampaign(value: string | null): string | null { if (value === null) return null; const normalized = value.trim().toUpperCase();
   if (normalized.length < 1 || normalized.length > 64 || !/^[A-Z0-9_-]+$/u.test(normalized)) throw new TypeError("campaign code is invalid"); return normalized; }
 function assertIdentifier(value: string, label: string): void { if (value.length < 1 || value.length > 160 || !/^[!-~]+$/u.test(value)) throw new TypeError(`${label} is invalid`); }
+function isPgErrorCode(error: unknown, code: string): boolean {
+  return error !== null && typeof error === "object" && Reflect.get(error, "code") === code;
+}

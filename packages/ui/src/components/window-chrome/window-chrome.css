@@ -71,7 +71,7 @@
 }
 
 .gd-tb-ctl button.gd-tb-close:hover {
-  background: var(--gd-danger);
+  background: var(--gd-danger-fill);
   color: var(--gd-on-accent);
 }
 

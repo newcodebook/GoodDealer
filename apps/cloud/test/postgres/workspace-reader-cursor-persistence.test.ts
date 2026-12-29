@@ -51,7 +51,7 @@ describe("PostgreSQL ReaderCursor persistence", () => {
   it("keeps v2 delivery pending until confirm and byte-replays both lost responses", async () => {
     await service.open(scope, { deviceId: "reader-v2", atRevision: 0 });
     const initialRequest = {
-      schemaVersion: 2 as const,
+      schemaVersion: 3 as const,
       afterServerRevision: 0,
       cursor: null,
       confirm: null,
@@ -71,7 +71,7 @@ describe("PostgreSQL ReaderCursor persistence", () => {
     expect(JSON.stringify(replay)).toBe(JSON.stringify(first));
 
     const confirmRequest = {
-      schemaVersion: 2 as const,
+      schemaVersion: 3 as const,
       afterServerRevision: first.page.returnedThroughServerRevision,
       cursor: first.page.nextCursor,
       confirm: first.confirmToken,
@@ -94,12 +94,12 @@ describe("PostgreSQL ReaderCursor persistence", () => {
   it("maps v2 token tamper, expiry, wrong device, and range/predecessor mismatch uniformly", async () => {
     await service.open(scope, { deviceId: "reader-v2-negative", atRevision: 0 });
     await service.open(scope, { deviceId: "reader-v2-other", atRevision: 0 });
-    const request = { schemaVersion: 2 as const, afterServerRevision: 0, cursor: null, confirm: null, pageLimit: 1 };
+    const request = { schemaVersion: 3 as const, afterServerRevision: 0, cursor: null, confirm: null, pageLimit: 1 };
     const first = await service.pullV2(scope, "reader-v2-negative", request);
     if (!first.accepted) throw new Error("negative fixture page failed");
     const conflict = { accepted: false, code: "READER_CURSOR_STALE_PRESENTATION" } as const;
     const validConfirm = {
-      schemaVersion: 2 as const,
+      schemaVersion: 3 as const,
       afterServerRevision: 1,
       cursor: first.page.nextCursor,
       confirm: first.confirmToken,
@@ -117,7 +117,102 @@ describe("PostgreSQL ReaderCursor persistence", () => {
       `UPDATE workspace_reader_pending_deliveries
        SET expires_at=transaction_timestamp() WHERE device_id='reader-v2-negative'`,
     ));
-    await expect(service.pullV2(scope, "reader-v2-negative", request)).resolves.toEqual(conflict);
+    await expect(service.pullV2(scope, "reader-v2-negative", {
+      ...validConfirm, confirm: tamperedConfirm,
+    })).resolves.toEqual(conflict);
+    // Advance past the current whole UTC second so re-issued expiresAt and HMAC confirmToken differ.
+    await new Promise((resolve) => setTimeout(resolve, 1_100));
+    const reissued = await service.pullV2(scope, "reader-v2-negative", request);
+    expect(reissued).toMatchObject({ accepted: true, confirmedThrough: 0 });
+    if (!reissued.accepted) throw new Error("reissue failed");
+    expect(reissued.confirmToken).not.toBe(first.confirmToken);
+    await expect(service.pullV2(scope, "reader-v2-negative", validConfirm)).resolves.toEqual(conflict);
+  });
+
+  it("resumes v2 pull across expired cursor and delivery leases until compaction crosses readThrough", async () => {
+    const initialRequest = { schemaVersion: 3 as const, afterServerRevision: 0, cursor: null, confirm: null, pageLimit: 1 };
+    await service.open(scope, { deviceId: "reader-v2-confirm-expired", atRevision: 0 });
+    const first = await service.pullV2(scope, "reader-v2-confirm-expired", initialRequest);
+    if (!first.accepted) throw new Error("first expired-confirm page failed");
+    await transactions.withTenant(scope, async (transaction) => {
+      await transaction.query(
+        `UPDATE workspace_reader_cursors
+         SET lease_expires_at = transaction_timestamp() - interval '20 minutes'
+         WHERE device_id = 'reader-v2-confirm-expired'`,
+      );
+      await transaction.query(
+        `UPDATE workspace_reader_pending_deliveries
+         SET expires_at = transaction_timestamp() - interval '20 minutes'
+         WHERE device_id = 'reader-v2-confirm-expired'`,
+      );
+    });
+    const confirmed = await service.pullV2(scope, "reader-v2-confirm-expired", {
+      schemaVersion: 3 as const,
+      afterServerRevision: first.page.returnedThroughServerRevision,
+      cursor: first.page.nextCursor,
+      confirm: first.confirmToken,
+      pageLimit: 1,
+    });
+    expect(confirmed).toMatchObject({
+      accepted: true,
+      confirmedThrough: 1,
+      pendingDelivery: { fromServerRevisionExclusive: 1, throughServerRevisionInclusive: 2, targetServerRevision: 3 },
+    });
+    const confirmCursor = await transactions.withTenant(scope, (transaction) =>
+      cursors.lock(transaction, "reader-v2-confirm-expired"));
+    expect(confirmCursor).toMatchObject({ status: "active", retirementReason: null, resumeRequirement: "none" });
+    expect(Date.parse(confirmCursor!.leaseExpiresAt)).toBeGreaterThan(Date.now());
+
+    await service.open(scope, { deviceId: "reader-v2-replay-expired", atRevision: 0 });
+    const replayInitial = await service.pullV2(scope, "reader-v2-replay-expired", initialRequest);
+    if (!replayInitial.accepted) throw new Error("first expired-replay page failed");
+    await transactions.withTenant(scope, async (transaction) => {
+      await transaction.query(
+        `UPDATE workspace_reader_cursors
+         SET lease_expires_at = transaction_timestamp() - interval '20 minutes'
+         WHERE device_id = 'reader-v2-replay-expired'`,
+      );
+      await transaction.query(
+        `UPDATE workspace_reader_pending_deliveries
+         SET expires_at = transaction_timestamp() - interval '20 minutes'
+         WHERE device_id = 'reader-v2-replay-expired'`,
+      );
+    });
+    const reissued = await service.pullV2(scope, "reader-v2-replay-expired", initialRequest);
+    expect(reissued).toMatchObject({
+      accepted: true,
+      confirmedThrough: 0,
+      pendingDelivery: { fromServerRevisionExclusive: 0, throughServerRevisionInclusive: 1, targetServerRevision: 3 },
+    });
+    if (!reissued.accepted) throw new Error("reissued expired-replay page failed");
+    expect(Date.parse(reissued.pendingDelivery.expiresAt)).toBeGreaterThan(Date.now());
+    const afterReissueConfirm = await service.pullV2(scope, "reader-v2-replay-expired", {
+      schemaVersion: 3 as const,
+      afterServerRevision: reissued.page.returnedThroughServerRevision,
+      cursor: reissued.page.nextCursor,
+      confirm: reissued.confirmToken,
+      pageLimit: 1,
+    });
+    expect(afterReissueConfirm).toMatchObject({ accepted: true, confirmedThrough: 1 });
+
+    await seedRevision(scope, 3, 2);
+    await transactions.withTenant(scope, (transaction) => transaction.query(
+      `UPDATE workspace_reader_cursors
+       SET lease_expires_at = transaction_timestamp() - interval '20 minutes'
+       WHERE device_id = 'reader-v2-confirm-expired'`,
+    ));
+    await expect(service.pullV2(scope, "reader-v2-confirm-expired", {
+      schemaVersion: 3 as const,
+      afterServerRevision: 1,
+      cursor: null,
+      confirm: null,
+      pageLimit: 1,
+    })).resolves.toEqual({ accepted: false, code: "READER_CURSOR_COMPACTION_RACE" });
+    const compactedCursor = await transactions.withTenant(scope, (transaction) =>
+      cursors.lock(transaction, "reader-v2-confirm-expired"));
+    expect(compactedCursor).toMatchObject({
+      status: "retired", retirementReason: "compaction_race", resumeRequirement: "rebootstrap_required",
+    });
   });
   it("pins the first-page head and gives one concurrent CAS presentation a single winner", async () => {
     const opened = await service.open(scope, { deviceId: "reader-one", atRevision: 0 });
@@ -359,13 +454,18 @@ describe("PostgreSQL ReaderCursor persistence", () => {
 
 class TestRevisionLock implements ReaderWorkspaceRevisionLockPort {
   async lock(transaction: TenantTransaction) {
-    const result = await transaction.query<{ server_revision: string; compacted_through_server_revision: string }>(
-      `SELECT server_revision, compacted_through_server_revision FROM workspace_revisions
+    const result = await transaction.query<{
+      workspace_schema_version: string;
+      server_revision: string;
+      compacted_through_server_revision: string;
+    }>(
+      `SELECT workspace_schema_version, server_revision, compacted_through_server_revision FROM workspace_revisions
        WHERE account_id = $1 AND workspace_id = $2 FOR UPDATE`,
       [transaction.scope.accountId, transaction.scope.workspaceId],
     );
     const row = result.rows[0];
     return row === undefined ? null : {
+      workspaceSchemaVersion: Number(row.workspace_schema_version),
       serverRevision: Number(row.server_revision),
       compactedThroughServerRevision: Number(row.compacted_through_server_revision),
     };
@@ -398,12 +498,13 @@ class DenseTestPages implements ReaderMutationPageQueryPort {
     const nextRevision = input.fromServerRevisionExclusive + 1;
     const terminal = nextRevision >= input.throughServerRevisionInclusive;
     const mutations = input.fromServerRevisionExclusive === input.throughServerRevisionInclusive ? [] : [{
-      schemaVersion: 2 as const,
+      schemaVersion: 3 as const,
       mutationId: `mutation-${nextRevision}`,
       workspaceId: transaction.scope.workspaceId,
       workspaceSchemaVersion: 1,
       entityType: "domain_asset" as const,
       entityId: "asset-one.test",
+      entityGeneration: 1,
       operationKind: "upsert" as const,
       baseServerRevision: 0,
       changedFields: [{ fieldPath: "note" as const, value: `revision-${nextRevision}` }],
@@ -414,7 +515,7 @@ class DenseTestPages implements ReaderMutationPageQueryPort {
     }];
     const returnedThroughServerRevision = mutations[0]?.serverRevision ?? input.fromServerRevisionExclusive;
     const unsigned: MutationPage = {
-      schemaVersion: 2,
+      schemaVersion: 3,
       workspaceId: transaction.scope.workspaceId,
       fromServerRevisionExclusive: input.fromServerRevisionExclusive,
       throughServerRevisionInclusive: input.throughServerRevisionInclusive,

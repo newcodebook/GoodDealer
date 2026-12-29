@@ -1,0 +1,9 @@
+---
+import { slugPaths, type GuideSlug } from "../../../data/routes";
+import GuideView from "../../../views/GuideView.astro";
+
+export const getStaticPaths = () => slugPaths("guides");
+const { slug } = Astro.params as { slug: GuideSlug };
+---
+
+<GuideView locale="zh" slug={slug} />

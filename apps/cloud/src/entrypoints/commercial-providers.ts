@@ -1,4 +1,9 @@
 import {
+  DESKTOP_COMMERCIAL_CAPABILITIES,
+  type DesktopCommercialCapability,
+} from "@gooddealer/protocol/devices";
+import {
+  COMMERCIAL_PRO_BUNDLE_ENTITLEMENT,
   CommercialCheckoutCatalog,
   CommercialSubscriptionPlanCatalog,
   PayPalCommercialCheckoutGateway,
@@ -7,10 +12,13 @@ import {
   StripeCommercialCheckoutGateway,
   StripeCommercialProviderReader,
   StripePaymentWebhookAdapter,
+  createCommercialCapabilityPolicy,
   createPayPalCommercialSdk,
   createStripeSdk,
+  type CommercialCapabilityPolicy,
   type CommercialCheckoutDefinition,
   type CommercialCheckoutGateway,
+  type CommercialProviderErrorEvent,
   type CommercialReturnUrls,
   type CommercialProviderReader,
   type FixedTermEntitlementPolicy,
@@ -38,6 +46,8 @@ export interface StripeTestProviderConfiguration {
     readonly subscriptionPlan: string;
     readonly fixedTermPlan: string;
     readonly featureEntitlements: readonly string[];
+    readonly providerCapabilities?: readonly DesktopCommercialCapability[];
+    readonly disabledCapabilities?: readonly DesktopCommercialCapability[];
     readonly offlineGraceSeconds: number;
     readonly credentialRefreshSeconds: number;
   };
@@ -55,6 +65,7 @@ export interface CommercialProviderConfiguration {
   readonly checkouts: readonly CommercialCheckoutDefinition[];
   readonly subscriptionPlans: readonly SubscriptionPlanDefinition[];
   readonly fixedTermPolicy: FixedTermEntitlementPolicy;
+  readonly capabilityPolicy?: CommercialCapabilityPolicy;
 }
 
 export interface CommercialProviderComposition {
@@ -63,6 +74,7 @@ export interface CommercialProviderComposition {
   readonly stripeWebhook: PaymentWebhookAuthenticator;
   readonly paypalWebhook: PaymentWebhookAuthenticator;
   readonly providerReaders: readonly CommercialProviderReader[];
+  readonly capabilityPolicy: CommercialCapabilityPolicy;
 }
 
 /**
@@ -71,6 +83,7 @@ export interface CommercialProviderComposition {
  */
 export function createCommercialProviderComposition(
   config: CommercialProviderConfiguration,
+  options?: { readonly onProviderError?: (event: CommercialProviderErrorEvent) => void },
 ): CommercialProviderComposition {
   if (config.paypal === undefined && (
     config.checkouts.some((definition) => definition.provider === "paypal")
@@ -81,15 +94,24 @@ export function createCommercialProviderComposition(
   const checkoutCatalog = new CommercialCheckoutCatalog(config.checkouts);
   const subscriptionPlans = new CommercialSubscriptionPlanCatalog(config.subscriptionPlans);
   checkoutCatalog.assertSubscriptionPlans(subscriptionPlans);
+  const capabilityPolicy = config.capabilityPolicy ?? deriveCapabilityPolicyFromDefinitions([
+    ...config.subscriptionPlans,
+    config.fixedTermPolicy,
+  ]);
   const stripe = createStripeSdk(config.stripe.apiKey);
   const paypal = config.paypal === undefined ? null : createPayPalCommercialSdk(config.paypal);
   return {
     checkoutCatalog,
     checkoutGateways: [
-      new StripeCommercialCheckoutGateway(stripe, config.returnUrls),
+      new StripeCommercialCheckoutGateway(stripe, config.returnUrls, options?.onProviderError),
       paypal === null || config.paypal === undefined
         ? unavailableGateway("paypal")
-        : new PayPalCommercialCheckoutGateway(paypal, config.returnUrls, config.paypal.environment),
+        : new PayPalCommercialCheckoutGateway(
+          paypal,
+          config.returnUrls,
+          config.paypal.environment,
+          options?.onProviderError,
+        ),
     ],
     stripeWebhook: new StripePaymentWebhookAdapter({
       sdk: stripe,
@@ -113,6 +135,7 @@ export function createCommercialProviderComposition(
           fixedTermPolicy: config.fixedTermPolicy,
         }),
     ],
+    capabilityPolicy,
   };
 }
 
@@ -122,6 +145,7 @@ export function createCommercialProviderComposition(
  */
 export function createStripeTestProviderComposition(
   config: StripeTestProviderConfiguration,
+  options?: { readonly onProviderError?: (event: CommercialProviderErrorEvent) => void },
 ): CommercialProviderComposition {
   const checkouts: CommercialCheckoutDefinition[] = [
     checkout("monthly", config.monthlyPriceId, 980),
@@ -150,11 +174,30 @@ export function createStripeTestProviderComposition(
   const checkoutCatalog = new CommercialCheckoutCatalog(checkouts);
   const planCatalog = new CommercialSubscriptionPlanCatalog(subscriptionPlans);
   checkoutCatalog.assertSubscriptionPlans(planCatalog);
+  if (
+    config.policy.providerCapabilities === undefined
+    && config.policy.featureEntitlements.includes(COMMERCIAL_PRO_BUNDLE_ENTITLEMENT)
+  ) {
+    throw new TypeError(
+      `${COMMERCIAL_PRO_BUNDLE_ENTITLEMENT} requires explicit providerCapabilities in Stripe test policy`,
+    );
+  }
+  const baseCapabilities = config.policy.providerCapabilities ?? DESKTOP_COMMERCIAL_CAPABILITIES
+    .filter((capability) => config.policy.featureEntitlements.includes(capability));
+  const capabilityPolicy = createCommercialCapabilityPolicy({
+    planCapabilities: {
+      [config.policy.subscriptionPlan]: [...baseCapabilities],
+      [config.policy.fixedTermPlan]: [...baseCapabilities],
+    },
+    ...(config.policy.disabledCapabilities === undefined
+      ? {}
+      : { disabledCapabilities: [...config.policy.disabledCapabilities] }),
+  });
   const stripe = createStripeSdk(config.apiKey);
   return {
     checkoutCatalog,
     checkoutGateways: [
-      new StripeCommercialCheckoutGateway(stripe, config.returnUrls),
+      new StripeCommercialCheckoutGateway(stripe, config.returnUrls, options?.onProviderError),
       unavailableGateway("paypal"),
     ],
     stripeWebhook: new StripePaymentWebhookAdapter({
@@ -175,7 +218,30 @@ export function createStripeTestProviderComposition(
       }),
       unavailableReader,
     ],
+    capabilityPolicy,
   };
+}
+
+function deriveCapabilityPolicyFromDefinitions(
+  definitions: readonly { readonly plan: string; readonly featureEntitlements: readonly string[] }[],
+): CommercialCapabilityPolicy {
+  const planCapabilities: Record<string, readonly DesktopCommercialCapability[]> = {};
+  for (const definition of definitions) {
+    if (definition.featureEntitlements.includes(COMMERCIAL_PRO_BUNDLE_ENTITLEMENT)) {
+      throw new TypeError(
+        `plan ${definition.plan} uses ${COMMERCIAL_PRO_BUNDLE_ENTITLEMENT} and requires an explicit capabilityPolicy`,
+      );
+    }
+    const capabilities = DESKTOP_COMMERCIAL_CAPABILITIES
+      .filter((capability) => definition.featureEntitlements.includes(capability));
+    const existing = planCapabilities[definition.plan];
+    if (existing !== undefined
+      && (existing.length !== capabilities.length || existing.some((cap, i) => cap !== capabilities[i]))) {
+      throw new TypeError(`conflicting commercial capabilities configured for plan ${definition.plan}`);
+    }
+    planCapabilities[definition.plan] = capabilities;
+  }
+  return createCommercialCapabilityPolicy({ planCapabilities });
 }
 
 function checkout(

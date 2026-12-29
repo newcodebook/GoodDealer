@@ -151,6 +151,44 @@ describe("AccountController session discovery", () => {
     expect(harness.controller.getState()).toMatchObject({ phase: "account", desktopHandoff: false });
   });
 
+  it("requires a new sign-in before resuming a reauthentication continuation with an old session", async () => {
+    const continuation = "/v1/desktop-oauth/authorize?require_reauth=true&state=s";
+    const harness = createHarness({ search: `?continue=${encodeURIComponent(continuation)}&reauth=required` });
+    harness.session(accountA);
+    await harness.controller.start();
+    await harness.controller.refresh();
+    expect(harness.navigations).toEqual([]);
+    expect(harness.controller.getState()).toMatchObject({
+      phase: "access", accessStep: "sign_in", desktopHandoff: true,
+      accessNotice: { key: "desktopReauthenticationRequired", tone: "info" },
+    });
+    expect(harness.values.has(ACTIVE_ACCOUNT_NAMESPACE_KEY)).toBe(false);
+    harness.routes.set("/v1/identity/login", () => ({ status: 401 }));
+    await harness.controller.signIn("user@example.com", "not accepted");
+    expect(harness.navigations).toEqual([]);
+    harness.routes.set("/v1/identity/login", () => ({ status: 200, body: { status: "authenticated" } }));
+    await harness.controller.signIn("user@example.com", "accepted password");
+    expect(harness.navigations).toEqual([{ kind: "replace", url: continuation }]);
+    expect(harness.requests.every(({ path }) => path.startsWith("/v1/identity/"))).toBe(true);
+    expect([...harness.values.keys()]).toEqual([]);
+  });
+
+  it("does not resume from a sign-in response superseded by another session read", async () => {
+    const continuation = "/v1/desktop-oauth/authorize?require_reauth=true&state=s";
+    const harness = createHarness({ search: `?continue=${encodeURIComponent(continuation)}&reauth=required` });
+    harness.session(accountA);
+    await harness.controller.start();
+    let completeLogin: (reply: { status: number; body: unknown }) => void = () => undefined;
+    harness.routes.set("/v1/identity/login", () => new Promise((resolve) => { completeLogin = resolve; }));
+    const login = harness.controller.signIn("user@example.com", "accepted password");
+    await settle();
+    await harness.controller.refresh();
+    completeLogin({ status: 200, body: { status: "authenticated" } });
+    await login;
+    expect(harness.navigations).toEqual([]);
+    expect(harness.controller.getState().accessStep).toBe("sign_in");
+  });
+
   it("drops an older session read that resolves after a newer reload", async () => {
     const harness = createHarness();
     let releaseFirst: (reply: { status: number; body?: unknown }) => void = () => undefined;
@@ -304,6 +342,71 @@ describe("AccountController billing", () => {
     await harness.controller.checkout("annual", null);
     expect(harness.controller.getState().licenseNotice).toEqual({ key: "noticeCheckoutUnconfirmed", tone: "error" });
     expect(JSON.parse(harness.values.get(recoveryStorageKey("gooddealer.billing.checkout", accountA)) ?? "null")).toMatchObject({ state: "pending" });
+  });
+
+  it("unbricks stored pending custody when start() recovery hits deterministic checkout rejection, then allows a new checkout", async () => {
+    const harness = createHarness();
+    const checkoutKey = recoveryStorageKey("gooddealer.billing.checkout", accountA);
+    harness.values.set(checkoutKey, JSON.stringify({
+      state: "pending",
+      request: { schemaVersion: 1, requestId: "web-stale", provider: "stripe", offer: "monthly", campaignCode: null },
+    }));
+    harness.session(accountA);
+    harness.status(noneStatus);
+    harness.routes.set("/v1/account/billing/checkout", (body) => {
+      if ((body as { requestId: string }).requestId === "web-stale") {
+        return {
+          status: 409,
+          body: { schemaVersion: 1, code: "COMMERCIAL_CHECKOUT_REJECTED", retryable: false, retryAfterSeconds: null, correlationId: "corr_stale" },
+        };
+      }
+      return { status: 200, body: checkoutResponse((body as { requestId: string }).requestId) };
+    });
+
+    await harness.controller.start();
+    expect(harness.controller.getState()).toMatchObject({
+      phase: "account",
+      billingStatus: noneStatus,
+      refreshing: false,
+      licenseNotice: { key: "noticeCheckoutRejected", tone: "error" },
+    });
+    expect(JSON.parse(harness.values.get(checkoutKey) ?? "null")).toEqual({
+      state: "deterministically_rejected",
+      requestId: "web-stale",
+    });
+
+    await harness.controller.checkout("annual", null);
+    expect(harness.navigations).toEqual([{ kind: "assign", url: `https://account.gooddealer.test/billing/approval/${handle}` }]);
+  });
+
+  it("seals stored pending custody when continueCheckout() hits deterministic rejection", async () => {
+    const pending = {
+      schemaVersion: 1, state: "approval_pending", provider: "stripe", offer: "monthly", checkoutId: "chk_1",
+      requestId: "web-old", campaignCode: null, retryMode: "same_request", paidThrough: null, refundEligibleUntil: null,
+    };
+    const harness = await signedIn(pending);
+    const checkoutKey = recoveryStorageKey("gooddealer.billing.checkout", accountA);
+    harness.values.set(checkoutKey, JSON.stringify({
+      state: "pending",
+      request: { schemaVersion: 1, requestId: "web-old", provider: "stripe", offer: "monthly", campaignCode: null },
+    }));
+    harness.routes.set("/v1/account/billing/checkout", () => {
+      harness.status(noneStatus);
+      return {
+        status: 409,
+        body: { schemaVersion: 1, code: "COMMERCIAL_CHECKOUT_REJECTED", retryable: false, retryAfterSeconds: null, correlationId: "corr_old" },
+      };
+    });
+
+    await harness.controller.continueCheckout();
+    expect(JSON.parse(harness.values.get(checkoutKey) ?? "null")).toEqual({
+      state: "deterministically_rejected",
+      requestId: "web-old",
+    });
+    expect(harness.controller.getState()).toMatchObject({
+      billingStatus: noneStatus,
+      licenseNotice: { key: "noticeCheckoutRejected", tone: "error" },
+    });
   });
 
   it("returns to sign-in when billing reports the session gone", async () => {

@@ -1,0 +1,29 @@
+---
+import { t, type Locale } from "../../data/localize";
+import Icon from "../ui/Icon.astro";
+
+interface Props { locale: Locale }
+const { locale } = Astro.props;
+const sent = [
+  t("Domain, tags & note", "域名、标签与备注"),
+  t("Target price", "目标价"),
+  t("Signed audit summary", "签名审计摘要"),
+];
+const kept = [t("Platform credentials", "平台凭据"), t("Raw provider data", "平台原始数据")];
+---
+
+<div class="replica" aria-hidden="true">
+  {sent.map((row) => <div><span class="st sync"><i aria-hidden="true"></i>SYNCED</span><span>{row[locale]}</span></div>)}
+  {kept.map((row) => <div class="kept"><span class="st local"><Icon name="lock" size={12} />{t("Local", "本机")[locale]}</span><span>{row[locale]}</span></div>)}
+</div>
+
+<style>
+  .replica{font-size:12.5px}
+  .replica > div{display:grid;grid-template-columns:86px 1fr;gap:10px;align-items:center;min-height:40px;padding:0 2px;border-block-end:1px solid var(--mk-hairline)}
+  .replica > :last-child{border-block-end:0}
+  .kept{color:var(--text-2)}
+  .st{display:inline-flex;align-items:center;justify-self:start;gap:5px;padding:2px 7px;border-radius:var(--radius-xs);border:1px solid var(--mk-hairline);background:color-mix(in oklab,var(--gd-panel-raised) 80%,var(--gd-ink));font-family:var(--font-mono);font-size:10.5px;letter-spacing:.03em;white-space:nowrap}
+  .sync{border-color:color-mix(in oklab,var(--gd-blue) 18%,transparent);background:color-mix(in oklab,var(--gd-blue) 8%,var(--gd-ink));color:color-mix(in oklab,var(--gd-blue) 86%,var(--gd-text))}
+  .sync i{width:5px;height:5px;border-radius:50%;background:var(--gd-blue);flex:none}
+  .local{color:var(--text-3)}
+</style>

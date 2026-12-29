@@ -1,0 +1,18 @@
+---
+// Joins two tonal bands with a machined plateau: the next band's surface rises 48px between two 45°
+// wedges, so the seam reads as cut metal instead of a straight rule.
+interface Props {
+  /** Surface of the band above and of the band the plateau belongs to. */
+  from: "ink" | "panel";
+  to: "ink" | "panel";
+}
+const { from, to } = Astro.props;
+const wedge = "M51.657 2.343 12.343 41.657A8 8 0 0 1 6.686 44H0v4h64V0h-6.686a8 8 0 0 0-5.657 2.343Z";
+const edge = "M0 44H6.686A8 8 0 0 0 12.343 41.657L51.657 2.343A8 8 0 0 1 57.314 0H64";
+---
+
+<div class="mk-chamfer" data-from={from} data-to={to} aria-hidden="true">
+  <svg class="mk-chamfer-wedge" width="64" height="48" viewBox="0 0 64 48"><path d={wedge} /><path class="mk-chamfer-ridge" d={edge} /></svg>
+  <span class="mk-chamfer-plateau"></span>
+  <svg class="mk-chamfer-wedge mk-chamfer-right" width="64" height="48" viewBox="0 0 64 48"><path d={wedge} /><path class="mk-chamfer-ridge" d={edge} /></svg>
+</div>

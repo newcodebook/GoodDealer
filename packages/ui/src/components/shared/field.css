@@ -15,3 +15,10 @@
   font-weight: var(--weight-medium);
   color: var(--gd-text-muted);
 }
+.gd-field-hint {
+  font-size: var(--text-2xs);
+  color: var(--gd-text-faint);
+}
+.gd-field-hint--error {
+  color: var(--gd-danger);
+}

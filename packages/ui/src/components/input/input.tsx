@@ -29,16 +29,24 @@ export function Input({ label, size = "md", mono, prefix, suffix, error, hint, s
     .join(" ");
   const inputClassName = ["gd-input", mono ? "gd-input--mono" : null].filter(Boolean).join(" ");
   const hintClassName = ["gd-field-hint", error ? "gd-field-hint--error" : null].filter(Boolean).join(" ");
+  const hintId = rest.id && (error || hint) ? `${rest.id}-hint` : undefined;
+  const describedBy = [rest["aria-describedby"], hintId].filter(Boolean).join(" ") || undefined;
+  const invalid = error ? true : rest["aria-invalid"];
+  const Wrap = label ? "label" : "div";
 
   return (
-    <label className="gd-field" style={style}>
+    <Wrap className="gd-field" style={style}>
       {label && <span className="gd-field-label">{label}</span>}
       <span className={wrapClassName}>
         {prefix && <span className="gd-input-affix">{prefix}</span>}
-        <input className={inputClassName} {...rest} />
+        <input className={inputClassName} {...rest} aria-invalid={invalid} aria-describedby={describedBy} />
         {suffix && <span className="gd-input-affix">{suffix}</span>}
       </span>
-      {(error || hint) && <span className={hintClassName}>{error || hint}</span>}
-    </label>
+      {(error || hint) && (
+        <span id={hintId} className={hintClassName} role={error ? "alert" : undefined}>
+          {error || hint}
+        </span>
+      )}
+    </Wrap>
   );
 }

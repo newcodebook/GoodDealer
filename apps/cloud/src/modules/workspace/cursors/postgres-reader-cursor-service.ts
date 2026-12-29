@@ -4,6 +4,7 @@ import {
   MAX_MUTATIONS_PER_PAGE,
   encodeMutationPageDigestInput,
   mutationPageSchema,
+  sha256DigestSchema,
   workspaceMutationPullRequestSchema,
   type MutationPage,
   type PendingDelivery,
@@ -18,8 +19,23 @@ import {
 } from "./postgres-reader-cursor-repository";
 
 export interface LockedReaderWorkspaceRevision {
+  readonly workspaceSchemaVersion: number;
   readonly serverRevision: number;
   readonly compactedThroughServerRevision: number;
+}
+
+/** Checkpoint validation and recovery-pin release inside the cursor reopen transaction. */
+export interface ReaderRebootstrapCheckpointPort {
+  verifyAvailableInTransaction(
+    transaction: TenantTransaction,
+    head: LockedReaderWorkspaceRevision,
+    input: {
+      readonly checkpointId: string;
+      readonly checkpointDigest: string;
+      readonly baselineServerRevision: number;
+    },
+  ): Promise<boolean>;
+  releaseRecoveryPinInTransaction(transaction: TenantTransaction, consumerId: string): Promise<void>;
 }
 
 /** Implemented by workspace/revisions so cursors never query another capability's table. */
@@ -101,6 +117,7 @@ export class PostgresReaderCursorService {
     readonly revisions: ReaderWorkspaceRevisionLockPort;
     readonly cursors: PostgresReaderCursorRepository;
     readonly pages: ReaderMutationPageQueryPort;
+    readonly rebootstrapCheckpoints?: ReaderRebootstrapCheckpointPort;
     readonly leaseTtlSeconds?: number;
     readonly tokenKey?: Uint8Array;
   }) {
@@ -162,6 +179,50 @@ export class PostgresReaderCursorService {
       const reopened = await this.options.cursors.reopenAfterRebootstrap(
         transaction, cursor, input.baselineServerRevision, this.#leaseTtlSeconds,
       );
+      return accept(reopened, null);
+    });
+  }
+
+  /** Atomically verifies the pinned checkpoint, reopens a retired cursor, and releases the pin. */
+  async reopenRetiredForDevice(
+    scope: unknown,
+    inputValue: unknown,
+  ): Promise<PersistentReaderCursorResult> {
+    const input = parseReopenRetiredInput(inputValue);
+    return this.options.transactions.withTenant(scope, async (transaction) => {
+      const head = await this.options.revisions.lock(transaction);
+      if (head === null) return reject("WORKSPACE_TENANT_UNRESOLVED");
+      if (input.baselineServerRevision < head.compactedThroughServerRevision) {
+        return reject("READER_CURSOR_COMPACTION_RACE");
+      }
+      if (input.baselineServerRevision > head.serverRevision) return reject("CURSOR_REVISION_REGRESSION");
+      if (this.options.rebootstrapCheckpoints !== undefined) {
+        const valid = await this.options.rebootstrapCheckpoints.verifyAvailableInTransaction(transaction, head, {
+          checkpointId: input.checkpointId,
+          checkpointDigest: input.checkpointDigest,
+          baselineServerRevision: input.baselineServerRevision,
+        });
+        if (!valid) return reject("READER_CURSOR_COMPACTION_RACE");
+      }
+      const cursor = await this.options.cursors.lock(transaction, input.deviceId);
+      if (cursor === null) return reject("READER_CURSOR_UNKNOWN");
+      if (cursor.retirementReason === "device_removed") return reject("READER_CURSOR_DEVICE_REMOVED");
+      if (
+        cursor.status === "active" &&
+        cursor.resumeRequirement === "none" &&
+        cursor.readThroughServerRevision === input.baselineServerRevision &&
+        cursor.pinnedPageTargetServerRevision === null
+      ) {
+        await this.options.rebootstrapCheckpoints?.releaseRecoveryPinInTransaction(transaction, input.deviceId);
+        return accept(cursor, null);
+      }
+      if (cursor.status !== "retired" || cursor.resumeRequirement !== "rebootstrap_required") {
+        return reject("READER_CURSOR_STALE_PRESENTATION");
+      }
+      const reopened = await this.options.cursors.reopenAfterRebootstrap(
+        transaction, cursor, input.baselineServerRevision, this.#leaseTtlSeconds,
+      );
+      await this.options.rebootstrapCheckpoints?.releaseRecoveryPinInTransaction(transaction, input.deviceId);
       return accept(reopened, null);
     });
   }
@@ -249,16 +310,17 @@ export class PostgresReaderCursorService {
       if (cursor === null) return reject("READER_CURSOR_UNKNOWN");
       if (cursor.retirementReason === "device_removed") return reject("READER_CURSOR_DEVICE_REMOVED");
       if (cursor.status === "retired") return reject("READER_CURSOR_RETIRED");
-      const expiredCursor = await this.options.cursors.retireIfExpired(transaction, cursor);
-      if (expiredCursor !== null) return reject("READER_CURSOR_TTL_EXPIRED");
+      // Check compaction before lease expiry: an offline device stops pinning the watermark, so
+      // it only needs rebootstrap when compaction actually crossed readThroughServerRevision.
       if (cursor.readThroughServerRevision < head.compactedThroughServerRevision) {
         await this.options.cursors.retire(transaction, cursor, "compaction_race");
         return reject("READER_CURSOR_COMPACTION_RACE");
       }
 
-      let current = cursor;
+      let current = await this.options.cursors.refreshExpiredLease(
+        transaction, cursor, this.#leaseTtlSeconds,
+      ) ?? cursor;
       let pending = await this.options.cursors.lockPendingDelivery(transaction, current);
-      if (pending?.expired === true) return reject("READER_CURSOR_STALE_PRESENTATION");
       if (pending !== null) {
         const confirmingCurrent = matchesTokenDigest(pending.confirmationTokenDigest, request.confirm);
         const replayingCurrent = matchesTokenDigest(pending.predecessorConfirmationDigest, request.confirm);
@@ -275,6 +337,15 @@ export class PostgresReaderCursorService {
           if (request.afterServerRevision !== current.readThroughServerRevision ||
               !matchesTokenDigest(current.continuationTokenDigest, request.cursor)) {
             return reject("READER_CURSOR_STALE_PRESENTATION");
+          }
+          if (pending.expired) {
+            // Re-issue with fresh expiry/HMAC tokens instead of mutating expires_at in place,
+            // preserving the pinned page head while keeping HMAC inputs consistent with storage.
+            await this.options.cursors.deletePendingDelivery(transaction, current, pending);
+            return this.#createPending(
+              transaction, current, pending.targetServerRevision, pending.pageLimit,
+              pending.predecessorConfirmationDigest, tokenKey,
+            );
           }
           return this.#replayPending(transaction, current, pending, tokenKey);
         } else {
@@ -426,6 +497,21 @@ function parseReopenInput(value: unknown): {
     baselineServerRevision: parseRevision(record.baselineServerRevision),
     generation: parsePositive(record.generation),
     rowVersion: parsePositive(record.rowVersion),
+  };
+}
+
+function parseReopenRetiredInput(value: unknown): {
+  readonly deviceId: string;
+  readonly baselineServerRevision: number;
+  readonly checkpointId: string;
+  readonly checkpointDigest: string;
+} {
+  const record = exactRecord(value, ["deviceId", "baselineServerRevision", "checkpointId", "checkpointDigest"]);
+  return {
+    deviceId: identifier.parse(record.deviceId),
+    baselineServerRevision: parseRevision(record.baselineServerRevision),
+    checkpointId: identifier.parse(record.checkpointId),
+    checkpointDigest: sha256DigestSchema.parse(record.checkpointDigest),
   };
 }
 

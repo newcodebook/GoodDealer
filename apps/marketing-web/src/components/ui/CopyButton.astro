@@ -1,0 +1,49 @@
+---
+import type { Locale } from "../../data/localize";
+import { siteCopy } from "../../data/site-copy";
+import Icon from "./Icon.astro";
+
+interface Props {
+  locale: Locale;
+  /** Text to copy, or omit it and give `hash` to copy a link to that place on this page. */
+  text?: string;
+  hash?: string;
+  label?: string;
+  /** Accessible context appended invisibly so repeated copy buttons remain distinct. */
+  targetName?: string;
+}
+const { locale, text, hash, label, targetName } = Astro.props;
+const { copy } = siteCopy(locale);
+---
+
+<span class="copy-wrap">
+  <button
+    type="button"
+    class="copy"
+    data-copy={text}
+    data-copy-hash={hash}
+    data-done-label={copy.done}
+    data-failed-label={copy.failed}
+  >
+    <span class="idle"><Icon name={hash ? "link" : "copy"} size={14} /></span>
+    <span class="ok"><Icon name="check" size={14} /></span>
+    <span data-copy-label>{label ?? copy.action}</span>
+    {targetName && <span class="visually-hidden">: {targetName}</span>}
+  </button>
+  <span class="visually-hidden" role="status" aria-live="polite" data-copy-status></span>
+</span>
+
+<script>
+  import "../../scripts/copy-button";
+</script>
+
+<style>
+  .copy-wrap{display:inline-flex;align-items:center}
+  .copy{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:0 10px;border:1px solid var(--gd-control-border);border-radius:var(--radius-sm);background:var(--gd-panel-raised);color:var(--text-2);font-size:12.5px;white-space:nowrap;cursor:pointer;transition:border-color var(--dur-fast) var(--ease-out),color var(--dur-fast) var(--ease-out)}
+  .copy:hover{border-color:var(--gd-control-border-hover);color:var(--text-1)}
+  .ok{display:none;color:var(--gd-success)}
+  .copy[data-state="done"] .ok{display:inline-flex}
+  .copy[data-state="done"] .idle{display:none}
+  .copy[data-state="failed"]{border-color:var(--gd-danger);color:var(--gd-danger)}
+  @media (pointer:coarse){.copy{min-height:44px}}
+</style>

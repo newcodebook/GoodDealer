@@ -1,0 +1,9 @@
+---
+import { slugPaths, type ProductSlug } from "../../data/routes";
+import ProductView from "../../views/ProductView.astro";
+
+export const getStaticPaths = () => slugPaths("products");
+const { slug } = Astro.params as { slug: ProductSlug };
+---
+
+<ProductView locale="en" slug={slug} />

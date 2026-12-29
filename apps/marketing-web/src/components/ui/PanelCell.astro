@@ -1,0 +1,20 @@
+---
+import type { Cell } from "../../data/types";
+
+interface Props {
+  cell: Cell;
+}
+const { cell } = Astro.props;
+const value = typeof cell === "string" ? { t: cell } : cell;
+---
+
+{value.dot && <span class="mk-dot mk-cell-dot" data-role={value.dot}></span>}
+{
+  value.pill ? (
+    <span class="mk-pill" data-tone={value.tone}>{value.t}</span>
+  ) : value.tone ? (
+    <span class="mk-cell" data-tone={value.tone}>{value.t}</span>
+  ) : (
+    value.t
+  )
+}

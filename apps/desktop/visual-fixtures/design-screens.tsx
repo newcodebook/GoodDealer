@@ -6,6 +6,7 @@ import { ConflictScreen, DnsScreen, conflictVariants, dnsVariants } from "./scre
 import { FoundationScreen } from "./screens/foundation-screen";
 import { ActivationScreen, RuntimeStatusScreen, SignInScreen, activationVariants, runtimeStatusVariants, signInVariants } from "./screens/gate-screens";
 import { HistoryScreen, TaskScreen, readOnlyVariants } from "./screens/operations-screens";
+import { PlatformsScreen, platformsVariants } from "./screens/platforms-screen";
 import { RenewalScreen } from "./screens/renewal-screen";
 import { SalesScreen, salesVariants } from "./screens/sales-screen";
 import { SettingsScreen, settingsVariants } from "./screens/settings-screen";
@@ -49,6 +50,11 @@ const designed: Readonly<Record<string, Pick<DesignScreen, "layout" | "variants"
     layout: "app",
     variants: dnsVariants,
     render: ({ variant, platform, navigate }) => <DnsScreen variant={variant} platform={platform} onNavigateScreen={navigate} />,
+  },
+  platforms: {
+    layout: "app",
+    variants: platformsVariants,
+    render: ({ variant, platform, navigate }) => <PlatformsScreen variant={variant} platform={platform} onNavigateScreen={navigate} />,
   },
   "sales-desk": {
     layout: "app",

@@ -1,7 +1,7 @@
 //! PKCE/browser and authentication-status facade. Bearer and refresh custody belongs exclusively
 //! to `NativeCloudSession`.
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -33,8 +33,21 @@ const LOGIN_TIMEOUT: Duration = Duration::from_mins(10);
 /// consume nor clear a newer attempt; `attempt` is `None` only while a callback is advancing it.
 struct ActiveLogin {
     generation: u64,
+    purpose: LoginPurpose,
     attempt: Option<DesktopOAuthAttempt>,
     cancel: Arc<Notify>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LoginPurpose {
+    SignIn,
+    ForcedTakeover,
+}
+
+#[derive(Clone, Copy)]
+struct CompletedReauthentication {
+    generation: u64,
+    credential: u64,
 }
 
 /// A bound loopback listener waiting for the browser, owned by its serving task.
@@ -54,31 +67,56 @@ enum CallbackOutcome {
 
 pub(crate) struct DesktopOAuthRuntime {
     authorization_origin: Option<String>,
-    identity: Option<DesktopDeviceIdentity>,
+    identity: Option<Arc<DesktopDeviceIdentity>>,
     active: Mutex<Option<ActiveLogin>>,
+    reauthenticated: Mutex<Option<CompletedReauthentication>>,
     generations: AtomicU64,
+    restoring: AtomicBool,
     session: Arc<NativeCloudSession>,
+}
+
+/// ADR-0032 S2d3: the device key signs only a drain proof transcript that names this device and
+/// key; any other transcript is refused inside `secure-host-core`, and no refusal text escapes.
+impl crate::device_switch_drain::DrainProofSigner for DesktopOAuthRuntime {
+    fn signing_key_id(&self) -> Option<&str> {
+        self.identity.as_deref().map(DesktopDeviceIdentity::key_id)
+    }
+
+    fn sign_drain_proof(&self, transcript: &[u8]) -> Option<String> {
+        self.identity
+            .as_ref()?
+            .sign_drain_proof_transcript(transcript)
+            .ok()
+    }
 }
 
 impl DesktopOAuthRuntime {
     pub(crate) fn new(
         cloud_origin: Option<&str>,
         authorization_origin: Option<&str>,
-        identity: Option<DesktopDeviceIdentity>,
+        identity: Option<Arc<DesktopDeviceIdentity>>,
         local_host: Arc<DesktopLocalHost>,
+        power: Option<gooddealer_secure_host_core::NativePowerGate>,
     ) -> Self {
         let device_id = identity
-            .as_ref()
+            .as_deref()
             .map(DesktopDeviceIdentity::device_id)
             .map(str::to_owned);
-        let session = Arc::new(NativeCloudSession::new(cloud_origin, device_id, local_host));
+        let session = Arc::new(NativeCloudSession::new(
+            cloud_origin,
+            device_id,
+            local_host,
+            power,
+        ));
         Self {
             authorization_origin: authorization_origin
                 .filter(|origin| valid_authorization_origin(origin))
                 .map(str::to_owned),
             identity,
             active: Mutex::new(None),
+            reauthenticated: Mutex::new(None),
             generations: AtomicU64::new(0),
+            restoring: AtomicBool::new(false),
             session,
         }
     }
@@ -87,25 +125,88 @@ impl DesktopOAuthRuntime {
         &self.session
     }
 
-    pub(crate) fn status(&self) -> NativeOAuthStatus {
-        if !self.session.is_available()
-            || self.identity.is_none()
-            || self.authorization_origin.is_none()
+    /// Marks the initial cold-start credential restore in flight before the background refresh
+    /// task spawns so the `WebView` never flashes `signed_out` before stored tokens are checked.
+    pub(crate) fn begin_startup_restore(&self) {
+        if self.session.is_available()
+            && self.identity.is_some()
+            && self.authorization_origin.is_some()
         {
-            return NativeOAuthStatus::Unavailable;
+            self.restoring.store(true, Ordering::Release);
         }
-        if self.active.lock().is_ok_and(|active| active.is_some()) {
-            NativeOAuthStatus::Pending
-        } else {
-            self.session.status()
-        }
+    }
+
+    pub(crate) fn status(&self) -> NativeOAuthStatus {
+        let available = self.session.is_available()
+            && self.identity.is_some()
+            && self.authorization_origin.is_some();
+        let has_active_login = self.active.lock().is_ok_and(|active| active.is_some());
+        resolve_runtime_status(
+            available,
+            has_active_login,
+            self.restoring.load(Ordering::Acquire),
+            self.session.status(),
+        )
     }
 
     /// Binds a fresh loopback listener and creates the attempt that names it. A login that is
     /// still waiting is superseded rather than reported as busy, so a closed tab never strands
     /// the user.
     pub(crate) fn begin(&self) -> Result<(String, LoopbackLogin), NativeOAuthError> {
+        self.begin_purpose(LoginPurpose::SignIn)
+    }
+
+    pub(crate) fn begin_forced_takeover_reauthentication(
+        self: &Arc<Self>,
+        app: AppHandle,
+    ) -> Result<(), NativeOAuthError> {
+        let (authorization_url, login) = self.begin_purpose(LoginPurpose::ForcedTakeover)?;
+        let generation = login.generation;
+        let browser_app = app.clone();
+        tauri::async_runtime::spawn(Arc::clone(self).serve(app, login));
+        if browser_app
+            .opener()
+            .open_url(authorization_url, None::<&str>)
+            .is_err()
+        {
+            self.cancel(generation);
+            return Err(NativeOAuthError::TransportRejected);
+        }
+        let _ = browser_app.emit("desktop-authentication-status", self.status());
+        Ok(())
+    }
+
+    /// A local flow association, never a reauthentication proof. Cloud still validates its
+    /// one-use window. Refresh, superseding login and restart invalidate this exact fence.
+    pub(crate) fn forced_takeover_credential(&self) -> Result<u64, NativeOAuthError> {
+        let active = self
+            .active
+            .lock()
+            .map_err(|_| NativeOAuthError::Unavailable)?;
+        if active.is_some() {
+            return Err(NativeOAuthError::Busy);
+        }
+        let completed = self
+            .reauthenticated
+            .lock()
+            .map_err(|_| NativeOAuthError::Unavailable)?
+            .filter(|completed| completed.generation == self.generations.load(Ordering::Relaxed))
+            .ok_or(NativeOAuthError::CredentialRejected)?;
+        self.session
+            .with_target_bootstrap_session(Some(completed.credential), || Ok(()))
+            .map_err(|_| NativeOAuthError::CredentialRejected)?;
+        Ok(completed.credential)
+    }
+
+    fn begin_purpose(
+        &self,
+        purpose: LoginPurpose,
+    ) -> Result<(String, LoopbackLogin), NativeOAuthError> {
         let _attempt = self.session.begin_attempt()?;
+        *self
+            .reauthenticated
+            .lock()
+            .map_err(|_| NativeOAuthError::Unavailable)? = None;
         let origin = self
             .authorization_origin
             .as_deref()
@@ -116,8 +217,13 @@ impl DesktopOAuthRuntime {
             .ok_or(NativeOAuthError::Unavailable)?;
         self.session.prepare_authorization_recovery()?;
         let (listener, port) = oauth_loopback::bind().map_err(|_| NativeOAuthError::Unavailable)?;
-        let attempt = DesktopOAuthAttempt::begin(origin, identity, port)
-            .map_err(|_| NativeOAuthError::Unavailable)?;
+        let attempt = match purpose {
+            LoginPurpose::SignIn => DesktopOAuthAttempt::begin(origin, identity, port),
+            LoginPurpose::ForcedTakeover => {
+                DesktopOAuthAttempt::begin_forced_takeover_reauthentication(origin, identity, port)
+            }
+        }
+        .map_err(|_| NativeOAuthError::Unavailable)?;
         let authorization_url = attempt.authorization_url().to_string();
         let generation = self.generations.fetch_add(1, Ordering::Relaxed) + 1;
         let cancel = Arc::new(Notify::new());
@@ -127,11 +233,13 @@ impl DesktopOAuthRuntime {
             .map_err(|_| NativeOAuthError::Unavailable)?;
         if let Some(previous) = active.replace(ActiveLogin {
             generation,
+            purpose,
             attempt: Some(attempt),
             cancel: Arc::clone(&cancel),
         }) {
             previous.cancel.notify_one();
         }
+        self.restoring.store(false, Ordering::Release);
         Ok((
             authorization_url,
             LoopbackLogin {
@@ -219,10 +327,36 @@ impl DesktopOAuthRuntime {
                 Ok(CallbackOutcome::Continue(authorization_url))
             }
             DesktopOAuthContinuation::Exchange(exchange) => {
-                self.session.exchange_authorization_code(exchange).await?;
+                let credential = self.session.exchange_authorization_code(exchange).await?;
+                self.associate_reauthentication(generation, credential)?;
                 Ok(CallbackOutcome::Completed)
             }
         }
+    }
+
+    fn associate_reauthentication(
+        &self,
+        generation: u64,
+        credential: u64,
+    ) -> Result<(), NativeOAuthError> {
+        let active = self
+            .active
+            .lock()
+            .map_err(|_| NativeOAuthError::Unavailable)?;
+        let login = active
+            .as_ref()
+            .filter(|login| login.generation == generation)
+            .ok_or(NativeOAuthError::CallbackRejected)?;
+        if login.purpose == LoginPurpose::ForcedTakeover {
+            *self
+                .reauthenticated
+                .lock()
+                .map_err(|_| NativeOAuthError::Unavailable)? = Some(CompletedReauthentication {
+                generation,
+                credential,
+            });
+        }
+        Ok(())
     }
 
     /// Answers browser requests on one attempt's listener until the attempt completes, fails,
@@ -295,11 +429,13 @@ impl DesktopOAuthRuntime {
 
     pub(crate) async fn maintain_authentication(self: Arc<Self>, app: AppHandle) {
         if self.status() == NativeOAuthStatus::Unavailable {
+            self.restoring.store(false, Ordering::Release);
             return;
         }
         let mut retry = MINIMUM_REFRESH_RETRY;
         loop {
             let result = self.refresh().await;
+            self.restoring.store(false, Ordering::Release);
             let _ = app.emit("desktop-authentication-status", self.status());
             let delay = match result {
                 Ok(()) => {
@@ -362,6 +498,26 @@ pub(crate) async fn desktop_authentication_refresh(
     result
 }
 
+/// Resolves the closed authentication state from availability, in-flight browser login, startup
+/// restore, and inner session state so initial credential checks never misreport `signed_out`.
+const fn resolve_runtime_status(
+    available: bool,
+    has_active_login: bool,
+    restoring: bool,
+    session_status: NativeOAuthStatus,
+) -> NativeOAuthStatus {
+    if !available {
+        return NativeOAuthStatus::Unavailable;
+    }
+    if has_active_login {
+        return NativeOAuthStatus::Pending;
+    }
+    if restoring && matches!(session_status, NativeOAuthStatus::SignedOut) {
+        return NativeOAuthStatus::Restoring;
+    }
+    session_status
+}
+
 /// The authorize page may open only on the pinned Account Web origin, never a caller-chosen host.
 fn valid_authorization_origin(value: &str) -> bool {
     Url::parse(value).is_ok_and(|parsed| {
@@ -387,6 +543,7 @@ mod tests {
             Some(PRODUCTION_ACCOUNT_ORIGIN),
             None,
             Arc::new(DesktopLocalHost::default()),
+            None,
         );
         assert_eq!(runtime.status(), NativeOAuthStatus::Unavailable);
         assert_eq!(runtime.begin().err(), Some(NativeOAuthError::Unavailable));
@@ -410,10 +567,118 @@ mod tests {
     }
 
     #[test]
+    fn only_current_dedicated_completion_records_reauthentication() {
+        let runtime = DesktopOAuthRuntime::new(
+            None,
+            None,
+            None,
+            Arc::new(DesktopLocalHost::default()),
+            None,
+        );
+        for (purpose, expected) in [
+            (LoginPurpose::SignIn, false),
+            (LoginPurpose::ForcedTakeover, true),
+        ] {
+            *runtime.active.lock().unwrap() = Some(ActiveLogin {
+                generation: 2,
+                purpose,
+                attempt: None,
+                cancel: Arc::new(Notify::new()),
+            });
+            *runtime.reauthenticated.lock().unwrap() = None;
+            assert_eq!(
+                runtime.associate_reauthentication(1, 9),
+                Err(NativeOAuthError::CallbackRejected)
+            );
+            assert!(runtime.reauthenticated.lock().unwrap().is_none());
+            runtime.associate_reauthentication(2, 9).unwrap();
+            assert_eq!(runtime.reauthenticated.lock().unwrap().is_some(), expected);
+            if let Some(completed) = *runtime.reauthenticated.lock().unwrap() {
+                assert_eq!((completed.generation, completed.credential), (2, 9));
+            }
+        }
+    }
+
+    #[test]
+    fn cancelled_or_failed_reauthentication_never_inherits_a_previous_login() {
+        let runtime = DesktopOAuthRuntime::new(
+            None,
+            None,
+            None,
+            Arc::new(DesktopLocalHost::default()),
+            None,
+        );
+        for cancel in [true, false] {
+            *runtime.active.lock().unwrap() = Some(ActiveLogin {
+                generation: 2,
+                purpose: LoginPurpose::ForcedTakeover,
+                attempt: None,
+                cancel: Arc::new(Notify::new()),
+            });
+            if cancel {
+                runtime.cancel(2);
+            } else {
+                runtime.finish(2);
+            }
+            assert_eq!(
+                runtime.forced_takeover_credential(),
+                Err(NativeOAuthError::CredentialRejected)
+            );
+        }
+        *runtime.reauthenticated.lock().unwrap() = Some(CompletedReauthentication {
+            generation: 1,
+            credential: 9,
+        });
+        runtime.generations.store(2, Ordering::Relaxed);
+        assert_eq!(
+            runtime.forced_takeover_credential(),
+            Err(NativeOAuthError::CredentialRejected)
+        );
+    }
+
+    #[test]
     fn facade_source_has_no_bearer_exposure_method() {
         let source = include_str!("oauth_runtime.rs");
         assert!(!source.contains(&["expose", "access"].join("_")));
         assert!(!source.contains(&["Desktop", "Access", "Token"].join("")));
         assert!(!source.contains(&["Desktop", "Refresh", "Token"].join("")));
+    }
+
+    #[test]
+    fn startup_restore_reports_restoring_only_while_available_and_signed_out() {
+        let unavailable = DesktopOAuthRuntime::new(
+            None,
+            None,
+            None,
+            Arc::new(DesktopLocalHost::default()),
+            None,
+        );
+        unavailable.begin_startup_restore();
+        assert_eq!(unavailable.status(), NativeOAuthStatus::Unavailable);
+
+        assert_eq!(
+            resolve_runtime_status(false, false, true, NativeOAuthStatus::SignedOut),
+            NativeOAuthStatus::Unavailable
+        );
+        assert_eq!(
+            resolve_runtime_status(true, true, true, NativeOAuthStatus::SignedOut),
+            NativeOAuthStatus::Pending
+        );
+        assert_eq!(
+            resolve_runtime_status(true, false, true, NativeOAuthStatus::SignedOut),
+            NativeOAuthStatus::Restoring
+        );
+        assert_eq!(
+            resolve_runtime_status(true, false, true, NativeOAuthStatus::Authenticated),
+            NativeOAuthStatus::Authenticated
+        );
+        assert_eq!(
+            resolve_runtime_status(true, false, true, NativeOAuthStatus::AuthorizationFailed),
+            NativeOAuthStatus::AuthorizationFailed
+        );
+        assert_eq!(
+            resolve_runtime_status(true, false, false, NativeOAuthStatus::SignedOut),
+            NativeOAuthStatus::SignedOut
+        );
     }
 }

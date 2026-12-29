@@ -1,0 +1,94 @@
+---
+import type { Locale } from "../data/localize";
+import { siteCopy } from "../data/site-copy";
+import type { CompareColumn, CompareGroup } from "../data/types";
+import Icon from "./ui/Icon.astro";
+import RichText from "./ui/RichText.astro";
+
+interface Props {
+  locale: Locale;
+  caption: string;
+  columns: CompareColumn[];
+  groups: CompareGroup[];
+}
+const { locale, caption, columns, groups } = Astro.props;
+const { compare } = siteCopy(locale);
+const icon = { yes: "check", no: "minus", partial: "diff" } as const;
+const word = { yes: compare.yes, no: compare.no, partial: compare.partial };
+---
+
+<div class="frame mk-scroll" role="region" aria-label={caption}>
+  <table data-n={columns.length}>
+    <caption class="visually-hidden">{caption}</caption>
+    <thead data-sticky-thead>
+      <tr>
+        <th scope="col" class="corner">{compare.feature}</th>
+        {columns.map((column) => <th scope="col" data-highlight={column.highlight ? "" : undefined}>{column.label}{column.sub && <small>{column.sub}</small>}</th>)}
+      </tr>
+    </thead>
+    {
+      groups.map((group) => (
+        <tbody>
+          <tr class="group"><th scope="rowgroup" colspan={columns.length + 1}>{group.title}</th></tr>
+          {group.rows.map((row) => (
+            <tr>
+              <th scope="row">{row.label}{row.hint && <small><RichText text={row.hint} locale={locale} /></small>}</th>
+              {row.cells.map((cell, index) => (
+                <td data-highlight={columns[index]?.highlight ? "" : undefined} data-state={cell.state}>
+                  {cell.state !== "text" && <span class="glyph"><Icon name={icon[cell.state]} size={15} /><span class="visually-hidden">{word[cell.state]}</span></span>}
+                  {cell.t && <span>{cell.t}</span>}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      ))
+    }
+  </table>
+</div>
+
+<script>
+  import "../scripts/table-scroll";
+</script>
+
+<style>
+  table{table-layout:fixed}
+  thead th{position:sticky;top:58px;z-index:2;padding:var(--space-4) var(--space-4);background:var(--gd-panel);border-block-end:1px solid var(--gd-line-hover);font-size:0.875rem;font-weight:var(--weight-semibold);vertical-align:bottom;text-align:start}
+  .corner{width:30%;font-weight:var(--weight-regular);color:var(--text-2);font-size:0.8125rem;padding-inline-start:0}
+  small{display:block;margin-block-start:2px;font-size:0.75rem;font-weight:var(--weight-regular);line-height:1.45;color:var(--text-2)}
+  thead [data-highlight]{box-shadow:inset 0 2px 0 var(--gd-gold)}
+  .group th{padding:36px 0 var(--space-3);font-family:var(--font-mono);font-size:0.6875rem;font-weight:var(--weight-medium);letter-spacing:0.08em;text-transform:uppercase;color:var(--text-3);text-align:start;overflow-wrap:break-word}
+  :lang(zh) .group th{font-family:var(--font-sans);font-size:0.75rem;font-weight:var(--weight-medium);letter-spacing:0.04em;text-transform:none;color:var(--text-2)}
+  tbody tr:not(.group){transition:background-color var(--dur-fast) var(--ease-out)}
+  tbody tr:not(.group):hover > *{background:color-mix(in oklab,var(--gd-panel-hover) 28%,transparent)}
+  tbody tr:not(.group):hover > td[data-highlight]{background:color-mix(in oklab,var(--gd-panel-hover) 46%,var(--gd-panel-raised))}
+  tbody tr:not(.group) > *{padding:14px var(--space-4);border-block-end:1px dashed var(--gd-line-strong);vertical-align:top;text-align:start;font-size:0.875rem;line-height:1.55;overflow-wrap:break-word}
+  tbody th[scope="row"]{padding-inline-start:0;font-weight:var(--weight-medium)}
+  td{color:var(--text-2)}
+  td[data-highlight]{color:var(--text-1);background:var(--gd-panel-raised)}
+  /* The glyph hangs in its own column, so wrapped lines align with the first word. */
+  tbody tr:not(.group) > td:not([data-state="text"]){padding-inline-start:calc(var(--space-4) + 23px)}
+  .glyph{float:inline-start;display:flex;margin-block-start:3px;margin-inline-start:-23px;color:var(--text-3)}
+  [data-highlight][data-state="yes"] .glyph{color:var(--gd-gold)}
+  [data-state="yes"] .glyph{color:var(--text-1)}
+  /* Keep desktop overflow visible so thead sticks to the viewport under the floating navbar. */
+  @media (min-width:901px){
+    .frame{overflow-x:visible;overflow-y:visible}
+  }
+  /* Below this width the table scrolls sideways, and a scroll container cannot host a page-sticky head. */
+  @media (max-width:900px){
+    .frame{overflow-x:auto;background:linear-gradient(to left,var(--gd-panel) 18%,transparent) right / 28px 100% no-repeat scroll,linear-gradient(to left,var(--gd-line-hover),transparent) right / 10px 100% no-repeat scroll}
+    table[data-n="2"]{min-width:580px}
+    table[data-n="3"]{min-width:770px}
+    table[data-n="4"]{min-width:960px}
+    table[data-n="5"]{min-width:1150px}
+    thead th{position:static}
+    tbody th[scope="row"],.corner{position:sticky;inset-inline-start:0;z-index:1;background:var(--gd-panel);width:170px;padding-inline-end:var(--space-3);border-inline-end:1px solid var(--gd-line-strong);box-shadow:6px 0 12px -6px var(--gd-ink)}
+  }
+  @media (max-width:560px){
+    tbody th[scope="row"],.corner{width:128px}
+  }
+  @media (max-width:420px){
+    tbody th[scope="row"],.corner{position:static;box-shadow:none}
+  }
+</style>

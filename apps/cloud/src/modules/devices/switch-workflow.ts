@@ -1,5 +1,6 @@
 import {
   DEVICE_MANAGEMENT_SCHEMA_VERSION,
+  DEVICE_SWITCH_REQUEST_VIEW_SCHEMA_VERSION,
   deviceAuthorityProjectionSchema,
   deviceSwitchRequestViewSchema,
   type BootstrapStepResult,
@@ -35,7 +36,7 @@ export interface DeviceSwitchWorkflowInput {
   readonly workflowId: string;
   readonly accountId: string;
   readonly workspaceId: string;
-  readonly mode: "normal" | "forced";
+  readonly mode: "normal" | "forced" | "recovery";
   readonly fromDeviceId: string | null;
   readonly toDeviceId: string;
   readonly idempotencyKey: string;
@@ -53,7 +54,7 @@ export interface DeviceSwitchWorkflowSnapshot {
   readonly accountId: string;
   readonly workspaceId: string;
   readonly purpose: DeviceSwitchPurpose;
-  readonly mode: "normal" | "forced";
+  readonly mode: "normal" | "forced" | "recovery";
   readonly fromDeviceId: string | null;
   readonly toDeviceId: string;
   readonly idempotencyKey: string;
@@ -81,7 +82,7 @@ export class DeviceSwitchWorkflow {
   readonly accountId: string;
   readonly workspaceId: string;
   readonly purpose: DeviceSwitchPurpose;
-  readonly mode: "normal" | "forced";
+  readonly mode: "normal" | "forced" | "recovery";
   readonly fromDeviceId: string | null;
   readonly toDeviceId: string;
   readonly idempotencyKey: string;
@@ -124,6 +125,14 @@ export class DeviceSwitchWorkflow {
         input.requestedAt,
         input.exclusiveExecutionBlockUntil,
         input.oldLeaseOfflineExecuteUntil,
+      ]);
+      this.#stateDeadline = addSeconds(this.earliestTakeoverAt, TAKEOVER_CLAIM_WINDOW_SECONDS);
+    } else if (input.mode === "recovery") {
+      this.purpose = "recovery_activation";
+      this.#status = "waiting_expiry";
+      this.earliestTakeoverAt = maximumTimestamp([
+        input.requestedAt,
+        input.exclusiveExecutionBlockUntil,
       ]);
       this.#stateDeadline = addSeconds(this.earliestTakeoverAt, TAKEOVER_CLAIM_WINDOW_SECONDS);
     } else if (input.fromDeviceId !== null) {
@@ -300,7 +309,7 @@ export class DeviceSwitchWorkflow {
 
   project(): DeviceSwitchRequestView {
     return deviceSwitchRequestViewSchema.parse({
-      schemaVersion: DEVICE_MANAGEMENT_SCHEMA_VERSION,
+      schemaVersion: DEVICE_SWITCH_REQUEST_VIEW_SCHEMA_VERSION,
       requestId: this.workflowId,
       mode: this.mode,
       status: this.#status,
@@ -309,6 +318,8 @@ export class DeviceSwitchWorkflow {
       requestedAt: this.requestedAt,
       earliestTakeoverAt: this.earliestTakeoverAt,
       bootstrapExpiresAt: this.#bootstrapExpiresAt,
+      // This in-memory workflow has no persisted proof/Lease join and cannot attest handoff success.
+      normalHandoffReceipt: null,
     });
   }
 

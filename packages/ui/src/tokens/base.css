@@ -9,6 +9,9 @@ code,pre,kbd{font-family:var(--font-mono)}
 ::-webkit-scrollbar{width:10px;height:10px}
 ::-webkit-scrollbar-thumb{background:var(--gd-line-strong);border-radius:5px;border:2px solid var(--surface-app)}
 ::-webkit-scrollbar-track{background:transparent}
-:focus-visible{outline:none;box-shadow:var(--focus-ring)}
-/* Composite controls (Input/Select/Textarea) draw the ring on their wrapper via :focus-within — the inner native control must not draw a second, stacked ring. */
-input:focus-visible,select:focus-visible,textarea:focus-visible{box-shadow:none}
+:focus-visible{outline:2px solid transparent;outline-offset:2px;box-shadow:var(--focus-ring)}
+/* Composite controls (Input/Select/Textarea/CommandSearch) draw the ring on their wrapper — the inner native control must not draw a second, stacked ring. */
+.gd-input:focus-visible,.gd-check input:focus-visible,.gd-switch input:focus-visible,.gd-command-search input:focus-visible{box-shadow:none;outline:none}
+.gd-inline-link{padding:0;border:none;border-radius:var(--radius-xs);background:none;color:var(--text-1);font:inherit;cursor:pointer;text-align:left}
+.gd-inline-link:hover{color:var(--gd-blue);text-decoration:underline}
+.gd-inline-link:focus-visible{outline:2px solid transparent;box-shadow:var(--focus-ring)}

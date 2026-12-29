@@ -1,0 +1,93 @@
+---
+import type { ChangelogEntry } from "../data/content/changelog";
+import type { Locale } from "../data/localize";
+import CopyButton from "./ui/CopyButton.astro";
+import RichText from "./ui/RichText.astro";
+import Schematic from "./ui/Schematic.astro";
+
+interface Props {
+  locale: Locale;
+  entries: ChangelogEntry[];
+  copyLabel: string;
+  specLabel: string;
+}
+const { locale, entries, copyLabel, specLabel } = Astro.props;
+---
+
+<ol class="log">
+  {
+    entries.map((entry) => (
+      <li id={entry.id}>
+        <div class="when"><time datetime={entry.date}>{entry.date}</time><span class="mk-badge">{entry.record}</span></div>
+        <div class="rail" aria-hidden="true">
+          <svg width="96" height="56" viewBox="0 0 96 56"><path d="M24.5 0V12L48.5 36V56" /><rect x="45" y="33" width="7" height="7" /></svg>
+          <i></i>
+          <svg width="96" height="56" viewBox="0 0 96 56"><path d="M48.5 0V20L24.5 44V56" /></svg>
+        </div>
+        <article>
+          <h2>{entry.title}</h2>
+          <p class="mk-lead">{entry.summary}</p>
+          <div class="card"><Schematic kind={entry.schematic} /></div>
+          <ul class="points">{entry.points.map((point) => <li><RichText text={point} locale={locale} /></li>)}</ul>
+          <div class="spec" data-tabs={entry.tabs.length > 1 ? "" : undefined}>
+            {entry.tabs.length > 1 && (
+              <div class="tabs" role="tablist" aria-label={`${specLabel}: ${entry.title}`}>
+                {entry.tabs.map((tab, index) => (
+                  <button type="button" role="tab" id={`${entry.id}-tab-${index}`} aria-controls={`${entry.id}-panel-${index}`} aria-selected={index === 0 ? "true" : "false"} tabindex={index === 0 ? 0 : -1}>{tab.label}</button>
+                ))}
+              </div>
+            )}
+            {entry.tabs.map((tab, index) => (
+              <div
+                role={entry.tabs.length > 1 ? "tabpanel" : undefined}
+                id={`${entry.id}-panel-${index}`}
+                aria-labelledby={entry.tabs.length > 1 ? `${entry.id}-tab-${index}` : undefined}
+                tabindex={entry.tabs.length > 1 ? 0 : undefined}
+                hidden={index > 0}
+              >
+                {entry.tabs.length > 1 && <p class="tab-label-noscript">{tab.label}</p>}
+                <dl>
+                  {tab.rows.map((row) => <div><dt>{row.k}</dt><dd>{row.v}</dd></div>)}
+                </dl>
+              </div>
+            ))}
+          </div>
+          <CopyButton locale={locale} hash={entry.id} label={copyLabel} targetName={entry.title} />
+        </article>
+      </li>
+    ))
+  }
+</ol>
+
+<script>
+  import "../scripts/tabs";
+</script>
+
+<style>
+  .log > li{display:grid;grid-template-columns:150px 96px minmax(0,576px)}
+  .when{display:grid;align-content:start;justify-items:end;gap:7px;padding-block-start:22px;font-family:var(--font-mono);font-size:0.75rem;font-variant-numeric:tabular-nums lining-nums;font-variant-ligatures:none;color:var(--text-3)}
+  .rail{display:grid;grid-template-rows:56px 1fr 56px}
+  .rail svg{fill:none;stroke:var(--gd-line-hover)}
+  .rail rect{fill:var(--gd-gold);stroke:none}
+  .rail i{width:1px;margin-inline-start:48px;background:var(--gd-line-hover)}
+  article{display:grid;justify-items:start;gap:var(--space-4);padding-block:16px 72px}
+  h2{font-family:var(--font-display);font-size:clamp(1.375rem,1.18rem + 0.5vw,1.625rem);font-weight:var(--weight-semibold);line-height:1.26;letter-spacing:-0.018em;color:var(--text-1);text-wrap:balance}
+  :lang(zh) h2{letter-spacing:0;line-height:1.34}
+  .mk-lead{font-size:0.9375rem;line-height:1.68}
+  .card,.spec{width:100%;border:1px solid var(--gd-line-strong);border-radius:var(--mk-radius);background:var(--gd-panel-raised);box-shadow:var(--mk-rim);overflow:hidden}
+  .points{display:grid;gap:8px;font-size:0.875rem;line-height:1.65;color:var(--mk-text-prose)}
+  .points li{position:relative;padding-inline-start:18px}
+  .points li::before{content:"";position:absolute;inset:9px auto auto 0;width:6px;height:6px;background:var(--gd-line-hover)}
+  .tabs{display:flex;gap:2px;padding:6px;border-block-end:1px solid var(--gd-line)}
+  .tabs button{min-height:32px;padding:0 14px;border:0;border-radius:var(--radius-sm);background:none;font-size:0.8125rem;color:var(--text-2);cursor:pointer}
+  .tabs button[aria-selected="true"]{background:var(--gd-panel-hover);color:var(--text-1);box-shadow:inset 0 -2px 0 var(--gd-gold)}
+  .tab-label-noscript{display:none;padding:var(--space-3) var(--space-5) 0;font-family:var(--font-mono);font-size:0.75rem;color:var(--text-2)}
+  dl{padding:var(--space-2) var(--space-5)}
+  dl > div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px var(--space-4);padding-block:9px;border-block-end:1px solid var(--gd-line);font-size:0.8125rem}
+  dl > div:last-child{border-block-end:0}
+  dt{color:var(--text-2)}
+  dd{font-family:var(--font-mono);font-size:0.75rem;font-variant-ligatures:none}
+  @media (max-width:900px){.log > li{grid-template-columns:32px minmax(0,1fr);gap:0 var(--space-3)}.when{grid-column:2;grid-row:1;display:flex;align-items:center;padding-block-start:16px}.rail{grid-row:1/3;grid-template-rows:1fr}.rail svg{display:none}.rail i{width:1px;margin:0 auto;background:var(--gd-line-hover)}article{grid-column:2;grid-row:2;padding-block-start:var(--space-3)}}
+  @media (max-width:560px){.log > li{grid-template-columns:minmax(0,1fr)}.rail{display:none}.when,article{grid-column:1}}
+  @media (pointer:coarse){.tabs button{min-height:44px}}
+</style>

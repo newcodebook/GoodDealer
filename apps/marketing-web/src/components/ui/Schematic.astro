@@ -1,0 +1,108 @@
+---
+// Labeled mini-terminal schematic cards aligned 1:1 with changelog milestones (tokens only, zero inline style=).
+import type { SchematicKind } from "../../data/content/changelog";
+
+interface Props {
+  kind: SchematicKind;
+}
+const { kind } = Astro.props;
+
+const specs: Record<SchematicKind, { header: string; badge: string; lines: [string, string][] }> = {
+  vault: {
+    header: "recovery // gdbk-v3-vault",
+    badge: "ADR-0037",
+    lines: [
+      ["archive", ".gdbk + .gdkey (local only)"],
+      ["vault-option", "opt-in encrypted credentials"],
+      ["restore-probe", "read + verify before apply"],
+      ["cloud-upload", "0 bytes"],
+    ],
+  },
+  providers: {
+    header: "domain-providers // registry",
+    badge: "11 / 12",
+    lines: [
+      ["registrars", "8 adapters (testing)"],
+      ["dns-providers", "8 adapters (testing)"],
+      ["marketplaces", "6 adapters (testing)"],
+      ["dynadot", "planned (skeleton only)"],
+    ],
+  },
+  switch: {
+    header: "dns // provider-switch",
+    badge: "V2",
+    lines: [
+      ["step-1", "provision target zone"],
+      ["step-2", "import A / AAAA / CNAME / TXT / MX"],
+      ["step-3", "swap nameservers"],
+      ["step-4", "DoH + activation read-back"],
+    ],
+  },
+  zones: {
+    header: "dns // zone-succession",
+    badge: "ADR-0033",
+    lines: [
+      ["old-binding", "detached on swap"],
+      ["new-binding", "verified via delegation"],
+      ["mismatch", "flagged conflicted"],
+      ["probe", "public DoH read-back"],
+    ],
+  },
+  hub: {
+    header: "connections // hub",
+    badge: "ADR-0035",
+    lines: [
+      ["rotation", "in-place key upgrade"],
+      ["generation", "credential_generation++"],
+      ["account-fp", "immutable per connection"],
+      ["preflight", "per-role scope check"],
+    ],
+  },
+  backup: {
+    header: "recovery // gdbk-v2",
+    badge: "ARCHIVE",
+    lines: [
+      ["archive", "GDBK v2 workspace bundle"],
+      ["key-file", ".gdkey (held locally)"],
+      ["cloud-required", "false"],
+      ["superseded-by", "GDBK v3 credential vault"],
+    ],
+  },
+  devices: {
+    header: "devices // active-lease",
+    badge: "ADR-0032",
+    lines: [
+      ["devices", "2 max bound (1 Active)"],
+      ["lease-ttl", "24h renewal window"],
+      ["re-auth", "5 min fresh verification"],
+      ["takeover", "old lease expiry + 24h claim"],
+    ],
+  },
+};
+const card = specs[kind];
+---
+
+<div class="term" aria-hidden="true">
+  <div class="term-head">
+    <span class="dots"><i></i><i></i><i></i></span>
+    <span class="title mk-mono">{card.header}</span>
+    <span class="mk-badge mk-badge--gold">{card.badge}</span>
+  </div>
+  <dl class="term-body mk-mono">
+    {card.lines.map(([k, v]) => <div><dt>{k}</dt><dd>{v}</dd></div>)}
+  </dl>
+</div>
+
+<style>
+  .term{display:grid;background:var(--gd-ink);font-size:12.5px}
+  .term-head{display:flex;align-items:center;gap:10px;padding:10px 16px;border-block-end:1px solid var(--gd-line-strong);background:var(--gd-chrome);box-shadow:var(--mk-rim)}
+  .dots{display:flex;gap:6px}
+  .dots i{width:8px;height:8px;border-radius:50%;border:1px solid var(--gd-line-hover);background:color-mix(in oklab,var(--gd-panel-hover) 80%,transparent)}
+  .title{color:var(--text-2);font-size:12px}
+  .term-head .mk-badge{margin-inline-start:auto}
+  .term-body{display:grid;padding:12px 16px;gap:2px}
+  .term-body > div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 16px;padding-block:7px;border-block-end:1px dashed var(--gd-line)}
+  .term-body > div:last-child{border-block-end:0}
+  dt{color:var(--text-3)}
+  dd{color:var(--text-1);text-align:end}
+</style>

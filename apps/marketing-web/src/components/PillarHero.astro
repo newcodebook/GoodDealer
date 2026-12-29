@@ -1,0 +1,58 @@
+---
+import type { Locale } from "../data/localize";
+import type { EmblemKind } from "../data/types";
+import CircuitTraceBackdrop from "./CircuitTraceBackdrop.astro";
+import MintedCtaGroup, { type CtaTarget } from "./MintedCtaGroup.astro";
+import Icon from "./ui/Icon.astro";
+import PillarEmblem from "./ui/PillarEmblem.astro";
+import RichText from "./ui/RichText.astro";
+
+interface Props {
+  locale: Locale;
+  emblem: EmblemKind;
+  title: string;
+  lead: string;
+  badge?: { label: string; gold?: boolean };
+  primary: CtaTarget;
+  secondary?: CtaTarget;
+  strip: { term: string; detail: string }[];
+}
+const { locale, emblem, title, lead, badge, primary, secondary, strip } = Astro.props;
+const stripIcons = ["shield", "check", "diff", "lock"] as const;
+---
+
+<section class="hero mk-band--ink">
+  <CircuitTraceBackdrop />
+  <div class="mk-wrap">
+    <div class="intro">
+      <PillarEmblem kind={emblem} />
+      {badge && <span class:list={["mk-badge", badge.gold && "mk-badge--gold"]}>{badge.label}</span>}
+      <h1 class="mk-h1" id="main-heading" tabindex="-1">{title}</h1>
+      <p class="mk-lead"><RichText text={lead} locale={locale} /></p>
+      <MintedCtaGroup locale={locale} primary={primary} secondary={secondary} variant="capsule" />
+    </div>
+    <dl class="strip">
+      {strip.map((item, i) => <div><dt><Icon name={stripIcons[i % stripIcons.length]!} size={14} />{item.term}</dt><dd><RichText text={item.detail} locale={locale} /></dd></div>)}
+    </dl>
+  </div>
+</section>
+
+<style>
+  .hero{position:relative;padding-block:56px 0;overflow:hidden}
+  .hero::before{content:"";position:absolute;inset:0 0 auto;height:min(520px,82%);background:var(--mk-spot-gold);pointer-events:none}
+  .intro{position:relative;display:grid;justify-items:center;gap:var(--space-5);text-align:center;padding-block-end:72px}
+  .intro .mk-h1{font-size:clamp(2rem,1.4rem + 2vw,3.25rem);max-width:48rem}
+  :lang(zh) .intro .mk-h1{font-size:clamp(1.75rem,1.25rem + 1.6vw,2.625rem);max-width:44rem}
+  .intro .mk-lead{max-width:54ch}
+  :lang(zh) .intro .mk-lead{max-width:34ic}
+  .intro .mk-badge{min-height:20px;padding-inline:8px}
+  .strip{position:relative;display:grid;grid-template-columns:repeat(4,1fr);border-block:1px solid var(--mk-hairline)}
+  .strip > div{padding:22px var(--space-6);border-inline-start:1px solid var(--mk-hairline)}
+  .strip > :first-child{border-inline-start:0;padding-inline-start:0}
+  dt{display:inline-flex;align-items:center;gap:7px;font-size:0.875rem;font-weight:var(--weight-semibold);color:var(--text-1)}
+  dt :global(svg){color:var(--gd-gold)}
+  dd{margin-block-start:4px;font-size:0.8125rem;line-height:1.55;color:var(--text-2)}
+  :lang(zh) dd{line-height:1.68}
+  @media (max-width:860px){.strip{grid-template-columns:1fr 1fr}.strip > div{padding:18px var(--space-4)}.strip > :nth-child(odd){border-inline-start:0;padding-inline-start:0}.strip > :nth-child(n+3){border-block-start:1px solid var(--mk-hairline)}}
+  @media (max-width:440px){.strip{grid-template-columns:1fr}.strip > div{border-inline-start:0;padding-inline:0}.strip > :nth-child(n+2){border-block-start:1px solid var(--mk-hairline)}}
+</style>

@@ -1,0 +1,13 @@
+---
+import { iconPaths, type IconName } from "./icon-paths";
+
+interface Props {
+  name: IconName;
+  size?: number;
+  class?: string;
+}
+const { name, size = 16, class: className } = Astro.props;
+if (!(name in iconPaths)) throw new Error(`Unknown icon "${name}"`);
+---
+
+<svg class:list={["mk-icon", className]} width={size} height={size} viewBox="0 0 24 24" aria-hidden="true"><use href={`#gd-ic-${name}`} /></svg>

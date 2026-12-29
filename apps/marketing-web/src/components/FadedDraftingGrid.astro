@@ -1,0 +1,14 @@
+---
+// A 1px drafting grid that bleeds 48px past its content on every side and fades out before it ends.
+interface Props {
+  cell?: "md" | "lg";
+}
+const { cell = "md" } = Astro.props;
+---
+
+<div class="drafting" data-cell={cell} aria-hidden="true"></div>
+
+<style>
+  .drafting{--cell:48px;position:absolute;inset:-48px;pointer-events:none;background:linear-gradient(to right,var(--gd-line) 1px,transparent 1px) 0 0/var(--cell) var(--cell),linear-gradient(to bottom,var(--gd-line) 1px,transparent 1px) 0 0/var(--cell) var(--cell);mask-image:linear-gradient(to right,transparent,rgb(0 0 0) 96px calc(100% - 96px),transparent),linear-gradient(to bottom,transparent,rgb(0 0 0) 72px calc(100% - 72px),transparent);mask-composite:intersect}
+  .drafting[data-cell="lg"]{--cell:64px}
+</style>

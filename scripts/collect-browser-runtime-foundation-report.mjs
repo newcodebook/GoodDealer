@@ -6,12 +6,12 @@ import { dirname, isAbsolute, resolve } from "node:path";
 import { tauriCommandPolicyErrors } from "./tauri-command-policy.mjs";
 
 const root = resolve(import.meta.dirname, "..");
-const reviewedDesktopCommands = Object.freeze(["cloudflare_connection_activate", "cloudflare_connection_status", "cloudflare_observation_read", "cloudflare_zone_observe", "desktop_authentication_begin", "desktop_authentication_refresh", "desktop_authentication_status", "local_asset_library_read", "local_backup_artifact_select", "local_backup_export", "local_backup_restore_begin", "local_backup_restore_status", "local_business_status", "local_conflict_center_read", "local_conflict_resolve", "local_domain_asset_delete", "local_domain_asset_edit", "local_domain_asset_provider_bind", "local_domain_detail_read", "local_sync_status"]);
+const reviewedDesktopCommands = Object.freeze(["desktop_authentication_begin", "desktop_authentication_refresh", "desktop_authentication_status", "device_directory_read", "device_self_report", "device_switch_advance", "device_switch_cancel", "device_switch_request", "device_switch_status", "forced_takeover_cancel", "forced_takeover_confirm", "forced_takeover_preview", "forced_takeover_reauthenticate", "forced_takeover_status", "local_asset_library_read", "local_backup_artifact_select", "local_backup_export", "local_backup_restore_begin", "local_backup_restore_status", "local_batch_operations_read", "local_business_status", "local_conflict_center_read", "local_conflict_resolve", "local_device_lease_read", "local_dns_health_read", "local_domain_asset_create", "local_domain_asset_delete", "local_domain_asset_edit", "local_domain_asset_provider_bind", "local_domain_detail_read", "local_history_read", "local_manual_tasks_read", "local_portable_backup", "local_renewals_read", "local_sales_read", "local_settings_read", "local_storage_repair", "local_sync_status", "manual_task_recheck", "provider_connection_connect", "provider_connection_refresh", "provider_connection_revoke", "provider_connection_rotate", "provider_connection_status", "provider_domain_observe", "target_bootstrap_cancel", "target_bootstrap_status", "target_installation_start", "target_installation_status", "workflow_capabilities_read", "workflow_plan_approve", "workflow_plan_cancel", "workflow_plan_preview", "workflow_plan_status"]);
 const expectedDesktopObservation = Object.freeze({
   commands: reviewedDesktopCommands,
   capabilityCommands: reviewedDesktopCommands,
   handlers: reviewedDesktopCommands,
-  adapter: "cloudflare-connection-and-observation",
+  adapter: "unified-provider-connections-and-attribute-driven-workflows",
 });
 const testGroups = Object.freeze([
   ["browser-runtime", "browser_runtime::tests"],
@@ -36,9 +36,13 @@ export const BROWSER_RUNTIME_INPUT_PATHS = Object.freeze([
   "apps/desktop/src-tauri/build.rs",
   "apps/desktop/src-tauri/src/main.rs",
   "apps/desktop/src-tauri/src/command_handlers.rs",
+  "apps/desktop/src-tauri/src/command_handlers/provider_v2.rs",
+  "apps/desktop/src-tauri/src/command_handlers/workflow_v2.rs",
   "apps/desktop/src-tauri/src/oauth_runtime.rs",
   "apps/desktop/src-tauri/capabilities/local-app.json",
   "apps/desktop/src/adapters/tauri/index.ts",
+  "apps/desktop/src/adapters/tauri/provider-connections.ts",
+  "apps/desktop/src/adapters/tauri/workflows.ts",
   "scripts/collect-browser-runtime-foundation-report.mjs",
   "scripts/browser-runtime-foundation-evidence-policy.test.mjs",
 ]);

@@ -1,5 +1,5 @@
 import type { OperationHistoryEntry, OperationHistoryViewModel } from "@gooddealer/client-core";
-import { formatDate, formatNumber, getPresentationCopy, type Locale } from "@gooddealer/i18n";
+import { formatNumber, getPresentationCopy, type Locale } from "@gooddealer/i18n";
 import {
   AlertTriangleIcon,
   Badge,
@@ -20,6 +20,8 @@ import {
 import { shellTableLabels } from "../../../app-shell";
 import { useState } from "react";
 
+import { relativeTime } from "../relative-time";
+
 import "./operation-history.css";
 
 type ScopeFilter = "all" | OperationHistoryEntry["scope"];
@@ -31,6 +33,9 @@ export interface OperationHistoryProps {
   /** Plans a reversal: a new forward Revision; the ledger itself is never edited. */
   readonly onPlanReversal?: (entry: OperationHistoryEntry, nameserverRiskAcknowledged: boolean) => void;
   readonly onExport?: (entry: OperationHistoryEntry) => void;
+  readonly onOpenAsset?: (domain: string) => void;
+  /** The local clock relative times are measured from; defaults to now. */
+  readonly now?: Date;
 }
 
 function fill(template: string, values: Readonly<Record<string, string>>): string {
@@ -38,21 +43,25 @@ function fill(template: string, values: Readonly<Record<string, string>>): strin
 }
 
 /** Operation history: the append-only Revision ledger beside a field-level detail pane. */
-export function OperationHistory({ locale, view, onSelect, onPlanReversal, onExport }: OperationHistoryProps) {
+export function OperationHistory({ locale, view, onSelect, onPlanReversal, onExport, onOpenAsset, now }: OperationHistoryProps) {
   const copy = getPresentationCopy(locale, "operationHistory");
   const [query, setQuery] = useState("");
   const [scope, setScope] = useState<ScopeFilter>("all");
   const [reversal, setReversal] = useState<OperationHistoryEntry | null>(null);
   const [acknowledged, setAcknowledged] = useState(false);
   const readOnly = view.source === "standby_cloud" || view.commandAdmission !== "proven";
-  const needle = query.trim();
+  const needle = query.trim().toLowerCase();
   const rows = view.entries.filter((entry) =>
     (scope === "all" || entry.scope === scope)
-    && (needle === "" || entry.actionLabel.includes(needle) || entry.revisionLabel.includes(needle) || entry.platformLabel.includes(needle)));
+    && (needle === ""
+      || entry.actionLabel.toLowerCase().includes(needle)
+      || entry.revisionLabel.toLowerCase().includes(needle)
+      || entry.platformLabel.toLowerCase().includes(needle)
+      || entry.actorLabel.toLowerCase().includes(needle)
+      || entry.diffs.some((diff) => diff.entityLabel.toLowerCase().includes(needle))));
   const selected = view.entries.find((entry) => entry.revisionId === view.selectedRevisionId) ?? rows[0] ?? null;
   const rolledBack = view.entries.filter((entry) => entry.state === "rolled_back").length;
-  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const when = (value: string) => formatDate(locale, Date.parse(value), { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false, timeZone });
+  const when = (value: string | null) => (value === null ? copy.timeInvalid : relativeTime(value, copy, now));
 
   const stateBadge = (entry: OperationHistoryEntry) => {
     switch (entry.state) {
@@ -62,14 +71,19 @@ export function OperationHistory({ locale, view, onSelect, onPlanReversal, onExp
       case "cloud_pull": return <Badge tone="sync" mono={false}>{copy.cloudPull}</Badge>;
       case "device_event": return <Badge tone="gold" mono={false}>{copy.device}</Badge>;
       case "late_execution": return <Badge tone="danger" mono={false}>{copy.lateExecution}</Badge>;
+      case "conflicted": return <Badge tone="warning" mono={false}>{copy.conflicted}</Badge>;
+      case "rejected": return <Badge tone="danger" mono={false}>{copy.rejected}</Badge>;
     }
   };
+  const distinctScopes = new Set(view.entries.map((entry) => entry.scope));
   const scopes: readonly { readonly value: ScopeFilter; readonly label: string }[] = [
     { value: "all", label: copy.allTypes },
-    { value: "batch", label: copy.batch },
-    { value: "single_domain", label: copy.singleDomain },
-    { value: "sync", label: copy.sync },
-    { value: "system", label: copy.system },
+    ...([
+      { value: "batch", label: copy.batch },
+      { value: "single_domain", label: copy.singleDomain },
+      { value: "sync", label: copy.sync },
+      { value: "system", label: copy.system },
+    ] as const).filter((item) => distinctScopes.has(item.value)),
   ];
 
   const columns: TableColumn<OperationHistoryEntry>[] = [
@@ -103,18 +117,27 @@ export function OperationHistory({ locale, view, onSelect, onPlanReversal, onExp
         left={(
           <>
             <Input size="sm" prefix={<SearchIcon size={13} />} placeholder={copy.searchPlaceholder} aria-label={copy.searchPlaceholder} value={query} onChange={(event) => setQuery(event.currentTarget.value)} />
-            <Select
-              size="sm"
-              aria-label={copy.allTypes}
-              options={scopes.map((item) => ({ value: item.value, label: item.label }))}
-              value={scope}
-              onChange={(event) => { const next = scopes.find((item) => item.value === event.currentTarget.value); if (next !== undefined) setScope(next.value); }}
-            />
+            {distinctScopes.size > 1 ? (
+              <Select
+                size="sm"
+                aria-label={copy.allTypes}
+                options={scopes.map((item) => ({ value: item.value, label: item.label }))}
+                value={distinctScopes.has(scope as OperationHistoryEntry["scope"]) ? scope : "all"}
+                onChange={(event) => { const next = scopes.find((item) => item.value === event.currentTarget.value); if (next !== undefined) setScope(next.value); }}
+              />
+            ) : null}
           </>
         )}
         right={<span className="gd-t-meta history-nowrap">{copy.ledgerNotice}</span>}
       />
-      {readOnly ? <p className="history-readonly gd-t-meta">{copy.readOnlyNotice}</p> : null}
+      {view.source === "standby_cloud" ? (
+        <p className="history-readonly gd-t-meta">{copy.readOnlyNotice}</p>
+      ) : view.commandAdmission !== "proven" ? (
+        <p className="history-readonly gd-t-meta">{copy.rollbackUnavailableNotice}</p>
+      ) : null}
+      {view.entries.length < view.totalRevisions ? (
+        <p className="history-readonly gd-t-meta">{fill(copy.showingNewest, { shown: formatNumber(locale, view.entries.length), total: formatNumber(locale, view.totalRevisions) })}</p>
+      ) : null}
       <div className="history-body">
         <div className="history-ledger">
           <Table<OperationHistoryEntry>
@@ -124,6 +147,8 @@ export function OperationHistory({ locale, view, onSelect, onPlanReversal, onExp
             rowKey="revisionId"
             columns={columns}
             rows={rows}
+            bpSecondary={720}
+            bpSupplementary={960}
             maxHeight="100%"
             emptyText={copy.noEntries}
             {...(onSelect === undefined ? {} : { onRowClick: (entry: OperationHistoryEntry) => onSelect(entry.revisionId) })}
@@ -159,7 +184,12 @@ export function OperationHistory({ locale, view, onSelect, onPlanReversal, onExp
                     <span className="gd-t-label">{fill(copy.fieldChangesSample, { shown: formatNumber(locale, selected.diffs.length), total: formatNumber(locale, selected.itemCount) })}</span>
                     {selected.diffs.map((diff, index) => (
                       <div key={`${diff.entityLabel}:${diff.fieldLabel}:${index}`} className="history-diff">
-                        <span className="history-mono">{diff.entityLabel} <span className="history-faint">· {diff.fieldLabel}</span></span>
+                        <span className="history-mono">
+                          {onOpenAsset !== undefined && diff.entityLabel.includes(".") ? (
+                            <button type="button" className="gd-inline-link" onClick={() => onOpenAsset(diff.entityLabel)}>{diff.entityLabel}</button>
+                          ) : diff.entityLabel}{" "}
+                          <span className="history-faint">· {diff.fieldLabel}</span>
+                        </span>
                         <DiffValue oldValue={diff.oldValue ?? "—"} newValue={diff.newValue ?? "—"} size={11} />
                       </div>
                     ))}
@@ -172,7 +202,7 @@ export function OperationHistory({ locale, view, onSelect, onPlanReversal, onExp
                 {onExport === undefined ? null : <Button size="sm" variant="ghost" icon={<FileTextIcon size={13} />} onClick={() => onExport(selected)}>{copy.export}</Button>}
                 <span className="history-spacer" />
                 {selected.availableActions.includes("plan_reversal") && onPlanReversal !== undefined ? (
-                  <Button size="sm" variant={selected.risk === "nameserver_high" ? "danger" : "primary"} icon={<HistoryIcon size={13} />} onClick={() => { setAcknowledged(false); setReversal(selected); }}>
+                  <Button size="sm" variant="danger" icon={<HistoryIcon size={13} />} onClick={() => { setAcknowledged(false); setReversal(selected); }}>
                     {copy.rollbackThis}
                   </Button>
                 ) : <span className="gd-t-meta">{selected.state === "rolled_back" ? copy.rolledBack : copy.cannotRollback}</span>}
@@ -191,7 +221,7 @@ export function OperationHistory({ locale, view, onSelect, onPlanReversal, onExp
           <>
             <Button onClick={() => setReversal(null)}>{copy.cancel}</Button>
             <Button
-              variant={reversal.risk === "nameserver_high" ? "danger" : "primary"}
+              variant="danger"
               disabled={reversal.risk === "nameserver_high" && !acknowledged}
               onClick={() => { onPlanReversal?.(reversal, reversal.risk === "nameserver_high" && acknowledged); setReversal(null); }}
             >

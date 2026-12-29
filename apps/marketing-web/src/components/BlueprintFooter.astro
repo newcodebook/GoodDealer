@@ -1,0 +1,119 @@
+---
+import mark from "@gooddealer/ui/assets/logo/mark.svg?url";
+import { ACCOUNT_WEB_URL } from "../config";
+import type { Locale } from "../data/localize";
+import { routeLabel, routePath, routesInFamily, type RouteKey } from "../data/routes";
+import { siteCopy } from "../data/site-copy";
+import { FOOTER_WORDMARK_PATH } from "./footer-wordmark-path";
+import LocaleSwitch from "./ui/LocaleSwitch.astro";
+
+interface Props {
+  locale: Locale;
+  route: RouteKey | null;
+}
+const { locale, route } = Astro.props;
+const { footer, nav, feedLabel } = siteCopy(locale);
+const feedHref = locale === "zh" ? "/zh/feed.xml" : "/feed.xml";
+const columns: { title: string; keys: RouteKey[]; includeFeed?: boolean; includeSignIn?: boolean }[] = [
+  { title: footer.products, keys: routesInFamily("products") },
+  {
+    title: footer.platforms,
+    keys: ["platforms", "platforms/registrars", "platforms/marketplaces", "platforms/dns-providers"],
+  },
+  { title: footer.solutions, keys: [...routesInFamily("solutions"), "compare"] },
+  {
+    title: footer.resources,
+    keys: ["guides", "security", "glossary", "changelog"],
+    includeFeed: true,
+  },
+  {
+    title: footer.company,
+    keys: ["about", "brand", "pricing", "download"],
+    includeSignIn: ACCOUNT_WEB_URL !== null,
+  },
+];
+const legalKeys = routesInFamily("legal");
+---
+
+<footer>
+  <div class="mk-wrap">
+    <div class="top">
+      <div class="id">
+        <a class="brand" href={routePath("home", locale)} aria-label={nav.home}>
+          <img src={mark} alt="" width="24" height="24" loading="lazy" />
+          <span aria-hidden="true">GoodDealer</span>
+        </a>
+        <p class="tag">{footer.tagline}</p>
+      </div>
+      <nav class="columns" id="footer-nav" aria-label={nav.footer}>
+        {
+          columns.map((column, index) => (
+            <div class="column">
+              <p id={`footer-${index}`}>{column.title}</p>
+              <ul aria-labelledby={`footer-${index}`}>
+                {column.keys.map((key) => (
+                  <li><a href={routePath(key, locale)} aria-current={key === route ? "page" : undefined}>{routeLabel(key, locale)}</a></li>
+                ))}
+                {column.includeFeed && <li><a href={feedHref}>{feedLabel}</a></li>}
+                {column.includeSignIn && ACCOUNT_WEB_URL !== null && <li><a href={ACCOUNT_WEB_URL}>{footer.signIn}</a></li>}
+              </ul>
+            </div>
+          ))
+        }
+      </nav>
+    </div>
+    <div class="bottom">
+      <div class="legal-stack">
+        <nav class="legal" aria-label={footer.legal}>
+          <ul>
+            {legalKeys.map((key) => (
+              <li><a href={routePath(key, locale)} aria-current={key === route ? "page" : undefined}>{routeLabel(key, locale)}</a></li>
+            ))}
+          </ul>
+        </nav>
+        <p class="payment">{footer.payment}</p>
+      </div>
+      <div class="end">
+        {ACCOUNT_WEB_URL === null && <span class="mk-pill" data-tone="value">{footer.status}</span>}
+        <LocaleSwitch locale={locale} route={route} />
+      </div>
+    </div>
+  </div>
+  <!-- Dot-matrix watermark: deterministic outlined JetBrains Mono vector path masked by dots. -->
+  <svg class="matrix" viewBox="0 0 1200 190" aria-hidden="true" preserveAspectRatio="xMidYMax meet">
+    <defs>
+      <pattern id="mk-footer-watermark-dots" width="7" height="7" patternUnits="userSpaceOnUse"><circle cx="3.5" cy="3.5" r="1.5" fill="var(--mk-watermark-dot)" /></pattern>
+    </defs>
+    <path d={FOOTER_WORDMARK_PATH} fill="url(#mk-footer-watermark-dots)" />
+  </svg>
+</footer>
+
+<style>
+  footer{position:relative;background:var(--gd-ink);border-block-start:1px solid var(--mk-hairline);overflow:hidden}
+  .top{display:grid;grid-template-columns:248px minmax(0,1fr);gap:var(--space-12);padding-block:72px 56px}
+  .id{display:grid;gap:var(--space-3);align-content:start;justify-items:start}
+  .brand{display:inline-flex;align-items:center;gap:10px;min-height:24px;font-family:var(--font-display);font-size:1rem;font-weight:var(--weight-semibold);letter-spacing:-0.02em;color:var(--text-1);text-decoration:none;transition:opacity var(--dur-fast) var(--ease-out)}
+  .brand:hover{opacity:.88}
+  .tag{font-size:0.8125rem;line-height:1.62;color:var(--text-3);max-width:24ch;text-wrap:pretty}
+  :lang(zh) .tag{max-width:15ic;line-height:1.72}
+  .columns{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:var(--space-8) var(--space-6)}
+  .column p{font-family:var(--font-sans);font-size:0.8125rem;font-weight:var(--weight-semibold);letter-spacing:0.005em;color:var(--text-1);margin-block-end:var(--space-3)}
+  :lang(zh) .column p{font-weight:var(--weight-medium)}
+  .column ul{display:grid;gap:3px}
+  .column a{display:inline-flex;align-items:center;min-height:28px;font-size:0.8125rem;line-height:1.45;color:var(--text-2);text-decoration:none;transition:color var(--dur-fast) var(--ease-out)}
+  .column a:hover{color:var(--text-1);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--gd-control-border)}
+  .column a[aria-current]{color:var(--text-1);text-decoration:underline;text-decoration-color:var(--gd-gold);text-underline-offset:4px}
+  .bottom{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--space-4) var(--space-8);padding-block:var(--space-6);border-block-start:1px solid var(--mk-hairline)}
+  .legal-stack{display:grid;gap:6px}
+  .legal ul{display:flex;flex-wrap:wrap;align-items:center;gap:4px var(--space-5)}
+  .legal a{display:inline-flex;align-items:center;min-height:24px;font-size:0.75rem;color:var(--text-2);text-decoration:none;transition:color var(--dur-fast) var(--ease-out)}
+  .legal a:hover{color:var(--text-1);text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--gd-control-border)}
+  .legal a[aria-current]{color:var(--text-1);text-decoration:underline;text-decoration-color:var(--gd-gold);text-underline-offset:4px}
+  .payment{font-size:0.75rem;line-height:1.5;color:var(--text-3)}
+  .end{display:flex;align-items:center;gap:var(--space-4)}
+  .matrix{--mk-watermark-dot:color-mix(in oklab,var(--gd-line-hover) 95%,var(--gd-text-faint));width:100%;max-width:1400px;margin-inline:auto;margin-block-end:-10px;mask-image:linear-gradient(180deg,rgb(0 0 0 / .92) 0%,rgb(0 0 0 / .24) 100%)}
+  @media (prefers-reduced-motion:reduce){.brand{transition:none}}
+  @media (max-width:1080px){.top{grid-template-columns:1fr;gap:var(--space-10)}.columns{grid-template-columns:repeat(3,minmax(0,1fr))}}
+  @media (max-width:640px){.columns{grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-8) var(--space-5)}.top{padding-block:56px 40px}.bottom{align-items:flex-start}}
+  @media (pointer:coarse){.column a,.legal a{min-height:44px}}
+</style>

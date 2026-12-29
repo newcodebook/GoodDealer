@@ -12,8 +12,8 @@ mod sqlcipher_key_sql;
 #[path = "../src/sqlcipher_process_policy.rs"]
 mod sqlcipher_process_policy;
 
-const EXPECTED_SQLCIPHER_VERSION: &str = "4.17.0 community";
-const EXPECTED_SQLITE_VERSION: &str = "3.53.3";
+const EXPECTED_SQLCIPHER_VERSION: &str = "4.21.0 community";
+const EXPECTED_SQLITE_VERSION: &str = "3.54.1";
 const FIXTURE_KEY: [u8; 32] = [0x42; 32];
 const WRONG_KEY: [u8; 32] = [0x24; 32];
 const CANARY: &str = "GOODDEALER_SQLCIPHER_CANARY_DO_NOT_PERSIST_IN_PLAINTEXT";

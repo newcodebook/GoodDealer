@@ -36,8 +36,22 @@ export const BACKUP_EVIDENCE_INPUT_PATHS = Object.freeze([
   "rust-toolchain.toml",
   "crates/local-storage/Cargo.toml",
   "crates/local-storage/src/lib.rs",
-  "crates/local-storage/src/backup/mod.rs",
-  "crates/local-storage/src/backup/evidence.rs",
+  "crates/local-storage/src/desktop_local_host/mod.rs",
+  "crates/local-storage/src/desktop_local_host/evidence.rs",
+  "crates/local-storage/src/desktop_local_host/authority.rs",
+  "crates/local-storage/src/desktop_local_host/authorization.rs",
+  "crates/local-storage/src/desktop_local_host/backup_workflow.rs",
+  "crates/local-storage/src/desktop_local_host/business.rs",
+  "crates/local-storage/src/desktop_local_host/container.rs",
+  "crates/local-storage/src/desktop_local_host/continuity.rs",
+  "crates/local-storage/src/desktop_local_host/native_backup.rs",
+  "crates/local-storage/src/desktop_local_host/provider.rs",
+  "crates/local-storage/src/desktop_local_host/recovery.rs",
+  "crates/local-storage/src/desktop_local_host/restore.rs",
+  "crates/local-storage/src/desktop_local_host/source.rs",
+  "crates/local-storage/src/desktop_local_host/sync.rs",
+  "crates/local-storage/src/desktop_local_host/test_support.rs",
+  "crates/local-storage/src/desktop_local_host/tests.rs",
   "crates/local-storage/src/sqlcipher_fixture.rs",
   "crates/local-storage/examples/backup_evidence.rs",
   "scripts/collect-wp0-evidence.mjs",
@@ -572,8 +586,8 @@ function sliceEvidenceValid(sliceEvidence) {
   return Boolean(
     sliceEvidence.present &&
       report?.schemaVersion === 1 &&
-      report.sqlcipherVersion === "4.17.0 community" &&
-      report.sqliteVersion === "3.53.3" &&
+      report.sqlcipherVersion === "4.21.0 community" &&
+      report.sqliteVersion === "3.54.1" &&
       sqlcipherRequiredChecks.every((check) => report[check] === true) &&
       Array.isArray(report.scans) &&
       report.scans.length >= 7 &&

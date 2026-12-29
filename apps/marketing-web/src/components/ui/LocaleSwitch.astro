@@ -1,0 +1,45 @@
+---
+// Keeps the visitor on the same page: the other locale's link always points at the current route.
+import type { Locale } from "../../data/localize";
+import { routePath, type RouteKey } from "../../data/routes";
+import { siteCopy } from "../../data/site-copy";
+
+interface Props {
+  locale: Locale;
+  route: RouteKey | null;
+}
+const { locale, route } = Astro.props;
+const target = route ?? "home";
+const options = [
+  { locale: "en", tag: "en", label: "EN" },
+  { locale: "zh", tag: "zh-Hans", label: "中文" },
+] as const;
+---
+
+<div class="switch" role="group" aria-label={siteCopy(locale).nav.language}>
+  {
+    options.map((option, index) => (
+      <Fragment>
+        {index > 0 && <span class="slash" aria-hidden="true">/</span>}
+        <a
+          href={routePath(target, option.locale)}
+          hreflang={option.tag}
+          lang={option.tag}
+          aria-current={option.locale === locale ? "true" : undefined}
+          data-locale-switch={option.locale}
+        >
+          {option.label}
+        </a>
+      </Fragment>
+    ))
+  }
+</div>
+
+<style>
+  .switch{display:inline-flex;align-items:center;gap:2px;font-family:var(--font-sans);font-size:0.75rem;font-weight:var(--weight-medium);white-space:nowrap}
+  .slash{color:var(--text-3)}
+  a{display:inline-grid;place-items:center;min-height:26px;min-width:28px;padding-inline:7px;color:var(--text-2);text-decoration:none;border:1px solid transparent;border-radius:var(--radius-sm);transition:color var(--dur-fast) var(--ease-out),background-color var(--dur-fast) var(--ease-out),border-color var(--dur-fast) var(--ease-out)}
+  a:hover{color:var(--text-1)}
+  a[aria-current]{color:var(--text-1);background:color-mix(in oklab,var(--gd-text) 7%,transparent);border-color:transparent;box-shadow:none}
+  @media (pointer:coarse){a{min-height:40px;min-width:40px}}
+</style>

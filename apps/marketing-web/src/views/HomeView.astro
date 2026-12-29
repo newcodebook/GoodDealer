@@ -1,0 +1,107 @@
+---
+import AsymmetricFourCardBento from "../components/AsymmetricFourCardBento.astro";
+import BentoMosaicSection from "../components/BentoMosaicSection.astro";
+import CenteredStageHero from "../components/CenteredStageHero.astro";
+import ChamferDivider from "../components/ChamferDivider.astro";
+import CollapsedTileMatrix from "../components/CollapsedTileMatrix.astro";
+import ConversionCtaCard from "../components/ConversionCtaCard.astro";
+import EdgeFadedPillMarquee from "../components/EdgeFadedPillMarquee.astro";
+import TwoColumnHairlineFaq from "../components/TwoColumnHairlineFaq.astro";
+import Icon from "../components/ui/Icon.astro";
+import PlanCards from "../components/ui/PlanCards.astro";
+import SectionHeading from "../components/ui/SectionHeading.astro";
+import { home } from "../data/content/home";
+import { platformById, platforms } from "../data/content/platforms";
+import { localize, resolveText, type Locale } from "../data/localize";
+import { routePath } from "../data/routes";
+import type { LinkTarget } from "../data/types";
+import Layout from "../layouts/Layout.astro";
+import { faqNode, softwareApplicationNode } from "../seo/structured-data";
+
+interface Props {
+  locale: Locale;
+}
+const { locale } = Astro.props;
+const page = localize(home, locale);
+const plates = (["cloudflare", "spaceship", "afternic", "atom", "godaddy", "sedo"] as const).map((id) => {
+  const platform = platformById(id);
+  return { plate: platform.plate, name: resolveText(platform.name, locale) };
+});
+const href = (link: LinkTarget) => routePath(link.route, locale);
+const schemas = [
+  softwareApplicationNode(locale, page.meta.description),
+  faqNode(page.faq.items, locale),
+];
+---
+
+<Layout locale={locale} route="home" meta={page.meta} schemas={schemas}>
+  <CenteredStageHero
+    locale={locale}
+    lines={page.hero.lines}
+    lead={page.hero.lead}
+    primary={page.hero.primary}
+    secondary={page.hero.secondary}
+    note={page.hero.note}
+    facts={page.hero.facts}
+    plates={plates}
+    stage={{ label: page.hero.stageLabel, tabs: page.hero.tabs }}
+  />
+
+  <ChamferDivider from="ink" to="panel" />
+  <section class="mk-band mk-band--panel">
+    <div class="mk-wrap">
+      <SectionHeading {...page.mosaic.heading} locale={locale} />
+      <BentoMosaicSection locale={locale} cards={page.mosaic.cards} pair={page.mosaic.pair} layout="editorial" />
+    </div>
+  </section>
+
+  <ChamferDivider from="panel" to="ink" />
+  <section class="mk-band mk-band--ink">
+    <div class="mk-wrap">
+      <SectionHeading {...page.custody.heading} locale={locale} align="start" />
+      <AsymmetricFourCardBento locale={locale} left={page.custody.left} center={page.custody.center} right={page.custody.right} />
+    </div>
+  </section>
+
+  <section class="mk-band mk-band--recessed">
+    <div class="mk-wrap">
+      <SectionHeading {...page.spectrum.heading} locale={locale} />
+      <EdgeFadedPillMarquee locale={locale} rows={page.spectrum.rows} trio={page.spectrum.trio} />
+    </div>
+  </section>
+
+  <section class="mk-band mk-band--panel">
+    <div class="mk-wrap">
+      <div class="split-head">
+        <SectionHeading {...page.platforms.heading} locale={locale} align="start" />
+        <a class="mk-stamp mk-stamp--ghost split-link" href={href(page.platforms.more)}>{page.platforms.more.label}<Icon name="arrow-right" size={14} /></a>
+      </div>
+      <CollapsedTileMatrix locale={locale} platforms={platforms} columns={4} headingLevel={3} />
+    </div>
+  </section>
+
+  <ChamferDivider from="panel" to="ink" />
+  <section class="mk-band mk-band--ink">
+    <div class="mk-wrap">
+      <SectionHeading {...page.pricing.heading} locale={locale} />
+      <PlanCards locale={locale} />
+      <p class="more"><a class="mk-quiet" href={href(page.pricing.more)}>{page.pricing.more.label}<Icon name="arrow-right" size={14} /></a></p>
+    </div>
+  </section>
+
+  <section class="mk-band mk-band--ink mk-band--flush">
+    <div class="mk-wrap">
+      <TwoColumnHairlineFaq locale={locale} title={page.faq.title} lead={page.faq.lead} items={page.faq.items} />
+    </div>
+  </section>
+  <ConversionCtaCard locale={locale} />
+</Layout>
+
+<style>
+  .split-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:var(--space-5) var(--space-8);margin-block-end:var(--space-10)}
+  .split-head :global(.head){margin-block-end:0}
+  .split-link :global(.mk-icon){color:var(--text-3);transition:transform var(--dur-base) var(--ease-out),color var(--dur-base) var(--ease-out)}
+  .split-link:hover :global(.mk-icon){transform:translateX(2px);color:var(--gd-gold)}
+  .more{margin-block-start:var(--space-6);text-align:center}
+  @media (prefers-reduced-motion:reduce){.split-link :global(.mk-icon){transition:none}.split-link:hover :global(.mk-icon){transform:none}}
+</style>

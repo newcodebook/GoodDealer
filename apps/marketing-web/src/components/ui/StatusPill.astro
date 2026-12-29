@@ -1,0 +1,14 @@
+---
+import type { Locale } from "../../data/localize";
+import { siteCopy } from "../../data/site-copy";
+import type { AuditStatus } from "../../data/types";
+
+interface Props {
+  status: AuditStatus;
+  locale: Locale;
+}
+const { status, locale } = Astro.props;
+const tone = { enforced: "success", local: "system", pending: "warning", excluded: undefined } as const;
+---
+
+<span class="mk-pill" data-tone={tone[status]}>{siteCopy(locale).status[status]}</span>

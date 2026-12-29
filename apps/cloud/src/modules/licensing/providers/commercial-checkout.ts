@@ -26,12 +26,22 @@ export interface CommercialReturnUrls {
   readonly cancelUrl: string;
 }
 
+export interface CommercialProviderErrorEvent {
+  readonly provider: "stripe" | "paypal";
+  readonly operationKind: string;
+  readonly httpStatus: number | null;
+  readonly providerErrorType: string | null;
+  readonly providerErrorCode: string | null;
+  readonly disposition: "rejected" | "outcome_unknown" | "manual_resolution";
+}
+
 export class StripeCommercialCheckoutGateway implements CommercialProviderMutationGateway {
   readonly provider = "stripe" as const;
 
   constructor(
     private readonly sdk: Pick<Stripe, "checkout" | "subscriptions" | "refunds">,
     private readonly urls: CommercialReturnUrls,
+    private readonly onProviderError?: (event: CommercialProviderErrorEvent) => void,
   ) { assertReturnUrls(urls); }
 
   async create(input: {
@@ -39,8 +49,9 @@ export class StripeCommercialCheckoutGateway implements CommercialProviderMutati
     readonly purchaseAttemptId: string;
     readonly definition: Parameters<CommercialProviderMutationGateway["create"]>[0]["definition"];
   }): Promise<ProviderMutationResult> {
-    assertAuthorization(input.authorization, "stripe", input.definition.purchaseKind === "subscription"
-      ? "subscription_create" : "fixed_term_checkout_create");
+    const operationKind = input.definition.purchaseKind === "subscription"
+      ? "subscription_create" : "fixed_term_checkout_create";
+    assertAuthorization(input.authorization, "stripe", operationKind);
     try {
       const metadata = {
         gooddealer_purchase_attempt_id: input.purchaseAttemptId,
@@ -68,7 +79,7 @@ export class StripeCommercialCheckoutGateway implements CommercialProviderMutati
           amountTotal: session.amount_total, currency: session.currency },
       };
     } catch (error) {
-      throw normalizeCreationError(error);
+      throw normalizeCreationError(error, "stripe", operationKind, this.onProviderError);
     }
   }
 
@@ -77,13 +88,18 @@ export class StripeCommercialCheckoutGateway implements CommercialProviderMutati
     readonly providerAgreementResourceId: string;
   }): Promise<ProviderMutationResult> {
     assertAuthorization(input.authorization, "stripe", "subscription_cancel");
-    const subscription = await this.sdk.subscriptions.update(
-      input.providerAgreementResourceId,
-      { cancel_at_period_end: true },
-      { idempotencyKey: input.authorization.providerIdempotencyKey },
-    );
-    if (subscription.id !== input.providerAgreementResourceId) throw new ProviderDispatchOutcomeUnknownError();
-    return targetResult("subscription", subscription.id, { cancelAtPeriodEnd: subscription.cancel_at_period_end });
+    try {
+      const subscription = await this.sdk.subscriptions.update(
+        input.providerAgreementResourceId,
+        { cancel_at_period_end: true },
+        { idempotencyKey: input.authorization.providerIdempotencyKey },
+      );
+      if (subscription.id !== input.providerAgreementResourceId) throw new ProviderDispatchOutcomeUnknownError();
+      return targetResult("subscription", subscription.id, { cancelAtPeriodEnd: subscription.cancel_at_period_end });
+    } catch (error) {
+      emitProviderError(this.onProviderError, "stripe", "subscription_cancel", error, classifyProviderErrorDisposition(error));
+      throw error;
+    }
   }
 
   async captureFixedTerm(_input: {
@@ -98,12 +114,17 @@ export class StripeCommercialCheckoutGateway implements CommercialProviderMutati
     readonly providerAgreementResourceId: string;
   }): Promise<ProviderMutationResult> {
     assertAuthorization(input.authorization, "stripe", "subscription_refund_terminate");
-    const subscription = await this.sdk.subscriptions.cancel(input.providerAgreementResourceId, {},
-      { idempotencyKey: input.authorization.providerIdempotencyKey });
-    if (subscription.id !== input.providerAgreementResourceId || subscription.status !== "canceled") {
-      throw new ProviderDispatchOutcomeUnknownError();
+    try {
+      const subscription = await this.sdk.subscriptions.cancel(input.providerAgreementResourceId, {},
+        { idempotencyKey: input.authorization.providerIdempotencyKey });
+      if (subscription.id !== input.providerAgreementResourceId || subscription.status !== "canceled") {
+        throw new ProviderDispatchOutcomeUnknownError();
+      }
+      return targetResult("subscription", subscription.id, { status: subscription.status });
+    } catch (error) {
+      emitProviderError(this.onProviderError, "stripe", "subscription_refund_terminate", error, classifyProviderErrorDisposition(error));
+      throw error;
     }
-    return targetResult("subscription", subscription.id, { status: subscription.status });
   }
 
   async refundFirstPurchase(input: {
@@ -116,16 +137,21 @@ export class StripeCommercialCheckoutGateway implements CommercialProviderMutati
     if (!["charge", "payment_intent"].includes(input.providerPaymentResourceKind)) {
       throw new ProviderDispatchRejectedError();
     }
-    const refund = await this.sdk.refunds.create({
-      ...(input.providerPaymentResourceKind === "charge" ? { charge: input.providerPaymentResourceId }
-        : { payment_intent: input.providerPaymentResourceId }),
-      metadata: { gooddealer_provider_operation_id: input.providerOperationId },
-    }, { idempotencyKey: input.authorization.providerIdempotencyKey });
-    if (refund.status === "failed" || refund.status === "canceled") throw new ProviderDispatchRejectedError();
-    return { resources: [
-      { resourceKind: input.providerPaymentResourceKind, resourceId: input.providerPaymentResourceId, role: "target" },
-      { resourceKind: "refund", resourceId: refund.id, role: "created" },
-    ], responseEvidence: { refundId: refund.id, status: refund.status, amount: refund.amount, currency: refund.currency } };
+    try {
+      const refund = await this.sdk.refunds.create({
+        ...(input.providerPaymentResourceKind === "charge" ? { charge: input.providerPaymentResourceId }
+          : { payment_intent: input.providerPaymentResourceId }),
+        metadata: { gooddealer_provider_operation_id: input.providerOperationId },
+      }, { idempotencyKey: input.authorization.providerIdempotencyKey });
+      if (refund.status === "failed" || refund.status === "canceled") throw new ProviderDispatchRejectedError();
+      return { resources: [
+        { resourceKind: input.providerPaymentResourceKind, resourceId: input.providerPaymentResourceId, role: "target" },
+        { resourceKind: "refund", resourceId: refund.id, role: "created" },
+      ], responseEvidence: { refundId: refund.id, status: refund.status, amount: refund.amount, currency: refund.currency } };
+    } catch (error) {
+      emitProviderError(this.onProviderError, "stripe", "first_purchase_refund", error, classifyProviderErrorDisposition(error));
+      throw error;
+    }
   }
 
   async recover(input: Parameters<CommercialProviderMutationGateway["recover"]>[0]): Promise<ProviderMutationResult | null> {
@@ -181,11 +207,16 @@ export class StripeCommercialCheckoutGateway implements CommercialProviderMutati
 
   async readApprovalUrl(input: Parameters<CommercialProviderMutationGateway["readApprovalUrl"]>[0]): Promise<string> {
     if (input.providerResourceKind !== "checkout_session") throw new TypeError("Stripe approval resource is invalid");
-    const session = await this.sdk.checkout.sessions.retrieve(input.providerResourceId);
-    if (session.id !== input.providerResourceId || session.url === null) throw new ProviderDispatchOutcomeUnknownError();
-    if (input.expectedPurchase === undefined) throw new ProviderDispatchManualResolutionError();
-    assertStripeCheckoutMatches(session, input.expectedPurchase.purchaseAttemptId, input.expectedPurchase);
-    return officialApprovalUrl(session.url, ["https://checkout.stripe.com"]);
+    try {
+      const session = await this.sdk.checkout.sessions.retrieve(input.providerResourceId);
+      if (session.id !== input.providerResourceId || session.url === null) throw new ProviderDispatchOutcomeUnknownError();
+      if (input.expectedPurchase === undefined) throw new ProviderDispatchManualResolutionError();
+      assertStripeCheckoutMatches(session, input.expectedPurchase.purchaseAttemptId, input.expectedPurchase);
+      return officialApprovalUrl(session.url, ["https://checkout.stripe.com"]);
+    } catch (error) {
+      emitProviderError(this.onProviderError, "stripe", "read_approval_url", error, classifyProviderErrorDisposition(error));
+      throw error;
+    }
   }
 }
 
@@ -250,6 +281,7 @@ export class PayPalCommercialCheckoutGateway implements CommercialProviderMutati
     private readonly sdk: PayPalCommercialSdk,
     private readonly urls: CommercialReturnUrls,
     environment: "sandbox" | "production",
+    private readonly onProviderError?: (event: CommercialProviderErrorEvent) => void,
   ) {
     assertReturnUrls(urls);
     this.approvalOrigin = environment === "production"
@@ -264,8 +296,9 @@ export class PayPalCommercialCheckoutGateway implements CommercialProviderMutati
     readonly purchaseAttemptId: string;
     readonly definition: Parameters<CommercialProviderMutationGateway["create"]>[0]["definition"];
   }): Promise<ProviderMutationResult> {
-    assertAuthorization(input.authorization, "paypal", input.definition.purchaseKind === "subscription"
-      ? "subscription_create" : "fixed_term_order_create");
+    const operationKind = input.definition.purchaseKind === "subscription"
+      ? "subscription_create" : "fixed_term_order_create";
+    assertAuthorization(input.authorization, "paypal", operationKind);
     if (input.definition.providerDiscountId !== null) throw new ProviderDispatchRejectedError();
     try {
       if (input.definition.purchaseKind === "subscription") {
@@ -330,7 +363,7 @@ export class PayPalCommercialCheckoutGateway implements CommercialProviderMutati
         intent: response.result.intent,
       });
     } catch (error) {
-      throw normalizeCreationError(error);
+      throw normalizeCreationError(error, "paypal", operationKind, this.onProviderError);
     }
   }
 
@@ -650,13 +683,62 @@ function officialApprovalUrl(value: string, allowedOrigins: readonly string[]): 
   return parsed.toString();
 }
 
-function normalizeCreationError(error: unknown): ProviderDispatchRejectedError | ProviderDispatchOutcomeUnknownError
-  | ProviderDispatchManualResolutionError {
-  if (error instanceof ProviderDispatchRejectedError
-    || error instanceof ProviderDispatchOutcomeUnknownError
-    || error instanceof ProviderDispatchManualResolutionError) return error;
+function boundedSafeIdentifier(value: unknown): string | null {
+  return typeof value === "string" && /^[A-Za-z0-9_.-]{1,64}$/u.test(value) ? value : null;
+}
+
+function classifyProviderErrorDisposition(error: unknown): CommercialProviderErrorEvent["disposition"] {
+  if (error instanceof ProviderDispatchManualResolutionError) return "manual_resolution";
+  if (error instanceof ProviderDispatchRejectedError) return "rejected";
+  if (error instanceof ProviderDispatchOutcomeUnknownError) return "outcome_unknown";
   const status = providerStatus(error);
   return status !== null && status >= 400 && status < 500 && ![408, 425, 429].includes(status)
+    ? "rejected"
+    : "outcome_unknown";
+}
+
+function emitProviderError(
+  onProviderError: ((event: CommercialProviderErrorEvent) => void) | undefined,
+  provider: "stripe" | "paypal",
+  operationKind: string,
+  error: unknown,
+  disposition: CommercialProviderErrorEvent["disposition"],
+): void {
+  if (onProviderError === undefined) return;
+  const httpStatus = providerStatus(error);
+  const rawType = error !== null && typeof error === "object"
+    ? Reflect.get(error, "type") ?? Reflect.get(error, "name")
+    : null;
+  const rawCode = error !== null && typeof error === "object" ? Reflect.get(error, "code") : null;
+  try {
+    onProviderError({
+      provider,
+      operationKind,
+      httpStatus,
+      providerErrorType: boundedSafeIdentifier(rawType),
+      providerErrorCode: boundedSafeIdentifier(rawCode),
+      disposition,
+    });
+  } catch {
+    // Telemetry must never alter dispatch outcomes or leak into billing state.
+  }
+}
+
+function normalizeCreationError(
+  error: unknown,
+  provider: "stripe" | "paypal",
+  operationKind: string,
+  onProviderError?: (event: CommercialProviderErrorEvent) => void,
+): ProviderDispatchRejectedError | ProviderDispatchOutcomeUnknownError | ProviderDispatchManualResolutionError {
+  if (error instanceof ProviderDispatchRejectedError
+    || error instanceof ProviderDispatchOutcomeUnknownError
+    || error instanceof ProviderDispatchManualResolutionError) {
+    emitProviderError(onProviderError, provider, operationKind, error, classifyProviderErrorDisposition(error));
+    return error;
+  }
+  const disposition = classifyProviderErrorDisposition(error);
+  emitProviderError(onProviderError, provider, operationKind, error, disposition);
+  return disposition === "rejected"
     ? new ProviderDispatchRejectedError()
     : new ProviderDispatchOutcomeUnknownError();
 }

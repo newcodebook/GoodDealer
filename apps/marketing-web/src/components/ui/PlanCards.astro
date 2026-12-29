@@ -1,0 +1,110 @@
+---
+import { ACCOUNT_WEB_URL } from "../../config";
+import type { Locale } from "../../data/localize";
+import { routePath } from "../../data/routes";
+import { siteCopy } from "../../data/site-copy";
+import Icon from "./Icon.astro";
+import RichText from "./RichText.astro";
+
+interface Props {
+  locale: Locale;
+  /** Adds the action row and inclusions checklist; the short form is a preview. */
+  full?: boolean;
+}
+const { locale, full = false } = Astro.props;
+const { pricing } = siteCopy(locale);
+const headingId = (key: string) => `plan-${key}`;
+const ctaHref = ACCOUNT_WEB_URL === null ? `${routePath("download", locale)}#gates` : ACCOUNT_WEB_URL;
+---
+
+{full && ACCOUNT_WEB_URL === null && <p class="planned-note mk-eyebrow">{pricing.plannedBadge}</p>}
+{!full && pricing.plans[0] && (
+  <ul class="included-ribbon" aria-label={pricing.plansTitle}>
+    {pricing.plans[0].features.map((feature) => (
+      <li><Icon name="check" size={14} /><span>{feature.t}</span></li>
+    ))}
+  </ul>
+)}
+<ul class="plans">
+  {
+    pricing.plans.map((plan) => (
+      <li class="mk-tray" data-plan={plan.key}>
+        <div class="name">
+          <h3 id={headingId(plan.key)}>{plan.name}</h3>
+          {plan.badge && <span class:list={["mk-badge", plan.key === "annual" && "mk-badge--gold"]}>{plan.badge}</span>}
+        </div>
+        <p class="price"><b>{plan.price}</b><span>{plan.unit}</span></p>
+        <p class="sub">{plan.sub}</p>
+        {full && (
+          <div class="cta-row">
+            <a class:list={["mk-stamp", plan.key !== "annual" && "mk-stamp--ghost"]} href={ctaHref} aria-describedby={headingId(plan.key)}>
+              {ACCOUNT_WEB_URL === null ? pricing.releaseGateCta : plan.cta}
+            </a>
+          </div>
+        )}
+        {full && (
+          <ul class="features">
+            {plan.features.map((feature, index) => {
+              const popId = `hint-${plan.key}-${index}`;
+              return (
+                <li>
+                  <Icon name="check" size={15} />
+                  {feature.hint ? (
+                    <span class="hint-wrap" data-hint-wrap>
+                      <button type="button" class="hint-btn" popovertarget={popId} aria-controls={popId} aria-expanded="false">{feature.t}</button>
+                      <span id={popId} popover="auto" class="hint-pop">{feature.hint}</span>
+                    </span>
+                  ) : <span>{feature.t}</span>}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        <p class="renewal">{plan.renewal}</p>
+      </li>
+    ))
+  }
+</ul>
+<p class="mk-meta"><RichText text={pricing.note} locale={locale} /></p>
+
+<script>
+  import "../../scripts/hint-popover";
+</script>
+
+<style>
+  .planned-note{margin-block-end:var(--space-5);text-align:center;color:var(--text-2)}
+  .included-ribbon{display:flex;flex-wrap:wrap;justify-content:center;gap:10px 24px;margin-block-end:var(--space-6);padding-block:12px;border-block:1px solid var(--mk-hairline);font-size:0.8125rem;color:var(--text-2)}
+  .included-ribbon li{display:inline-flex;align-items:center;gap:7px}
+  .included-ribbon :global(svg){color:var(--text-3)}
+  .plans{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-3)}
+  .plans > li{display:flex;flex-direction:column;padding:30px 28px}
+  /* Spotlight Annual only. */
+  [data-plan="annual"]{border-color:color-mix(in oklab,var(--gd-gold) 44%,var(--mk-border));border-block-start:2px solid var(--gd-gold);background:radial-gradient(ellipse 96% 58% at 50% 0%,color-mix(in oklab,var(--gd-gold) 13%,transparent),transparent 72%),var(--mk-surface-card);box-shadow:var(--mk-rim-gold),0 24px 64px -28px color-mix(in oklab,var(--gd-gold) 24%,transparent),var(--mk-shadow-tray-hover)}
+  [data-plan="annual"]:hover{border-color:color-mix(in oklab,var(--gd-gold) 64%,var(--mk-border));box-shadow:var(--mk-rim-gold),0 28px 72px -28px color-mix(in oklab,var(--gd-gold) 34%,transparent),var(--mk-shadow-tray-hover)}
+  .name{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);min-height:24px}
+  h3{font-size:1.0625rem;font-weight:var(--weight-semibold);letter-spacing:-0.012em;color:var(--text-1)}
+  :lang(zh) h3{letter-spacing:0}
+  .price{display:flex;align-items:baseline;gap:7px;margin-block-start:var(--space-4);font-family:var(--font-mono);font-variant-numeric:tabular-nums lining-nums;font-variant-ligatures:none}
+  .price b{font-size:clamp(2.25rem,1.85rem + 1.2vw,2.625rem);font-weight:var(--weight-medium);line-height:1.1;letter-spacing:-0.018em;color:var(--text-1)}
+  [data-plan="annual"] .price b{color:var(--gd-gold)}
+  .price span{font-family:var(--font-sans);font-size:0.875rem;color:var(--text-3)}
+  .sub{margin-block-start:6px;font-size:0.875rem;line-height:1.5;color:var(--text-2)}
+  .cta-row{display:grid;gap:var(--space-2);margin-block-start:var(--space-5)}
+  .cta-row .mk-stamp{width:100%}
+  .features{display:grid;gap:4px;margin-block-start:var(--space-6);padding-block-start:var(--space-5);border-block-start:1px solid var(--mk-hairline);font-size:0.875rem;line-height:1.55;color:var(--mk-text-prose);flex:1;align-content:start}
+  .features li{display:grid;grid-template-columns:15px 1fr;gap:10px;align-items:start;min-height:28px}
+  .features :global(svg){margin-block-start:4px;color:var(--text-3)}
+  [data-plan="annual"] .features :global(svg){color:var(--gd-gold)}
+  .hint-wrap{display:inline;anchor-scope:--hint}
+  .hint-btn{display:inline-flex;align-items:center;min-height:24px;padding:0;border:0;background:none;text-align:start;cursor:pointer;text-decoration:underline dotted color-mix(in oklab,var(--gd-line-hover) 90%,var(--gd-text-faint));text-underline-offset:4px;color:inherit;anchor-name:--hint}
+  .hint-btn:hover{color:var(--gd-gold)}
+  .hint-pop{position:fixed;position-anchor:--hint;position-area:block-end span-inline-end;position-try-fallbacks:flip-block,flip-inline;inset:auto;margin:6px 0 0;width:min(320px,calc(100vw - 2 * var(--space-4)));padding:var(--space-3) var(--space-4);border:1px solid var(--mk-border-hover);border-radius:var(--radius-md);background:linear-gradient(180deg,var(--gd-panel-hover),var(--gd-panel-raised));box-shadow:var(--mk-rim),var(--shadow-overlay);font-size:0.8125rem;line-height:1.55;color:var(--text-1)}
+  @supports not (position-area:block-end){
+    .hint-pop{margin:0}
+  }
+  .renewal{margin-block-start:var(--space-5);padding-block-start:var(--space-4);border-block-start:1px solid var(--mk-hairline);font-size:0.75rem;line-height:1.55;color:var(--text-3)}
+  .mk-meta{margin-block-start:var(--space-5);max-width:64ch;margin-inline:auto;text-align:center;text-wrap:balance}
+  :lang(zh) .mk-meta{max-width:40ic}
+  @media (max-width:860px){.plans{grid-template-columns:minmax(0,1fr)}}
+  @media (pointer:coarse){.hint-btn{min-height:44px;display:inline-flex;align-items:center}.features li{min-height:44px;align-items:center}.features :global(svg){margin-block-start:0}}
+</style>

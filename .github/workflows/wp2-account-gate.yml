@@ -38,7 +38,7 @@ jobs:
         env:
           EVIDENCE_GITHUB_TOKEN: ${{ github.token }}
         run: node scripts/collect-wp0-evidence.mjs --profile quality --slice account-gate --prepare
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           package-manager-cache: false
@@ -46,6 +46,13 @@ jobs:
         run: npm install --global pnpm@12.16.1
       - name: Install JavaScript dependencies
         run: pnpm install --frozen-lockfile
+      # The topology policy reads `cargo metadata`; install the pinned toolchain explicitly, like the
+      # other gates, instead of relying on rustup to fetch it on first use.
+      - name: Remove partial pinned Rust toolchain from runner image
+        continue-on-error: true
+        run: rustup toolchain uninstall 1.99.1
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.99.1 --profile minimal --component rustfmt --component clippy --force
       - name: Run account gate Fixture evidence
         env:
           EVIDENCE_GITHUB_TOKEN: ${{ github.token }}

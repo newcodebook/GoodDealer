@@ -177,8 +177,7 @@ implements ReaderCursorDeviceRemovalPort, ReaderCursorCompactionWatermarkPort {
     const deleted = await transaction.query(
       `DELETE FROM workspace_reader_pending_deliveries
        WHERE account_id=$1 AND workspace_id=$2 AND device_id=$3
-         AND cursor_generation=$4 AND confirmation_token_digest=$5
-         AND transaction_timestamp() < expires_at`,
+         AND cursor_generation=$4 AND confirmation_token_digest=$5`,
       [transaction.scope.accountId, transaction.scope.workspaceId, cursor.deviceId,
         cursor.generation, Buffer.from(confirmationTokenDigest)],
     );
@@ -236,6 +235,46 @@ implements ReaderCursorDeviceRemovalPort, ReaderCursorCompactionWatermarkPort {
         baselineServerRevision, leaseTtlSeconds, cursor.generation, cursor.rowVersion],
     );
     return parseUpdatedRow(result.rows[0], "reader cursor rebootstrap compare-and-set lost");
+  }
+
+  async deletePendingDelivery(
+    transaction: TenantTransaction,
+    cursor: PostgresReaderCursorSnapshot,
+    pending: PostgresPendingDeliverySnapshot,
+  ): Promise<void> {
+    if (pending.generation !== cursor.generation || pending.fromServerRevisionExclusive !== cursor.readThroughServerRevision) {
+      throw new TypeError("pending delivery cannot be cleared for this reader cursor");
+    }
+    const deleted = await transaction.query(
+      `DELETE FROM workspace_reader_pending_deliveries
+       WHERE account_id=$1 AND workspace_id=$2 AND device_id=$3
+         AND cursor_generation=$4 AND confirmation_token_digest=$5`,
+      [transaction.scope.accountId, transaction.scope.workspaceId, cursor.deviceId,
+        cursor.generation, Buffer.from(pending.confirmationTokenDigest)],
+    );
+    if (deleted.rowCount !== 1) throw new TypeError("pending delivery delete compare-and-set lost");
+  }
+
+  async refreshExpiredLease(
+    transaction: TenantTransaction,
+    cursor: PostgresReaderCursorSnapshot,
+    leaseTtlSeconds: number,
+  ): Promise<PostgresReaderCursorSnapshot | null> {
+    assertTtl(leaseTtlSeconds);
+    assertIncrementable(cursor.rowVersion, "reader cursor row version");
+    const result = await transaction.query<StoredReaderCursorRow>(
+      `UPDATE workspace_reader_cursors
+       SET row_version = row_version + 1,
+           lease_expires_at = transaction_timestamp() + ($4 * interval '1 second')
+       WHERE account_id = $1 AND workspace_id = $2 AND device_id = $3
+         AND cursor_generation = $5 AND row_version = $6
+         AND status = 'active' AND transaction_timestamp() >= lease_expires_at
+       RETURNING ${RETURNING_COLUMNS}`,
+      [transaction.scope.accountId, transaction.scope.workspaceId, cursor.deviceId,
+        leaseTtlSeconds, cursor.generation, cursor.rowVersion],
+    );
+    const row = result.rows[0];
+    return row === undefined ? null : parseStoredRow(row);
   }
 
   async renew(

@@ -11,6 +11,7 @@ import {
   Globe,
   History,
   Inbox,
+  Info,
   KeyRound,
   LifeBuoy,
   ListChecks,
@@ -64,6 +65,7 @@ export const FileTextIcon = brandIcon(FileText);
 export const GlobeIcon = brandIcon(Globe);
 export const HistoryIcon = brandIcon(History);
 export const InboxIcon = brandIcon(Inbox);
+export const InfoIcon = brandIcon(Info);
 export const KeyRoundIcon = brandIcon(KeyRound);
 export const LifeBuoyIcon = brandIcon(LifeBuoy);
 export const ListChecksIcon = brandIcon(ListChecks);

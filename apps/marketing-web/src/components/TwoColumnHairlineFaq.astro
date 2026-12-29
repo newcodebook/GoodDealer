@@ -1,0 +1,48 @@
+---
+import type { Locale } from "../data/localize";
+import type { FaqItem } from "../data/types";
+import Icon from "./ui/Icon.astro";
+import RichText from "./ui/RichText.astro";
+
+interface Props {
+  locale: Locale;
+  title: string;
+  lead?: string;
+  items: FaqItem[];
+}
+const { locale, title, lead, items } = Astro.props;
+---
+
+<div class="faq">
+  <div class="head">
+    <h2 class="mk-h2">{title}</h2>
+    {lead && <p class="mk-body"><RichText text={lead} locale={locale} /></p>}
+  </div>
+  <div>
+    {
+      items.map((item) => (
+        <details>
+          <summary><span><RichText text={item.q} locale={locale} /></span><Icon name="chevron-down" /></summary>
+          <p class="mk-body"><RichText text={item.a} locale={locale} /></p>
+        </details>
+      ))
+    }
+  </div>
+</div>
+
+<style>
+  .faq{display:grid;grid-template-columns:320px minmax(0,1fr);gap:var(--space-12) 88px;align-items:start}
+  .head{position:sticky;top:calc(var(--mk-sticky) + var(--space-4));display:grid;gap:var(--space-4)}
+  .head .mk-h2{font-size:clamp(1.5rem,1.25rem + 0.9vw,2.125rem)}
+  details{border-block-end:1px solid var(--gd-line-strong);transition:background-color var(--dur-base) var(--ease-out),box-shadow var(--dur-base) var(--ease-out),padding-inline-start var(--dur-base) var(--ease-out)}
+  details:first-child{border-block-start:1px solid var(--gd-line-strong)}
+  details[open]{padding-inline-start:var(--space-4);box-shadow:inset 2px 0 0 var(--gd-gold);background:linear-gradient(90deg,color-mix(in oklab,var(--gd-gold) 6%,transparent),transparent 64%)}
+  summary{display:flex;align-items:center;justify-content:space-between;gap:var(--space-4);min-height:60px;padding-block:14px;list-style:none;cursor:pointer;font-size:1rem;font-weight:var(--weight-medium);line-height:1.45;color:var(--text-1)}
+  summary::-webkit-details-marker{display:none}
+  summary :global(svg){color:var(--text-3);transition:transform var(--dur-base) var(--ease-out),color var(--dur-base) var(--ease-out)}
+  summary:hover :global(svg),[open] > summary :global(svg){color:var(--gd-gold)}
+  [open] > summary :global(svg){transform:rotate(180deg)}
+  details p{max-width:64ch;padding-block-end:var(--space-5);font-size:0.9375rem;line-height:1.68;color:var(--mk-text-prose)}
+  :lang(zh) details p{max-width:38ic;line-height:1.78}
+  @media (max-width:900px){.faq{grid-template-columns:minmax(0,1fr);gap:var(--space-8)}.head{position:static}}
+</style>

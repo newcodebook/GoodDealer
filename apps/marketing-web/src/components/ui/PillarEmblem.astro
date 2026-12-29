@@ -1,0 +1,59 @@
+---
+// Central line art of a product hero: one mechanism per pillar, drawn with the same 1px strokes as the
+// traces around it. Gold marks the single point that matters in each drawing.
+import type { EmblemKind } from "../../data/types";
+
+interface Props {
+  kind: EmblemKind;
+}
+const { kind } = Astro.props;
+---
+
+<svg class="emblem" viewBox="0 0 560 156" aria-hidden="true">
+  <g class="line">
+    <path class="traces" d="M0 78H164L184 58H212M560 78H396L376 58H348M60 0V32L84 56M500 156V124L476 100" />
+    <rect x="206.5" y="4.5" width="147" height="147" rx="17" class="bezel" />
+    <rect x="212.5" y="10.5" width="135" height="135" rx="14" class="plate" />
+    <line x1="226" y1="11.5" x2="334" y2="11.5" class="catchlight" />
+    <rect x="223.5" y="21.5" width="113" height="113" rx="7" stroke-dasharray="3 5" />
+  </g>
+  <g class="pads">
+    {[[84, 53], [470, 97], [209, 55], [345, 55], [209, 95], [345, 95]].map(([x, y]) => <rect x={x} y={y} width="6" height="6" />)}
+  </g>
+  <g class="art" transform="translate(230 28)">
+    {kind === "ledger" && (
+      <Fragment><path d="M0 0H100V100H0ZM0 25H100M0 50H100M0 75H100M34 0V100" /><path class="gold" d="M46 12H88M46 37H74M46 62H94M46 87H66" /></Fragment>
+    )}
+    {kind === "venues" && (
+      <Fragment><circle cx="50" cy="50" r="16" class="goldline" /><path d="M50 34V8M50 66V92M34 50H8M66 50H92M39 39 20 20M61 61 80 80M61 39 80 20M39 61 20 80" />{[[50, 4], [50, 96], [4, 50], [96, 50], [17, 17], [83, 83], [83, 17], [17, 83]].map(([x, y]) => <circle cx={x} cy={y} r="4" />)}</Fragment>
+    )}
+    {kind === "zones" && (
+      <Fragment><circle cx="50" cy="50" r="46" /><ellipse cx="50" cy="50" rx="20" ry="46" /><path d="M4 50H96M11 26H89M11 74H89" /><rect x="43" y="43" width="14" height="14" class="goldfill" /></Fragment>
+    )}
+    {kind === "batch" && (
+      <Fragment><path d="M0 6H56V28H0ZM22 39H78V61H22ZM44 72H100V94H44ZM56 17H68V39M78 50H90V72" /><path class="gold" d="M10 17H40M32 50H62M54 83H84" /></Fragment>
+    )}
+    {kind === "bid" && (
+      <Fragment><path d="M0 100H100M0 76H22V100M32 56H54V100H32ZM64 28H86V100H64Z" /><path class="gold" d="M56 12H94" /><path d="M0 12H46" stroke-dasharray="3 5" /></Fragment>
+    )}
+    {kind === "vault" && (
+      <Fragment><circle cx="50" cy="50" r="46" /><circle cx="50" cy="50" r="30" /><path d="M50 4V20M50 80V96M4 50H20M80 50H96" /><rect x="38" y="38" width="24" height="24" class="goldline" /></Fragment>
+    )}
+    {kind === "platforms" && (
+      <Fragment>{[0, 36, 72].flatMap((y) => [0, 36, 72].map((x) => <rect x={x} y={y} width="28" height="28" rx="4" class={x === 36 && y === 36 ? "goldline" : undefined} />))}</Fragment>
+    )}
+  </g>
+</svg>
+
+<style>
+  .emblem{width:100%;max-width:560px;fill:none;stroke-width:1.25;background:radial-gradient(circle 92px at 50% 50%,color-mix(in oklab,var(--gd-gold) 14%,transparent),transparent 76%);mask-image:radial-gradient(ellipse 72% 96% at 50% 50%,rgb(0 0 0) 60%,transparent 100%);filter:drop-shadow(0 18px 36px rgb(0 0 0 / .6))}
+  .line,.art{stroke:color-mix(in oklab,var(--gd-line-hover) 82%,var(--gd-text-faint))}
+  .traces{opacity:.42}
+  .bezel{fill:var(--gd-ink);stroke:color-mix(in oklab,var(--gd-line-strong) 84%,transparent)}
+  .plate{fill:var(--gd-panel-raised);stroke:color-mix(in oklab,var(--gd-gold) 26%,var(--gd-line-hover))}
+  .catchlight{stroke:color-mix(in oklab,var(--gd-text) 16%,transparent);stroke-width:1}
+  .pads{fill:color-mix(in oklab,var(--gd-line-hover) 85%,var(--gd-text-faint))}
+  .gold,.goldline{stroke:var(--gd-gold)}
+  .gold{stroke-width:2}
+  .goldfill{fill:var(--gd-gold);stroke:none}
+</style>

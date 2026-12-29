@@ -13,6 +13,7 @@ import type { DesignWindowPlatform } from "../screen-registry";
 export const salesVariants = [
   { id: "offers", label: "报价 · 议价" },
   { id: "listings", label: "在售 Listing" },
+  { id: "host", label: "生产态 · 仅在售" },
   { id: "deals", label: "成交与交割" },
   { id: "standby", label: "Standby · 只读" },
 ] as const;
@@ -38,6 +39,23 @@ export function SalesScreen({ variant, platform, onNavigateScreen }: {
     change((current) => ({ ...current, listings: current.listings.flatMap((listing) => ids.includes(listing.id) ? [patch(listing)].filter((next) => next !== null) : [listing]) }));
   const editedIds = edit?.listings.map((listing) => listing.id) ?? [];
   const close = () => setEdit(null);
+  const hostMode = variant === "host";
+  const baseView = projectMockSales(sales, standby);
+  const deskView = hostMode
+    ? {
+      ...baseView,
+      offerDealAvailability: "unavailable" as const,
+      metrics: {
+        activeListingCount: baseView.metrics.activeListingCount,
+        listedValue: baseView.metrics.listedValue,
+        pendingOfferCount: null,
+        monthGmv: null,
+        settlingDealCount: null,
+      },
+      offers: [],
+      deals: [],
+    }
+    : baseView;
 
   return (
     <MockShell
@@ -52,9 +70,9 @@ export function SalesScreen({ variant, platform, onNavigateScreen }: {
       <SalesDesk
         key={variant}
         locale={locale}
-        view={projectMockSales(sales, standby)}
-        initialTab={(standby ? "offers" : variant) as SalesDeskTab}
-        onCreateListing={() => setEdit({ action: "list", listings: sales.listings.filter((listing) => listing.status === "draft") })}
+        view={deskView}
+        initialTab={(standby ? "offers" : hostMode ? "listings" : variant) as SalesDeskTab}
+        {...(hostMode ? {} : { onCreateListing: () => setEdit({ action: "list", listings: sales.listings.filter((listing) => listing.status === "draft") }) })}
         onListingAction={(view, action) => {
           const listing = sales.listings.find((candidate) => candidate.id === view.id);
           if (listing === undefined) return;

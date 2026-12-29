@@ -12,6 +12,9 @@ export type { IconButtonProps, IconButtonSize, IconButtonVariant } from "./compo
 export { Input } from "./components/input/input";
 export type { InputProps, InputSize } from "./components/input/input";
 
+export { Textarea } from "./components/textarea/textarea";
+export type { TextareaProps } from "./components/textarea/textarea";
+
 export { Checkbox } from "./components/checkbox/checkbox";
 export type { CheckboxProps } from "./components/checkbox/checkbox";
 
@@ -29,6 +32,10 @@ export type { StatusBarProps } from "./components/status-bar/status-bar";
 
 export { Badge } from "./components/badge/badge";
 export type { BadgeProps, BadgeTone } from "./components/badge/badge";
+export { BrandMotion } from "./components/brand-motion/brand-motion";
+export type { BrandMotionPlay, BrandMotionProps, BrandMotionVariant } from "./components/brand-motion/brand-motion";
+export { Skeleton } from "./components/skeleton/skeleton";
+export type { SkeletonProps } from "./components/skeleton/skeleton";
 
 export { WindowChrome } from "./components/window-chrome/window-chrome";
 export type { WindowChromeProps } from "./components/window-chrome/window-chrome";
@@ -79,9 +86,11 @@ export { NavigationRail } from "./components/navigation-rail/navigation-rail";
 export type { NavigationRailItem, NavigationRailProps, NavigationRailSection, NavigationRailTone } from "./components/navigation-rail/navigation-rail";
 export { Banner, Callout } from "./components/banner/banner";
 export type { BannerProps, BannerTone, CalloutProps } from "./components/banner/banner";
+export { ToastRegion } from "./components/toast/toast";
+export type { ToastItem, ToastRegionProps, ToastTone } from "./components/toast/toast";
 export {
   AlertTriangleIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, CoinsIcon, CopyIcon,
-  DatabaseIcon, DownloadIcon, ExternalLinkIcon, FileTextIcon, GlobeIcon, HistoryIcon, InboxIcon,
+  DatabaseIcon, DownloadIcon, ExternalLinkIcon, FileTextIcon, GlobeIcon, HistoryIcon, InboxIcon, InfoIcon,
   KeyRoundIcon, LifeBuoyIcon, ListChecksIcon, LogOutIcon, MailIcon,
   MonitorIcon, PauseIcon, PlayIcon, ReceiptIcon, RefreshCwIcon, SearchIcon, SettingsIcon,
   ShieldAlertIcon, ShieldCheckIcon, ShieldIcon, UploadIcon, XIcon,

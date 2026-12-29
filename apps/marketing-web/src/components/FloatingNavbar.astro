@@ -1,0 +1,290 @@
+---
+import mark from "@gooddealer/ui/assets/logo/mark-flat.svg?url";
+import { ACCOUNT_WEB_URL } from "../config";
+import { changelogEntries } from "../data/content/changelog";
+import { platformHref, topPlatforms } from "../data/content/platforms";
+import { localize, resolveText, type Locale } from "../data/localize";
+import { routePath, routesInFamily, type RouteKey } from "../data/routes";
+import { siteCopy } from "../data/site-copy";
+import ProductPillarSubnav from "./ProductPillarSubnav.astro";
+import Icon from "./ui/Icon.astro";
+import NavEntry from "./ui/NavEntry.astro";
+
+interface Props {
+  locale: Locale;
+  route: RouteKey | null;
+}
+const { locale, route } = Astro.props;
+const { nav } = siteCopy(locale);
+const platformLinks: RouteKey[] = [
+  "platforms/registrars", "platforms/marketplaces", "platforms/dns-providers",
+];
+const learnLinks: RouteKey[] = ["guides", "compare", "security", "glossary", "about"];
+const latest = changelogEntries.slice(0, 3).map((entry) => localize(entry, locale));
+const inMenu = (keys: readonly RouteKey[]) => (route && keys.includes(route) ? "true" : undefined);
+const products = routesInFamily("products");
+const solutions = routesInFamily("solutions");
+const isProduct = route?.startsWith("products/") === true;
+const targetRoute = route ?? "home";
+const locales = [
+  { code: "en", tag: "en", label: "English" },
+  { code: "zh", tag: "zh-Hans", label: "简体中文" },
+] as const;
+---
+
+<div class:list={["shell", isProduct && "has-subnav"]}>
+  <nav class="bar" aria-label={nav.label}>
+    <a class="brand" href={routePath("home", locale)} aria-label={nav.home}>
+      <img src={mark} alt="" width="24" height="24" />
+      <span aria-hidden="true">GoodDealer</span>
+    </a>
+
+    <ul class="menus">
+      <li data-mega>
+        <button type="button" class="trigger-products" popovertarget="mega-products" aria-controls="mega-products" aria-expanded="false" data-current={inMenu(products)}>
+          {nav.products}<Icon name="chevron-down" size={13} />
+        </button>
+        <div id="mega-products" class="panel products" popover="auto">
+          <div class="inner">
+            <p class="group">{nav.products}</p>
+            <ul class="two">
+              {products.map((key) => <li><NavEntry route={key} locale={locale} current={key === route} /></li>)}
+            </ul>
+          </div>
+        </div>
+      </li>
+      <li data-mega>
+        <button type="button" class="trigger-platforms" popovertarget="mega-platforms" aria-controls="mega-platforms" aria-expanded="false" data-current={inMenu(routesInFamily("platforms"))}>
+          {nav.platforms}<Icon name="chevron-down" size={13} />
+        </button>
+        <div id="mega-platforms" class="panel platforms" popover="auto">
+          <div class="inner split">
+            <div>
+              <p class="group">{nav.topPlatforms}</p>
+              <ul class="plates">
+                {
+                  topPlatforms.map((platform) => (
+                    <li>
+                      <a href={platformHref(platform, locale)}>
+                        <span class="plate" aria-hidden="true">{platform.plate}</span>{resolveText(platform.name, locale)}
+                      </a>
+                    </li>
+                  ))
+                }
+              </ul>
+              <NavEntry route="platforms" locale={locale} current={route === "platforms"} />
+            </div>
+            <div class="aside">
+              <p class="group">{nav.byRole}</p>
+              <ul>{platformLinks.map((key) => <li><NavEntry route={key} locale={locale} current={key === route} /></li>)}</ul>
+            </div>
+          </div>
+        </div>
+      </li>
+      <li data-mega>
+        <button type="button" class="trigger-solutions" popovertarget="mega-solutions" aria-controls="mega-solutions" aria-expanded="false" data-current={inMenu(solutions)}>
+          {nav.solutions}<Icon name="chevron-down" size={13} />
+        </button>
+        <div id="mega-solutions" class="panel solutions" popover="auto">
+          <div class="inner">
+            <p class="group">{nav.solutions}</p>
+            <ul>{solutions.map((key) => <li><NavEntry route={key} locale={locale} current={key === route} /></li>)}</ul>
+          </div>
+        </div>
+      </li>
+      <li data-mega>
+        <button type="button" class="trigger-resources" popovertarget="mega-resources" aria-controls="mega-resources" aria-expanded="false" data-current={inMenu(routesInFamily("resources"))}>
+          {nav.resources}<Icon name="chevron-down" size={13} />
+        </button>
+        <div id="mega-resources" class="panel resources" popover="auto">
+          <div class="inner split">
+            <div>
+              <p class="group">{nav.learn}</p>
+              <ul>{learnLinks.map((key) => <li><NavEntry route={key} locale={locale} current={key === route} /></li>)}</ul>
+            </div>
+            <div class="aside">
+              <p class="group">{nav.latest}</p>
+              <ul class="log">
+                {
+                  latest.map((entry) => (
+                    <li>
+                      <a href={`${routePath("changelog", locale)}#${entry.id}`}>
+                        <time datetime={entry.date}>{entry.date}</time>
+                        <span>{entry.title}</span>
+                      </a>
+                    </li>
+                  ))
+                }
+              </ul>
+              <NavEntry route="changelog" locale={locale} current={route === "changelog"} />
+            </div>
+          </div>
+        </div>
+      </li>
+      <li><a class="direct" href={routePath("pricing", locale)} aria-current={route === "pricing" ? "page" : undefined}>{nav.pricing}</a></li>
+    </ul>
+
+    <div class="end">
+      <div class="util" data-mega>
+        <button type="button" class="acct trigger-account" popovertarget="mega-account" aria-controls="mega-account" aria-expanded="false">
+          <Icon name="user" size={15} /><span>{nav.account}</span>
+        </button>
+        <div id="mega-account" class="panel end-align acct-panel" popover="auto">
+          <div class="inner">
+            <div class="acct-head">
+              <span class="acct-title">{nav.accountTitle}</span>
+              {ACCOUNT_WEB_URL === null && <span class="mk-pill" data-tone="value">{nav.preRelease}</span>}
+            </div>
+            {
+              ACCOUNT_WEB_URL === null ? (
+                <Fragment>
+                  <p class="acct-note">{nav.accountPreRelease}</p>
+                  <ul class="util-links">
+                    <li><a href={`${routePath("download", locale)}#gates`}><span>{nav.releaseStatus}</span><Icon name="arrow-right" size={13} /></a></li>
+                    <li><a href={routePath("pricing", locale)}><span>{nav.pricing}</span><Icon name="arrow-right" size={13} /></a></li>
+                  </ul>
+                </Fragment>
+              ) : (
+                <ul class="util-links">
+                  <li><a href={ACCOUNT_WEB_URL}><span>{nav.signIn}</span><Icon name="arrow-up-right" size={13} /></a></li>
+                  <li><a href={ACCOUNT_WEB_URL}><span>{nav.createAccount}</span><Icon name="arrow-up-right" size={13} /></a></li>
+                  <li><a href={routePath("download", locale)}><span>{nav.download}</span><Icon name="arrow-right" size={13} /></a></li>
+                </ul>
+              )
+            }
+          </div>
+        </div>
+      </div>
+      <span class="sep" aria-hidden="true"></span>
+      <div class="util" data-mega>
+        <button type="button" class="icon-btn trigger-prefs" popovertarget="mega-prefs" aria-controls="mega-prefs" aria-expanded="false" aria-label={nav.preferences}>
+          <Icon name="sliders" size={15} />
+        </button>
+        <div id="mega-prefs" class="panel end-align prefs-panel" popover="auto">
+          <div class="inner">
+            <p class="group">{nav.language}</p>
+            <ul class="util-links">
+              {
+                locales.map((item) => (
+                  <li>
+                    <a
+                      href={routePath(targetRoute, item.code)}
+                      hreflang={item.tag}
+                      lang={item.tag}
+                      aria-current={item.code === locale ? "true" : undefined}
+                      data-locale-switch={item.code}
+                    >
+                      <span>{item.label}</span>
+                      {item.code === locale && <Icon name="check" size={13} />}
+                    </a>
+                  </li>
+                ))
+              }
+            </ul>
+            <p class="group group-sep">{nav.releaseGroup}</p>
+            <ul class="util-links">
+              <li><a href={`${routePath("download", locale)}#gates`}><span>{nav.releaseStatus}</span><Icon name="arrow-right" size={13} /></a></li>
+              <li><a href={routePath("changelog", locale)}><span>{nav.latest}</span><Icon name="arrow-right" size={13} /></a></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      <button type="button" class="burger" data-drawer-open aria-haspopup="dialog" aria-controls="site-drawer" aria-expanded="false">
+        <Icon name="menu" size={20} /><span class="visually-hidden">{nav.menu}</span>
+      </button>
+      <noscript><a class="noscript-nav mk-quiet mk-quiet--sm" href="#footer-nav">{nav.menu}</a></noscript>
+    </div>
+  </nav>
+  {isProduct && <ProductPillarSubnav locale={locale} route={route} />}
+</div>
+
+<script>
+  import "../scripts/mega-menu";
+</script>
+
+<style>
+  .shell{width:min(var(--mk-nav-w),100% - 2 * var(--space-3));margin-inline:auto}
+  .bar{display:flex;align-items:center;gap:var(--space-4);min-height:48px;padding:4px 10px 4px 14px;border:1px solid transparent;border-radius:var(--radius-lg);background:transparent;box-shadow:none;transition:background-color var(--dur-base) var(--ease-out),border-color var(--dur-base) var(--ease-out),box-shadow var(--dur-base) var(--ease-out)}
+  .shell.has-subnav .bar{border-radius:0;border-block-end-color:var(--mk-hairline)}
+  :global([data-site-header][data-scrolled="true"]) .bar,.shell:has(:popover-open) .bar{border-color:color-mix(in oklab,var(--gd-text) 9%,var(--gd-line-strong));background:color-mix(in oklab,var(--gd-panel-raised) 66%,transparent);backdrop-filter:blur(20px) saturate(140%);box-shadow:inset 0 1px 0 color-mix(in oklab,var(--gd-text) 10%,transparent),0 14px 36px -16px rgb(0 0 0 / .62),0 2px 6px rgb(0 0 0 / .32)}
+  :global([data-site-header][data-scrolled="true"]) .shell.has-subnav .bar,.shell.has-subnav:has(:popover-open) .bar{border-radius:var(--radius-lg) var(--radius-lg) 0 0;border-block-end-color:var(--gd-line)}
+  .brand{display:inline-flex;align-items:center;gap:9px;min-height:32px;font-size:0.9375rem;font-weight:var(--weight-semibold);letter-spacing:-0.01em;text-decoration:none}
+  .menus{display:flex;align-items:center;gap:2px;margin-inline-start:var(--space-2)}
+  .menus button,.direct{display:inline-flex;align-items:center;gap:5px;min-height:32px;padding:0 10px;border:0;border-radius:var(--radius-sm);background:none;color:var(--text-2);font-size:0.8125rem;text-decoration:none;white-space:nowrap;cursor:pointer;transition:color var(--dur-fast) var(--ease-out)}
+  .menus button:hover,.direct:hover,.menus button[aria-expanded="true"]{color:var(--text-1)}
+  .menus button :global(svg){transition:transform var(--dur-base) var(--ease-out)}
+  .menus button[aria-expanded="true"] :global(svg){transform:rotate(180deg)}
+  .menus button[data-current],.direct[aria-current]{color:var(--text-1);text-decoration:underline;text-decoration-color:var(--gd-gold);text-underline-offset:8px}
+  .end{display:flex;align-items:center;gap:6px;margin-inline-start:auto}
+  .util{display:flex;align-items:center}
+  .acct{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0 10px;border:0;border-radius:var(--radius-sm);background:none;color:var(--text-2);font-size:0.8125rem;font-weight:var(--weight-medium);white-space:nowrap;cursor:pointer;transition:color var(--dur-fast) var(--ease-out),background-color var(--dur-fast) var(--ease-out)}
+  .acct:hover,.acct[aria-expanded="true"],.icon-btn:hover,.icon-btn[aria-expanded="true"]{color:var(--text-1);background:color-mix(in oklab,var(--gd-text) 6%,transparent)}
+  .icon-btn{display:inline-grid;place-items:center;width:32px;height:32px;border:0;border-radius:var(--radius-sm);background:none;color:var(--text-2);cursor:pointer;transition:color var(--dur-fast) var(--ease-out),background-color var(--dur-fast) var(--ease-out)}
+  .sep{width:1px;height:14px;background:var(--mk-hairline);flex:none}
+  .burger{display:none;place-items:center;width:40px;height:36px;border:0;border-radius:var(--radius-sm);background:none;color:var(--text-1);cursor:pointer}
+
+  /* Explicit anchor pairs connect each trigger button to its native popover panel. */
+  .trigger-products{anchor-name:--mega-products}
+  .trigger-platforms{anchor-name:--mega-platforms}
+  .trigger-solutions{anchor-name:--mega-solutions}
+  .trigger-resources{anchor-name:--mega-resources}
+  .trigger-account{anchor-name:--mega-account}
+  .trigger-prefs{anchor-name:--mega-prefs}
+  #mega-products{position-anchor:--mega-products}
+  #mega-platforms{position-anchor:--mega-platforms}
+  #mega-solutions{position-anchor:--mega-solutions}
+  #mega-resources{position-anchor:--mega-resources}
+  #mega-account{position-anchor:--mega-account}
+  #mega-prefs{position-anchor:--mega-prefs}
+
+  /* The padding above the card belongs to the popover, so the pointer never crosses a dead gap. */
+  .panel{position:fixed;position-area:block-end span-inline-end;position-try-fallbacks:flip-inline;inset:auto;height:auto;margin:0;padding:14px 0 0;border:0;background:none;color:var(--text-1);overflow:visible;max-width:calc(100vw - 16px)}
+  .panel.end-align{position-area:block-end span-inline-start}
+  @supports not (position-area:block-end){
+    .panel{position:fixed;inset-block-start:62px;inset-inline:var(--space-4);margin-inline:auto}
+  }
+  .inner{position:relative;border:1px solid var(--mk-border);border-radius:12px;background:linear-gradient(180deg,var(--gd-panel-raised),var(--gd-panel));box-shadow:var(--mk-rim),var(--shadow-overlay);padding:var(--space-4) var(--space-3) var(--space-3);overflow:hidden}
+  .inner::after{content:"";position:absolute;inset:auto 0 0;height:120px;pointer-events:none;background:radial-gradient(circle,var(--gd-line-strong) 1px,transparent 1.4px) 0 0/14px 14px;mask-image:linear-gradient(to top,rgb(0 0 0/.9),transparent)}
+  .inner > *{position:relative;z-index:1}
+  .group{padding:0 10px var(--space-2);font-family:var(--font-mono);font-size:0.6875rem;font-weight:var(--weight-medium);letter-spacing:0.08em;text-transform:uppercase;color:var(--text-3)}
+  :lang(zh) .group{font-family:var(--font-sans);font-size:0.75rem;letter-spacing:0.04em;text-transform:none;color:var(--text-2)}
+  .products{width:min(660px,calc(100vw - 16px))}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:2px var(--space-1)}
+  .solutions{width:min(360px,calc(100vw - 16px))}
+  .platforms,.resources{width:min(720px,calc(100vw - 16px))}
+  .split{display:grid;grid-template-columns:1.08fr 1fr;gap:var(--space-3)}
+  .aside{border-inline-start:1px solid var(--gd-line);padding-inline-start:var(--space-3)}
+  .plates{display:grid;grid-template-columns:1fr 1fr;gap:2px;padding-block-end:var(--space-2);margin-block-end:var(--space-2);border-block-end:1px solid var(--gd-line)}
+  .plates a{display:flex;align-items:center;gap:10px;min-height:38px;padding:4px 10px;border-radius:var(--radius-md);font-size:0.8125rem;text-decoration:none}
+  .plates a:hover,.log a:hover{background:var(--gd-panel-hover)}
+  .plate{display:grid;place-items:center;width:26px;height:26px;border:1px solid color-mix(in oklab,var(--gd-line-hover) 90%,var(--gd-text-faint));border-radius:var(--radius-sm);background:linear-gradient(180deg,var(--gd-panel-hover),var(--gd-chrome));box-shadow:var(--mk-rim);font-family:var(--font-mono);font-size:0.6875rem;color:var(--text-2)}
+  .log{padding-block-end:var(--space-2);margin-block-end:var(--space-2);border-block-end:1px solid var(--gd-line)}
+  .log a{display:grid;gap:2px;padding:8px 10px;border-radius:var(--radius-md);text-decoration:none;font-size:0.8125rem;line-height:1.45}
+  .log time{font-family:var(--font-mono);font-size:0.75rem;color:var(--text-3)}
+  .acct-panel{width:min(304px,calc(100vw - 16px))}
+  .prefs-panel{width:min(216px,calc(100vw - 16px))}
+  .acct-panel .inner,.prefs-panel .inner{padding:var(--space-3)}
+  .acct-panel .inner::after,.prefs-panel .inner::after{display:none}
+  .acct-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:2px 8px var(--space-2)}
+  .acct-title{font-size:0.8125rem;font-weight:var(--weight-semibold);color:var(--text-1);white-space:nowrap}
+  .acct-note{padding:0 8px var(--space-3);margin-block-end:var(--space-2);border-block-end:1px solid var(--gd-line);font-size:0.75rem;line-height:1.52;color:var(--text-2)}
+  .group-sep{margin-block-start:var(--space-2);padding-block-start:var(--space-2);border-block-start:1px solid var(--gd-line)}
+  .util-links{display:grid;gap:2px}
+  .util-links a{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:34px;padding:0 8px;border-radius:var(--radius-sm);font-size:0.8125rem;color:var(--text-2);text-decoration:none;transition:background-color var(--dur-fast) var(--ease-out),color var(--dur-fast) var(--ease-out)}
+  .util-links a:hover{background:var(--gd-panel-hover);color:var(--text-1)}
+  .util-links a[aria-current="true"]{color:var(--text-1);background:color-mix(in oklab,var(--gd-text) 5%,transparent)}
+  .util-links a[aria-current="true"] :global(svg){color:var(--gd-gold)}
+  .util-links a :global(svg){color:var(--text-3);flex:none}
+  @media (prefers-reduced-motion:no-preference){
+    .panel{opacity:0;translate:0 -4px;transition:opacity var(--dur-base) var(--ease-out),translate var(--dur-base) var(--ease-out),display var(--dur-base),overlay var(--dur-base);transition-behavior:allow-discrete}
+    .panel:popover-open{opacity:1;translate:0 0}
+    @starting-style{.panel:popover-open{opacity:0;translate:0 -4px}}
+  }
+  .noscript-nav{display:inline-flex;align-items:center;min-height:36px;padding-inline:8px;white-space:nowrap}
+  @media (min-width:1081px){.noscript-nav{display:none}}
+  @media (max-width:1080px){.menus,.util,.sep{display:none}.burger{display:grid}}
+  @media (max-width:440px){.bar{gap:var(--space-2);padding-inline:12px 6px}}
+  @media (prefers-reduced-motion:reduce){.bar,.acct,.icon-btn,.util-links a{transition:none}}
+  @media (forced-colors:active){:global([data-site-header][data-scrolled="true"]) .bar,.shell:has(:popover-open) .bar{border-color:ButtonText}.acct,.icon-btn{color:ButtonText}}
+  @media (pointer:coarse){.bar{min-height:52px}.brand{min-width:40px;min-height:40px}.acct,.icon-btn{min-height:44px}.icon-btn{min-width:44px}.burger{min-width:44px;height:44px}.util-links a{min-height:44px}}
+</style>

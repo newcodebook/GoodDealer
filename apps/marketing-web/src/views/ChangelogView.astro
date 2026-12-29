@@ -1,0 +1,56 @@
+---
+import ConversionCtaCard from "../components/ConversionCtaCard.astro";
+import EditorialPageHeader from "../components/EditorialPageHeader.astro";
+import JoggingRailTimeline from "../components/JoggingRailTimeline.astro";
+import Icon from "../components/ui/Icon.astro";
+import RichText from "../components/ui/RichText.astro";
+import { changelogEntries } from "../data/content/changelog";
+import { changelogPage } from "../data/content/company";
+import { localize, type Locale } from "../data/localize";
+import { routeUrl } from "../data/routes";
+import { siteCopy } from "../data/site-copy";
+import Layout from "../layouts/Layout.astro";
+import { collectionPageNode } from "../seo/structured-data";
+
+interface Props {
+  locale: Locale;
+}
+const { locale } = Astro.props;
+const page = localize(changelogPage, locale);
+const entries = changelogEntries.map((entry) => localize(entry, locale));
+const { feedLabel } = siteCopy(locale);
+const feedHref = locale === "zh" ? "/zh/feed.xml" : "/feed.xml";
+const collectionItems = entries.map((entry) => ({
+  name: entry.title,
+  url: `${routeUrl("changelog", locale)}#${entry.id}`,
+}));
+---
+
+<Layout
+  locale={locale}
+  route="changelog"
+  meta={page.meta}
+  schemas={[collectionPageNode("changelog", locale, page.title, page.meta.description, collectionItems)]}
+>
+  <EditorialPageHeader locale={locale} route="changelog" title={page.title} lead={page.lead}>
+    <div class="banner">
+      <Icon name="info" size={18} />
+      <p><strong>{page.banner.title}</strong> <span><RichText text={page.banner.body} locale={locale} /></span></p>
+    </div>
+    <p class="feed-link"><a class="mk-quiet mk-quiet--sm" href={feedHref}>{feedLabel}<Icon name="arrow-right" size={14} /></a></p>
+  </EditorialPageHeader>
+  <div class="mk-band mk-band--ink mk-band--flush">
+    <div class="mk-wrap">
+      <JoggingRailTimeline locale={locale} entries={entries} copyLabel={page.copy} specLabel={page.spec} />
+    </div>
+  </div>
+  <ConversionCtaCard locale={locale} />
+</Layout>
+
+<style>
+  .banner{display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--space-3);max-width:760px;margin-block-start:var(--space-8);padding:var(--space-4) var(--space-5);border:1px solid var(--gd-line-strong);border-radius:var(--radius-lg);background:var(--gd-panel);font-size:14.5px;line-height:1.6}
+  .banner :global(svg){margin-block-start:3px;color:var(--gd-blue)}
+  .banner strong{display:block;font-weight:var(--weight-semibold)}
+  .banner span{color:var(--text-2)}
+  .feed-link{margin-block-start:var(--space-4)}
+</style>

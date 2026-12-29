@@ -1,0 +1,87 @@
+---
+import type { Locale } from "../data/localize";
+import { siteCopy } from "../data/site-copy";
+import type { AppScreen, IconName } from "../data/types";
+import Icon from "./ui/Icon.astro";
+import SectionHeading from "./ui/SectionHeading.astro";
+import WorkbenchWindow from "./ui/WorkbenchWindow.astro";
+
+interface Props {
+  id: string;
+  locale: Locale;
+  title: string;
+  lead?: string;
+  tabs: { icon: IconName; title: string; body: string; screen: AppScreen }[];
+}
+const { id, locale, title, lead, tabs } = Astro.props;
+---
+
+<div class="bench" data-tabs>
+  <div class="bench-rail">
+    <SectionHeading title={title} lead={lead} locale={locale} align="start" />
+    <div class="tabs" role="tablist" aria-orientation="vertical" aria-label={title}>
+      {
+        tabs.map((tab, index) => (
+          <button type="button" role="tab" id={`${id}-tab-${index}`} aria-controls={`${id}-panel-${index}`} aria-selected={index === 0 ? "true" : "false"} tabindex={index === 0 ? 0 : -1}>
+            <span class="mk-chip"><Icon name={tab.icon} size={16} /></span>
+            <span class="copy">
+              <span class="t">{tab.title}</span>
+              <span class="b">{tab.body}</span>
+            </span>
+          </button>
+        ))
+      }
+    </div>
+  </div>
+  <div class="bench-stage">
+    {
+      tabs.map((tab, index) => (
+        <div role="tabpanel" id={`${id}-panel-${index}`} aria-labelledby={`${id}-tab-${index}`} tabindex="0" hidden={index > 0}>
+          <WorkbenchWindow screen={tab.screen} locale={locale} />
+        </div>
+      ))
+    }
+    <p class="mk-meta">{siteCopy(locale).app.sample}</p>
+  </div>
+</div>
+
+<script>
+  import "../scripts/tabs";
+</script>
+
+<style>
+  .bench{display:grid;grid-template-columns:minmax(280px,340px) minmax(0,1fr);gap:var(--space-8) var(--space-10);align-items:center}
+  .bench-rail{display:grid;gap:var(--space-6);align-content:center}
+  .bench-rail :global(.head){margin-block-end:0}
+  .tabs{display:grid;border-block:1px solid var(--mk-hairline)}
+  button{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:var(--space-3);padding:var(--space-4) var(--space-3) var(--space-4) var(--space-4);border:0;background:none;text-align:start;cursor:pointer;transition:background-color var(--dur-base) var(--ease-out),color var(--dur-base) var(--ease-out),box-shadow var(--dur-base) var(--ease-out)}
+  button + button{border-block-start:1px solid var(--mk-hairline)}
+  button:hover{background:color-mix(in oklab,var(--gd-panel-hover) 40%,transparent)}
+  button .mk-chip{width:30px;height:30px;color:var(--text-3);transition:color var(--dur-base) var(--ease-out),border-color var(--dur-base) var(--ease-out)}
+  .copy{display:grid;gap:3px;min-width:0}
+  .t{font-size:0.875rem;font-weight:var(--weight-semibold);color:var(--text-2);transition:color var(--dur-base) var(--ease-out)}
+  .b{font-size:0.8125rem;line-height:1.5;color:var(--text-3)}
+  button[aria-selected="true"]{background:linear-gradient(90deg,color-mix(in oklab,var(--gd-gold) 10%,transparent),transparent 82%);box-shadow:inset 2px 0 0 var(--gd-gold)}
+  button[aria-selected="true"] .mk-chip{color:var(--gd-gold);border-color:color-mix(in oklab,var(--gd-gold) 36%,var(--mk-border))}
+  button[aria-selected="true"] .t{color:var(--text-1)}
+  button[aria-selected="true"] .b{color:var(--text-2)}
+  .bench-stage{position:relative;display:grid;gap:var(--space-3);padding:var(--space-6);border:1px solid var(--mk-hairline);border-radius:calc(var(--mk-radius) + 4px);background:radial-gradient(ellipse 84% 70% at 50% 24%,color-mix(in oklab,var(--gd-panel-hover) 74%,transparent),var(--gd-chrome) 78%);box-shadow:inset 0 1px 0 color-mix(in oklab,var(--gd-text) 6%,transparent);min-width:0}
+  .mk-meta{text-align:center}
+  @media (forced-colors:active){button[aria-selected="true"]{outline:2px solid Highlight;outline-offset:-2px}}
+  @media (max-width:1039px){
+    .bench{grid-template-columns:minmax(0,1fr);gap:var(--space-6)}
+    .tabs{grid-template-columns:repeat(2,minmax(0,1fr))}
+    button + button{border-block-start:0}
+    button:nth-child(even){border-inline-start:1px solid var(--mk-hairline)}
+    button:nth-child(n+3){border-block-start:1px solid var(--mk-hairline)}
+    button[aria-selected="true"]{background:linear-gradient(180deg,color-mix(in oklab,var(--gd-gold) 8%,transparent),transparent 76%);box-shadow:inset 0 2px 0 var(--gd-gold)}
+    .bench-stage{padding:var(--space-4)}
+  }
+  @media (max-width:560px){
+    .tabs{display:flex;overflow-x:auto;scrollbar-width:none;margin-inline:calc(-1 * var(--mk-gutter));padding-inline:var(--mk-gutter)}
+    button{flex:0 0 78%}
+    button:nth-child(even){border-inline-start:1px solid var(--mk-hairline)}
+    button + button{border-inline-start:1px solid var(--mk-hairline);border-block-start:0}
+    .bench-stage{padding:var(--space-3)}
+  }
+</style>

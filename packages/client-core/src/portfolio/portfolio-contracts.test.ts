@@ -2,18 +2,14 @@ import { describe, expect, expectTypeOf, it, vi } from "vitest";
 
 import {
   ValidatingPortfolioPresentationPort,
-  ValidatingPortfolioPlanPort,
   ValidatingPortfolioProviderBindingPort,
   assetLibraryViewModelSchema,
-  buildCsvImportPreview,
   canonicalMoneyViewSchema,
   canonicalizeDomainName,
   createAssetLibraryWindow,
-  csvImportViewModelSchema,
   dataFreshnessSchema,
   domainDetailViewModelSchema,
   type AssetLibraryRow,
-  type PortfolioPlanPort,
   localDomainAssetEditRequestSchema,
   localDomainAssetMutationReceiptSchema,
   type PortfolioProviderBindingPort,
@@ -42,7 +38,8 @@ function row(index: number): AssetLibraryRow {
     syncStatus: "clean",
     targetPrice: { currency: "USD", amount: "1200" },
     expiresOn: "2027-03-14",
-    assetVersion: index + 1,
+    expiring: false,
+    assetVersion: index + 1, registeredOn: null, listing: null,
   };
 }
 
@@ -76,9 +73,16 @@ describe("canonical domain names and CSV import", () => {
     await expect(port.bindDomainAssetProvider(bindingRequest)).resolves.toEqual(bindingReceipt);
     expect(boundary).toHaveBeenCalledWith(bindingRequest);
     expectTypeOf<keyof PortfolioProviderBindingPort>().toEqualTypeOf<"bindDomainAssetProvider">();
+
+    const porkbunRequest = { ...bindingRequest, targetProvider: "porkbun" as const, userConfirmed: true };
+    const porkbunReceipt = { ...bindingReceipt, providerKind: "porkbun" as const };
+    const pbBoundary = vi.fn(async () => porkbunReceipt);
+    const pbPort = new ValidatingPortfolioProviderBindingPort({ bindDomainAssetProvider: pbBoundary });
+    await expect(pbPort.bindDomainAssetProvider(porkbunRequest)).resolves.toEqual(porkbunReceipt);
+    expect(pbBoundary).toHaveBeenCalledWith(porkbunRequest);
   });
 
-  it("rejects authority selectors before invoking the binding boundary", async () => {
+  it("rejects authority selectors and invalid target providers before invoking the binding boundary", async () => {
     const boundary = vi.fn(async () => bindingReceipt);
     const port = new ValidatingPortfolioProviderBindingPort({ bindDomainAssetProvider: boundary });
     for (const field of ["workspaceId", "connectionId", "credentialRef", "resourceId", "providerToken", "extra"]) {
@@ -87,14 +91,17 @@ describe("canonical domain names and CSV import", () => {
     for (const invalid of [
       { ...bindingRequest, schemaVersion: 2 }, { ...bindingRequest, expectedReadGeneration: -1 },
       { ...bindingRequest, expectedReadGeneration: Number.MAX_SAFE_INTEGER + 1 },
+      { ...bindingRequest, targetProvider: "spaceship" },
+      { ...bindingRequest, userConfirmed: "yes" },
     ]) await expect(port.bindDomainAssetProvider(invalid as never)).rejects.toThrow();
     expect(boundary).not.toHaveBeenCalled();
   });
 
-  it("rejects malformed, uncorrelated and incorrectly advancing binding receipts", async () => {
+  it("rejects malformed, uncorrelated, provider-mismatched and incorrectly advancing binding receipts", async () => {
     for (const invalid of [
       { ...bindingReceipt, deviceSecret: "canary" }, { ...bindingReceipt, providerToken: "canary" },
       { ...bindingReceipt, entityId: "other.test" }, { ...bindingReceipt, resourceLabel: "other.test" },
+      { ...bindingReceipt, providerKind: "porkbun" },
       { ...bindingReceipt, readGeneration: 4 }, { ...bindingReceipt, readGeneration: 6 },
       { ...bindingReceipt, disposition: "replayed", readGeneration: 3 },
       { ...bindingReceipt, schemaVersion: 2 }, { ...bindingReceipt, bindingGeneration: 0 },
@@ -102,6 +109,8 @@ describe("canonical domain names and CSV import", () => {
       const port = new ValidatingPortfolioProviderBindingPort({ bindDomainAssetProvider: async () => invalid });
       await expect(port.bindDomainAssetProvider(bindingRequest)).rejects.toThrow();
     }
+    const mismatchedPbPort = new ValidatingPortfolioProviderBindingPort({ bindDomainAssetProvider: async () => bindingReceipt });
+    await expect(mismatchedPbPort.bindDomainAssetProvider({ ...bindingRequest, targetProvider: "porkbun", userConfirmed: true })).rejects.toThrow();
   });
 
   it("accepts replay at the expected generation and after intervening Host commits", async () => {
@@ -139,65 +148,6 @@ describe("canonical domain names and CSV import", () => {
     expect(() => canonicalizeDomainName(input)).toThrow();
   });
 
-  it("classifies existing, in-file duplicates, invalid rows, and Punycode deterministically", () => {
-    const preview = buildCsvImportPreview({
-      csvText: [
-        "Domain,Registrar",
-        "vault.io,Spaceship",
-        "KANBAN.AI,Namecheap",
-        "münchen.de,Dynadot",
-        "xn--mnchen-3ya.de,Dynadot",
-        "http://bad_domain,Unknown",
-        ",Unknown",
-      ].join("\n"),
-      mappings: [{ columnIndex: 0, field: "domain" }, { columnIndex: 1, field: "registrar" }],
-      existingDomains: new Set(["vault.io"]),
-    });
-
-    expect(preview).toMatchObject({ totalCount: 6, newCount: 2, duplicateCount: 2, invalidCount: 2 });
-    expect(preview.rows.map((item) => item.status)).toEqual([
-      "duplicate", "new", "new", "duplicate", "invalid", "invalid",
-    ]);
-    expect(preview.rows[2]).toMatchObject({ canonicalDomain: "xn--mnchen-3ya.de" });
-  });
-
-  it("rejects ambiguous domain mappings and malformed quoted CSV", () => {
-    const base = { csvText: "Domain\nexample.com", existingDomains: new Set<string>() };
-    expect(() => buildCsvImportPreview({ ...base, mappings: [] })).toThrow("exactly one");
-    expect(() => buildCsvImportPreview({
-      ...base,
-      mappings: [{ columnIndex: 0, field: "domain" }, { columnIndex: 1, field: "domain" }],
-    })).toThrow("exactly one");
-    expect(() => buildCsvImportPreview({
-      ...base,
-      csvText: 'Domain\n"unterminated',
-      mappings: [{ columnIndex: 0, field: "domain" }],
-    })).toThrow("unterminated");
-  });
-
-  it("models file, map, and preview as a strict discriminated union", () => {
-    expect(csvImportViewModelSchema.safeParse({
-      schemaVersion: 1,
-      step: "file",
-      canEdit: true,
-      acceptedMediaTypes: ["text/csv"],
-      selectedFile: null,
-    }).success).toBe(true);
-    expect(csvImportViewModelSchema.safeParse({
-      schemaVersion: 1,
-      step: "map",
-      canEdit: true,
-      columns: [{ index: 0, header: "Domain", sample: "vault.io", mapping: "domain" }],
-      hasDomainMapping: true,
-    }).success).toBe(true);
-    expect(csvImportViewModelSchema.safeParse({
-      schemaVersion: 1,
-      step: "map",
-      canEdit: true,
-      columns: [{ index: 0, header: "Domain", sample: "vault.io", mapping: "ignore" }],
-      hasDomainMapping: true,
-    }).success).toBe(false);
-  });
 });
 
 describe("portfolio presentation contracts", () => {
@@ -237,6 +187,61 @@ describe("portfolio presentation contracts", () => {
     expect(assetLibraryViewModelSchema.safeParse(library("active_local", [missingLifecycle as AssetLibraryRow])).success).toBe(false);
   });
 
+  it("accepts the Host's expiring flag only where its renewals predicate can hold", () => {
+    const parses = (overrides: Partial<AssetLibraryRow>) =>
+      assetLibraryViewModelSchema.safeParse(library("active_local", [{ ...row(1), ...overrides }])).success;
+    expect(parses({ expiring: true })).toBe(true);
+    expect(parses({ expiring: true, lifecycleStatus: "expired" })).toBe(true);
+    for (const lifecycleStatus of ["sold", "dropped", "archived"] as const) {
+      expect(parses({ expiring: true, lifecycleStatus })).toBe(false);
+      expect(parses({ expiring: false, lifecycleStatus })).toBe(true);
+    }
+    expect(parses({ expiring: true, expiresOn: null })).toBe(false);
+    const { expiring: _expiring, ...missing } = row(1);
+    expect(assetLibraryViewModelSchema.safeParse(library("active_local", [missing as AssetLibraryRow])).success).toBe(false);
+    expect(parses({ expiring: 1 as never })).toBe(false);
+    // The detail schema inherits the rule through `.extend`; pin it so a Zod change cannot drop it silently.
+    const detail = (asset: Partial<AssetLibraryRow>) => domainDetailViewModelSchema.safeParse({
+      schemaVersion: 3, kind: "domain_detail", readGeneration: 1, freshness: freshness("active_local"),
+      state: asset.lifecycleStatus === "sold" ? "sold" : "normal",
+      asset: { ...row(1), acquiredOn: null, portfolioId: null, acquisitionCost: null, autoRenew: null, registrarLock: null, note: null, ...asset },
+      conflictFields: [],
+      marketListings: [],
+    }).success;
+    expect(detail({ expiring: true })).toBe(true);
+    expect(detail({ expiring: true, lifecycleStatus: "sold" })).toBe(false);
+    expect(detail({ expiring: true, expiresOn: null })).toBe(false);
+  });
+
+  it("admits each market's own listing only when it matches the merged listing", () => {
+    const listing = { marketplaces: ["afternic", "spaceship"], listingStatus: "active", askingPrice: null };
+    const market = (marketplace: string, connectionId = `${marketplace}-1`, extra: object = {}) => ({
+      marketplace, connectionId, listingStatus: "active", askingPrice: { currency: "USD", amount: "1000" }, actions: ["change_price"], ...extra,
+    });
+    const parses = (marketListings: unknown[], merged: unknown = listing) => domainDetailViewModelSchema.safeParse({
+      schemaVersion: 3, kind: "domain_detail", readGeneration: 1, freshness: freshness("active_local"), state: "normal",
+      asset: { ...row(1), listing: merged, acquiredOn: null, portfolioId: null, acquisitionCost: null, autoRenew: null, registrarLock: null, note: null },
+      conflictFields: [], marketListings,
+    }).success;
+    expect(parses([market("afternic"), market("spaceship")])).toBe(true);
+    // Two connections on one market are two rows, in connection order.
+    expect(parses([market("afternic", "a"), market("afternic", "b"), market("spaceship")])).toBe(true);
+    expect(parses([market("afternic", "b"), market("afternic", "a"), market("spaceship")])).toBe(false);
+    // A market missing from either side, a duplicate, or out of order fails closed.
+    expect(parses([market("afternic")])).toBe(false);
+    expect(parses([market("afternic"), market("atom"), market("spaceship")])).toBe(false);
+    expect(parses([market("spaceship"), market("afternic")])).toBe(false);
+    expect(parses([market("afternic"), market("afternic"), market("spaceship")])).toBe(false);
+    expect(parses([], null)).toBe(true);
+    expect(parses([market("afternic")], null)).toBe(false);
+    // Actions only on an active listing, each once; unknown markets, actions and identifiers fail.
+    expect(parses([market("afternic", "afternic-1", { listingStatus: "unknown" }), market("spaceship")])).toBe(false);
+    expect(parses([market("afternic", "afternic-1", { actions: ["change_price", "change_price"] }), market("spaceship")])).toBe(false);
+    expect(parses([market("afternic", "afternic-1", { actions: ["relist"] }), market("spaceship")])).toBe(false);
+    expect(parses([market("afternic", "bad id"), market("spaceship")])).toBe(false);
+    expect(parses([market("afternic", "afternic-1", { extra: true }), market("spaceship")])).toBe(false);
+  });
+
   it.each(["normal", "conflict", "sold"] as const)("supports DomainDetail %s state", (state) => {
     const asset = {
       ...row(1),
@@ -257,6 +262,7 @@ describe("portfolio presentation contracts", () => {
       state,
       asset,
       conflictFields: state === "conflict" ? ["targetPrice"] : [],
+      marketListings: [],
     }).success).toBe(true);
   });
 
@@ -270,6 +276,7 @@ describe("portfolio presentation contracts", () => {
       state: "normal",
       asset: { ...row(1), portfolioId: null, acquiredOn: null, acquisitionCost: null, autoRenew: false, registrarLock: true, note: null },
       conflictFields: [],
+      marketListings: [],
     };
     const port = new ValidatingPortfolioPresentationPort({
       loadAssetLibrary: async () => structuredClone(validLibrary),
@@ -329,27 +336,5 @@ describe("portfolio presentation contracts", () => {
       });
       await expect(port.loadAssetLibrary({ startIndex: 0, size: 25, query: "" })).rejects.toThrow();
     }
-  });
-
-  it("exposes planning but no execution method", () => {
-    expectTypeOf<keyof PortfolioPlanPort>().toEqualTypeOf<"planCsvImport">();
-  });
-
-  it("validates import plan count and unknown receipt fields", async () => {
-    const preview = buildCsvImportPreview({
-      csvText: "Domain\nexample.com",
-      mappings: [{ columnIndex: 0, field: "domain" }],
-      existingDomains: new Set(),
-    });
-    const request = { expectedNewCount: 1, preview };
-    await expect(new ValidatingPortfolioPlanPort({
-      planCsvImport: async () => ({ planId: "plan-1", status: "planned", itemCount: 1 }),
-    }).planCsvImport(request)).resolves.toMatchObject({ itemCount: 1 });
-    await expect(new ValidatingPortfolioPlanPort({
-      planCsvImport: async () => ({ planId: "plan-1", status: "planned", itemCount: 2 }),
-    }).planCsvImport(request)).rejects.toThrow("count");
-    await expect(new ValidatingPortfolioPlanPort({
-      planCsvImport: async () => ({ planId: "plan-1", status: "planned", itemCount: 1, executed: true }),
-    }).planCsvImport(request)).rejects.toThrow();
   });
 });

@@ -1,6 +1,7 @@
 import {
   AlertTriangleIcon,
   Badge,
+  BrandMotion,
   CheckIcon,
   CoinsIcon,
   GlobeIcon,
@@ -12,6 +13,7 @@ import {
   SettingsIcon,
   ShieldIcon,
   StatusDot,
+  type BrandMotionVariant,
 } from "@gooddealer/ui";
 
 const textRoles = [
@@ -40,6 +42,8 @@ const platformFaces = [
   ["Linux", "Noto Sans / Ubuntu / Cantarell + Noto Sans CJK SC / 思源黑体"],
   ["全部平台 · 等宽", "JetBrains Mono（随应用打包）"],
 ] as const;
+
+const motionVariants: readonly BrandMotionVariant[] = ["strike", "seam", "ripple", "spin", "gilt", "draw", "unlock", "failover", "active"];
 
 /** Verifies the system sans stack, bundled mono, token layer, and Lucide icons render together offline. */
 export function FoundationScreen() {
@@ -85,6 +89,13 @@ export function FoundationScreen() {
           <Badge tone="sync">SYNCED</Badge>
           <Badge tone="warning">PENDING 3</Badge>
           <Money amount={12500} size={16} />
+        </div>
+      </Panel>
+      <Panel title="品牌动效 · Brand Motion">
+        <div className="design-foundation-row">
+          {motionVariants.map((variant) => (
+            <BrandMotion key={variant} variant={variant} size={56} label={variant} />
+          ))}
         </div>
       </Panel>
     </div>

@@ -17,7 +17,13 @@ import {
   encodeDomainSeparatedWireValue,
   identifier,
 } from "@gooddealer/protocol/wire";
+import {
+  resolveCommercialCapabilities,
+  type CommercialCapabilityPolicy,
+} from "../licensing/index";
 
+// This is the stable logical key identity, not the Grant wire version. The v4 transcript domain
+// separates the revised claims while deployment keeps its existing purpose-specific key.
 export const DESKTOP_AUTHORIZATION_GRANT_KEY_PURPOSE =
   "gooddealer.devices.desktop-authorization-grant.v3" as const;
 
@@ -44,16 +50,40 @@ export class DenyingDesktopAuthorizationGrantSigner implements DesktopAuthorizat
   }
 }
 
+/**
+ * The commercial terms a Grant would carry for one locked snapshot: either resolved through the
+ * controlled plan-capability policy (minus kill-switches) or, without one, intersected directly
+ * with `snapshot.featureEntitlements`, alongside the snapshot's digest. The Grant revision ledger
+ * (`device_grant_commercial_revision`) keys on both, so any change in policy or capability
+ * catalog moves the Grant to a new revision instead of mutating historical orders.
+ */
+export function grantCommercialTerms(
+  snapshot: AuthoritativeEntitlementSnapshot,
+  capabilityPolicy?: CommercialCapabilityPolicy,
+): {
+  readonly capabilities: DesktopAuthorizationGrant["commercialAuthority"]["capabilities"];
+  readonly snapshotDigest: string;
+} {
+  const parsed = authoritativeEntitlementSnapshotSchema.parse(snapshot);
+  return {
+    capabilities: [...resolveCommercialCapabilities(parsed, capabilityPolicy)],
+    snapshotDigest: authoritativeEntitlementSnapshotDigest(parsed, sha256),
+  };
+}
+
 export type DesktopAuthorizationGrantIssueResult =
   | { readonly issued: false; readonly code: "GRANT_SIGNING_DISABLED" }
-  | { readonly issued: true; readonly grant: DesktopAuthorizationGrant; readonly receiptDigest: string };
+  | { readonly issued: true; readonly grant: DesktopAuthorizationGrant; readonly receiptDigest: string; readonly verificationKey: KeyObject };
 
 /**
  * Builds only the personal-default V1 runtime authority. The signer owns key selection and private
  * custody; this service independently verifies its returned envelope before publication.
  */
 export class DesktopAuthorizationGrantIssuer {
-  constructor(private readonly signer: DesktopAuthorizationGrantSigner) {}
+  constructor(
+    private readonly signer: DesktopAuthorizationGrantSigner,
+    private readonly capabilityPolicy?: CommercialCapabilityPolicy,
+  ) {}
 
   async issue(input: {
     readonly accountId: string;
@@ -61,6 +91,8 @@ export class DesktopAuthorizationGrantIssuer {
     readonly workspaceId: string;
     readonly activeDeviceLease: unknown;
     readonly authoritativeEntitlementSnapshot: unknown;
+    /** From the Grant revision ledger for exactly these commercial terms. */
+    readonly grantRevision: number;
     readonly trustedNow: string;
   }): Promise<DesktopAuthorizationGrantIssueResult> {
     const accountId = identifier.parse(input.accountId);
@@ -78,17 +110,22 @@ export class DesktopAuthorizationGrantIssuer {
       snapshot.state !== "active"
       || snapshot.commercialExpiresAt === null
       || snapshot.commercialExpiresAt <= trustedNow
-      || !snapshot.featureEntitlements.includes("cloudflare:dns:observe")
     ) {
-      throw new TypeError("commercial authority does not authorize Cloudflare observation");
+      throw new TypeError("commercial authority is inactive or expired");
     }
+    if (!Number.isSafeInteger(input.grantRevision) || input.grantRevision < snapshot.sourceRevision) {
+      throw new TypeError("Grant revision must not precede the entitlement revision");
+    }
+    const { capabilities } = grantCommercialTerms(snapshot, this.capabilityPolicy);
+    // The digest commits to the snapshot as published at this Grant revision, so two Grants that
+    // differ in capabilities never share a revision or a digest.
     const entitlementProjectionDigest = authoritativeEntitlementSnapshotDigest(
-      snapshot,
+      { ...snapshot, sourceRevision: input.grantRevision },
       sha256,
     );
     const claims: UnsignedDesktopAuthorizationGrant = {
       schemaVersion: DESKTOP_AUTHORIZATION_GRANT_SCHEMA_VERSION,
-      typ: "gd.desktop-authorization-grant.v3",
+      typ: "gd.desktop-authorization-grant.v4",
       iss: "https://accounts.gooddealer.com",
       aud: "gooddealer-desktop/local-business",
       issuedAt: lease.issuedAt,
@@ -97,12 +134,12 @@ export class DesktopAuthorizationGrantIssuer {
       activeDeviceLease: lease,
       scopes: ["workspace:mutate", "workspace:read"],
       commercialAuthority: {
-        schemaVersion: 1,
-        entitlementRevision: snapshot.sourceRevision,
+        schemaVersion: 2,
+        entitlementRevision: input.grantRevision,
         entitlementProjectionDigest,
         state: "active",
         commercialExpiresAt: snapshot.commercialExpiresAt,
-        capability: "cloudflare:dns:observe",
+        capabilities,
       },
     };
     const signed = await this.signer.sign({
@@ -126,6 +163,7 @@ export class DesktopAuthorizationGrantIssuer {
     return {
       issued: true,
       grant,
+      verificationKey: signed.verificationKey,
       receiptDigest: createHash("sha256").update(signed.receipt).digest("hex"),
     };
   }

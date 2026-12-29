@@ -8,9 +8,14 @@ export type DomainDetailPresentation = PortfolioReadState<DomainDetailViewModel>
  */
 export interface DomainListing {
   readonly platform: string;
-  readonly status: "active" | "pending" | "sold";
+  /** `unconfirmed`: the Host merge could not confirm one state (unknown, conflicting or held). */
+  readonly status: "active" | "pending" | "sold" | "unconfirmed";
   readonly price: CanonicalMoneyView | null;
   readonly updatedLabel: string;
+  /** The market and connection this row is, as `repriceKey` names it; absent on design rows. */
+  readonly marketKey?: string;
+  /** The Host admits a price change on this market now (ADR-0034). */
+  readonly canReprice?: boolean;
 }
 
 export interface DomainDnsRecord {

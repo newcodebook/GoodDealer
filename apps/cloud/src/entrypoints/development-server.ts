@@ -1,3 +1,4 @@
+import { TrustedBootstrapVerificationKeySource } from "../modules/devices/index";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { createPublicKey } from "node:crypto";
@@ -45,6 +46,9 @@ if (process.argv.includes("--print-desktop-registry")) {
   process.stdout.write(`${serializeDesktopAuthorizationVerifierRegistry({
     grantKeys: publicKeys.grant.verifierKeys,
     leaseKeys: publicKeys.lease.verifierKeys,
+    standbyKeys: publicKeys.standby.verifierKeys,
+    contextKeys: publicKeys.context.verifierKeys,
+    bootstrapKeys: publicKeys.bootstrap.verifierKeys,
   })}\n`);
 } else {
   await startDevelopmentServer();
@@ -59,7 +63,11 @@ async function startDevelopmentServer(): Promise<void> {
   const commercialProviders = await readStripeTestProviderComposition(configurationPath(
     "GOODDEALER_COMMERCIAL_PROVIDER_FILE",
     join(homedir(), ".config", "gooddealer", "commercial-development.json"),
-  ));
+  ), {
+    onProviderError: (event) => {
+      process.stdout.write(`${JSON.stringify({ event: "commercial_provider_dispatch_error", ...event })}\n`);
+    },
+  });
   const publicKeys = await readPublicKeys(configurationPath(
     "GOODDEALER_OPENBAO_PUBLIC_KEYS_FILE",
     join(DEFAULT_OPENBAO_DIRECTORY, "public-keys.json"),
@@ -81,6 +89,9 @@ async function startDevelopmentServer(): Promise<void> {
     mount: publicKeys.transitMount,
     grantKey: publicKeys.grant.activeKey,
     leaseKey: publicKeys.lease.activeKey,
+    standbyKey: publicKeys.standby.activeKey,
+    contextKey: publicKeys.context.activeKey,
+    bootstrapKey: publicKeys.bootstrap.activeKey,
     tokenSource,
   });
   const leaseVerifier = new TrustedActiveDeviceLeaseVerifier(
@@ -141,10 +152,18 @@ async function startDevelopmentServer(): Promise<void> {
     identity,
     activationSubjects: { async readActivationSubject() { return null; } },
     desktopAuthorizationSigner: signer,
+    desktopStandbySigner: signer,
+    desktopExecutionContextSigner: signer,
+    bootstrapCapabilitySigner: signer,
+    activeDeviceLeaseSigner: signer,
+    bootstrapVerificationKeys: new TrustedBootstrapVerificationKeySource(publicKeys.bootstrap.verifierKeys.map(key => ({
+      kid: key.kid, publicKey: createPublicKey(key.publicKeyPem),
+    }))),
     activeDeviceLeaseVerifier: leaseVerifier,
     desktopAccessTokens: new PostgresDesktopAccessTokenVerifier(new AccountTransactionRunner(pool)),
     commercialCheckoutCatalog: commercialProviders.checkoutCatalog,
     commercialCheckoutGateways: commercialProviders.checkoutGateways,
+    commercialCapabilityPolicy: commercialProviders.capabilityPolicy,
     workspaceSyncTokenKey: requiredBase64UrlKey("GOODDEALER_WORKSPACE_SYNC_TOKEN_KEY"),
     preAuthRateLimit: rateLimit,
     sessionRateLimit: rateLimit,
