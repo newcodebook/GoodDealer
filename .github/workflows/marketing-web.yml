@@ -10,21 +10,39 @@ on:
     paths:
       - apps/marketing-web/**
       - packages/ui/**
+      - packages/protocol/src/domain-providers/capability-manifest.ts
+      - docs/CURRENT_IMPLEMENTATION.md
+      - package.json
       - pnpm-lock.yaml
       - pnpm-workspace.yaml
       - .node-version
       - .github/workflows/marketing-web.yml
+      - scripts/brand-adherence-policy.mjs
+      - scripts/brand-adherence-policy.test.mjs
       - scripts/marketing-web-workflow-policy.test.mjs
+      - scripts/marketing-web-output-policy.mjs
+      - scripts/marketing-truth-policy.test.mjs
+      - scripts/generate-marketing-og-images.mjs
+      - scripts/marketing-og-glyphs.json
   push:
     branches: [main]
     paths:
       - apps/marketing-web/**
       - packages/ui/**
+      - packages/protocol/src/domain-providers/capability-manifest.ts
+      - docs/CURRENT_IMPLEMENTATION.md
+      - package.json
       - pnpm-lock.yaml
       - pnpm-workspace.yaml
       - .node-version
       - .github/workflows/marketing-web.yml
+      - scripts/brand-adherence-policy.mjs
+      - scripts/brand-adherence-policy.test.mjs
       - scripts/marketing-web-workflow-policy.test.mjs
+      - scripts/marketing-web-output-policy.mjs
+      - scripts/marketing-truth-policy.test.mjs
+      - scripts/generate-marketing-og-images.mjs
+      - scripts/marketing-og-glyphs.json
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -54,12 +72,28 @@ jobs:
         run: npm install --global pnpm@12.16.1
       - name: Install JavaScript dependencies
         run: pnpm install --frozen-lockfile
-      - name: Verify marketing deployment source policy
-        run: node --test scripts/marketing-web-workflow-policy.test.mjs
+      - name: Typecheck @gooddealer/ui
+        run: pnpm --filter @gooddealer/ui typecheck
+      - name: Test @gooddealer/ui
+        run: pnpm --filter @gooddealer/ui test
+      - name: Check module boundaries
+        run: node scripts/check-boundaries.mjs
+      - name: Check repository topology
+        run: pnpm check:topology
+      - name: Verify brand adherence policy
+        run: node --test scripts/brand-adherence-policy.test.mjs
       - name: Typecheck @gooddealer/marketing-web
         run: pnpm --filter @gooddealer/marketing-web typecheck
+      - name: Test @gooddealer/marketing-web
+        run: pnpm --filter @gooddealer/marketing-web test
       - name: Build @gooddealer/marketing-web
         run: pnpm --filter @gooddealer/marketing-web build
+      - name: Verify generated marketing OG images
+        run: node scripts/generate-marketing-og-images.mjs --check
+      - name: Verify marketing output policy
+        run: node scripts/marketing-web-output-policy.mjs
+      - name: Verify marketing workflow and truth policies
+        run: node --test scripts/marketing-web-workflow-policy.test.mjs scripts/marketing-truth-policy.test.mjs
 
   deploy:
     name: Deploy to Cloudflare Pages
@@ -83,6 +117,10 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Build @gooddealer/marketing-web
         run: pnpm --filter @gooddealer/marketing-web build
+      - name: Verify generated marketing OG images
+        run: node scripts/generate-marketing-og-images.mjs --check
+      - name: Verify marketing output policy
+        run: node scripts/marketing-web-output-policy.mjs
       - name: Deploy to Cloudflare Pages
         working-directory: apps/marketing-web
         env:

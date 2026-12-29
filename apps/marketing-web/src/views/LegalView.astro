@@ -1,0 +1,44 @@
+---
+import EditorialPageHeader from "../components/EditorialPageHeader.astro";
+import ArticleBody from "../components/ui/ArticleBody.astro";
+import Icon from "../components/ui/Icon.astro";
+import { legal, legalChrome, legalKeys, type LegalKey } from "../data/content/legal";
+import { localize, type Locale } from "../data/localize";
+import { routeLabel, routePath, routes } from "../data/routes";
+import Layout from "../layouts/Layout.astro";
+
+interface Props {
+  locale: Locale;
+  document: LegalKey;
+}
+const { locale, document } = Astro.props;
+const page = localize(legal[document], locale);
+const chrome = localize(legalChrome, locale);
+---
+
+<Layout locale={locale} route={document} meta={page.meta}>
+  <EditorialPageHeader locale={locale} route={document} title={page.title} lead={page.lead} facts={chrome.facts}>
+    <!-- Three separate pages, so links with a current page, not an ARIA tablist. -->
+    <nav class="switch" aria-label={chrome.label}>
+      <ul>
+        {
+          legalKeys.map((key) => (
+            <li><a href={routePath(key, locale)} aria-current={key === document ? "page" : undefined}><Icon name={routes[key].icon} size={15} />{routeLabel(key, locale)}</a></li>
+          ))
+        }
+      </ul>
+    </nav>
+  </EditorialPageHeader>
+  <div class="mk-band mk-band--ink mk-band--flush">
+    <div class="mk-wrap"><ArticleBody locale={locale} sections={page.sections} /></div>
+  </div>
+</Layout>
+
+<style>
+  .switch{margin-block-start:var(--space-10);border-block-end:1px solid var(--gd-line-strong)}
+  ul{display:flex;gap:var(--space-6);overflow-x:auto}
+  a{display:flex;align-items:center;gap:var(--space-2);min-height:44px;border-block-end:2px solid transparent;font-size:14px;color:var(--text-2);text-decoration:none;white-space:nowrap}
+  a:hover{color:var(--text-1)}
+  a[aria-current]{border-block-end-color:var(--gd-gold);color:var(--text-1);font-weight:var(--weight-medium)}
+  a:focus-visible{outline-offset:-2px}
+</style>

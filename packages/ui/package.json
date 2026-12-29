@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./tokens.css": "./src/tokens/index.css",
+    "./tokens-primitives.css": "./src/tokens/primitives.css",
     "./assets/*": "./src/assets/*"
   },
   "scripts": {

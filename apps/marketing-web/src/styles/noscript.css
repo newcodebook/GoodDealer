@@ -1,0 +1,4 @@
+/* Loaded only inside <noscript> so tabbed panels remain readable without JavaScript and without inline <style>. */
+[role="tabpanel"][hidden]{display:block}
+.burger,.copy-wrap,[data-platform-filter] .controls,[data-risk-sim] .acts{display:none!important}
+.tab-label-noscript{display:block!important}

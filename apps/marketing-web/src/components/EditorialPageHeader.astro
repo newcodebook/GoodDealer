@@ -1,0 +1,63 @@
+---
+import type { Locale } from "../data/localize";
+import { routeLabel, routePath, type RouteKey } from "../data/routes";
+import { siteCopy } from "../data/site-copy";
+import { breadcrumbTrail } from "../seo/structured-data";
+import Icon from "./ui/Icon.astro";
+import RichText from "./ui/RichText.astro";
+
+interface Props {
+  locale: Locale;
+  route: RouteKey;
+  title: string;
+  lead: string;
+  align?: "center" | "start";
+  /** Dates, reading time or scope, in mono. */
+  facts?: string[];
+}
+const { locale, route, title, lead, align = "start", facts = [] } = Astro.props;
+const trail = breadcrumbTrail(route);
+---
+
+<section class:list={["head", "mk-band--ink", align]}>
+  <div class="mk-wrap">
+    <nav aria-label={siteCopy(locale).nav.breadcrumb}>
+      <ol>
+        {
+          trail.map((key, index) => (
+            <li>
+              {index > 0 && <Icon name="chevron-right" size={12} />}
+              {key === route ? <span aria-current="page">{routeLabel(key, locale)}</span> : <a href={routePath(key, locale)}>{routeLabel(key, locale)}</a>}
+            </li>
+          ))
+        }
+      </ol>
+    </nav>
+    <h1 class="mk-h1" id="main-heading" tabindex="-1">{title}</h1>
+    <p class="mk-lead"><RichText text={lead} locale={locale} /></p>
+    {facts.length > 0 && <ul class="facts">{facts.map((fact) => <li>{fact}</li>)}</ul>}
+    <slot />
+  </div>
+</section>
+
+<style>
+  .head{position:relative;padding-block:64px 56px;overflow-x:clip}
+  .head::before{content:"";position:absolute;inset:0 0 auto;height:100%;background:var(--mk-spot-ink);pointer-events:none}
+  .head > .mk-wrap{position:relative}
+  .mk-h1{font-size:clamp(2rem,1.4rem + 2vw,3.25rem);max-width:20ch}
+  :lang(zh) .mk-h1{font-size:clamp(1.75rem,1.25rem + 1.6vw,2.625rem);max-width:20ic}
+  .mk-lead{max-width:56ch;margin-block-start:var(--space-5)}
+  :lang(zh) .mk-lead{max-width:34ic}
+  nav{margin-block-end:var(--space-6)}
+  ol,.facts{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;font-size:0.8125rem;color:var(--text-2)}
+  ol li{display:inline-flex;align-items:center;gap:6px}
+  ol :global(svg){color:var(--text-3)}
+  a{display:inline-flex;align-items:center;min-height:24px;color:var(--text-3);text-decoration:none}
+  a:hover{color:var(--text-1);text-decoration:underline;text-underline-offset:3px}
+  .facts{gap:6px 18px;margin-block-start:var(--space-6);font-family:var(--font-mono);font-size:0.75rem;font-variant-numeric:tabular-nums lining-nums;font-variant-ligatures:none;color:var(--text-3)}
+  .center{text-align:center}
+  .center .mk-h1,.center .mk-lead{margin-inline:auto}
+  .center ol,.center .facts{justify-content:center}
+  @media (max-width:640px){.head{padding-block:40px 40px}}
+  @media (pointer:coarse){a{min-width:40px;min-height:40px}}
+</style>

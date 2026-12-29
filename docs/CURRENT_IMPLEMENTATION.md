@@ -125,8 +125,8 @@ Native 在发领取前通过原 publication 锁持久化安装资格与 journal 
 
 ## Provider
 
-- 十二个首发平台在 `secure-host-core` 的 `provider_services` 各有一个私有 Service 骨架（ADR-0027“平台 Service 骨架”），镜像协议能力 manifest；统一通过 `admit_provider_execution` 检查角色与资格。Dynadot、易名、22.cn 目前仅保留骨架，没有 Native adapter。
-- 其余 9 个平台（Cloudflare、Afternic、Spaceship、GoDaddy、Namecheap、Porkbun、阿里云、Atom、Sedo）均已实现对应能力 trait Adapter，并在 [domain_provider_contracts](../packages/protocol/src/domain-providers/) 与 [capability_resolver](../crates/local-storage/src/active_workspace/business/capability_resolver.rs) 保持跨语言能力描述符镜像一致。
+- 十二个首发平台在 `secure-host-core` 的 `provider_services` 各有一个私有 Service 骨架（ADR-0027“平台 Service 骨架”），镜像协议能力 manifest；统一通过 `admit_provider_execution` 检查角色与资格。Dynadot 目前仅保留骨架，尚未实现 Native adapter。
+- 其余 11 个平台（Cloudflare、Afternic、Spaceship、GoDaddy、Namecheap、Porkbun、阿里云、Atom、Sedo、易名、22.cn）均已实现对应能力 trait Adapter（其中易名与 22.cn 按 ADR-0038 使用受限隔离官方登录窗口采集会话），并在 [domain_provider_contracts](../packages/protocol/src/domain-providers/) 与 [capability_resolver](../crates/local-storage/src/active_workspace/business/capability_resolver.rs) 保持跨语言能力描述符镜像一致。
 - 默认生产构建通过 [Host 生产资格登记](../crates/local-storage/src/active_workspace/capability_qualification.rs) 与 Grant 商业权限双门禁控制执行准入；开发与真机联调可通过 `--features development-qualification` 在独立资格测试路径验证受控域名工作流。
 - [执行证据本地来源](../crates/local-storage/src/active_workspace/business/provider_action_evidence.rs)与 [设备证据签名器](../crates/secure-host-core/src/desktop_device_identity/execution_evidence.rs) 对所有 V2 批准、装置审计和执行事实签名并持久化三流封链。
 

@@ -1,0 +1,68 @@
+---
+// One static bilingual file serves both locales on Cloudflare Pages (/404.html).
+// Without JS both EN and ZH links remain equally accessible; script promotes the matching path locale.
+import FadedDraftingGrid from "../components/FadedDraftingGrid.astro";
+import Icon from "../components/ui/Icon.astro";
+import { notFound } from "../data/content/company";
+import { localize, type Locale } from "../data/localize";
+import { routePath, routes, type RouteKey } from "../data/routes";
+import Layout from "../layouts/Layout.astro";
+
+const en = localize(notFound, "en");
+const zh = localize(notFound, "zh");
+const shortcuts: RouteKey[] = ["home", "products/portfolio", "platforms", "download", "pricing"];
+const labelOf = (route: RouteKey, locale: Locale) => {
+  const label = routes[route].label;
+  return "en" in label ? label[locale] : label.text;
+};
+---
+
+<Layout locale="en" route={null} meta={en.meta}>
+  <section class="mk-band mk-band--ink lost">
+    <FadedDraftingGrid />
+    <div class="mk-wrap">
+      <p class="code">{en.code}</p>
+      <h1 class="mk-h1" id="main-heading" tabindex="-1" data-zh-title={zh.title}>{en.title}</h1>
+      <div class="leads">
+        <p class="mk-lead" lang="en" data-nf-en>{en.body}</p>
+        <p class="mk-lead" lang="zh-Hans" data-nf-zh>{zh.title}。{zh.body}</p>
+      </div>
+      <div class="groups">
+        <nav aria-label={en.links} lang="en" data-nf-links="en">
+          <p class="mk-eyebrow">English</p>
+          <ul>
+            {shortcuts.map((route) => (
+              <li><a href={routePath(route, "en")}><Icon name={routes[route].icon} /><span>{labelOf(route, "en")}</span><Icon name="arrow-right" size={14} /></a></li>
+            ))}
+          </ul>
+        </nav>
+        <nav aria-label={zh.links} lang="zh-Hans" data-nf-links="zh">
+          <p class="mk-eyebrow">中文</p>
+          <ul>
+            {shortcuts.map((route) => (
+              <li><a href={routePath(route, "zh")}><Icon name={routes[route].icon} /><span>{labelOf(route, "zh")}</span><Icon name="arrow-right" size={14} /></a></li>
+            ))}
+          </ul>
+        </nav>
+      </div>
+    </div>
+  </section>
+  <script>
+    import "../scripts/not-found-locale";
+  </script>
+</Layout>
+
+<style>
+  .lost{overflow:hidden}
+  .lost .mk-wrap{position:relative;display:grid;gap:var(--space-4)}
+  .code{font-family:var(--font-mono);font-size:14px;color:var(--gd-gold)}
+  .leads{display:grid;gap:var(--space-2);max-width:58ch}
+  .groups{display:grid;grid-template-columns:repeat(2,minmax(0,360px));gap:var(--space-10);margin-block-start:var(--space-6)}
+  .groups p{margin-block-end:var(--space-2)}
+  ul{border-block-start:1px solid var(--gd-line-strong)}
+  a{display:grid;grid-template-columns:16px 1fr 14px;align-items:center;gap:var(--space-3);min-height:48px;border-block-end:1px solid var(--gd-line);text-decoration:none}
+  a:hover{color:var(--gd-gold)}
+  a :global(svg){color:var(--text-2)}
+  a:hover :global(svg){color:var(--gd-gold)}
+  @media (max-width:720px){.groups{grid-template-columns:minmax(0,1fr);gap:var(--space-8)}}
+</style>

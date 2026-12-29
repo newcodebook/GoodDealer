@@ -1,0 +1,64 @@
+---
+import type { Locale } from "../data/localize";
+import { routeLabel, routePath, routes, routesInFamily, type RouteKey } from "../data/routes";
+import { siteCopy } from "../data/site-copy";
+import Icon from "./ui/Icon.astro";
+
+interface Props {
+  locale: Locale;
+  route: RouteKey | null;
+}
+const { locale, route } = Astro.props;
+const { nav, anchors } = siteCopy(locale);
+const jumps = [
+  { id: "tour", label: anchors.tour },
+  { id: "workbench", label: anchors.workbench },
+  { id: "details", label: anchors.details },
+  { id: "faq", label: anchors.faq },
+];
+---
+
+<div class="sub" data-product-subnav>
+  <nav class="lines" aria-label={nav.productNav}>
+    <ul>
+      {
+        routesInFamily("products").map((key) => (
+          <li>
+            <a href={routePath(key, locale)} aria-current={key === route ? "page" : undefined}>
+              <Icon name={routes[key].icon} />{routeLabel(key, locale)}
+            </a>
+          </li>
+        ))
+      }
+    </ul>
+  </nav>
+  <nav class="jumps" aria-label={nav.onThisPage}>
+    <ul>{jumps.map((jump) => <li><a href={`#${jump.id}`}>{jump.label}</a></li>)}</ul>
+  </nav>
+</div>
+
+<script>
+  // On narrow screens the row scrolls sideways, so start it at the page the visitor is on.
+  const current = document.querySelector<HTMLElement>("[data-product-subnav] a[aria-current]");
+  const row = current?.closest("nav");
+  if (current && row) {
+    const delta = current.getBoundingClientRect().left - row.getBoundingClientRect().left;
+    row.scrollLeft += delta - 24;
+  }
+</script>
+
+<style>
+  .sub{display:flex;align-items:center;gap:var(--space-4);min-height:42px;margin:0;padding:4px 10px 4px 8px;border:1px solid transparent;border-block-end-color:var(--mk-hairline);border-radius:0;background:transparent;box-shadow:none;backdrop-filter:none;transition:background-color var(--dur-base) var(--ease-out),border-color var(--dur-base) var(--ease-out),box-shadow var(--dur-base) var(--ease-out)}
+  :global([data-site-header][data-scrolled="true"]) .sub,:global(.shell:has(:popover-open)) .sub{border-color:color-mix(in oklab,var(--gd-text) 9%,var(--gd-line-strong));border-block-start:0;border-radius:0 0 var(--radius-lg) var(--radius-lg);background:color-mix(in oklab,var(--gd-panel) 64%,transparent);backdrop-filter:blur(20px) saturate(140%);box-shadow:0 14px 36px -16px rgb(0 0 0 / .62)}
+  ul{display:flex;align-items:center;gap:4px}
+  .lines ul{padding-inline-end:28px} /* keeps the last item clear of the edge fade */
+  .lines{min-width:0;overflow-x:auto;scrollbar-width:none;mask-image:linear-gradient(to right,rgb(0 0 0) calc(100% - 28px),transparent)}
+  a{display:inline-flex;align-items:center;gap:7px;min-height:30px;padding:0 11px;border-radius:var(--radius-sm);font-size:12.5px;color:var(--text-2);text-decoration:none;white-space:nowrap;transition:color var(--dur-fast) var(--ease-out),background-color var(--dur-fast) var(--ease-out)}
+  a:hover{color:var(--text-1)}
+  a:focus-visible{outline-offset:-2px}
+  a[aria-current]{color:var(--text-1);background:linear-gradient(180deg,var(--gd-panel-hover),var(--gd-panel-raised));box-shadow:inset 0 -1.5px 0 var(--gd-gold),var(--mk-rim)}
+  a[aria-current] :global(svg){color:var(--gd-gold)}
+  .jumps{margin-inline-start:auto;padding-inline-start:var(--space-3);border-inline-start:1px solid var(--gd-line-strong)}
+  @media (max-width:1180px){.jumps{display:none}}
+  @media (pointer:coarse){.sub{min-height:46px}a{min-height:40px}}
+</style>

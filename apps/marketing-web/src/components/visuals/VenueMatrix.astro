@@ -1,0 +1,64 @@
+---
+import { t, type Locale } from "../../data/localize";
+
+interface Props { locale: Locale }
+const { locale } = Astro.props;
+const live = t("Listed", "已挂售")[locale];
+const review = t("Review", "审核中")[locale];
+const off = t("Unlisted", "未挂售")[locale];
+const venues = ["Afternic", "SellerHub", "Sedo", t("eName", "易名")[locale]];
+type StatusCell = { label: string; tone: "success" | "warning" | "muted" } | null;
+const rows: { domain: string; cells: StatusCell[] }[] = [
+  { domain: "northpier.example", cells: [{ label: live, tone: "success" }, { label: live, tone: "success" }, { label: review, tone: "warning" }, null] },
+  { domain: "ledgerly.example", cells: [{ label: review, tone: "warning" }, { label: live, tone: "success" }, null, null] },
+  { domain: "mintyard.example", cells: [{ label: live, tone: "success" }, null, { label: live, tone: "success" }, { label: off, tone: "muted" }] },
+  { domain: "quaybook.example", cells: [{ label: off, tone: "muted" }, { label: off, tone: "muted" }, null, { label: live, tone: "success" }] },
+];
+---
+
+<div class="venues">
+<div class="grid" aria-hidden="true">
+  <span class="h"></span>{venues.map((venue) => <span class="h">{venue}</span>)}
+  {rows.map((row) => (
+    <Fragment>
+      <span class="d">{row.domain}</span>
+      {row.cells.map((cell) => (
+        <span>
+          {cell ? <span class="st" data-tone={cell.tone}><i aria-hidden="true"></i>{cell.label}</span> : <span class="dash">·</span>}
+        </span>
+      ))}
+    </Fragment>
+  ))}
+</div>
+</div>
+
+<style>
+  .venues{container-type:inline-size}
+  .grid{display:grid;grid-template-columns:minmax(132px,1.7fr) repeat(4,minmax(0,1fr));font-family:var(--font-mono);font-size:11px}
+  .grid > span{display:flex;align-items:center;min-height:42px;padding:4px 10px;border-block-end:1px solid var(--mk-hairline);min-width:0;color:var(--text-2)}
+  .grid > span:nth-last-child(-n+5){border-block-end:0}
+  .grid .h{min-height:32px;font-size:10.5px;color:var(--text-3);border-block-end:1px solid var(--mk-border);white-space:nowrap}
+  .grid .d{color:var(--text-1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-inline-start:0;padding-inline-end:8px}
+  .st{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;font-size:10.5px}
+  .st i{width:6px;height:6px;border-radius:50%;flex:none;background:var(--text-3)}
+  .st[data-tone="success"]{color:var(--gd-success)}
+  .st[data-tone="success"] i{background:var(--gd-success)}
+  .st[data-tone="warning"]{color:var(--gd-warning)}
+  .st[data-tone="warning"] i{background:var(--gd-warning)}
+  .st[data-tone="muted"]{color:var(--text-3)}
+  .dash{color:var(--text-3)}
+  /* Four venues need about 420px before labels crowd, so narrow cards show three. */
+  @container (max-width:420px){
+    .grid{grid-template-columns:minmax(120px,1.65fr) repeat(3,minmax(0,1fr))}
+    .grid > span{padding-inline:6px}
+    .grid .d{padding-inline-start:0;padding-inline-end:6px}
+    .grid > :nth-child(5n){display:none}
+  }
+  @container (max-width:300px){
+    .grid{grid-template-columns:minmax(116px,1.55fr) repeat(2,minmax(0,1fr))}
+    .grid > :nth-child(5n+4){display:none}
+    .grid .h{font-size:10px;letter-spacing:-0.02em}
+    .grid .d{font-size:10.5px;white-space:nowrap}
+    .st{gap:4px;font-size:10.5px}
+  }
+</style>

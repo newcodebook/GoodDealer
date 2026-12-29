@@ -2,7 +2,7 @@
 
 GoodDealer 是一款「本地执行、云端同步」的域名资产管理桌面客户端（Tauri）：域名投资人在一个界面统一管理分散在多个平台上的资产——注册信息、DNS、价格、销售状态、所有权验证、竞价与购买、批量操作。首发平台为 Cloudflare、Spaceship（含 SellerHub）、Atom（含 AtomRegistrar）、Afternic、Namecheap、Dynadot、GoDaddy、Porkbun；一个平台可同时是注册商、DNS、交易市场和获取渠道（`docs/adr/0027-multi-platform-domain-providers-and-marketplaces.md`）。最多两台绑定设备，单活动设备持有执行权（Active 金实心点 / Standby 蓝空心点）；平台凭据永不上云。
 
-**视觉气质**：私人银行终端 / 硬件钱包，而非通用 SaaS。资产感（金）、掌控感（黑）、安全感（蓝）。中文优先（zh-CN 默认 locale），en-US 其次。
+**视觉气质**：私人银行终端 / 硬件钱包，而非通用 SaaS。资产感（金）、掌控感（黑）、安全感（蓝）。桌面客户端默认中文优先（zh-CN 默认 locale，en-US 其次）；公开官网（`apps/marketing-web`）为兼顾全球域名投资人检索，根路径 `/` 为英文（`x-default`），简体中文位于 `/zh/`。
 
 ## Sources
 

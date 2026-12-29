@@ -1,0 +1,111 @@
+---
+// Interactive local risk simulator: works without script via :has(), enhanced with receipts & reset.
+import type { Locale } from "../../data/localize";
+import { siteCopy } from "../../data/site-copy";
+
+interface Props {
+  locale: Locale;
+  id?: string;
+}
+const { locale, id = "risk-sim" } = Astro.props;
+const { risk, app } = siteCopy(locale);
+const levels = ["routine", "attention", "high"] as const;
+const tone = { routine: "system", attention: "warning", high: "danger" } as const;
+---
+
+<div class="ritual" data-risk-sim data-receipt-prefix={risk.receiptPrefix}>
+  <fieldset>
+    <legend class="visually-hidden">{risk.legend}</legend>
+    <div class="track">
+      <span class="thumb" aria-hidden="true"></span>
+      {
+        levels.map((level) => (
+          <label data-level={level}>
+            <input type="radio" name={`${id}-level`} value={level} checked={level === "attention"} />
+            <span class="mark" aria-hidden="true"></span>
+            <span class="lbl">{risk[level].label}</span>
+          </label>
+        ))
+      }
+    </div>
+  </fieldset>
+  {
+    levels.map((level) => (
+      <div class="pane" data-pane={level}>
+        <div class="pane-head">
+          <p class="t">{risk[level].title}</p>
+          <span class="mk-pill" data-tone={tone[level]}>{risk[level].label}</span>
+        </div>
+        <p class="b">{risk[level].body}</p>
+        {level === "high" && (
+          <label class="ack"><input type="checkbox" data-risk-ack />{risk.high.acknowledge}</label>
+        )}
+        <div class="acts">
+          {level === "high" && (
+            <button type="button" class="skip" data-sim-action="skip" data-receipt={risk.high.skipReceipt}>{risk.high.skip}</button>
+          )}
+          <button type="button" class="go" data-sim-action="apply" data-receipt={risk[level].receipt}>{risk[level].button}</button>
+        </div>
+      </div>
+    ))
+  }
+  <div class="receipt-row">
+    <output class="receipt mk-mono" role="status" aria-live="polite" data-risk-receipt hidden></output>
+    <button type="button" class="reset" data-sim-reset hidden>{risk.reset}</button>
+  </div>
+  <p class="mk-meta">{app.simulatorNote}</p>
+</div>
+
+<script>
+  import "../../scripts/rule-simulators";
+</script>
+
+<style>
+  .ritual{display:grid;gap:14px}
+  fieldset{border:0;margin:0;padding:0;min-inline-size:0}
+  .track{position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:3px;border:1px solid var(--gd-control-border);border-radius:var(--radius-md);background:var(--gd-ink);box-shadow:inset 0 1px 4px rgb(0 0 0 / .6),inset 0 -1px 0 color-mix(in oklab,var(--gd-text) 4%,transparent)}
+  .thumb{--thumb-accent:var(--gd-warning);position:absolute;inset-block:3px;inset-inline-start:3px;width:calc((100% - 6px) / 3);border-radius:var(--radius-sm);pointer-events:none;background:linear-gradient(180deg,color-mix(in oklab,var(--thumb-accent) 9%,var(--gd-panel-hover)) 0%,color-mix(in oklab,var(--thumb-accent) 4%,var(--gd-panel-raised)) 100%);box-shadow:inset 0 1px 0 color-mix(in oklab,var(--gd-text) 11%,transparent),inset 0 -1.5px 0 color-mix(in oklab,var(--thumb-accent) 84%,transparent),0 0 0 1px color-mix(in oklab,var(--thumb-accent) 24%,var(--gd-line-hover)),0 2px 6px -1px rgb(0 0 0 / .55);backdrop-filter:blur(8px);transition:transform 360ms cubic-bezier(0.32,1.18,0.36,1),scale 160ms var(--ease-out),background 200ms var(--ease-out),box-shadow 200ms var(--ease-out)}
+  .track:active .thumb{scale:0.99 1.03}
+  .track:has([value="routine"]:checked) .thumb{--thumb-accent:var(--gd-blue);transform:translateX(0%)}
+  .track:has([value="attention"]:checked) .thumb{--thumb-accent:var(--gd-warning);transform:translateX(100%)}
+  .track:has([value="high"]:checked) .thumb{--thumb-accent:var(--gd-danger);transform:translateX(200%)}
+  .track label{position:relative;z-index:1;display:flex;align-items:center;justify-content:center;gap:7px;min-height:36px;padding-inline:8px;border-radius:var(--radius-sm);font-size:13px;font-weight:var(--weight-medium);color:var(--text-2);cursor:pointer;white-space:nowrap;transition:color var(--dur-base) var(--ease-out)}
+  .track label + label::before{content:"";position:absolute;inset-block:24%;inset-inline-start:0;width:1px;background:var(--mk-hairline);pointer-events:none;transition:opacity var(--dur-fast) var(--ease-out)}
+  .track label:has(input:checked)::before,.track label:has(input:checked) + label::before{opacity:0}
+  .track input{position:absolute;inset:0;margin:0;opacity:0;cursor:pointer}
+  .track label:hover{color:var(--text-1)}
+  .track label:has(input:checked){color:var(--text-1)}
+  .track label:has(input:focus-visible){outline:2px solid var(--gd-blue);outline-offset:2px;border-radius:var(--radius-sm)}
+  .mark{width:8px;height:8px;flex:none;background:var(--gd-blue);border-radius:2px;opacity:.55;transition:opacity var(--dur-base) var(--ease-out)}
+  [data-level="attention"] .mark{background:var(--gd-warning);border-radius:0;transform:rotate(45deg)}
+  [data-level="high"] .mark{background:var(--gd-danger);border-radius:0;clip-path:polygon(50% 0,100% 100%,0 100%)}
+  .track label:has(input:checked) .mark{opacity:1}
+  /* Framed recessed surface matching the hardware-terminal switcher above. */
+  .pane{display:none;grid-template-rows:auto auto 1fr;gap:8px;min-height:142px;padding:18px 20px;border:1px solid var(--mk-hairline);border-block-start:1.5px solid color-mix(in oklab,var(--gd-blue) 78%,transparent);border-radius:var(--radius-md);background:linear-gradient(180deg,color-mix(in oklab,var(--gd-blue) 5%,var(--gd-panel-raised)) 0%,var(--gd-chrome) 100%);box-shadow:var(--shadow-panel)}
+  [data-pane="attention"]{border-block-start-color:color-mix(in oklab,var(--gd-warning) 78%,transparent);background:linear-gradient(180deg,color-mix(in oklab,var(--gd-warning) 5%,var(--gd-panel-raised)) 0%,var(--gd-chrome) 100%)}
+  [data-pane="high"]{border-block-start-color:color-mix(in oklab,var(--gd-danger) 78%,transparent);background:linear-gradient(180deg,color-mix(in oklab,var(--gd-danger) 6%,var(--gd-panel-raised)) 0%,var(--gd-chrome) 100%)}
+  .ritual:has([value="routine"]:checked) [data-pane="routine"],.ritual:has([value="attention"]:checked) [data-pane="attention"],.ritual:has([value="high"]:checked) [data-pane="high"]{display:grid}
+  .pane-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px}
+  .pane-head :global(.mk-pill){min-height:18px;padding:0.0625rem 0.4375rem;font-size:0.65625rem}
+  :lang(zh) .pane-head :global(.mk-pill){font-size:0.6875rem}
+  .t{font-weight:var(--weight-semibold);font-size:15px}
+  .b{font-size:13.5px;color:var(--text-2)}
+  .ack{display:flex;align-items:center;gap:9px;min-height:28px;font-size:13px;cursor:pointer}
+  .ack input{width:16px;height:16px;margin:0;accent-color:var(--gd-blue-fill)}
+  .acts{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;align-self:end;margin-block-start:6px;padding-block-start:12px;border-block-start:1px solid var(--mk-hairline)}
+  .acts button,.reset{min-height:34px;padding:6px 12px;border-radius:var(--radius-sm);font-size:12.5px;font-weight:var(--weight-medium);cursor:pointer}
+  .go{border:1px solid color-mix(in oklab,var(--gd-blue) 36%,var(--gd-blue-fill));background:var(--gd-blue-fill);color:var(--gd-on-accent)}
+  .go:hover{background:var(--gd-blue-fill-hover);border-color:var(--gd-blue-fill-hover)}
+  .skip,.reset{background:none;border:1px solid var(--gd-control-border);color:var(--text-1)}
+  .skip:hover,.reset:hover{border-color:var(--gd-control-border-hover)}
+  [data-pane="high"] .go{background:none;border:1px solid var(--gd-control-border);color:var(--text-2)}
+  [data-pane="high"] .go:not(:disabled):hover{border-color:var(--gd-control-border-hover)}
+  [data-pane="high"]:has([data-risk-ack]:checked) .go{background:var(--gd-danger-fill);border-color:var(--gd-danger-fill);color:var(--gd-on-accent)}
+  [data-pane="high"] .go:disabled{cursor:not-allowed;opacity:.65}
+  .receipt-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+  .receipt{flex:1;padding:8px 0 0;border-block-start:1px solid var(--mk-hairline);font-size:12px;color:var(--text-1)}
+  .receipt[hidden],.reset[hidden]{display:none}
+  @media (prefers-reduced-motion:reduce){.thumb,.track label,.track label + label::before,.mark{transition:none}.track:active .thumb{scale:none}}
+  @media (forced-colors:active){.thumb{display:none}.track label:has(input:checked){outline:2px solid Highlight;outline-offset:-2px}.track label:has(input:focus-visible){outline-color:Highlight}}
+  @media (pointer:coarse){.track label,.ack,.acts button,.reset{min-height:44px}}
+</style>

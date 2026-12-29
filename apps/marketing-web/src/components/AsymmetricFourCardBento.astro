@@ -1,0 +1,28 @@
+---
+import type { Locale } from "../data/localize";
+import type { BentoCard } from "../data/types";
+import BentoTile from "./ui/BentoTile.astro";
+
+interface Props {
+  locale: Locale;
+  left: BentoCard;
+  center: readonly [BentoCard, BentoCard];
+  right: BentoCard;
+}
+const { locale, left, center, right } = Astro.props;
+---
+
+<div class="four">
+  <div class="tall mk-reveal"><BentoTile card={left} locale={locale} /></div>
+  <div class="stack">
+    {center.map((card) => <div class="mk-reveal"><BentoTile card={card} locale={locale} /></div>)}
+  </div>
+  <div class="tall mk-reveal"><BentoTile card={right} locale={locale} /></div>
+</div>
+
+<style>
+  .four{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-2)}
+  .stack{display:grid;grid-auto-rows:1fr;gap:var(--space-2)}
+  @media (max-width:1000px){.four{grid-template-columns:1fr 1fr}.stack{grid-column:1/-1;grid-row:2;grid-template-columns:1fr 1fr}}
+  @media (max-width:680px){.four,.stack{grid-template-columns:1fr}.stack{grid-row:auto;grid-auto-rows:auto}}
+</style>

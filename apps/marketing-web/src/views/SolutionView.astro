@@ -1,0 +1,68 @@
+---
+import AccordionLivePreview from "../components/AccordionLivePreview.astro";
+import BentoMosaicSection from "../components/BentoMosaicSection.astro";
+import ChamferDivider from "../components/ChamferDivider.astro";
+import ConversionCtaCard from "../components/ConversionCtaCard.astro";
+import NodeConnectionDiagram from "../components/NodeConnectionDiagram.astro";
+import PillarHero from "../components/PillarHero.astro";
+import TwoColumnHairlineFaq from "../components/TwoColumnHairlineFaq.astro";
+import SectionHeading from "../components/ui/SectionHeading.astro";
+import { solutions } from "../data/content/solutions";
+import { localize, type Locale } from "../data/localize";
+import type { SolutionSlug } from "../data/routes";
+import { siteCopy } from "../data/site-copy";
+import Layout from "../layouts/Layout.astro";
+import { faqNode, techArticleNode } from "../seo/structured-data";
+
+interface Props {
+  locale: Locale;
+  slug: SolutionSlug;
+}
+const { locale, slug } = Astro.props;
+const route = `solutions/${slug}` as const;
+const page = localize(solutions[slug], locale);
+const { conversion } = siteCopy(locale);
+---
+
+<Layout
+  locale={locale}
+  route={route}
+  meta={page.meta}
+  ogType="website"
+  schemas={[techArticleNode(route, locale, page.meta.title, page.meta.description), faqNode(page.faq.items, locale, route)]}
+>
+  <PillarHero
+    locale={locale}
+    emblem={page.emblem}
+    title={page.title}
+    lead={page.lead}
+    primary={{ label: conversion.primary, route: "download" }}
+    secondary={page.next}
+    strip={page.strip}
+  />
+  <section class="mk-band mk-band--ink">
+    <div class="mk-wrap">
+      <AccordionLivePreview id={slug} locale={locale} title={page.steps.title} lead={page.steps.lead} items={page.steps.items} />
+    </div>
+  </section>
+  <ChamferDivider from="ink" to="panel" />
+  <section class="mk-band mk-band--panel">
+    <div class="mk-wrap">
+      <SectionHeading title={page.diagram.title} lead={page.diagram.lead} locale={locale} />
+      <NodeConnectionDiagram diagram={page.diagram.nodes} />
+    </div>
+  </section>
+  <ChamferDivider from="panel" to="ink" />
+  <section class="mk-band mk-band--ink">
+    <div class="mk-wrap">
+      <SectionHeading title={page.cards.title} lead={page.cards.lead} locale={locale} />
+      <BentoMosaicSection locale={locale} cards={page.cards.items} />
+    </div>
+  </section>
+  <section class="mk-band mk-band--ink mk-band--flush">
+    <div class="mk-wrap">
+      <TwoColumnHairlineFaq locale={locale} title={page.faq.title} items={page.faq.items} />
+    </div>
+  </section>
+  <ConversionCtaCard locale={locale} />
+</Layout>

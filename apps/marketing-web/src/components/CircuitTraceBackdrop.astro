@@ -1,0 +1,28 @@
+---
+// Orthogonal and 45° traces ending in 6×6 pads, faded toward the middle so text stays clear of them.
+interface Props {
+  variant?: "wide" | "corner";
+}
+const { variant = "wide" } = Astro.props;
+const left = [
+  "M0 60H150L190 100V210",
+  "M0 120H96L136 160V300H210",
+  "M0 200H60L110 250V380",
+  "M40 0V40L80 80H260L300 120V170",
+  "M0 330H170L200 360H320",
+  "M120 0V24L160 64H330",
+];
+const pads = [[187, 210], [210, 297], [107, 380], [297, 170], [320, 357], [330, 61]] as const;
+const gold = new Set([0, 4]);
+---
+
+<svg class:list={["mk-traces", variant]} viewBox="0 0 1200 420" preserveAspectRatio="xMidYMin slice" aria-hidden="true">
+  {
+    (variant === "wide" ? [false, true] : [true]).map((mirror) => (
+      <g transform={mirror ? "translate(1200 0) scale(-1 1)" : undefined}>
+        {left.map((d, index) => <path d={d} data-gold={gold.has(index) ? "" : undefined} />)}
+        {pads.map(([x, y], index) => <rect x={x} y={y} width="6" height="6" data-gold={gold.has(index) ? "" : undefined} />)}
+      </g>
+    ))
+  }
+</svg>

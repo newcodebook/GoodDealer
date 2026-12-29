@@ -58,8 +58,10 @@ business state, network access, Tauri integration, or fixture authority.
 ## Public API
 
 Consumers import components, icons, and types only from `@gooddealer/ui`, tokens from
-`@gooddealer/ui/tokens.css`, and static assets from `@gooddealer/ui/assets/*`. They must not import
-component source, component CSS, internal tokens, or `brand/` directly.
+`@gooddealer/ui/tokens.css` (or `@gooddealer/ui/tokens-primitives.css` for custom properties and
+Latin-only JetBrains Mono without desktop resets or keyframes), and static assets from
+`@gooddealer/ui/assets/*`. They must not import component source, component CSS, internal tokens, or
+`brand/` directly.
 
 The package provides generic primitives for buttons, input controls, navigation, overlays, status,
 surfaces, tables, desktop presentation patterns, and accessible icons. Icons are a curated set of

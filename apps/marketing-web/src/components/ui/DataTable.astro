@@ -1,0 +1,60 @@
+---
+import type { Locale } from "../../data/localize";
+import type { Cell } from "../../data/types";
+import RichText from "./RichText.astro";
+
+interface Props {
+  locale: Locale;
+  caption: string;
+  columns: string[];
+  rows: Cell[][];
+  minWidth?: number;
+}
+const { locale, caption, columns, rows, minWidth = 720 } = Astro.props;
+const asCell = (cell: Cell) => (typeof cell === "string" ? { t: cell } : cell);
+const minw = minWidth <= 560 ? "sm" : minWidth <= 680 ? "md" : minWidth <= 760 ? "lg" : "xl";
+---
+
+<div class="frame mk-scroll" role="region" aria-label={caption}>
+  <table data-minw={minw}>
+    <caption class="visually-hidden">{caption}</caption>
+    <thead><tr>{columns.map((column) => <th scope="col"><RichText text={column} locale={locale} /></th>)}</tr></thead>
+    <tbody>
+      {
+        rows.map((row) => (
+          <tr>
+            {row.map(asCell).map((cell, index) => {
+              const content = cell.pill ? <span class="mk-pill" data-tone={cell.tone}>{cell.t}</span> : <RichText text={cell.t} locale={locale} />;
+              return index === 0 ? <th scope="row">{content}</th> : <td data-tone={cell.pill ? undefined : cell.tone}>{content}</td>;
+            })}
+          </tr>
+        ))
+      }
+    </tbody>
+  </table>
+</div>
+
+<script>
+  import "../../scripts/table-scroll";
+</script>
+
+<style>
+  .frame{border:1px solid var(--mk-border);border-radius:var(--radius-lg);background:var(--gd-panel-raised);box-shadow:var(--mk-rim),var(--mk-shadow-tray)}
+  table[data-minw="sm"]{min-width:520px}
+  table[data-minw="md"]{min-width:640px}
+  table[data-minw="lg"]{min-width:720px}
+  table[data-minw="xl"]{min-width:860px}
+  th,td{padding:12px var(--space-4);border-block-end:1px solid var(--gd-line);text-align:start;vertical-align:top;font-size:0.875rem;line-height:1.55;font-variant-numeric:tabular-nums}
+  tbody tr{transition:background-color var(--dur-fast) var(--ease-out)}
+  tbody tr:hover{background:color-mix(in oklab,var(--gd-panel-hover) 32%,transparent)}
+  tbody tr:last-child > *{border-block-end:0}
+  thead th{background:color-mix(in oklab,var(--gd-chrome) 62%,transparent);font-family:var(--font-mono);font-size:0.6875rem;font-weight:var(--weight-medium);letter-spacing:0.08em;text-transform:uppercase;color:var(--text-3)}
+  :lang(zh) thead th{font-family:var(--font-sans);font-size:0.75rem;font-weight:var(--weight-medium);letter-spacing:0.04em;text-transform:none;color:var(--text-2)}
+  tbody th{font-weight:var(--weight-semibold);color:var(--text-1)}
+  td{color:var(--text-2)}
+  td[data-tone="system"]{color:var(--gd-blue)}
+  td[data-tone="value"]{color:var(--gd-gold)}
+  td[data-tone="success"]{color:var(--gd-success)}
+  td[data-tone="warning"]{color:var(--gd-warning)}
+  td[data-tone="danger"]{color:var(--gd-danger)}
+</style>

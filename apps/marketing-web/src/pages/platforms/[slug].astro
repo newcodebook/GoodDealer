@@ -1,0 +1,9 @@
+---
+import { slugPaths, type PlatformSlug } from "../../data/routes";
+import PlatformPageView from "../../views/PlatformPageView.astro";
+
+export const getStaticPaths = () => slugPaths("platforms");
+const { slug } = Astro.params as { slug: PlatformSlug };
+---
+
+<PlatformPageView locale="en" slug={slug} />

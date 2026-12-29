@@ -1,0 +1,59 @@
+---
+import type { Locale } from "../../data/localize";
+import { routePath } from "../../data/routes";
+import type { BentoCard } from "../../data/types";
+import BentoVisual from "./BentoVisual.astro";
+import Icon from "./Icon.astro";
+import RichText from "./RichText.astro";
+import UiPanel from "./UiPanel.astro";
+
+interface Props {
+  card: BentoCard;
+  locale: Locale;
+  /** Text before or after the visual. */
+  order?: "text-first" | "visual-first";
+}
+const { card, locale, order = "visual-first" } = Astro.props;
+---
+
+<article class:list={["mk-tray", "tile", order]}>
+  {
+    (card.visual || card.panel) && (
+      <div class:list={["visual", !card.visual && "visual--panel"]}>
+        {card.visual ? <BentoVisual kind={card.visual} locale={locale} /> : <UiPanel panel={card.panel!} locale={locale} bare />}
+      </div>
+    )
+  }
+  <div class="text">
+    {card.icon && <span class="mk-chip"><Icon name={card.icon} /></span>}
+    <h3 class="mk-h3">{card.title}</h3>
+    <p class="mk-body"><RichText text={card.body} locale={locale} /></p>
+    {
+      card.link && (
+        <a class="mk-quiet mk-quiet--sm" href={`${routePath(card.link.route, locale)}${card.link.hash ? `#${card.link.hash}` : ""}`}>
+          {card.link.label}<Icon name="arrow-right" size={14} />
+        </a>
+      )
+    }
+  </div>
+</article>
+
+<style>
+  .tile{display:flex;flex-direction:column;min-width:0;height:100%}
+  .visual{flex:1;display:grid;align-content:center;padding:var(--space-6) var(--space-6) var(--space-4);background:radial-gradient(ellipse 84% 72% at 50% 34%,color-mix(in oklab,var(--gd-panel-hover) 72%,transparent),transparent 76%);min-width:0}
+  .visual--panel{padding:0;align-content:start}
+  .visual > :global(*){min-width:0}
+  .text{display:grid;gap:0.5rem;justify-items:start;padding:var(--space-4) var(--space-6) var(--space-6)}
+  .text .mk-h3{font-size:1.0625rem;letter-spacing:-0.015em}
+  :lang(zh) .text .mk-h3{letter-spacing:0}
+  .text .mk-body{max-width:48ch}
+  :lang(zh) .text .mk-body{max-width:30ic}
+  .text .mk-chip{margin-block-end:var(--space-2)}
+  .text .mk-quiet{margin-block-start:0.375rem;font-size:0.8125rem;color:var(--text-2)}
+  .tile:hover .text .mk-quiet{color:var(--text-1)}
+  .tile:hover .text .mk-quiet :global(.mk-icon){transform:translateX(2px);color:var(--gd-gold)}
+  .text-first .text{padding:var(--space-6) var(--space-6) var(--space-3)}
+  .text-first .visual{order:2;padding:var(--space-3) var(--space-6) var(--space-6);background:radial-gradient(ellipse 84% 72% at 50% 66%,color-mix(in oklab,var(--gd-panel-hover) 62%,transparent),transparent 78%)}
+  @media (prefers-reduced-motion:reduce){.tile:hover .text .mk-quiet :global(.mk-icon){transform:none}}
+  @media (max-width:560px){.visual{padding:var(--space-5) var(--space-4) var(--space-3)}.visual--panel{padding:0}.text{padding:var(--space-3) var(--space-4) var(--space-5)}.text-first .text{padding:var(--space-5) var(--space-4) var(--space-3)}.text-first .visual{padding:var(--space-3) var(--space-4) var(--space-5)}}
+</style>

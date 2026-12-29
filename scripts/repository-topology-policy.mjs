@@ -27,6 +27,7 @@ const sourceFileExtensions = new Set([
   ".tsx",
 ]);
 const typeScriptExtensions = new Set([".cts", ".mts", ".ts", ".tsx"]);
+const importScannedExtensions = new Set([".cts", ".mts", ".ts", ".tsx", ".astro", ".css"]);
 const removedPackageRoots = Object.freeze([
   ["packages", ["connector", "sdk"].join("-")].join("/"),
   ["packages", ["connector", "test", "kit"].join("-")].join("/"),
@@ -107,6 +108,8 @@ export const repositoryTopology = Object.freeze([
       publicEntrypoint("check-repository-topology", "scripts/check-repository-topology.mjs"),
       publicEntrypoint("check-workspace", "scripts/check-workspace.mjs"),
       publicEntrypoint("check-boundaries", "scripts/check-boundaries.mjs"),
+      publicEntrypoint("marketing-web-output-policy", "scripts/marketing-web-output-policy.mjs"),
+      publicEntrypoint("generate-marketing-og-images", "scripts/generate-marketing-og-images.mjs"),
       publicEntrypoint("validate-gate-closure", "scripts/validate-gate-closure-attestation.mjs"),
       publicEntrypoint("record-candidate", "scripts/record-candidate.mjs"),
       publicEntrypoint("collect-wp0", "scripts/collect-wp0-evidence.mjs"),
@@ -297,14 +300,57 @@ export const repositoryTopology = Object.freeze([
     runtime: "static-web",
     trustDomain: "marketing-web",
     manifest: { ecosystem: "pnpm", path: "apps/marketing-web/package.json", identity: "@gooddealer/marketing-web" },
-    sourceRoots: ["src"],
+    sourceRoots: ["src", "test"],
     publicEntrypoints: [
       publicEntrypoint("astro", "astro.config.mjs"),
+      publicEntrypoint("robots-txt", "src/pages/robots.txt.ts"),
+      publicEntrypoint("sitemap-xml", "src/pages/sitemap.xml.ts"),
+      publicEntrypoint("feed-xml", "src/pages/feed.xml.ts"),
+      publicEntrypoint("zh-feed-xml", "src/pages/zh/feed.xml.ts"),
       publicEntrypoint("root-page", "src/pages/index.astro"),
+      publicEntrypoint("not-found-page", "src/pages/404.astro"),
+      publicEntrypoint("about-page", "src/pages/about.astro"),
+      publicEntrypoint("brand-page", "src/pages/brand.astro"),
+      publicEntrypoint("changelog-page", "src/pages/changelog.astro"),
+      publicEntrypoint("compare-page", "src/pages/compare.astro"),
+      publicEntrypoint("download-page", "src/pages/download.astro"),
+      publicEntrypoint("glossary-page", "src/pages/glossary.astro"),
+      publicEntrypoint("guides-page", "src/pages/guides.astro"),
+      publicEntrypoint("guides-detail-page", "src/pages/guides/[slug].astro"),
+      publicEntrypoint("platforms-page", "src/pages/platforms.astro"),
+      publicEntrypoint("platforms-detail-page", "src/pages/platforms/[slug].astro"),
+      publicEntrypoint("pricing-page", "src/pages/pricing.astro"),
+      publicEntrypoint("privacy-page", "src/pages/privacy.astro"),
+      publicEntrypoint("products-detail-page", "src/pages/products/[slug].astro"),
+      publicEntrypoint("refund-policy-page", "src/pages/refund-policy.astro"),
+      publicEntrypoint("security-page", "src/pages/security.astro"),
+      publicEntrypoint("solutions-detail-page", "src/pages/solutions/[slug].astro"),
+      publicEntrypoint("terms-page", "src/pages/terms.astro"),
       publicEntrypoint("zh-page", "src/pages/zh/index.astro"),
+      publicEntrypoint("zh-about-page", "src/pages/zh/about.astro"),
+      publicEntrypoint("zh-brand-page", "src/pages/zh/brand.astro"),
+      publicEntrypoint("zh-changelog-page", "src/pages/zh/changelog.astro"),
+      publicEntrypoint("zh-compare-page", "src/pages/zh/compare.astro"),
+      publicEntrypoint("zh-download-page", "src/pages/zh/download.astro"),
+      publicEntrypoint("zh-glossary-page", "src/pages/zh/glossary.astro"),
+      publicEntrypoint("zh-guides-page", "src/pages/zh/guides.astro"),
+      publicEntrypoint("zh-guides-detail-page", "src/pages/zh/guides/[slug].astro"),
+      publicEntrypoint("zh-platforms-page", "src/pages/zh/platforms.astro"),
+      publicEntrypoint("zh-platforms-detail-page", "src/pages/zh/platforms/[slug].astro"),
+      publicEntrypoint("zh-pricing-page", "src/pages/zh/pricing.astro"),
+      publicEntrypoint("zh-privacy-page", "src/pages/zh/privacy.astro"),
+      publicEntrypoint("zh-products-detail-page", "src/pages/zh/products/[slug].astro"),
+      publicEntrypoint("zh-refund-policy-page", "src/pages/zh/refund-policy.astro"),
+      publicEntrypoint("zh-security-page", "src/pages/zh/security.astro"),
+      publicEntrypoint("zh-solutions-detail-page", "src/pages/zh/solutions/[slug].astro"),
+      publicEntrypoint("zh-terms-page", "src/pages/zh/terms.astro"),
     ],
     workspaceImports: [
-      workspaceImport("@gooddealer/ui", "Shared visual primitives for the static site."),
+      workspaceImport(
+        "@gooddealer/ui",
+        "Shared design token primitives and brand assets for the static site.",
+        ["./tokens-primitives.css", "./assets/*"],
+      ),
     ],
     externalDependencies: ["@astrojs/check", "astro", "typescript", "wrangler"],
   }),
@@ -437,6 +483,7 @@ export const repositoryTopology = Object.freeze([
       publicEntrypoint(".", "src/index.ts", true),
       publicEntrypoint("./assets/*", "src/assets/*", true),
       publicEntrypoint("./tokens.css", "src/tokens/index.css", true),
+      publicEntrypoint("./tokens-primitives.css", "src/tokens/primitives.css", true),
     ],
     externalDependencies: [
       "@fontsource-variable/jetbrains-mono",
@@ -1126,7 +1173,7 @@ function configuredApplicationEntrypoints(root, unit) {
   }
   const pagesDirectory = resolve(unitRoot, "src/pages");
   if (existsSync(pagesDirectory)) {
-    for (const page of walkFiles(pagesDirectory).filter((path) => path.endsWith(".astro"))) {
+    for (const page of walkFiles(pagesDirectory).filter((path) => /\.(?:astro|ts|mjs)$/u.test(path))) {
       entrypoints.push(normalizePath(relative(unitRoot, page)));
     }
   }
@@ -1313,19 +1360,70 @@ function sourceLineNumber(source, offset) {
   return source.slice(0, offset).split("\n").length;
 }
 
+function cssModuleReferences(source) {
+  const withoutComments = source.replace(/\/\*[\s\S]*?\*\//gu, (block) => " ".repeat(block.length));
+  const references = [];
+  for (const match of withoutComments.matchAll(/@import\s+(?:url\(\s*)?["']([^"']+)["']\s*\)?/gu)) {
+    references.push({ kind: "css-import", specifier: match[1], offset: match.index ?? 0 });
+  }
+  for (const match of withoutComments.matchAll(/\burl\(\s*(?:"([^"]+)"|'([^']+)'|([^)"'\s]+))\s*\)/giu)) {
+    const raw = (match[1] ?? match[2] ?? match[3] ?? "").trim();
+    if (!raw || raw.startsWith("#") || /^(?:data:|https?:)/iu.test(raw)) continue;
+    references.push({ kind: "css-url", specifier: raw, offset: match.index ?? 0 });
+  }
+  return { references, computedDynamicImports: [] };
+}
+
+function astroModuleReferences(source) {
+  const references = [];
+  const computedDynamicImports = [];
+  const frontmatter = source.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u);
+  if (frontmatter) {
+    const innerOffset = frontmatter[0].indexOf(frontmatter[1]);
+    const scanned = typeScriptModuleReferences(frontmatter[1]);
+    for (const ref of scanned.references) references.push({ ...ref, offset: ref.offset + innerOffset });
+    for (const off of scanned.computedDynamicImports) computedDynamicImports.push(off + innerOffset);
+  }
+  for (const match of source.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/giu)) {
+    const bodyStart = (match.index ?? 0) + match[0].indexOf(">") + 1;
+    const scanned = typeScriptModuleReferences(match[1]);
+    for (const ref of scanned.references) references.push({ ...ref, offset: ref.offset + bodyStart });
+    for (const off of scanned.computedDynamicImports) computedDynamicImports.push(off + bodyStart);
+  }
+  for (const match of source.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/giu)) {
+    const bodyStart = (match.index ?? 0) + match[0].indexOf(">") + 1;
+    const scanned = cssModuleReferences(match[1]);
+    for (const ref of scanned.references) references.push({ ...ref, offset: ref.offset + bodyStart });
+  }
+  return { references, computedDynamicImports };
+}
+
+function scannedModuleReferences(file, source) {
+  const extension = extname(file);
+  if (extension === ".css") return cssModuleReferences(source);
+  if (extension === ".astro") return astroModuleReferences(source);
+  return typeScriptModuleReferences(source);
+}
+
 function workspaceSpecifier(specifier, identityMap) {
+  const clean = specifier.split("?", 1)[0];
   const identity = [...identityMap.keys()]
     .sort((left, right) => right.length - left.length)
-    .find((candidate) => specifier === candidate || specifier.startsWith(`${candidate}/`));
+    .find((candidate) => clean === candidate || clean.startsWith(`${candidate}/`));
   if (!identity) return null;
   return {
     identity,
-    subpath: specifier === identity ? "." : `./${specifier.slice(identity.length + 1)}`,
+    subpath: clean === identity ? "." : `./${clean.slice(identity.length + 1)}`,
     unit: identityMap.get(identity),
   };
 }
 
+function hasUnsafeSubpath(value) {
+  return value.includes("\\") || value.includes("//") || value.split("/").includes("..");
+}
+
 function allowedSubpath(subpath, declaredSubpaths) {
+  if (hasUnsafeSubpath(subpath)) return false;
   return declaredSubpaths.some((declared) => pathMatchesPattern(subpath, declared));
 }
 
@@ -1347,6 +1445,10 @@ function moduleSpecifierErrors({ root, topology, manifests, file, source, import
     return errors;
   }
   if (!reference.specifier.startsWith("@gooddealer/")) return errors;
+  if (hasUnsafeSubpath(reference.specifier)) {
+    errors.push(`${location}: traversal or malformed workspace specifier is forbidden: ${reference.specifier}`);
+    return errors;
+  }
 
   const target = workspaceSpecifier(reference.specifier, identityMap);
   if (!target) {
@@ -1383,14 +1485,15 @@ function typeScriptImportErrors(root, topology, manifests) {
   const identityMap = topologyByIdentity(topology);
   for (const unit of topology) {
     const unitRoot = resolve(root, unit.root);
-    for (const file of sourceFilesOwnedByUnit(root, topology, unit).filter((path) => typeScriptExtensions.has(extname(path)))) {
+    for (const file of sourceFilesOwnedByUnit(root, topology, unit).filter((path) => importScannedExtensions.has(extname(path)))) {
       const source = readFileSync(file, "utf8");
-      const scanned = typeScriptModuleReferences(source);
+      const scanned = scannedModuleReferences(file, source);
       const localFile = normalizePath(relative(root, file));
       for (const offset of scanned.computedDynamicImports) {
         errors.push(`${localFile}:${sourceLineNumber(source, offset)}: computed dynamic imports are forbidden`);
       }
       for (const reference of scanned.references) {
+        const cleanReference = { ...reference, specifier: reference.specifier.split("?", 1)[0] };
         errors.push(
           ...moduleSpecifierErrors({
             root,
@@ -1399,7 +1502,7 @@ function typeScriptImportErrors(root, topology, manifests) {
             file,
             source,
             importer: unit,
-            reference,
+            reference: cleanReference,
             identityMap,
           }),
         );

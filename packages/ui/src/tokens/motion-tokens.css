@@ -1,0 +1,19 @@
+/* GoodDealer — motion timing and easing variables only (no desktop keyframes).
+   Shared by both @gooddealer/ui/tokens.css and @gooddealer/ui/tokens-primitives.css. */
+:root{
+/* ── brand-tier easings (drive the keyframe bindings in motion.css); system UI motion = --dur-* / --ease-out from spacing.css ── */
+--gd-ease-out:cubic-bezier(.2,.7,.3,1); /* @kind other */
+--gd-ease-strike:cubic-bezier(.7,0,.25,1); /* @kind other */
+--gd-ease-settle:cubic-bezier(.3,.7,.3,1); /* @kind other */
+--gd-ease-inout:cubic-bezier(.42,0,.16,1); /* @kind other */
+/* ── brand-moment cycle lengths (full loop incl. idle); beats: strike~520 seam~500 gilt~700 draw~900 unlock~360 failover~520 ── */
+--gd-motion-strike:3.4s; /* @kind other */
+--gd-motion-seam:3.6s; /* @kind other */
+--gd-motion-ripple:3s; /* @kind other */
+--gd-motion-spin:3s; /* @kind other */
+--gd-motion-gilt:3.2s; /* @kind other */
+--gd-motion-draw:3s; /* @kind other */
+--gd-motion-unlock:3.4s; /* @kind other */
+--gd-motion-failover:3.6s; /* @kind other */
+--gd-motion-active:1.8s; /* @kind other */
+}

@@ -1,0 +1,34 @@
+---
+import type { Locale } from "../data/localize";
+import { routePath } from "../data/routes";
+import { siteCopy } from "../data/site-copy";
+import Icon from "./ui/Icon.astro";
+
+interface Props {
+  locale: Locale;
+}
+const { locale } = Astro.props;
+const { announcement } = siteCopy(locale);
+---
+
+<div class="bar">
+  <p>
+    <span class="text">{announcement.text}</span>
+    <span class="rule" aria-hidden="true"></span>
+    <a href={routePath("changelog", locale)}>{announcement.link}<Icon name="arrow-right" size={13} /></a>
+  </p>
+</div>
+
+<style>
+  .bar{min-height:38px;display:flex;align-items:center;justify-content:center;padding:var(--space-1) var(--space-4);background:var(--gd-chrome);border-block-end:1px solid var(--gd-line);font-size:0.8125rem;line-height:1.45}
+  p{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:2px var(--space-3)}
+  .text{color:var(--text-2);text-align:center}
+  .text::before{content:"";display:inline-block;width:5px;height:5px;margin-inline-end:8px;vertical-align:0.16em;border-radius:50%;background:var(--gd-gold)}
+  .rule{width:1px;height:14px;background:var(--gd-line-strong);opacity:.75}
+  a{display:inline-flex;align-items:center;gap:5px;min-height:24px;color:var(--text-1);font-weight:var(--weight-medium);text-decoration:none}
+  a :global(.mk-icon){transition:transform var(--dur-base) var(--ease-out),color var(--dur-base) var(--ease-out)}
+  a:hover{color:var(--gd-gold)}
+  a:hover :global(.mk-icon){transform:translateX(2px);color:var(--gd-gold)}
+  @media (prefers-reduced-motion:reduce){a :global(.mk-icon){transition:none}a:hover :global(.mk-icon){transform:none}}
+  @media (max-width:640px){.rule{display:none}.text{text-align:center}}
+</style>

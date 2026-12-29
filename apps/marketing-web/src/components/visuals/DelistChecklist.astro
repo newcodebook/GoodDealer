@@ -1,0 +1,32 @@
+---
+import { t, type Locale } from "../../data/localize";
+import Icon from "../ui/Icon.astro";
+
+interface Props { locale: Locale }
+const { locale } = Astro.props;
+const rows = [
+  { domain: "orbitdesk.example", why: t("No longer in inventory", "已不在资产库"), venue: "Sedo", on: true },
+  { domain: "orbitdesk.example", why: t("No longer in inventory", "已不在资产库"), venue: "SellerHub", on: true },
+  { domain: "ledgerly.example", why: t("Listed twice at one venue", "同一市场重复挂售"), venue: "Afternic", on: false },
+];
+---
+
+<div class="list" aria-hidden="true">
+  <div class="top">{t("After refresh, 3 listings to review", "刷新后有 3 条挂售待检查")[locale]}</div>
+  {rows.map((row) => <div class="row"><span class="box" data-on={row.on ? "" : undefined}>{row.on && <Icon name="check" size={11} />}</span><span class="d">{row.domain}<small>{row.why[locale]}</small></span><em>{row.venue}</em></div>)}
+  <div class="act">{t("Preview 2 delistings", "预览 2 条下架")[locale]}</div>
+</div>
+
+<style>
+  .list{font-size:12px}
+  .top{padding:0 0 10px;border-block-end:1px solid var(--mk-hairline);font-family:var(--font-mono);font-size:0.75rem;color:var(--text-2);font-weight:var(--weight-medium)}
+  :lang(zh) .top{font-family:var(--font-sans)}
+  .row{display:grid;grid-template-columns:16px minmax(0,1fr) auto;gap:10px;align-items:center;min-height:46px;padding:6px 0;border-block-end:1px solid var(--mk-hairline)}
+  .row:not(:has([data-on])) .d{color:var(--text-2)}
+  .box{display:grid;place-items:center;width:15px;height:15px;border:1px solid var(--gd-control-border);border-radius:var(--radius-xs)}
+  .box[data-on]{background:color-mix(in oklab,var(--gd-blue-fill) 82%,var(--gd-panel));border-color:color-mix(in oklab,var(--gd-blue) 35%,transparent);color:var(--gd-on-accent)}
+  .d{font-family:var(--font-mono);min-width:0;overflow-wrap:anywhere}
+  small{display:block;font-family:var(--font-sans);font-size:11.5px;color:var(--text-2)}
+  em{font-style:normal;font-family:var(--font-mono);font-size:11px;padding:2px 7px;border:1px solid var(--mk-hairline);border-radius:var(--radius-xs);background:color-mix(in oklab,var(--gd-panel-raised) 76%,transparent);color:var(--text-2)}
+  .act{margin-block-start:12px;margin-inline-start:auto;padding:5px 11px;width:fit-content;border:1px solid color-mix(in oklab,var(--gd-blue) 32%,transparent);border-radius:var(--radius-sm);background:color-mix(in oklab,var(--gd-blue-fill) 78%,var(--gd-panel));color:var(--gd-on-accent);font-size:11.5px;font-weight:var(--weight-medium)}
+</style>

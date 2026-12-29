@@ -1,0 +1,66 @@
+---
+import ConversionCtaCard from "../components/ConversionCtaCard.astro";
+import EditorialPageHeader from "../components/EditorialPageHeader.astro";
+import ArticleBody from "../components/ui/ArticleBody.astro";
+import Icon from "../components/ui/Icon.astro";
+import { guideOrderSlugs, guides } from "../data/content/guides";
+import { localize, t, type Locale } from "../data/localize";
+import { routeLabel, routePath, type GuideSlug } from "../data/routes";
+import Layout from "../layouts/Layout.astro";
+import { techArticleNode } from "../seo/structured-data";
+
+interface Props {
+  locale: Locale;
+  slug: GuideSlug;
+}
+const { locale, slug } = Astro.props;
+const route = `guides/${slug}` as const;
+const page = localize(guides[slug], locale);
+const index = guideOrderSlugs.indexOf(slug);
+const prevSlug = index > 0 ? guideOrderSlugs[index - 1] : null;
+const nextSlug = index >= 0 && index < guideOrderSlugs.length - 1 ? guideOrderSlugs[index + 1] : null;
+const prevLabel = t("Previous guide", "上一篇指南")[locale];
+const nextLabel = t("Next guide", "下一篇指南")[locale];
+const navLabel = t("Guide navigation", "指南切换")[locale];
+---
+
+<Layout
+  locale={locale}
+  route={route}
+  meta={page.meta}
+  ogType="article"
+  schemas={[techArticleNode(route, locale, page.meta.title, page.meta.description)]}
+>
+  <EditorialPageHeader locale={locale} route={route} title={page.title} lead={page.lead} facts={page.facts} />
+  <div class="mk-band mk-band--ink mk-band--flush">
+    <div class="mk-wrap">
+      <ArticleBody locale={locale} sections={page.sections} />
+      {(prevSlug || nextSlug) && (
+        <nav class="pager" aria-label={navLabel}>
+          {prevSlug ? (
+            <a class="prev" href={routePath(`guides/${prevSlug}`, locale)}>
+              <span class="mk-eyebrow">{prevLabel}</span>
+              <strong>{routeLabel(`guides/${prevSlug}`, locale)}</strong>
+            </a>
+          ) : <span></span>}
+          {nextSlug && (
+            <a class="next" href={routePath(`guides/${nextSlug}`, locale)}>
+              <span class="mk-eyebrow">{nextLabel}</span>
+              <strong>{routeLabel(`guides/${nextSlug}`, locale)}<Icon name="arrow-right" size={14} /></strong>
+            </a>
+          )}
+        </nav>
+      )}
+    </div>
+  </div>
+  <ConversionCtaCard locale={locale} />
+</Layout>
+
+<style>
+  .pager{display:grid;grid-template-columns:1fr 1fr;gap:var(--space-3);max-width:860px;margin-block:var(--space-12) var(--space-4);padding-block-start:var(--space-6);border-block-start:1px solid var(--gd-line-strong)}
+  .pager a{display:grid;gap:4px;padding:var(--space-4) var(--space-5);border:1px solid var(--gd-line-strong);border-radius:var(--radius-md);background:var(--gd-panel);text-decoration:none;transition:border-color var(--dur-fast) var(--ease-out)}
+  .pager a:hover{border-color:var(--gd-line-hover)}
+  .pager strong{display:inline-flex;align-items:center;gap:6px;font-size:15px;font-weight:var(--weight-semibold);color:var(--text-1)}
+  .pager .next{text-align:end;justify-items:end}
+  @media (max-width:640px){.pager{grid-template-columns:1fr}.pager .next{text-align:start;justify-items:start}}
+</style>

@@ -10,6 +10,8 @@
 --gd-panel-raised:#14171F;
 --gd-line:#1E2230;
 --gd-line-strong:#2A3040;
+--gd-control-border:#5E677E; /* WCAG 1.4.11 (>=3:1) boundary for interactive controls on dark surfaces */
+--gd-control-border-hover:#747E96; /* brighter hover border for interactive controls (>=4.1:1 on raised panels) */
 --gd-chrome:#0D0F15; /* @kind color */ /* titlebar / toolbar / status bar — between ink and panel */
 /* Sand gold (20%) — the protagonist; ≤20% of any screen */
 --gd-gold-highlight:#F2D488;
@@ -24,7 +26,7 @@
 /* Text */
 --gd-text:#EAE8E1;
 --gd-text-muted:#9CA2B2;
---gd-text-faint:#7C8396;
+--gd-text-faint:#80879B; /* raised from #7C8396 so tertiary text clears WCAG AA (4.65:1) on --gd-panel-hover */
 /* Semantic status extensions (not in brand/tokens; added for operation results — see readme "Intentional additions") */
 --gd-success:#5CAE7D;
 --gd-success-tint:rgba(92,174,125,0.12);

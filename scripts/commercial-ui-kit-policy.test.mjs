@@ -137,8 +137,8 @@ test("launch-facing payment surfaces expose Stripe only", () => {
   const launchSource = [
     source("apps/account-web/src/app/account-controller.ts"),
     source("apps/account-web/src/features/license/account-license.tsx"),
-    source("apps/marketing-web/src/data/en.ts"),
-    source("apps/marketing-web/src/data/zh.ts"),
+    source("apps/marketing-web/src/data/chrome.ts"),
+    source("apps/marketing-web/src/data/commercial.ts"),
     currentStateSource(),
     source(bundlePath),
   ].join("\n");

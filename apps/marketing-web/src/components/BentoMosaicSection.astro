@@ -1,0 +1,36 @@
+---
+import type { Locale } from "../data/localize";
+import type { BentoCard } from "../data/types";
+import BentoTile from "./ui/BentoTile.astro";
+
+interface Props {
+  locale: Locale;
+  cards: BentoCard[];
+  /** Optional closing row split 8:4. */
+  pair?: readonly [BentoCard, BentoCard];
+  /** Alternating 7:5 / 5:7 / 7:5 editorial rhythm for the homepage mosaic. */
+  layout?: "uniform" | "editorial";
+}
+const { locale, cards, pair, layout = "uniform" } = Astro.props;
+---
+
+<div class="mosaic" data-layout={layout} data-count={cards.length}>
+  {cards.map((card) => <div class="cell mk-reveal"><BentoTile card={card} locale={locale} /></div>)}
+  {pair && <div class="wide mk-reveal"><BentoTile card={pair[0]} locale={locale} order="text-first" /></div>}
+  {pair && <div class="narrow mk-reveal"><BentoTile card={pair[1]} locale={locale} order="text-first" /></div>}
+</div>
+
+<style>
+  .mosaic{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:var(--space-3)}
+  .cell{grid-column:span 4}
+  .mosaic[data-layout="uniform"]:is([data-count="2"],[data-count="4"]) .cell{grid-column:span 6}
+  .mosaic[data-layout="editorial"] .cell:nth-child(1),.mosaic[data-layout="editorial"] .cell:nth-child(4),.mosaic[data-layout="editorial"] .cell:nth-child(5){grid-column:span 7}
+  .mosaic[data-layout="editorial"] .cell:nth-child(2),.mosaic[data-layout="editorial"] .cell:nth-child(3),.mosaic[data-layout="editorial"] .cell:nth-child(6){grid-column:span 5}
+  .wide{grid-column:span 8}
+  .narrow{grid-column:span 4}
+  @media (max-width:1000px){
+    .cell,.mosaic[data-layout="uniform"]:is([data-count="2"],[data-count="4"]) .cell,.mosaic[data-layout="editorial"] .cell:nth-child(n){grid-column:span 6}
+    .mosaic[data-layout="editorial"] .cell:nth-child(1),.mosaic[data-layout="editorial"] .cell:nth-child(4),.mosaic[data-layout="editorial"] .cell:nth-child(5),.wide,.narrow{grid-column:1/-1}
+  }
+  @media (max-width:680px){.cell,.mosaic[data-layout="uniform"]:is([data-count="2"],[data-count="4"]) .cell,.mosaic[data-layout="editorial"] .cell:nth-child(n){grid-column:1/-1}}
+</style>

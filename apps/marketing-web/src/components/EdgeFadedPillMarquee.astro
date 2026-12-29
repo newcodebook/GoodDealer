@@ -1,0 +1,56 @@
+---
+// Three staggered rows cut off by an edge fade. The rows are deliberately still: moving text that never
+// stops would need its own pause control (WCAG 2.2.2) and these labels are meant to be read.
+import type { Locale } from "../data/localize";
+import type { IconCopy } from "../data/types";
+import Icon from "./ui/Icon.astro";
+import RichText from "./ui/RichText.astro";
+
+interface Props {
+  locale: Locale;
+  rows: readonly string[][];
+  trio: IconCopy[];
+}
+const { locale, rows, trio } = Astro.props;
+---
+
+<div class="rows">
+  {rows.map((row) => <ul>{row.map((label) => <li>{label}</li>)}</ul>)}
+</div>
+<div class="trio">
+  {
+    trio.map((item) => (
+      <div>
+        <span class="mk-chip"><Icon name={item.icon} size={18} /></span>
+        <h3 class="mk-h3">{item.title}</h3>
+        <p class="mk-body"><RichText text={item.body} locale={locale} /></p>
+      </div>
+    ))
+  }
+</div>
+
+<style>
+  .rows{display:grid;gap:12px;overflow:hidden;padding-block:4px}
+  ul{display:flex;flex-wrap:wrap;justify-content:center;gap:10px}
+  li{flex:none;display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 15px;border:1px solid color-mix(in oklab,var(--gd-line-hover) 85%,var(--mk-border));border-radius:var(--radius-full);background:linear-gradient(180deg,var(--gd-panel-hover),var(--gd-panel));box-shadow:var(--mk-rim),0 4px 12px -4px rgb(0 0 0 / .55);font-family:var(--font-mono);font-size:0.75rem;color:color-mix(in oklab,var(--gd-text) 82%,var(--gd-text-muted));white-space:nowrap;transition:border-color var(--dur-base) var(--ease-out),color var(--dur-base) var(--ease-out)}
+  li:hover{border-color:var(--mk-border-hover);color:var(--text-1)}
+  ul:nth-child(1) li::before{content:"›";color:var(--gd-gold)}
+  ul:nth-child(2) li::before{content:"·";color:var(--gd-blue);font-weight:var(--weight-semibold)}
+  ul:nth-child(3) li::before{content:"✓";color:var(--gd-success)}
+  :lang(zh) li{font-family:var(--font-sans);font-size:0.75rem}
+  .trio{counter-reset:cap;display:grid;grid-template-columns:repeat(3,1fr);gap:0;margin-block-start:64px;border-block-start:1px solid var(--mk-hairline);padding-block-start:var(--space-8)}
+  .trio > div{counter-increment:cap;position:relative;display:grid;gap:10px;align-content:start;padding-inline:var(--space-8)}
+  .trio > div::after{content:"0" counter(cap);position:absolute;top:4px;inset-inline-end:var(--space-8);font-family:var(--font-mono);font-size:0.6875rem;letter-spacing:0.06em;color:var(--text-3)}
+  .trio > div:first-child{padding-inline-start:0}
+  .trio > div:last-child{padding-inline-end:0}
+  .trio > div:last-child::after{inset-inline-end:0}
+  .trio > div + div{border-inline-start:1px solid var(--mk-hairline)}
+  .trio .mk-chip{color:var(--gd-gold);border-color:color-mix(in oklab,var(--gd-gold) 28%,var(--mk-border));margin-block-end:var(--space-1)}
+  @media (min-width:1080px){
+    .rows{mask-image:linear-gradient(90deg,transparent 0%,rgb(0 0 0 / .45) 6%,rgb(0 0 0) 14%,rgb(0 0 0) 86%,rgb(0 0 0 / .45) 94%,transparent 100%)}
+    .rows ul{flex-wrap:nowrap}
+    .rows ul:nth-child(2){transform:translateX(24px)}
+    .rows ul:nth-child(3){transform:translateX(-20px)}
+  }
+  @media (max-width:900px){.trio{grid-template-columns:1fr;gap:var(--space-6);margin-block-start:48px}.trio > div{padding-inline:0}.trio > div::after{top:var(--space-6);inset-inline-end:0}.trio > div:first-child::after{top:0}.trio > div + div{border-inline-start:0;border-block-start:1px solid var(--mk-hairline);padding-block-start:var(--space-6)}}
+</style>

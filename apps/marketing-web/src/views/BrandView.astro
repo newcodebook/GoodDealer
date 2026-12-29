@@ -1,0 +1,156 @@
+---
+import activeLease from "@gooddealer/ui/assets/icons/active-lease.svg?url";
+import keyhole from "@gooddealer/ui/assets/icons/keyhole.svg?url";
+import seal from "@gooddealer/ui/assets/graphics/seal.svg?url";
+import mark16 from "@gooddealer/ui/assets/logo/mark-16.svg?url";
+import markFlat from "@gooddealer/ui/assets/logo/mark-flat.svg?url";
+import mark from "@gooddealer/ui/assets/logo/mark.svg?url";
+import ChamferDivider from "../components/ChamferDivider.astro";
+import ConversionCtaCard from "../components/ConversionCtaCard.astro";
+import EditorialPageHeader from "../components/EditorialPageHeader.astro";
+import CopyButton from "../components/ui/CopyButton.astro";
+import Icon from "../components/ui/Icon.astro";
+import SectionHeading from "../components/ui/SectionHeading.astro";
+import { brand } from "../data/content/company";
+import { localize, type Locale } from "../data/localize";
+import Layout from "../layouts/Layout.astro";
+
+interface Props {
+  locale: Locale;
+}
+const { locale } = Astro.props;
+const page = localize(brand, locale);
+const files = { mark, "mark-flat": markFlat, "mark-16": mark16, seal, keyhole, "active-lease": activeLease };
+/* Each mark is shown at the size it was drawn for. */
+const shown = { mark: 112, "mark-flat": 40, "mark-16": 16, seal: 132, keyhole: 64, "active-lease": 72 };
+---
+
+<Layout locale={locale} route="brand" meta={page.meta}>
+  <EditorialPageHeader locale={locale} route="brand" title={page.title} lead={page.lead} />
+  <section class="mk-band mk-band--ink mk-band--flush">
+    <div class="mk-wrap">
+      <SectionHeading title={page.marks.title} lead={page.marks.lead} locale={locale} align="start" />
+      <ul class="marks">
+        {
+          page.marks.items.map((item) => (
+            <li>
+              <div class="plate"><img src={files[item.file]} width={shown[item.file]} height={shown[item.file]} alt="" /></div>
+              <h3 class="mk-mono">{item.name}</h3>
+              <p class="mk-body">{item.use}</p>
+              <a class="mk-quiet mk-quiet--sm" href={files[item.file]} download={item.name}><Icon name="download" size={14} />{page.marks.download}<span class="visually-hidden">: {item.name}</span></a>
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+  </section>
+
+  <ChamferDivider from="ink" to="panel" />
+  <section class="mk-band mk-band--panel" id="colors">
+    <div class="mk-wrap">
+      <SectionHeading title={page.colors.title} lead={page.colors.lead} locale={locale} align="start" />
+      <div class="share-bars" aria-hidden="true">
+        {page.colors.shares.map((share) => <div class="bar" data-share-token={share.token}></div>)}
+      </div>
+      <div class="share-legends">
+        {
+          page.colors.shares.map((share) => (
+            <div class="share">
+              <h3><b class="mk-mono">{share.share}%</b> {share.name}</h3>
+              <p class="mk-body">{share.role}</p>
+            </div>
+          ))
+        }
+      </div>
+      <ul class="swatches">
+        {
+          page.colors.shares.flatMap((share) => share.swatches).map((swatch) => (
+            <li data-token={swatch.token}>
+              <span class="chip" data-chip-token={swatch.token}></span>
+              <div><code translate="no">{swatch.token}</code><p>{swatch.use}</p></div>
+              <span class="value mk-mono" data-token-value>{swatch.token}</span>
+              <CopyButton locale={locale} text={`var(${swatch.token})`} label={page.colors.copy} targetName={swatch.token} />
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+  </section>
+  <ChamferDivider from="panel" to="ink" />
+
+  <section class="mk-band mk-band--ink" id="type">
+    <div class="mk-wrap">
+      <SectionHeading title={page.type.title} lead={page.type.lead} locale={locale} align="start" />
+      <div class="specimens">
+        <figure class="mk-tray"><p class="numerals mk-mono mk-value" translate="no">USD 12,500.00<br />CNY 34,000<br />0123456789</p><figcaption><strong>{page.type.mono}</strong><span>{page.type.monoNote}</span></figcaption></figure>
+        <figure class="mk-tray"><p class="sample">{page.type.sansSample}</p><figcaption><strong>{page.type.sans}</strong><span>{page.type.sansNote}</span></figcaption></figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="mk-band mk-band--ink mk-band--flush" id="rules">
+    <div class="mk-wrap">
+      <SectionHeading title={page.rules.title} locale={locale} align="start" />
+      <div class="rules">
+        <div><h3>{page.rules.doTitle}</h3><ul>{page.rules.dos.map((rule) => <li data-rule="do"><Icon name="check" size={15} />{rule}</li>)}</ul></div>
+        <div><h3>{page.rules.dontTitle}</h3><ul>{page.rules.donts.map((rule) => <li data-rule="dont"><Icon name="close" size={15} />{rule}</li>)}</ul></div>
+      </div>
+      <div class="usage"><h2 class="mk-h3">{page.usage.title}</h2><p class="mk-body">{page.usage.body}</p></div>
+    </div>
+  </section>
+  <ConversionCtaCard locale={locale} />
+  <script>
+    import "../scripts/color-swatches";
+  </script>
+</Layout>
+
+<style>
+  .marks{display:grid;grid-template-columns:repeat(3,1fr);padding:1px 0 0 1px}
+  .marks li{display:grid;align-content:start;justify-items:start;gap:4px;margin:-1px 0 0 -1px;padding:var(--space-5);border:1px solid var(--gd-line-strong);background:var(--gd-panel)}
+  .plate{display:grid;place-items:center;width:100%;height:176px;margin-block-end:var(--space-4);border:1px solid var(--gd-line);border-radius:var(--radius-md);background:var(--gd-ink)}
+  .marks h3{font-size:0.875rem;font-weight:var(--weight-medium)}
+  .marks a{margin-block-start:var(--space-2)}
+  .share-bars{display:grid;grid-template-columns:7fr 2fr 1fr;gap:2px;margin-block-end:var(--space-5)}
+  .bar{height:88px;border:1px solid var(--gd-control-border)}
+  [data-share-token="--gd-ink"]{background:var(--gd-ink)}
+  [data-share-token="--gd-gold"]{background:var(--gd-gold)}
+  [data-share-token="--gd-blue"]{background:var(--gd-blue)}
+  .share-legends{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-6);margin-block-end:var(--space-10)}
+  .share{display:grid;align-content:start;gap:4px;min-width:0}
+  .share h3{font-size:1rem;font-weight:var(--weight-semibold)}
+  .share b{font-weight:var(--weight-medium)}
+  .swatches{border-block-start:1px solid var(--gd-line-strong)}
+  .swatches li{display:grid;grid-template-columns:44px minmax(0,1fr) 110px auto;align-items:center;gap:var(--space-4);padding-block:var(--space-3);border-block-end:1px solid var(--gd-line)}
+  .chip{width:44px;height:44px;border:1px solid var(--gd-control-border);border-radius:var(--radius-md)}
+  [data-chip-token="--gd-ink"]{background:var(--gd-ink)}
+  [data-chip-token="--gd-panel"]{background:var(--gd-panel)}
+  [data-chip-token="--gd-panel-raised"]{background:var(--gd-panel-raised)}
+  [data-chip-token="--gd-line-strong"]{background:var(--gd-line-strong)}
+  [data-chip-token="--gd-control-border"]{background:var(--gd-control-border)}
+  [data-chip-token="--gd-gold"]{background:var(--gd-gold)}
+  [data-chip-token="--gd-gold-highlight"]{background:var(--gd-gold-highlight)}
+  [data-chip-token="--gd-gold-deep"]{background:var(--gd-gold-deep)}
+  [data-chip-token="--gd-blue"]{background:var(--gd-blue)}
+  [data-chip-token="--gd-blue-fill"]{background:var(--gd-blue-fill)}
+  .swatches p{margin-block-start:3px;font-size:0.8125rem;color:var(--text-2)}
+  .value{font-size:0.8125rem;font-variant-ligatures:none}
+  .specimens{display:grid;grid-template-columns:1fr 1fr;gap:var(--space-2)}
+  figure{display:grid;grid-template-rows:1fr auto}
+  figure > p{padding:28px}
+  .numerals{font-size:clamp(1.5625rem,1.25rem + 1vw,2.375rem);line-height:1.35;letter-spacing:-0.015em;font-variant-ligatures:none}
+  .sample{font-family:var(--font-display);font-size:clamp(1.625rem,1.25rem + 1.2vw,2.375rem);font-weight:var(--weight-semibold);line-height:1.2;letter-spacing:var(--mk-tracking-display);text-wrap:balance}
+  :lang(zh) .sample{letter-spacing:0}
+  figcaption{display:grid;gap:3px;padding:var(--space-4) 28px;border-block-start:1px solid var(--gd-line-strong);font-size:0.8125rem}
+  figcaption span{color:var(--text-2)}
+  .rules{display:grid;grid-template-columns:1fr 1fr;gap:var(--space-8)}
+  .rules h3{padding-block-end:var(--space-3);font-size:1rem;font-weight:var(--weight-semibold)}
+  .rules ul{border-block-start:1px solid var(--gd-line-strong)}
+  .rules li{display:grid;grid-template-columns:15px minmax(0,1fr);gap:var(--space-3);padding-block:var(--space-3);border-block-end:1px solid var(--gd-line);font-size:0.875rem;line-height:1.6}
+  .rules :global(svg){margin-block-start:4px}
+  [data-rule="do"] :global(svg){color:var(--gd-success)}
+  [data-rule="dont"] :global(svg){color:var(--gd-danger)}
+  .usage{display:grid;gap:5px;max-width:66ch;margin-block-start:var(--space-12)}
+  @media (max-width:860px){.marks{grid-template-columns:1fr 1fr}.share-legends{grid-template-columns:minmax(0,1fr);gap:var(--space-4)}.bar{height:56px}}
+  @media (max-width:640px){.specimens,.rules{grid-template-columns:minmax(0,1fr)}.swatches li{grid-template-columns:44px minmax(0,1fr) auto}.value{grid-column:2;grid-row:2;margin-block-start:-10px}}
+  @media (max-width:460px){.marks{grid-template-columns:minmax(0,1fr)}}
+</style>

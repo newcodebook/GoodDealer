@@ -1,0 +1,9 @@
+---
+import { slugPaths, type SolutionSlug } from "../../../data/routes";
+import SolutionView from "../../../views/SolutionView.astro";
+
+export const getStaticPaths = () => slugPaths("solutions");
+const { slug } = Astro.params as { slug: SolutionSlug };
+---
+
+<SolutionView locale="zh" slug={slug} />

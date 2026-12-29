@@ -1,6 +1,6 @@
 /* GoodDealer — spacing, radii, borders, elevation, motion. Layering = border color steps (Linear-style), not transparency stacks. */
 :root{
---space-1:4px;--space-2:8px;--space-3:12px;--space-4:16px;--space-5:20px;--space-6:24px;--space-8:32px;--space-10:40px;--space-12:48px;
+--space-1:4px;--space-2:8px;--space-3:12px;--space-4:16px;--space-5:20px;--space-6:24px;--space-8:32px;--space-10:40px;--space-12:48px;--space-16:64px;
 /* Radii — native desktop feel, small and consistent */
 --radius-xs:3px; /* checkboxes, tags */
 --radius-sm:5px; /* buttons, inputs, cells */

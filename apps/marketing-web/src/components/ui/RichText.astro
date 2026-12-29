@@ -1,0 +1,24 @@
+---
+import type { Locale } from "../../data/localize";
+import { parseRichText } from "./rich-text";
+
+interface Props {
+  text: string;
+  locale: Locale;
+}
+const { text, locale } = Astro.props;
+---
+
+{
+  parseRichText(text, locale).map((token) =>
+    token.kind === "link" ? (
+      <a class="mk-inline" href={token.href}>{token.text}</a>
+    ) : token.kind === "code" ? (
+      <code translate="no">{token.text}</code>
+    ) : token.kind === "strong" ? (
+      <strong>{token.text}</strong>
+    ) : (
+      token.text
+    ),
+  )
+}

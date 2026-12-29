@@ -1,0 +1,8 @@
+/* GoodDealer — primitive token layer (custom properties + Latin JetBrains Mono only).
+   Excludes desktop base.css resets, .gd-t-* helper classes, and desktop brand keyframes so static
+   marketing surfaces can own their own reset, focus ring, and minimal CSS bundle. */
+@import "./fonts-latin.css";
+@import "./colors.css";
+@import "./typography.css";
+@import "./spacing.css";
+@import "./motion-tokens.css";

@@ -1,0 +1,13 @@
+---
+// In-document prefixed SVG symbol sprite (no <style> block so Astro emits zero scoped class attributes).
+// Works under strict default-src 'none' CSP in Firefox and preserves currentColor in WebKit.
+import { iconPaths } from "./icon-paths";
+---
+
+<svg class="visually-hidden" aria-hidden="true" focusable="false">
+  <defs>
+    {Object.entries(iconPaths).map(([name, paths]) => (
+      <symbol id={`gd-ic-${name}`} viewBox="0 0 24 24"><path d={paths.join(" ")} /></symbol>
+    ))}
+  </defs>
+</svg>
