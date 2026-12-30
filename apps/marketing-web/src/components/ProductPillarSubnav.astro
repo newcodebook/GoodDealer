@@ -90,5 +90,6 @@ const jumps = route === "products/portfolio"
   .jumps a[data-active]{color:var(--text-1);box-shadow:inset 0 -1.5px 0 var(--gd-gold)}
   .jumps{margin-inline-start:auto;padding-inline-start:var(--space-3);border-inline-start:1px solid var(--gd-line-strong)}
   @media (max-width:1180px){.jumps{display:none}}
+  @media (prefers-reduced-motion:reduce){.sub,a{transition:none}}
   @media (pointer:coarse){.sub{min-height:46px}a{min-height:40px}}
 </style>

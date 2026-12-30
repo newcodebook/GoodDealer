@@ -1,4 +1,5 @@
 import { PUBLIC_SITE_URL } from "../config";
+import { LEGAL_LAST_CHANGED } from "./content/legal";
 import { t, v, type Locale, type Pair, type Verbatim } from "./localize";
 import type { IconName, OgFamily } from "./types";
 
@@ -265,19 +266,19 @@ const definitions = {
     family: "legal", ogFamily: "security", icon: "lock",
     label: t("Privacy", "隐私"),
     summary: t("What is stored, where, and by whom", "数据存储位置、范围与责任方"),
-    lastmod: "2026-12-29",
+    lastmod: LEGAL_LAST_CHANGED,
   },
   terms: {
     family: "legal", ogFamily: "pricing", icon: "doc",
     label: t("Terms", "条款"),
     summary: t("Plans, devices and responsibilities", "方案、设备与责任边界"),
-    lastmod: "2026-12-29",
+    lastmod: LEGAL_LAST_CHANGED,
   },
   "refund-policy": {
     family: "legal", ogFamily: "pricing", icon: "refund",
     label: t("Refund policy", "退款政策"),
     summary: t("Full refund within 14 days of a first purchase", "首次购买 14 天内全额退款"),
-    lastmod: "2026-12-29",
+    lastmod: LEGAL_LAST_CHANGED,
   },
 } as const satisfies Record<string, RouteDefinition>;
 

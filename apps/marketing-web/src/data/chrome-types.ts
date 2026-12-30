@@ -4,6 +4,7 @@ export interface SiteCopy {
   announcement: { label: string; text: string; link: string };
   nav: {
     label: string;
+    mobileLabel: string;
     products: string;
     platforms: string;
     solutions: string;

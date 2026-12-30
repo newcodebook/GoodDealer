@@ -1,8 +1,8 @@
 /**
  * Syncs `aria-expanded` on pricing feature-hint popover triggers and positions popovers beside
- * their trigger button in browsers without CSS Anchor Positioning (`position-area: block-end`).
+ * their trigger button in browsers without CSS Anchor Positioning (`position-area: block-end` + `anchor-scope`).
  */
-const anchored = CSS.supports("position-area", "block-end");
+const anchored = CSS.supports("position-area", "block-end") && CSS.supports("anchor-scope", "--hint");
 
 function placeNearTrigger(trigger: HTMLElement, panel: HTMLElement) {
   const from = trigger.getBoundingClientRect();

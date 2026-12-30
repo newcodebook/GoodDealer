@@ -19,6 +19,7 @@ export const chrome: Source<SiteCopy> = {
   },
   nav: {
     label: t("Main navigation", "主导航"),
+    mobileLabel: t("Mobile navigation", "移动端导航"),
     products: t("Products", "产品"),
     platforms: t("Platforms", "平台"),
     solutions: t("Solutions", "解决方案"),
@@ -172,7 +173,7 @@ export const chrome: Source<SiteCopy> = {
     placeholder: v("4800.50"),
     valid: t("Accepted on every venue using this currency.", "该币种下的全部市场均接受此粒度。"),
     wholeOnly: t("Rejected on whole-unit venues — never rounded.", "仅接受整数的市场直接拒收，绝不取整。"),
-    minOne: t("Rejected: venues require an amount of at least 1.", "拒收：各市场最低金额须不小于 1。"),
+    minOne: t("Rejected: below this venue's minimum price.", "拒收：低于对应市场的最低挂售金额。"),
     invalid: t("Enter a positive amount such as 4800 or 4800.50.", "请输入正数金额，例如 4800 或 4800.50。"),
     rejected: t("Rejected", "已拒收"),
     accepted: t("Accepted", "接受"),

@@ -19,11 +19,20 @@ on:
       - .github/workflows/marketing-web.yml
       - scripts/brand-adherence-policy.mjs
       - scripts/brand-adherence-policy.test.mjs
+      - scripts/boundary-policy.mjs
+      - scripts/check-boundaries.mjs
+      - scripts/check-repository-topology.mjs
+      - scripts/cloud-persistence-policy.mjs
+      - scripts/extract-marketing-og-glyphs.py
       - scripts/marketing-web-workflow-policy.test.mjs
       - scripts/marketing-web-output-policy.mjs
       - scripts/marketing-truth-policy.test.mjs
       - scripts/generate-marketing-og-images.mjs
       - scripts/marketing-og-glyphs.json
+      - scripts/repository-topology-policy.mjs
+      - scripts/root-package-policy.mjs
+      - scripts/tauri-command-policy.mjs
+      - scripts/unsafe-boundary-policy.mjs
   push:
     branches: [main]
     paths:
@@ -38,11 +47,20 @@ on:
       - .github/workflows/marketing-web.yml
       - scripts/brand-adherence-policy.mjs
       - scripts/brand-adherence-policy.test.mjs
+      - scripts/boundary-policy.mjs
+      - scripts/check-boundaries.mjs
+      - scripts/check-repository-topology.mjs
+      - scripts/cloud-persistence-policy.mjs
+      - scripts/extract-marketing-og-glyphs.py
       - scripts/marketing-web-workflow-policy.test.mjs
       - scripts/marketing-web-output-policy.mjs
       - scripts/marketing-truth-policy.test.mjs
       - scripts/generate-marketing-og-images.mjs
       - scripts/marketing-og-glyphs.json
+      - scripts/repository-topology-policy.mjs
+      - scripts/root-package-policy.mjs
+      - scripts/tauri-command-policy.mjs
+      - scripts/unsafe-boundary-policy.mjs
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -100,6 +118,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     needs: check
+    environment: marketing-production
     # Manual dispatch and PRs are check-only. Promotion requires this main-push event.
     if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     steps:

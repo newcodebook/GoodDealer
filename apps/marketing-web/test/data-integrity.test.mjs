@@ -49,7 +49,10 @@ test("in-document prefixed SVG icon sprite replaces external public/icons.svg", 
 
 test("routes.ts defines 43 unique routes with valid lastmod, ogFamily, and icon names", () => {
   const routesSrc = read("src/data/routes.ts");
+  const legalSrc = read("src/data/content/legal.ts");
   const typesSrc = read("src/data/types.ts");
+  const legalLastChanged = legalSrc.match(/export const LEGAL_LAST_CHANGED = "(\d{4}-\d{2}-\d{2})";/u)?.[1];
+  assert.ok(legalLastChanged, "LEGAL_LAST_CHANGED must be defined as YYYY-MM-DD in src/data/content/legal.ts");
   const iconSet = new Set(
     [...typesSrc.match(/export const iconNames = \[([\s\S]*?)\] as const/u)?.[1].matchAll(/"([^"]+)"/gu) ?? []]
       .map((m) => m[1]),
@@ -62,10 +65,15 @@ test("routes.ts defines 43 unique routes with valid lastmod, ogFamily, and icon 
     const key = qKey ?? bKey;
     const ogFamily = body.match(/ogFamily:\s*"([^"]+)"/u)?.[1];
     const icon = body.match(/icon:\s*"([^"]+)"/u)?.[1];
-    const lastmod = body.match(/lastmod:\s*"([^"]+)"/u)?.[1];
+    const lastmodLiteral = body.match(/lastmod:\s*"([^"]+)"/u)?.[1];
+    const lastmodConst = body.match(/lastmod:\s*LEGAL_LAST_CHANGED\b/u) ? legalLastChanged : undefined;
+    const lastmod = lastmodLiteral ?? lastmodConst;
     assert.ok(ogSet.has(ogFamily), `${key}: invalid ogFamily ${ogFamily}`);
     assert.ok(iconSet.has(icon), `${key}: invalid icon ${icon}`);
     assert.match(lastmod ?? "", /^\d{4}-\d{2}-\d{2}$/u, `${key}: invalid lastmod ${lastmod}`);
+    if (key === "privacy" || key === "terms" || key === "refund-policy") {
+      assert.equal(lastmodConst, legalLastChanged, `${key}: legal route must reuse LEGAL_LAST_CHANGED`);
+    }
   }
 });
 

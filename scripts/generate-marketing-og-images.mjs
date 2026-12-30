@@ -60,8 +60,25 @@ function flatten(path, { x: offsetX = 0, y: offsetY = 0, scale = 1 } = {}) {
         const at = (a, b, c, d) => v ** 3 * a + 3 * v * v * u * b + 3 * v * u * u * c + u ** 3 * d;
         push(at(x0, n[0], n[2], n[4]), at(y0, n[1], n[3], n[5]));
       }
-    } else {
-      const [radius, , , , sweep, endX, endY] = n;
+    } else if (command === "A") {
+      if (n.length !== 7 || !n.every(Number.isFinite)) {
+        throw new Error(`Invalid SVG arc parameters: ${rest.trim()}`);
+      }
+      const [rx, ry, , largeArc, sweep, endX, endY] = n;
+      if (Math.abs(rx - ry) >= 0.001) {
+        throw new Error(`SVG arc must be circular (rx=${rx}, ry=${ry})`);
+      }
+      if (largeArc !== 0 && largeArc !== 1) {
+        throw new Error(`SVG arc large-arc-flag must be 0 or 1 (got ${largeArc})`);
+      }
+      if (sweep !== 0 && sweep !== 1) {
+        throw new Error(`SVG arc sweep-flag must be 0 or 1 (got ${sweep})`);
+      }
+      const chord = Math.hypot(endX - x, endY - y);
+      if (Math.abs(chord - 2 * rx) >= 0.01) {
+        throw new Error(`SVG arc must be a semicircle (chord=${chord}, diameter=${2 * rx})`);
+      }
+      const radius = rx;
       const centerX = (x + endX) / 2;
       const centerY = (y + endY) / 2;
       const start = Math.atan2(y - centerY, x - centerX);
@@ -69,6 +86,8 @@ function flatten(path, { x: offsetX = 0, y: offsetY = 0, scale = 1 } = {}) {
         const angle = start + (sweep ? 1 : -1) * Math.PI * (step / 96);
         push(centerX + radius * Math.cos(angle), centerY + radius * Math.sin(angle));
       }
+    } else {
+      throw new Error(`Unsupported SVG path command: ${command}`);
     }
   }
   if (polygon.length > 2) polygons.push(polygon);
@@ -174,6 +193,9 @@ export function drawShareImage(family, locale) {
   const lines = glyphDocument.families?.[family]?.[locale];
   if (!lines) throw new Error(`Missing glyph outlines for ${family}/${locale}`);
   const [first, second, lead, domain] = lines;
+  if (!(typeof lead.width === "number" && Number.isFinite(lead.width) && lead.width < 700)) {
+    throw new Error(`OG lead line width for ${family}/${locale} must be < 700px (got ${lead.width})`);
+  }
   const baselines = locale === "en" ? [262, 338, 412] : [254, 348, 422];
   fill(pixels, ogWidth, ogHeight, flatten(first.path, { x: 72, y: baselines[0] }), flat(text));
   fill(pixels, ogWidth, ogHeight, flatten(second.path, { x: 72, y: baselines[1] }), flat(text));

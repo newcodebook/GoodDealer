@@ -29,7 +29,7 @@ export const atom: Source<PlatformPageContent> = {
       [t("Standard listing create", "Standard 挂售创建"), { t: t("In testing", "测试中"), tone: "system" }, t("Whole USD only; GET with side effects, no retry/cache", "仅整数美元；官方为有副作用 GET，禁止缓存与重试")],
       [t("Standard listing observe", "Standard 挂售读取"), { t: t("In testing", "测试中"), tone: "system" }, t("Dual full scan confirms listing type", "全量双读确认挂售类别")],
       [t("Standard listing delist", "Standard 挂售下架"), { t: t("In testing", "测试中"), tone: "system" }, t("API uses GET with side effects; no caching/prefetch", "官方为有副作用 GET，禁止缓存与预取")],
-      [t("Standard listing edit / reprice", "Standard 挂售改价编辑"), { t: t("Not offered", "不提供") }, t("No official API endpoint in current review", "当前接口文档未提供改价端点")],
+      [t("Standard listing edit / reprice", "Standard 挂售改价编辑"), { t: t("Planned", "计划中") }, t("Pending API review & adapter implementation", "待官方接口核实与适配器实现")],
       [t("Premium listing removal", "Premium 挂售下架"), { t: t("Planned", "计划中") }, t("Requires 30-day notice on Atom", "需提前 30 天通知平台")],
       [t("AtomRegistrar & DNS", "Atom 注册商与 DNS"), { t: t("Planned", "计划中") }, t("Separate beta grant (Bearer token)", "独立审批与 Bearer 令牌")],
       [t("Partnership purchase", "合作方购买"), { t: t("Planned", "计划中") }, t("Partner admission terms unconfirmed", "合作方计费与准入待核实")],

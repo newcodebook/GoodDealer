@@ -23,7 +23,7 @@ const primaryCtaHref = ACCOUNT_WEB_URL === null ? `${routePath("download", local
 const primaryCtaLabel = ACCOUNT_WEB_URL === null ? nav.releaseStatus : nav.download;
 ---
 
-<dialog id="site-drawer" aria-label={nav.dialogLabel}>
+<dialog id="site-drawer" class="mk-drawer" aria-label={nav.dialogLabel}>
   <div class="body">
     <div class="top">
       <LocaleSwitch locale={locale} route={route} />
@@ -31,7 +31,7 @@ const primaryCtaLabel = ACCOUNT_WEB_URL === null ? nav.releaseStatus : nav.downl
         <Icon name="close" size={20} /><span class="visually-hidden">{nav.closeMenu}</span>
       </button>
     </div>
-    <nav aria-label={nav.label}>
+    <nav aria-label={nav.mobileLabel}>
       <ul>
         {
           groups.map((group) => {
@@ -69,29 +69,3 @@ const primaryCtaLabel = ACCOUNT_WEB_URL === null ? nav.releaseStatus : nav.downl
 <script>
   import "../scripts/nav-drawer";
 </script>
-
-<style>
-  dialog{margin:0 0 0 auto;padding:0;width:min(400px,100vw - 40px);max-width:none;height:100dvh;max-height:none;border:0;border-inline-start:1px solid var(--gd-line-strong);background:var(--gd-panel);color:var(--text-1);overscroll-behavior:contain}
-  dialog::backdrop{background:var(--surface-overlay);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
-  :global(html[data-drawer="open"]){overflow:hidden}
-  .body{display:flex;flex-direction:column;min-height:100%;padding:var(--space-3) var(--space-4) var(--space-6)}
-  .top{display:flex;align-items:center;justify-content:space-between;padding-block-end:var(--space-2)}
-  .close{display:grid;place-items:center;width:44px;height:44px;border:0;border-radius:var(--radius-sm);background:none;cursor:pointer}
-  nav{flex:1}
-  .group{border-block-end:1px solid var(--gd-line)}
-  .group > button,.direct{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:48px;padding:0 var(--space-1);border:0;background:none;font-size:16px;font-weight:var(--weight-medium);text-align:start;text-decoration:none;cursor:pointer}
-  button :global(svg){color:var(--text-3);transition:transform var(--dur-fast) var(--ease-out)}
-  button[aria-expanded="true"] :global(svg){transform:rotate(180deg)}
-  @media (prefers-reduced-motion:reduce){button :global(svg){transition:none}}
-  .links{padding-block-end:var(--space-3)}
-  .links a{display:flex;align-items:center;gap:var(--space-3);min-height:44px;padding-inline:var(--space-1);font-size:14.5px;color:var(--text-2);text-decoration:none}
-  .links a :global(svg){color:var(--text-3)}
-  a[aria-current]{color:var(--text-1);text-decoration:underline;text-decoration-color:var(--gd-gold);text-underline-offset:5px}
-  .actions{display:grid;gap:var(--space-2);justify-items:start;padding-block-start:var(--space-6)}
-  .actions .mk-stamp{width:100%}
-  @media (prefers-reduced-motion:no-preference){
-    dialog{translate:100% 0;transition:translate var(--dur-slow) var(--ease-out),display var(--dur-slow),overlay var(--dur-slow);transition-behavior:allow-discrete}
-    dialog[open]{translate:0 0}
-    @starting-style{dialog[open]{translate:100% 0}}
-  }
-</style>

@@ -12,23 +12,35 @@ import { gzipSync } from "node:zlib";
 const root = fileURLToPath(new URL("..", import.meta.url));
 export const marketingSourceRoot = "apps/marketing-web/src";
 export const marketingOutputRoot = "apps/marketing-web/dist";
+export const marketingRoutesPath = "apps/marketing-web/src/data/routes.ts";
 export const releaseSurfacePath = "apps/marketing-web/src/release-surface.json";
 
 const namespaceUrls = new Set(["http://www.w3.org/2000/svg", "http://www.w3.org/1999/xlink"]);
 const textExtensions = new Set([".html", ".css", ".js", ".mjs", ".svg", ".xml", ".txt", ".webmanifest"]);
-const domSink = /\b(?:innerHTML|outerHTML|insertAdjacentHTML|document\.write(?:ln)?)\b/u;
+const domSink = /\b(?:innerHTML|outerHTML|insertAdjacentHTML|document\.write(?:ln)?|setHTMLUnsafe|parseHTMLUnsafe|createContextualFragment)\b|\.srcdoc\b|\bsetAttribute(?:NS)?\s*\([^)]*["'`]srcdoc["'`]|\[\s*["'`]srcdoc["'`]\s*\]/u;
 const jsUnsafePattern = /\bsetAttribute\s*\(\s*["'`]style["'`]|\bsetAttributeNS\s*\([^,]+,\s*["'`]style["'`]|\.style\.cssText\b|\beval\s*\(|\bnew\s+Function\b/u;
 const protocolRelativeUrlLiteral = /(["'`])\/\/[a-z0-9][a-z0-9.-]*\.[a-z]{2,}(?:\/|\1)/iu;
 const inlineSvg = /data:\s*image\/svg/iu;
 const subresourceUrlAttrs = new Set(["src", "poster", "action", "formaction", "data", "xlink:href"]);
 const svgHrefSubresourceTags = new Set(["image", "feimage", "script"]);
 const allowedMailtos = new Set(["mailto:hello@gooddealer.com", "mailto:security@gooddealer.com"]);
-const metadataLinkRels = new Set(["canonical", "alternate", "icon"]);
+const metadataLinkRels = new Set(["canonical", "alternate"]);
 const ogFamilies = ["home", "products", "platforms", "pricing", "security", "guides"];
 const releaseSurfaceKeys = ["accountOrigin", "checkoutOpen", "installersPublished", "publicOrigin", "sellerDisclosed", "stage"];
 const legalZhPaths = new Set(["/zh/privacy", "/zh/terms", "/zh/refund-policy"]);
 const baseAllowedPrices = new Set(["$9.80", "$98", "$498", "$8.17", "$4.15", "$0"]);
 const pricingAllowedPrices = new Set([...baseAllowedPrices, "$0.16", "$0.03", "$0.01"]);
+
+export const MARKETING_BANNED_PHRASES = Object.freeze([
+  ["At most 24 hours", "ADR-0032 forced takeover timing must not be understated"],
+  ["最长 24 小时", "ADR-0032 forced takeover timing must not be understated"],
+  ["最多等待 24 小时", "ADR-0032 forced takeover timing must not be understated"],
+  ["secret store only", "ADR-0037 vault backup opt-in disclosure required"],
+  ["仅在系统密钥库", "ADR-0037 vault backup opt-in disclosure required"],
+  ["Task progress", "ADR-0016/0023 cloud replica does not host live task queues"],
+  ["task status", "ADR-0016/0023 cloud replica does not host live task queues"],
+  ["任务进度", "ADR-0016/0023 cloud replica does not host live task queues"],
+]);
 
 export const HOMEPAGE_MAX_RAW_BYTES = 132 * 1024;
 export const HOMEPAGE_MAX_GZIP_BYTES = 24 * 1024;
@@ -288,6 +300,348 @@ function pngDimensions(buffer) {
   return [buffer.readUInt32BE(16), buffer.readUInt32BE(20)];
 }
 
+/** Statically extracts top-level keys from `const definitions = { ... } as const satisfies Record<string, RouteDefinition>;`. */
+function parseRouteKeysFromSource(source) {
+  const decl = /\bconst\s+definitions\s*=\s*\{/u.exec(source);
+  if (!decl) {
+    throw new Error(`${marketingRoutesPath}: missing "const definitions = {" declaration`);
+  }
+  const openBrace = decl.index + decl[0].length - 1;
+  let i = openBrace + 1;
+  let depth = 1;
+  let expectKey = true;
+  const keys = [];
+  const seen = new Set();
+
+  const skipString = (quote) => {
+    const start = i + 1;
+    i += 1;
+    while (i < source.length) {
+      const ch = source[i];
+      if (ch === "\\") {
+        i += 2;
+        continue;
+      }
+      if (ch === quote) {
+        const raw = source.slice(start, i);
+        i += 1;
+        return raw;
+      }
+      i += 1;
+    }
+    throw new Error(`${marketingRoutesPath}: unterminated string literal inside definitions`);
+  };
+
+  const skipTemplate = () => {
+    i += 1;
+    let exprDepth = 0;
+    while (i < source.length) {
+      const ch = source[i];
+      if (ch === "\\") {
+        i += 2;
+        continue;
+      }
+      if (exprDepth === 0 && ch === "`") {
+        i += 1;
+        return;
+      }
+      if (exprDepth === 0 && ch === "$" && source[i + 1] === "{") {
+        exprDepth = 1;
+        i += 2;
+        continue;
+      }
+      if (exprDepth > 0) {
+        if (ch === "{") exprDepth += 1;
+        else if (ch === "}") exprDepth -= 1;
+        else if (ch === "'" || ch === '"') {
+          skipString(ch);
+          continue;
+        }
+      }
+      i += 1;
+    }
+    throw new Error(`${marketingRoutesPath}: unterminated template literal inside definitions`);
+  };
+
+  while (i < source.length && depth > 0) {
+    const ch = source[i];
+    if (/\s/u.test(ch)) {
+      i += 1;
+      continue;
+    }
+    if (ch === "/" && source[i + 1] === "/") {
+      const nl = source.indexOf("\n", i + 2);
+      i = nl === -1 ? source.length : nl + 1;
+      continue;
+    }
+    if (ch === "/" && source[i + 1] === "*") {
+      const end = source.indexOf("*/", i + 2);
+      if (end === -1) throw new Error(`${marketingRoutesPath}: unterminated block comment inside definitions`);
+      i = end + 2;
+      continue;
+    }
+    if (depth === 1 && expectKey) {
+      let key;
+      if (ch === '"' || ch === "'") {
+        key = skipString(ch);
+      } else if (/[A-Za-z_$]/u.test(ch)) {
+        const start = i;
+        i += 1;
+        while (i < source.length && /[A-Za-z0-9_$]/u.test(source[i])) i += 1;
+        key = source.slice(start, i);
+      } else if (ch === "}") {
+        depth -= 1;
+        i += 1;
+        break;
+      } else {
+        throw new Error(`${marketingRoutesPath}: unexpected token while parsing definition key at offset ${i}`);
+      }
+      if (!key || seen.has(key)) {
+        throw new Error(`${marketingRoutesPath}: empty or duplicate route key "${key}"`);
+      }
+      seen.add(key);
+      keys.push(key);
+      expectKey = false;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      skipString(ch);
+      continue;
+    }
+    if (ch === "`") {
+      skipTemplate();
+      continue;
+    }
+    if (ch === "{") {
+      depth += 1;
+      i += 1;
+      continue;
+    }
+    if (ch === "}") {
+      depth -= 1;
+      i += 1;
+      continue;
+    }
+    if (depth === 1 && ch === ",") {
+      expectKey = true;
+      i += 1;
+      continue;
+    }
+    i += 1;
+  }
+
+  if (depth !== 0) {
+    throw new Error(`${marketingRoutesPath}: unclosed definitions object`);
+  }
+  const suffix = source.slice(i);
+  if (!/^\s*as\s+const\s+satisfies\s+Record<string,\s*RouteDefinition>\s*;/u.test(suffix)) {
+    throw new Error(`${marketingRoutesPath}: definitions must end with "as const satisfies Record<string, RouteDefinition>;"`);
+  }
+  if (keys.length === 0) {
+    throw new Error(`${marketingRoutesPath}: definitions contains zero routes`);
+  }
+  return keys;
+}
+
+/** Extracts inner HTML for every `<ul ...data-commercial-prices...>` balancing nested `<ul>`/`</ul>`. */
+function extractBalancedUlRegion(html, attributeName) {
+  const markup = html
+    .replace(/<!--[\s\S]*?-->/gu, "")
+    .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/giu, "");
+  const escapedAttr = attributeName.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+  const openPattern = new RegExp(`<ul\\b(?:[^"'<>]|"[^"]*"|'[^']*')*(?:^|\\s)${escapedAttr}(?:\\s*=\\s*(?:"[^"]*"|'[^']*'|[^\\s"'<>]+))?(?=[\\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>`, "giu");
+  const matches = [...markup.matchAll(openPattern)];
+  const errors = [];
+  const regions = [];
+
+  if (matches.length === 0) {
+    errors.push(`missing <ul ${attributeName}> region`);
+    return { regions, errors };
+  }
+  if (matches.length !== 1) {
+    errors.push(`expected exactly 1 <ul ${attributeName}> region, found ${matches.length}`);
+  }
+
+  for (const match of matches) {
+    const contentStart = match.index + match[0].length;
+    const tagPattern = /<\/?ul\b(?:[^"'<>]|"[^"]*"|'[^']*')*>/giu;
+    tagPattern.lastIndex = contentStart;
+    let depth = 1;
+    let closedAt = -1;
+    let tagMatch;
+    while ((tagMatch = tagPattern.exec(markup)) !== null) {
+      if (tagMatch[0].startsWith("</")) {
+        depth -= 1;
+        if (depth === 0) {
+          closedAt = tagMatch.index;
+          break;
+        }
+      } else {
+        depth += 1;
+      }
+    }
+    if (closedAt === -1) {
+      errors.push(`unclosed <ul ${attributeName}> region`);
+    } else {
+      regions.push(markup.slice(contentStart, closedAt));
+    }
+  }
+
+  return { regions, errors };
+}
+
+function marketingManifestErrors(files) {
+  const raw = files.get("site.webmanifest");
+  if (typeof raw !== "string") return ["missing site.webmanifest"];
+  let manifest;
+  try {
+    manifest = JSON.parse(raw);
+  } catch (error) {
+    return [`site.webmanifest: invalid JSON (${error.message})`];
+  }
+  if (typeof manifest !== "object" || manifest === null || Array.isArray(manifest)) {
+    return ["site.webmanifest: expected JSON object"];
+  }
+  if (!Array.isArray(manifest.icons) || manifest.icons.length === 0) {
+    return ["site.webmanifest: icons must be a non-empty array"];
+  }
+
+  const errors = [];
+  for (let index = 0; index < manifest.icons.length; index += 1) {
+    const icon = manifest.icons[index];
+    const label = `site.webmanifest: icons[${index}]`;
+    if (typeof icon !== "object" || icon === null || Array.isArray(icon)) {
+      errors.push(`${label} must be an object`);
+      continue;
+    }
+
+    const src = icon.src;
+    let resolved;
+    if (typeof src !== "string" || src.length === 0 || src !== src.trim()) {
+      errors.push(`${label}.src must be a non-empty string`);
+    } else if (/^(?:https?:)?\/\//iu.test(src) || /^[a-z][a-z\d+.-]*:/iu.test(src) || src.includes("\\")) {
+      errors.push(`${label}.src must be a same-origin relative path (${src})`);
+    } else {
+      try {
+        resolved = servedFile(files, "site.webmanifest", src);
+      } catch {
+        resolved = undefined;
+      }
+      if (resolved === undefined || !files.has(resolved)) {
+        errors.push(`${label}.src references missing emitted file (${src})`);
+      }
+    }
+
+    const sizes = icon.sizes;
+    if (typeof sizes !== "string" || sizes.length === 0 || sizes !== sizes.trim()) {
+      errors.push(`${label}.sizes must be "any" or space-separated WxH tokens`);
+      continue;
+    }
+    if (sizes.toLowerCase() === "any") continue;
+
+    const tokens = sizes.split(/ +/u);
+    const parsedSizes = [];
+    let sizesValid = true;
+    for (const token of tokens) {
+      if (!/^\d+x\d+$/iu.test(token)) {
+        sizesValid = false;
+        break;
+      }
+      const [width, height] = token.toLowerCase().split("x", 2).map(Number);
+      if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width <= 0 || height <= 0) {
+        sizesValid = false;
+        break;
+      }
+      parsedSizes.push([width, height]);
+    }
+    if (!sizesValid || parsedSizes.length === 0) {
+      errors.push(`${label}.sizes is malformed (${sizes})`);
+      continue;
+    }
+
+    if (resolved !== undefined && files.has(resolved)) {
+      const dims = pngDimensions(files.get(resolved));
+      if (!dims) {
+        errors.push(`${label}.src (${resolved}) must be a valid PNG for sizes "${sizes}"`);
+      } else if (!parsedSizes.some(([w, h]) => w === dims[0] && h === dims[1])) {
+        errors.push(`${label}.sizes "${sizes}" does not match ${resolved} PNG dimensions ${dims[0]}x${dims[1]}`);
+      }
+    }
+  }
+  return errors;
+}
+
+/** Validates Cloudflare Pages `_headers` CSP, framing, CORP overrides, and pages.dev noindex rules. */
+export function marketingHeadersErrors(headersRaw) {
+  if (typeof headersRaw !== "string") return ["missing _headers"];
+  const errors = [];
+  const blocks = parseHeadersBlocks(headersRaw);
+  const detaches = parseHeadersDetaches(headersRaw);
+  const rootBlock = blocks.get("/*");
+  if (!rootBlock) {
+    errors.push("_headers: missing /* block");
+  } else {
+    const csp = rootBlock.get("content-security-policy") ?? "";
+    if (csp.includes("'unsafe-inline'") || csp.includes("'unsafe-eval'")) {
+      errors.push("_headers: CSP must not include 'unsafe-inline' or 'unsafe-eval'");
+    }
+    const directives = parseCspDirectives(csp);
+    const requiredDirectives = [
+      ["default-src", "'none'"],
+      ["script-src", "'self'"],
+      ["style-src", "'self'"],
+      ["img-src", "'self'"],
+      ["font-src", "'self'"],
+      ["manifest-src", "'self'"],
+      ["connect-src", "'none'"],
+      ["frame-ancestors", "'none'"],
+      ["base-uri", "'none'"],
+      ["form-action", "'none'"],
+      ["upgrade-insecure-requests", ""],
+    ];
+    for (const [directive, expectedValue] of requiredDirectives) {
+      if (!directives.has(directive) || directives.get(directive) !== expectedValue) {
+        errors.push(`_headers: CSP directive ${directive} must equal "${expectedValue}"`);
+      }
+    }
+    if (rootBlock.get("x-frame-options") !== "DENY") {
+      errors.push("_headers: /* must set X-Frame-Options: DENY");
+    }
+    if (rootBlock.get("cross-origin-resource-policy") !== "same-origin") {
+      errors.push("_headers: /* must set Cross-Origin-Resource-Policy: same-origin");
+    }
+    if (rootBlock.has("x-robots-tag")) {
+      errors.push("_headers: /* must not set X-Robots-Tag (would deindex production domain)");
+    }
+  }
+  for (const pattern of [
+    "/og/*",
+    "/favicon.ico",
+    "/favicon.svg",
+    "/favicon-48.png",
+    "/favicon-192.png",
+    "/apple-touch-icon.png",
+  ]) {
+    const block = blocks.get(pattern);
+    const detached = detaches.get(pattern);
+    if (!detached?.has("cross-origin-resource-policy")) {
+      errors.push(`_headers: ${pattern} block must detach Cross-Origin-Resource-Policy (! Cross-Origin-Resource-Policy)`);
+    }
+    if (!block || block.get("cross-origin-resource-policy") !== "cross-origin") {
+      errors.push(`_headers: ${pattern} block must set Cross-Origin-Resource-Policy: cross-origin`);
+    }
+  }
+  for (const pagesPattern of [
+    "https://gooddealer-marketing.pages.dev/*",
+    "https://:deployment.gooddealer-marketing.pages.dev/*",
+  ]) {
+    if (blocks.get(pagesPattern)?.get("x-robots-tag") !== "noindex, nofollow") {
+      errors.push(`_headers: ${pagesPattern} must set X-Robots-Tag: noindex, nofollow`);
+    }
+  }
+  return errors;
+}
+
 /**
  * Validates emitted marketing-web output.
  * `files` maps each emitted path (relative to `dist/`) to UTF-8 text, a `Buffer`, or `null`.
@@ -377,7 +731,7 @@ export function marketingOutputErrors(files, options = {}) {
           const href = attributes.get("href");
           if (href !== undefined) {
             const rels = rel.split(/\s+/u);
-            const isMeta = rels.some((r) => metadataLinkRels.has(r)) && !rels.includes("icon");
+            const isMeta = rels.some((r) => metadataLinkRels.has(r));
             const isAtom = (attributes.get("type") ?? "").toLowerCase() === "application/atom+xml";
             const allowed = isMeta && !isAtom ? metadataOrigins : subresourceOrigins;
             const label = isMeta && !isAtom ? "metadata" : "subresource";
@@ -461,6 +815,12 @@ export function marketingOutputErrors(files, options = {}) {
         if (/\b(?:trial|lifetime|starter|professional|paypal)\b/iu.test(visible)) {
           errors.push(`${file}: banned legacy term in visible text`);
         }
+        const visibleLower = visible.toLowerCase();
+        for (const [needle, reason] of MARKETING_BANNED_PHRASES) {
+          if (visibleLower.includes(needle.toLowerCase())) {
+            errors.push(`${file}: found banned phrase "${needle}" (${reason})`);
+          }
+        }
         if (pagePath.startsWith("/zh/") && !legalZhPaths.has(pagePath) && /[您你]/u.test(visible)) {
           errors.push(`${file}: forbidden second-person pronoun 您/你 on non-legal Chinese page`);
         }
@@ -468,6 +828,19 @@ export function marketingOutputErrors(files, options = {}) {
           const allowed = pagePath.endsWith("/pricing") ? pricingAllowedPrices : baseAllowedPrices;
           for (const [price] of visible.matchAll(/\$\d+(?:\.\d+)?/gu)) {
             if (!allowed.has(price)) errors.push(`${file}: unexpected commercial price ${price}`);
+          }
+        } else if (pagePath === "/" || pagePath === "/zh/") {
+          const { regions, errors: regionErrors } = extractBalancedUlRegion(text, "data-commercial-prices");
+          for (const regionError of regionErrors) {
+            errors.push(`${file}: ${regionError}`);
+          }
+          for (const region of regions) {
+            const regionText = visibleText(region);
+            for (const [price] of regionText.matchAll(/\$\d+(?:\.\d+)?/gu)) {
+              if (!baseAllowedPrices.has(price)) {
+                errors.push(`${file}: unexpected commercial price ${price} inside data-commercial-prices`);
+              }
+            }
           }
         }
         if (surface.stage === "ga" && /(?:not published yet|尚未发布|\bPre-release\b|预发布|计划首发)/iu.test(visible)) {
@@ -571,7 +944,12 @@ export function marketingOutputErrors(files, options = {}) {
   }
 
   if (fullSite) {
-    if (htmlEntries.length !== 87) errors.push(`expected 87 HTML pages, found ${htmlEntries.length}`);
+    const routeKeys = parseRouteKeysFromSource(options.routesSource ?? readFileSync(resolve(root, marketingRoutesPath), "utf8"));
+    const expectedRoutePairs = routeKeys.length * 2;
+    const expectedHtmlPages = expectedRoutePairs + 1;
+    if (htmlEntries.length !== expectedHtmlPages) {
+      errors.push(`expected ${expectedHtmlPages} HTML pages, found ${htmlEntries.length}`);
+    }
     for (const path of indexedPaths) {
       const english = path.startsWith("/zh/") ? path.slice(3) : path;
       const chinese = `/zh${english}`;
@@ -610,11 +988,11 @@ export function marketingOutputErrors(files, options = {}) {
       if (JSON.stringify(locs) !== JSON.stringify(expected)) {
         errors.push(`sitemap.xml <loc> mismatch (got ${locs.length}, expected ${expected.length})`);
       }
-      if (count(sitemap, "<xhtml:link ") !== 86 * 3) {
-        errors.push(`sitemap.xml expected ${86 * 3} xhtml:link entries, found ${count(sitemap, "<xhtml:link ")}`);
+      if (count(sitemap, "<xhtml:link ") !== expectedRoutePairs * 3) {
+        errors.push(`sitemap.xml expected ${expectedRoutePairs * 3} xhtml:link entries, found ${count(sitemap, "<xhtml:link ")}`);
       }
-      if (count(sitemap, "<lastmod>") !== 86) {
-        errors.push(`sitemap.xml expected 86 <lastmod> entries, found ${count(sitemap, "<lastmod>")}`);
+      if (count(sitemap, "<lastmod>") !== expectedRoutePairs) {
+        errors.push(`sitemap.xml expected ${expectedRoutePairs} <lastmod> entries, found ${count(sitemap, "<lastmod>")}`);
       }
     }
 
@@ -631,7 +1009,25 @@ export function marketingOutputErrors(files, options = {}) {
         continue;
       }
       for (const [, href] of feed.matchAll(/<link\b[^>]*\bhref="([^"]+)"/gu)) {
-        if (!hasExactOrigin(href, publicOrigin)) errors.push(`${feedFile}: link outside ${publicOrigin}: ${href}`);
+        if (!hasExactOrigin(href, publicOrigin)) {
+          errors.push(`${feedFile}: link outside ${publicOrigin}: ${href}`);
+          continue;
+        }
+        const parsed = new URL(href);
+        if (parsed.hash && parsed.hash.length > 1) {
+          const target = servedFile(files, feedFile, parsed.pathname);
+          const targetHtml = target ? files.get(target) : undefined;
+          let fragment = parsed.hash.slice(1);
+          try {
+            fragment = decodeURIComponent(fragment);
+          } catch {
+            errors.push(`${feedFile}: malformed Atom link fragment ${href}`);
+            continue;
+          }
+          if (typeof targetHtml !== "string" || !target.endsWith(".html") || !pageAnchors(targetHtml).has(fragment)) {
+            errors.push(`${feedFile}: dangling Atom link fragment ${href}`);
+          }
+        }
       }
       const entries = [...feed.matchAll(/<entry>([\s\S]*?)<\/entry>/gu)];
       if (entries.length === 0) errors.push(`${feedFile}: feed contains zero entries`);
@@ -642,74 +1038,8 @@ export function marketingOutputErrors(files, options = {}) {
       }
     }
 
-    const headers = files.get("_headers");
-    if (typeof headers !== "string") {
-      errors.push("missing _headers");
-    } else {
-      const blocks = parseHeadersBlocks(headers);
-      const detaches = parseHeadersDetaches(headers);
-      const rootBlock = blocks.get("/*");
-      if (!rootBlock) {
-        errors.push("_headers: missing /* block");
-      } else {
-        const csp = rootBlock.get("content-security-policy") ?? "";
-        if (csp.includes("'unsafe-inline'") || csp.includes("'unsafe-eval'")) {
-          errors.push("_headers: CSP must not include 'unsafe-inline' or 'unsafe-eval'");
-        }
-        const directives = parseCspDirectives(csp);
-        const requiredDirectives = [
-          ["default-src", "'none'"],
-          ["script-src", "'self'"],
-          ["style-src", "'self'"],
-          ["img-src", "'self'"],
-          ["font-src", "'self'"],
-          ["connect-src", "'none'"],
-          ["frame-ancestors", "'none'"],
-          ["base-uri", "'none'"],
-          ["form-action", "'none'"],
-          ["upgrade-insecure-requests", ""],
-        ];
-        for (const [directive, expectedValue] of requiredDirectives) {
-          if (!directives.has(directive) || directives.get(directive) !== expectedValue) {
-            errors.push(`_headers: CSP directive ${directive} must equal "${expectedValue}"`);
-          }
-        }
-        if (rootBlock.get("x-frame-options") !== "DENY") {
-          errors.push("_headers: /* must set X-Frame-Options: DENY");
-        }
-        if (rootBlock.get("cross-origin-resource-policy") !== "same-origin") {
-          errors.push("_headers: /* must set Cross-Origin-Resource-Policy: same-origin");
-        }
-        if (rootBlock.has("x-robots-tag")) {
-          errors.push("_headers: /* must not set X-Robots-Tag (would deindex production domain)");
-        }
-      }
-      for (const pattern of [
-        "/og/*",
-        "/favicon.ico",
-        "/favicon.svg",
-        "/favicon-48.png",
-        "/favicon-192.png",
-        "/apple-touch-icon.png",
-      ]) {
-        const block = blocks.get(pattern);
-        const detached = detaches.get(pattern);
-        if (!detached?.has("cross-origin-resource-policy")) {
-          errors.push(`_headers: ${pattern} block must detach Cross-Origin-Resource-Policy (! Cross-Origin-Resource-Policy)`);
-        }
-        if (!block || block.get("cross-origin-resource-policy") !== "cross-origin") {
-          errors.push(`_headers: ${pattern} block must set Cross-Origin-Resource-Policy: cross-origin`);
-        }
-      }
-      for (const pagesPattern of [
-        "https://gooddealer-marketing.pages.dev/*",
-        "https://:deployment.gooddealer-marketing.pages.dev/*",
-      ]) {
-        if (blocks.get(pagesPattern)?.get("x-robots-tag") !== "noindex, nofollow") {
-          errors.push(`_headers: ${pagesPattern} must set X-Robots-Tag: noindex, nofollow`);
-        }
-      }
-    }
+    errors.push(...marketingHeadersErrors(files.get("_headers")));
+    errors.push(...marketingManifestErrors(files));
 
     if (files.has("icons.svg")) {
       errors.push("icons.svg: external sprite must be absent (use in-document <symbol> sprite in Layout.astro)");

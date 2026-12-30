@@ -80,8 +80,7 @@ for (const root of document.querySelectorAll<HTMLElement>("[data-price-sim]")) {
     rememberedAmounts.set(activeCurrency, input.value);
     const validFormat = /^\d+(?:\.\d{1,2})?$/u.test(raw);
     const value = validFormat ? Number(raw) : Number.NaN;
-    const isPositive = Number.isFinite(value) && value >= 1;
-    const isWhole = isPositive && Number.isInteger(value);
+    const isWhole = Number.isFinite(value) && Number.isInteger(value);
 
     let rejectedWhole = false;
     let rejectedMin = false;
@@ -90,6 +89,9 @@ for (const root of document.querySelectorAll<HTMLElement>("[data-price-sim]")) {
       const id = card.dataset.venueCard ?? "";
       const venueCurrency = card.dataset.venueCurrency ?? "";
       const step = card.dataset.venueStep ?? "whole";
+      const parsedMin = Number(card.dataset.venueMin ?? "1");
+      const min = Number.isFinite(parsedMin) && parsedMin > 0 ? parsedMin : Number.NaN;
+      const meetsMin = Number.isFinite(min) && Number.isFinite(value) && value >= min;
       const fallback = card.dataset.venueDefault ?? "";
       const amountEl = card.querySelector<HTMLElement>(`[data-venue="${id}"]`);
       const stateEl = card.querySelector<HTMLElement>(`[data-venue-state="${id}"]`);
@@ -108,11 +110,11 @@ for (const root of document.querySelectorAll<HTMLElement>("[data-price-sim]")) {
         continue;
       }
 
-      if (!isPositive) {
+      if (!meetsMin) {
         rejectedMin = true;
         card.dataset.state = "rejected";
         if (amountEl) amountEl.textContent = labelRejected;
-        if (stateEl) stateEl.textContent = `${value.toLocaleString("en-US", { maximumFractionDigits: 2 })} < 1`;
+        if (stateEl) stateEl.textContent = `${value.toLocaleString("en-US", { maximumFractionDigits: 2 })} < ${Number.isFinite(min) ? min : "min"}`;
         continue;
       }
 

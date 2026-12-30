@@ -27,7 +27,7 @@ const offered = (platform: Platform) => platformRoles.filter((role) => platform.
 const total = String(platforms.length);
 ---
 
-<div data-platform-filter={filterable ? "" : undefined}>
+<div class="mk-tm" data-platform-filter={filterable ? "" : undefined}>
   {
     filterable && (
       <div class="controls">
@@ -67,45 +67,3 @@ const total = String(platforms.length);
 <script>
   import "../scripts/platform-filter";
 </script>
-
-<style>
-  .controls{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--space-3) var(--space-6);margin-block-end:var(--space-4)}
-  .buttons{display:flex;flex-wrap:wrap;gap:6px}
-  button{min-height:34px;padding:0 14px;border:1px solid var(--gd-control-border);border-radius:var(--radius-full);background:none;font-size:0.8125rem;color:var(--text-2);cursor:pointer}
-  button:hover{border-color:var(--gd-control-border-hover);color:var(--text-1)}
-  button[aria-pressed="true"]{background:var(--gd-blue-fill);border-color:var(--gd-blue-fill);color:var(--gd-on-accent)}
-  .controls p{font-family:var(--font-mono);font-size:0.75rem;font-variant-numeric:tabular-nums;color:var(--text-2)}
-  .tiles{display:grid;padding:1px 0 0 1px}
-  .tiles[data-cols="2"]{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .tiles[data-cols="3"]{grid-template-columns:repeat(3,minmax(0,1fr))}
-  .tiles[data-cols="4"]{grid-template-columns:repeat(4,minmax(0,1fr))}
-  .tiles > li{position:relative;display:flex;flex-direction:column;gap:var(--space-3);margin:-1px 0 0 -1px;padding:var(--space-5);border:1px solid var(--mk-hairline);background:var(--mk-surface-card);transition:background-color var(--dur-base) var(--ease-out),border-color var(--dur-base) var(--ease-out)}
-  .tiles > li[hidden]{display:none}
-  .tiles > li[data-current]{z-index:1;border-color:color-mix(in oklab,var(--gd-gold) 65%,var(--mk-border))}
-  .tiles > li:has(a):hover{z-index:1;border-color:var(--mk-border-hover);background:radial-gradient(ellipse 90% 80% at 0% 0%,color-mix(in oklab,var(--gd-gold) 7%,transparent),transparent 68%),var(--gd-panel-hover)}
-  .tiles > li:has(a:focus-visible){z-index:2;outline:2px solid var(--gd-blue);outline-offset:-2px}
-  .tiles > li:target{z-index:1;border-color:var(--gd-gold)}
-  .top{display:flex;align-items:center;gap:var(--space-3)}
-  .top :global(svg){margin-inline-start:auto;color:var(--text-3);transition:transform var(--dur-base) var(--ease-out),color var(--dur-base) var(--ease-out)}
-  li:has(a):hover .top :global(svg){color:var(--gd-gold);transform:translateX(2px)}
-  .plate{display:grid;place-items:center;width:32px;height:32px;border:1px solid color-mix(in oklab,var(--gd-line-hover) 92%,var(--gd-text-faint));border-radius:var(--radius-md);background:linear-gradient(180deg,var(--gd-panel-hover),var(--gd-chrome));box-shadow:var(--mk-rim),0 2px 6px rgb(0 0 0 / .45);font-family:var(--font-mono);font-size:0.75rem;color:var(--text-2);transition:border-color var(--dur-base) var(--ease-out),color var(--dur-base) var(--ease-out)}
-  li:has(a):hover .plate{border-color:color-mix(in oklab,var(--gd-gold) 44%,var(--mk-border));color:var(--text-1)}
-  h3,h4{font-size:0.9375rem;font-weight:var(--weight-semibold);letter-spacing:-0.01em;color:var(--text-1)}
-  a{text-decoration:none}
-  a:focus-visible{outline:none}
-  a::after{content:"";position:absolute;inset:0}
-  .note{flex:1;font-size:0.8125rem;line-height:1.58;color:var(--text-2)}
-  .roles{margin-block-start:auto;padding-block-start:var(--space-2);border-block-start:1px solid var(--mk-hairline)}
-  .roles li{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);padding-block:5px;border-block-end:1px solid var(--mk-hairline);font-size:0.75rem;color:var(--text-2)}
-  .roles li:last-child{border-block-end:0;padding-block-end:0}
-  .roles span:last-child{display:inline-flex;align-items:center;gap:6px;font-family:var(--font-mono);font-size:0.75rem;color:var(--text-3)}
-  .roles span:last-child::before{content:"";width:5px;height:5px;border-radius:50%;border:1px solid var(--text-3);flex:none}
-  :lang(zh) .roles span:last-child{font-family:var(--font-sans)}
-  .roles [data-state="testing"]{color:color-mix(in oklab,var(--gd-text) 86%,var(--gd-text-muted))}
-  .roles [data-state="testing"]::before{background:var(--gd-blue);border-color:var(--gd-blue)}
-  @media (prefers-reduced-motion:reduce){.top :global(svg),.plate{transition:none}li:has(a):hover .top :global(svg){transform:none}}
-  @media (forced-colors:active){button[aria-pressed="true"]{outline:2px solid Highlight;outline-offset:-2px}.tiles > li:has(a:focus-visible){outline-color:Highlight}}
-  @media (max-width:1000px){.tiles[data-cols="3"],.tiles[data-cols="4"]{grid-template-columns:repeat(2,minmax(0,1fr))}}
-  @media (max-width:560px){.tiles[data-cols]{grid-template-columns:minmax(0,1fr)}}
-  @media (pointer:coarse){button{min-height:44px}}
-</style>

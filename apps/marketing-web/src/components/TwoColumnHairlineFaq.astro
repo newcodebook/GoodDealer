@@ -45,4 +45,5 @@ const { locale, title, lead, items } = Astro.props;
   details p{max-width:64ch;padding-block-end:var(--space-5);font-size:0.9375rem;line-height:1.68;color:var(--mk-text-prose)}
   :lang(zh) details p{max-width:38ic;line-height:1.78}
   @media (max-width:900px){.faq{grid-template-columns:minmax(0,1fr);gap:var(--space-8)}.head{position:static}}
+  @media (prefers-reduced-motion:reduce){details,summary :global(svg){transition:none}}
 </style>

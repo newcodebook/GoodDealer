@@ -61,13 +61,13 @@ FAMILIES = {
         "en": [
             ("Same features,", "Noto Sans", True, 62, -0.035),
             ("three simple terms", "Noto Sans", True, 62, -0.035),
-            ("Flat rate: $9.80/mo, $98/yr or $498 for 10 years", "Noto Sans", False, 25, 0),
+            ("Planned: $9.80/mo, $98/yr or $498/10 yrs", "Noto Sans", False, 25, 0),
             ("gooddealer.com/pricing", "JetBrains Mono", False, 24, 0),
         ],
         "zh": [
             ("一套全量功能，", "Noto Sans CJK SC", True, 74, 0),
             ("三种透明期限", "Noto Sans CJK SC", True, 74, 0),
-            ("固定费率：$9.80/月、$98/年、$498/10年", "Noto Sans CJK SC", False, 28, 0),
+            ("计划价：$9.80/月、$98/年、$498/10年", "Noto Sans CJK SC", False, 28, 0),
             ("gooddealer.com/zh/pricing", "JetBrains Mono", False, 24, 0),
         ],
     },

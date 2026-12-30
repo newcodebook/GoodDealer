@@ -66,7 +66,7 @@ export const compare: Source<CompareContent> = {
     {
       title: t("Cost and commitment", "费用与投入"),
       rows: [
-        { label: t("Price", "价格"), cells: [{ state: "text", t: t(`From ${COMMERCIAL.plans.monthly.display}/mo, planned`, `计划价每月 ${COMMERCIAL.plans.monthly.display} 起`) }, { state: "text", t: t("Often per domain", "多按域名数量计费") }, { state: "text", t: t("Hours spent", "人力时间成本") }, { state: "text", t: t("Hours and upkeep", "时间与维护成本") }] },
+        { label: t("Price", "价格"), cells: [{ state: "text", t: t(`${COMMERCIAL.plans.monthly.display}/mo, ${COMMERCIAL.plans.annual.display}/yr, or ${COMMERCIAL.plans["ten-year"].display}/10 yrs (planned)`, `计划价 ${COMMERCIAL.plans.monthly.display}/月、${COMMERCIAL.plans.annual.display}/年或 ${COMMERCIAL.plans["ten-year"].display}/10 年`) }, { state: "text", t: t("Often per domain", "多按域名数量计费") }, { state: "text", t: t("Hours spent", "人力时间成本") }, { state: "text", t: t("Hours and upkeep", "时间与维护成本") }] },
         { label: t("Available today", "立即可用"), cells: [no(t("Pre-release", "预发布阶段")), yes(), yes(), yes()] },
       ],
     },

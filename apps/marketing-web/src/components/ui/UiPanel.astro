@@ -17,7 +17,7 @@ const { app } = siteCopy(locale);
 const stepIcon = { done: "check", active: "arrow-right", waiting: "clock", manual: "warning" } as const;
 ---
 
-<div class:list={["panel", bare && "bare"]}>
+<div class:list={["mk-uip", bare && "mk-uip--bare"]}>
   <div class="head"><span>{panel.title}</span></div>
   {
     panel.kind === "table" && (
@@ -89,68 +89,3 @@ const stepIcon = { done: "check", active: "arrow-right", waiting: "clock", manua
   }
   {panel.foot && <div class="foot">{panel.foot}</div>}
 </div>
-
-<style>
-  .panel{container-type:inline-size;border:1px solid var(--mk-border);border-radius:var(--radius-md);background:var(--gd-panel);box-shadow:var(--mk-rim),var(--mk-shadow-tray);overflow:hidden;font-size:12.5px;line-height:1.4;color:var(--text-1);text-align:start}
-  .panel :global(.mk-pill){min-height:17px;padding:0.0625rem 0.375rem;gap:4px;font-size:0.65625rem;line-height:1.15}
-  .panel :global(.mk-pill)::before{width:4px;height:4px}
-  :lang(zh) .panel :global(.mk-pill){min-height:18px;padding:0.0625rem 0.4375rem;font-size:0.6875rem;line-height:1.2}
-  .bare{border:0;border-radius:0;box-shadow:none;background:none}
-  .head{display:flex;align-items:center;min-height:38px;padding:0 14px;border-block-end:1px solid var(--gd-line);font-weight:var(--weight-semibold);font-size:13px}
-  .bare > .head{min-height:32px;font-size:0.75rem;font-weight:var(--weight-medium);color:var(--text-2);background:color-mix(in oklab,var(--gd-chrome) 52%,transparent)}
-  .foot{padding:10px 14px;color:var(--text-2);font-size:12px}
-  .tbl{display:block;width:100%;border-collapse:collapse}
-  .tbl thead,.tbl tbody{display:block}
-  .tr{display:grid;gap:12px;align-items:center;min-height:38px;padding:5px 14px;border-block-end:1px solid var(--gd-line);font-family:var(--font-sans);font-variant-numeric:tabular-nums;transition:background-color var(--dur-fast) var(--ease-out)}
-  tbody .tr:hover{background:color-mix(in oklab,var(--gd-panel-hover) 32%,transparent)}
-  .tbl[data-cols="2"] .tr{grid-template-columns:1.6fr minmax(0,1fr)}
-  .tbl[data-cols="3"] .tr{grid-template-columns:1.6fr repeat(2,minmax(0,1fr))}
-  .tbl[data-cols="4"] .tr{grid-template-columns:1.6fr repeat(3,minmax(0,1fr))}
-  .tbl[data-cols="5"] .tr{grid-template-columns:1.6fr repeat(4,minmax(0,1fr))}
-  .tr > th,.tr > td{min-width:0;padding:0;font-weight:inherit;text-align:start;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .th{min-height:30px;font-size:0.6875rem;letter-spacing:0.05em;text-transform:uppercase;color:var(--text-3)}
-  :lang(zh) .th{font-size:0.75rem;letter-spacing:0.02em;text-transform:none;color:var(--text-2)}
-  .tr > .end{text-align:end;font-family:var(--font-mono);font-variant-ligatures:none}
-  .diff{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1.3fr) auto;gap:12px;align-items:center;min-height:48px;padding:6px 14px;border-block-end:1px solid var(--gd-line);font-family:var(--font-mono);font-variant-numeric:tabular-nums}
-  .diff[data-risk="high"]{box-shadow:inset 2px 0 0 color-mix(in oklab,var(--gd-danger) 68%,transparent)}
-  .diff[data-risk="routine"] :global(.mk-pill){border-color:var(--mk-hairline);background:transparent;color:var(--text-2)}
-  .diff[data-risk="routine"] :global(.mk-pill)::before{background:var(--gd-blue);opacity:.72}
-  small{display:block;font-size:11px;color:var(--text-2)}
-  .target{min-width:0;overflow-wrap:anywhere}
-  .change{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;min-width:0}
-  .change s{color:var(--text-2);text-decoration-color:var(--text-3)}
-  .change b{font-weight:var(--weight-medium);overflow-wrap:anywhere}
-  .change :global(svg){color:var(--text-3)}
-  .facts,.steps,.bars{margin:0;padding:0;list-style:none}
-  .fact{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:38px;padding:6px 14px;border-block-end:1px solid var(--gd-line)}
-  .fact dt{color:var(--text-2);flex:none;max-width:50%}
-  .fact dd{margin:0;font-family:var(--font-mono);font-variant-numeric:tabular-nums;text-align:end;min-width:0;overflow-wrap:anywhere}
-  .step{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:10px;align-items:center;min-height:46px;padding:6px 14px;border-block-end:1px solid var(--gd-line)}
-  .mark{display:grid;place-items:center;width:22px;height:22px;border:1px solid var(--gd-line-strong);border-radius:50%;color:var(--text-3)}
-  .step[data-state="done"] .mark{color:var(--gd-success);border-color:color-mix(in oklab,var(--gd-success) 42%,transparent)}
-  .step[data-state="active"] .mark{color:var(--gd-blue);border-color:var(--gd-blue)}
-  .step[data-state="manual"] .mark{color:var(--gd-warning);border-color:color-mix(in oklab,var(--gd-warning) 50%,transparent)}
-  .step small{font-family:var(--font-mono)}
-  .state{font-size:11.5px;color:var(--text-2)}
-  .step[data-state="manual"] .state{color:var(--gd-warning)}
-  .barrow{display:grid;grid-template-columns:minmax(108px,auto) minmax(0,1fr) minmax(72px,auto);gap:14px;align-items:center;min-height:38px;padding:5px 14px;border-block-end:1px solid var(--gd-line);font-family:var(--font-mono);font-variant-numeric:tabular-nums}
-  .barrow > span:first-child{white-space:nowrap}
-  .bar-svg{width:100%;height:6px;display:block}
-  .bar-track{fill:color-mix(in oklab,var(--gd-line) 85%,var(--gd-ink))}
-  .bar-fill{fill:var(--gd-blue)}
-  .bar-fill[data-tone="value"]{fill:var(--gd-gold)}
-  .panel > :last-child,.tbl tbody > :last-child,.facts > :last-child,.steps > :last-child,.bars > :last-child{border-block-end:0}
-  .panel:has(.foot) .tbl tbody > :last-child,.panel:has(.foot) .facts > :last-child,.panel:has(.foot) .steps > :last-child,.panel:has(.foot) .bars > :last-child{border-block-end:1px solid var(--gd-line)}
-  @container (max-width:700px){.tr{gap:10px;font-size:11.5px}}
-  @container (max-width:430px){
-    .optional{display:none}
-    .tbl thead{display:none}
-    .tr{display:flex;flex-wrap:wrap;gap:3px 12px;padding-block:8px;font-size:12px}
-    .tr > td{color:var(--text-2);white-space:normal}
-    .tr > td:first-child{flex:0 0 100%;color:var(--text-1)}
-    .tr > td:not(:first-child)::before{content:attr(data-label) " ";color:var(--text-3)}
-    .tr > td:last-child:not(:nth-child(2)){margin-inline-start:auto}
-    .diff{grid-template-columns:minmax(0,1fr) auto}
-    .diff .change{grid-row:2;grid-column:1/-1}
-  }
-</style>

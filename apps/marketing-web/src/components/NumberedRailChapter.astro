@@ -87,7 +87,7 @@ if (items.length > 5) throw new Error("NumberedRailChapter switches at most five
   .stage-well::before{content:"";position:absolute;inset:0;background:radial-gradient(circle,color-mix(in oklab,var(--gd-line-hover) 62%,transparent) 1px,transparent 1.4px) 0 0/16px 16px;mask-image:radial-gradient(ellipse 86% 80% at 50% 48%,rgb(0 0 0 / .46),transparent 82%);pointer-events:none}
   .panes{position:relative;display:grid}
   .pane{grid-area:1/1;visibility:hidden;opacity:0;transition:opacity var(--dur-slow) var(--ease-out)}
-  .pane :global(.panel){border-color:color-mix(in oklab,var(--gd-line-hover) 92%,transparent);box-shadow:var(--mk-shadow-tray)}
+  .pane :global(.mk-uip){border-color:color-mix(in oklab,var(--gd-line-hover) 92%,transparent);box-shadow:var(--mk-shadow-tray)}
   .stage-well .mk-meta{position:relative;text-align:center}
   .rail-grid:has([data-n="1"][open]) .pane[data-n="1"],.rail-grid:has([data-n="2"][open]) .pane[data-n="2"],.rail-grid:has([data-n="3"][open]) .pane[data-n="3"],.rail-grid:has([data-n="4"][open]) .pane[data-n="4"],.rail-grid:has([data-n="5"][open]) .pane[data-n="5"],.rail-grid:not(:has([open])) .pane[data-n="1"]{visibility:visible;opacity:1}
   @media (min-width:960px){.stage{position:sticky;top:calc(var(--mk-sticky) + 0.75rem)}}

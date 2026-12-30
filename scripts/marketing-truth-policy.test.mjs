@@ -3,15 +3,14 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import test from "node:test";
 
+import { MARKETING_BANNED_PHRASES } from "./marketing-web-output-policy.mjs";
+
 const root = resolve(import.meta.dirname, "..");
 const read = (path) => readFileSync(resolve(root, path), "utf8").replaceAll("\r\n", "\n");
 const stripComments = (source) => source
   .replace(/\/\*[\s\S]*?\*\//gu, "")
   .replace(/<!--[\s\S]*?-->/gu, "")
   .replace(/^\s*\/\/.*$/gmu, "");
-const htmlVisibleText = (html) => html
-  .replace(/<(script|style)\b[\s\S]*?<\/\1\s*>/giu, " ")
-  .replace(/<!--[\s\S]*?-->|<[^>]*>/gu, " ");
 
 function listFiles(relativeDir, matcher) {
   const base = resolve(root, relativeDir);
@@ -24,7 +23,6 @@ function listFiles(relativeDir, matcher) {
 
 const listTsFiles = (relativeDir) => listFiles(relativeDir, (name) => name.endsWith(".ts"));
 const listSourceFiles = (relativeDir) => listFiles(relativeDir, (name) => /\.(?:ts|astro)$/u.test(name));
-const listHtmlFiles = (relativeDir) => listFiles(relativeDir, (name) => name.endsWith(".html"));
 
 const manifestIdToMatrixId = {
   "22cn": "22-cn",
@@ -70,20 +68,9 @@ test("marketing content and CURRENT_IMPLEMENTATION.md contain zero ADR truthfuln
   const contentFiles = listTsFiles("apps/marketing-web/src/data/content");
   assert.ok(contentFiles.length >= 25);
 
-  const bannedPhrases = [
-    ["At most 24 hours", "ADR-0032 forced takeover timing must not be understated"],
-    ["最长 24 小时", "ADR-0032 forced takeover timing must not be understated"],
-    ["最多等待 24 小时", "ADR-0032 forced takeover timing must not be understated"],
-    ["secret store only", "ADR-0037 vault backup opt-in disclosure required"],
-    ["仅在系统密钥库", "ADR-0037 vault backup opt-in disclosure required"],
-    ["Task progress", "ADR-0016/0023 cloud replica does not host live task queues"],
-    ["task status", "ADR-0016/0023 cloud replica does not host live task queues"],
-    ["任务进度", "ADR-0016/0023 cloud replica does not host live task queues"],
-  ];
-
   for (const file of contentFiles) {
     const text = stripComments(read(file));
-    for (const [needle, reason] of bannedPhrases) {
+    for (const [needle, reason] of MARKETING_BANNED_PHRASES) {
       assert.equal(text.toLowerCase().includes(needle.toLowerCase()), false, `${file}: found "${needle}" (${reason})`);
     }
     const metaTitle = text.match(/meta:\s*\{[\s\S]*?title:\s*t\(([\s\S]*?)\)/u)?.[1] ?? "";
@@ -113,25 +100,8 @@ test("marketing content and CURRENT_IMPLEMENTATION.md contain zero ADR truthfuln
   assert.ok(allSrcFiles.length >= 40);
   for (const file of allSrcFiles) {
     const text = stripComments(read(file));
-    for (const [needle, reason] of bannedPhrases) {
+    for (const [needle, reason] of MARKETING_BANNED_PHRASES) {
       assert.equal(text.toLowerCase().includes(needle.toLowerCase()), false, `${file}: found "${needle}" (${reason})`);
-    }
-  }
-
-  const distFiles = listHtmlFiles("apps/marketing-web/dist");
-  assert.ok(distFiles.length > 0, "apps/marketing-web/dist is missing; build @gooddealer/marketing-web first");
-  const legalZhFiles = new Set([
-    "apps/marketing-web/dist/zh/privacy.html",
-    "apps/marketing-web/dist/zh/terms.html",
-    "apps/marketing-web/dist/zh/refund-policy.html",
-  ]);
-  for (const file of distFiles) {
-    const visible = htmlVisibleText(read(file));
-    for (const [needle, reason] of bannedPhrases) {
-      assert.equal(visible.toLowerCase().includes(needle.toLowerCase()), false, `${file}: found "${needle}" (${reason})`);
-    }
-    if (file.startsWith("apps/marketing-web/dist/zh/") && !legalZhFiles.has(file)) {
-      assert.doesNotMatch(visible, /[您你]/u, `${file}: non-legal Chinese page must not contain 您/你`);
     }
   }
 

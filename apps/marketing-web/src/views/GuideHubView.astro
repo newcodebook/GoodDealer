@@ -66,6 +66,7 @@ const collectionItems = page.order.map((item) => ({
   .mk-quiet{color:var(--text-2)}
   li:hover .mk-quiet{color:var(--text-1)}
   li:hover .mk-quiet :global(svg){transform:translateX(2px);color:var(--gd-gold)}
+  @media (prefers-reduced-motion:reduce){li:hover .mk-quiet :global(svg){transform:none}}
   @media (forced-colors:active){h2 a:focus-visible::after{outline-color:Highlight}}
   @media (max-width:760px){ul{grid-template-columns:1fr}li{padding:var(--space-5)}.mk-badge{top:27px;inset-inline-end:var(--space-5)}}
 </style>

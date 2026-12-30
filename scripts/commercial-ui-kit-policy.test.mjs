@@ -134,17 +134,22 @@ test("generated bundle retains the accepted commercial checkout contract", () =>
 });
 
 test("launch-facing payment surfaces expose Stripe only", () => {
+  const marketingDataDir = join(repositoryRoot, "apps/marketing-web/src/data");
+  const marketingDataFiles = readdirSync(marketingDataDir, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith(".ts"))
+    .map((entry) => join(entry.parentPath, entry.name));
+  assert.ok(marketingDataFiles.length >= 25);
+
   const launchSource = [
     source("apps/account-web/src/app/account-controller.ts"),
     source("apps/account-web/src/features/license/account-license.tsx"),
-    source("apps/marketing-web/src/data/chrome.ts"),
-    source("apps/marketing-web/src/data/commercial.ts"),
+    ...marketingDataFiles.map((file) => readFileSync(file, "utf8")),
     currentStateSource(),
     source(bundlePath),
   ].join("\n");
 
   assert.match(launchSource, /Stripe/u);
-  assert.doesNotMatch(launchSource, /PayPal/u);
+  assert.doesNotMatch(launchSource, /PayPal/iu);
 });
 
 test("refund eligibility is independent of license status and renewals do not reset it", () => {

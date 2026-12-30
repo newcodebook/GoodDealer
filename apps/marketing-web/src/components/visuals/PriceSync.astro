@@ -11,12 +11,12 @@ const currencies = [
   { code: "CNY", defaultAmount: "34000", placeholder: "34000.50" },
 ] as const;
 const venues = [
-  { id: "afternic", name: "Afternic", currency: "USD", step: "whole", price: "4,800", rule: t("whole USD", "整数美元") },
-  { id: "atom", name: "Atom", currency: "USD", step: "whole", price: "4,800", rule: t("whole USD", "整数美元") },
-  { id: "sellerhub", name: "SellerHub", currency: "USD", step: "cents", price: "4,800.00", rule: t("cents >= 1", "美分 >= 1") },
-  { id: "sedo", name: "Sedo", currency: "EUR", step: "cents", price: "4,450.00", rule: t("cents >= 1", "欧分 >= 1") },
-  { id: "ename", name: t("eName", "易名")[locale], currency: "CNY", step: "whole", price: "34,000", rule: t("whole CNY", "整数人民币") },
-  { id: "22-cn", name: t("22.cn", "爱名网")[locale], currency: "CNY", step: "whole", price: "34,000", rule: t("whole CNY", "整数人民币") },
+  { id: "afternic", name: "Afternic", currency: "USD", step: "whole", min: "1", price: "4,800", rule: t("whole USD", "整数美元") },
+  { id: "atom", name: "Atom", currency: "USD", step: "whole", min: "1", price: "4,800", rule: t("whole USD", "整数美元") },
+  { id: "sellerhub", name: "SellerHub", currency: "USD", step: "cents", min: "1", price: "4,800.00", rule: t("cents allowed, >= $1", "支持美分，最低 $1") },
+  { id: "sedo", name: "Sedo", currency: "EUR", step: "cents", min: "0.01", price: "4,450.00", rule: t("cents allowed, >= €0.01", "支持欧分，最低 €0.01") },
+  { id: "ename", name: t("eName", "易名")[locale], currency: "CNY", step: "whole", min: "1", price: "34,000", rule: t("whole CNY", "整数人民币") },
+  { id: "22-cn", name: t("22.cn", "爱名网")[locale], currency: "CNY", step: "whole", min: "1", price: "34,000", rule: t("whole CNY", "整数人民币") },
 ] as const;
 ---
 
@@ -63,6 +63,7 @@ const venues = [
         data-venue-card={venue.id}
         data-venue-currency={venue.currency}
         data-venue-step={venue.step}
+        data-venue-min={venue.min}
         data-venue-default={venue.price}
         data-state={venue.currency === "USD" ? "accepted" : "inactive"}
       >

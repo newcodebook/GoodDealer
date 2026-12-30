@@ -13,9 +13,11 @@ export interface LegalContent {
   sections: ArticleSection[];
 }
 
+export const LEGAL_LAST_CHANGED = "2026-12-26";
+
 export const legalChrome: Source<{ label: string; facts: string[] }> = {
   label: t("Legal documents", "法律文件"),
-  facts: [t("Pre-release version", "预发布版本"), t("Last changed 2026-12-26", "最近修改 2026-12-26")],
+  facts: [t("Pre-release version", "预发布版本"), t(`Last changed ${LEGAL_LAST_CHANGED}`, `最近修改 ${LEGAL_LAST_CHANGED}`)],
 };
 
 // Legal pages intentionally retain formal "您" / "用户" in Simplified Chinese.

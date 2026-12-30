@@ -18,7 +18,7 @@ export const ename: Source<PlatformPageContent> = {
   strip: [
     { term: t("Zero-IPC WebView", "零 IPC 隔离窗口"), detail: t("Incognito & HTTPS allowlist", "无痕模式与域名白名单") },
     { term: t("CNY whole yuan", "整数人民币"), detail: t("No currency conversion", "全程保留 CNY") },
-    { term: t("5 roles in testing", "五项能力测试中"), detail: t("Inventory, NS, TXT, reprice, delist", "资产、NS、TXT、改价、下架") },
+    { term: t("5 capabilities in testing", "五项能力测试中"), detail: t("Inventory, NS, TXT, reprice, delist", "资产、NS、TXT、改价、下架") },
     { term: t("No trading password", "不采交易密码"), detail: t("Publishing stays on ename.net", "上架仍在官网完成") },
   ],
   tiles: { title: t("Chinese launch platforms", "国内首发平台"), ids: ["ename", "22-cn", "alibaba-cloud"], columns: 3 },
