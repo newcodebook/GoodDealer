@@ -1,18 +1,21 @@
 ---
 import AccordionLivePreview from "../components/AccordionLivePreview.astro";
 import BentoMosaicSection from "../components/BentoMosaicSection.astro";
-import ChamferDivider from "../components/ChamferDivider.astro";
 import ConversionCtaCard from "../components/ConversionCtaCard.astro";
 import CrosshairDualInspector from "../components/CrosshairDualInspector.astro";
+import FramedSpecRows from "../components/FramedSpecRows.astro";
 import NodeConnectionDiagram from "../components/NodeConnectionDiagram.astro";
+import NumberedRailChapter from "../components/NumberedRailChapter.astro";
 import PillarHero from "../components/PillarHero.astro";
+import PipelineTrack from "../components/PipelineTrack.astro";
 import TabbedAppWorkbench from "../components/TabbedAppWorkbench.astro";
 import TwoColumnHairlineFaq from "../components/TwoColumnHairlineFaq.astro";
 import SectionHeading from "../components/ui/SectionHeading.astro";
 import { products } from "../data/content/products";
-import { localize, type Locale } from "../data/localize";
+import { localize, t, type Locale } from "../data/localize";
 import { routeLabel, routes, type ProductSlug } from "../data/routes";
 import { siteCopy } from "../data/site-copy";
+import type { BentoVisualKind } from "../data/types";
 import Layout from "../layouts/Layout.astro";
 import { faqNode, techArticleNode } from "../seo/structured-data";
 
@@ -25,6 +28,105 @@ const route = `products/${slug}` as const;
 const page = localize(products[slug], locale);
 const { conversion, badges } = siteCopy(locale);
 const badge = routes[route].badge;
+
+type BandKind = "mk-band--ink" | "mk-band--panel" | "mk-band--recessed" | "mk-band--framed";
+interface PillarChoreography {
+  heroVariant: "medallion" | "stage" | "split-spec";
+  heroVisual?: BentoVisualKind;
+  ctaTone?: "primary" | "muted";
+  workbenchFirst?: boolean;
+  tourKind: "accordion" | "rail";
+  tourReverse?: boolean;
+  tourBand: BandKind;
+  workbenchKind: "tabs" | "rows" | "mosaic";
+  workbenchBand: BandKind;
+  detailsKind: "inspector" | "pipeline" | "diagram";
+  detailsBand: BandKind;
+  faqBand: BandKind;
+}
+
+const choreographies: Record<ProductSlug, PillarChoreography> = {
+  portfolio: {
+    heroVariant: "stage",
+    heroVisual: "aggregate",
+    workbenchFirst: true,
+    tourKind: "accordion",
+    tourBand: "mk-band--recessed",
+    workbenchKind: "tabs",
+    workbenchBand: "mk-band--framed",
+    detailsKind: "inspector",
+    detailsBand: "mk-band--ink",
+    faqBand: "mk-band--framed",
+  },
+  aftermarket: {
+    heroVariant: "stage",
+    heroVisual: "sync",
+    tourKind: "accordion",
+    tourReverse: true,
+    tourBand: "mk-band--ink",
+    workbenchKind: "tabs",
+    workbenchBand: "mk-band--framed",
+    detailsKind: "pipeline",
+    detailsBand: "mk-band--recessed",
+    faqBand: "mk-band--ink",
+  },
+  dns: {
+    heroVariant: "medallion",
+    tourKind: "rail",
+    tourBand: "mk-band--framed",
+    workbenchKind: "rows",
+    workbenchBand: "mk-band--ink",
+    detailsKind: "inspector",
+    detailsBand: "mk-band--recessed",
+    faqBand: "mk-band--ink",
+  },
+  workflows: {
+    heroVariant: "stage",
+    heroVisual: "risk",
+    tourKind: "rail",
+    tourReverse: true,
+    tourBand: "mk-band--framed",
+    workbenchKind: "tabs",
+    workbenchBand: "mk-band--recessed",
+    detailsKind: "inspector",
+    detailsBand: "mk-band--ink",
+    faqBand: "mk-band--framed",
+  },
+  acquisition: {
+    heroVariant: "split-spec",
+    heroVisual: "bid",
+    ctaTone: "muted",
+    tourKind: "rail",
+    tourBand: "mk-band--framed",
+    workbenchKind: "rows",
+    workbenchBand: "mk-band--ink",
+    detailsKind: "pipeline",
+    detailsBand: "mk-band--recessed",
+    faqBand: "mk-band--ink",
+  },
+  custody: {
+    heroVariant: "medallion",
+    tourKind: "accordion",
+    tourBand: "mk-band--framed",
+    workbenchKind: "mosaic",
+    workbenchBand: "mk-band--panel",
+    detailsKind: "diagram",
+    detailsBand: "mk-band--recessed",
+    faqBand: "mk-band--ink",
+  },
+};
+
+const plan = choreographies[slug];
+const eyebrows = {
+  tour: t("Walkthrough", "核心机制")[locale],
+  workbench: t("Workspace", "工作台与规则")[locale],
+  details: t("Boundary", "边界与路径")[locale],
+};
+const secondaryCta =
+  slug === "acquisition"
+    ? { label: routeLabel("changelog", locale), route: "changelog" as const }
+    : { label: conversion.secondary, route: "pricing" as const };
+const sectionOrder = plan.workbenchFirst ? (["workbench", "tour"] as const) : (["tour", "workbench"] as const);
 ---
 
 <Layout
@@ -36,53 +138,128 @@ const badge = routes[route].badge;
 >
   <PillarHero
     locale={locale}
+    route={route}
+    variant={plan.heroVariant}
+    visual={plan.heroVisual}
+    ctaTone={plan.ctaTone}
     emblem={page.emblem}
     title={page.title}
     lead={page.lead}
     badge={badge && { label: badges[badge], gold: badge === "target" }}
     primary={{ label: conversion.primary, route: "download" }}
-    secondary={{ label: conversion.secondary, route: "pricing" }}
+    secondary={secondaryCta}
     strip={page.strip}
   />
 
-  <section class="mk-band mk-band--ink" id="tour">
-    <div class="mk-wrap">
-      <AccordionLivePreview id={slug} locale={locale} title={page.tour.title} lead={page.tour.lead} items={page.tour.items} />
-    </div>
-  </section>
+  {
+    sectionOrder.map((slot) =>
+      slot === "tour" ? (
+        <section class:list={["mk-band", plan.tourBand]} id="tour">
+          <div class="mk-wrap">
+            {plan.tourKind === "rail" ? (
+              <NumberedRailChapter
+                id={slug}
+                locale={locale}
+                eyebrow={eyebrows.tour}
+                title={page.tour.title}
+                lead={page.tour.lead}
+                items={page.tour.items}
+                reverse={plan.tourReverse}
+              />
+            ) : (
+              <AccordionLivePreview
+                id={slug}
+                locale={locale}
+                eyebrow={eyebrows.tour}
+                title={page.tour.title}
+                lead={page.tour.lead}
+                items={page.tour.items}
+                reverse={plan.tourReverse}
+              />
+            )}
+          </div>
+        </section>
+      ) : (
+        <section class:list={["mk-band", plan.workbenchBand]} id="workbench">
+          <div class="mk-wrap">
+            {plan.workbenchKind === "tabs" && page.workbench && (
+              <TabbedAppWorkbench
+                id={`${slug}-bench`}
+                locale={locale}
+                title={page.workbench.title}
+                lead={page.workbench.lead}
+                tabs={page.workbench.tabs}
+              />
+            )}
+            {plan.workbenchKind === "rows" && page.mosaic && (
+              <FramedSpecRows
+                locale={locale}
+                eyebrow={eyebrows.workbench}
+                title={page.mosaic.title}
+                lead={page.mosaic.lead}
+                cards={page.mosaic.cards}
+              />
+            )}
+            {plan.workbenchKind === "mosaic" && page.mosaic && (
+              <Fragment>
+                <SectionHeading
+                  eyebrow={eyebrows.workbench}
+                  title={page.mosaic.title}
+                  lead={page.mosaic.lead}
+                  locale={locale}
+                  align="start"
+                />
+                <BentoMosaicSection locale={locale} cards={page.mosaic.cards} pair={page.mosaic.pair} />
+              </Fragment>
+            )}
+          </div>
+        </section>
+      ),
+    )
+  }
 
-  <ChamferDivider from="ink" to="panel" />
-  <section class="mk-band mk-band--panel" id="workbench">
+  <section class:list={["mk-band", plan.detailsBand]} id="details">
     <div class="mk-wrap">
-      {page.workbench && <TabbedAppWorkbench id={`${slug}-bench`} locale={locale} title={page.workbench.title} lead={page.workbench.lead} tabs={page.workbench.tabs} />}
-      {page.mosaic && (
+      {plan.detailsKind === "inspector" && page.inspector && (
         <Fragment>
-          <SectionHeading title={page.mosaic.title} lead={page.mosaic.lead} locale={locale} />
-          <BentoMosaicSection locale={locale} cards={page.mosaic.cards} pair={page.mosaic.pair} />
-        </Fragment>
-      )}
-    </div>
-  </section>
-
-  <ChamferDivider from="panel" to="ink" />
-  <section class="mk-band mk-band--ink" id="details">
-    <div class="mk-wrap">
-      {page.diagram && (
-        <Fragment>
-          <SectionHeading title={page.diagram.title} lead={page.diagram.lead} locale={locale} />
-          <NodeConnectionDiagram diagram={page.diagram.nodes} />
-        </Fragment>
-      )}
-      {page.inspector && (
-        <Fragment>
-          <SectionHeading title={page.inspector.title} lead={page.inspector.lead} locale={locale} />
+          <SectionHeading
+            eyebrow={eyebrows.details}
+            title={page.inspector.title}
+            lead={page.inspector.lead}
+            locale={locale}
+            align="start"
+          />
           <CrosshairDualInspector locale={locale} panes={page.inspector.panes} />
         </Fragment>
       )}
+      {plan.detailsKind === "pipeline" && page.diagram && (
+        <Fragment>
+          <SectionHeading
+            eyebrow={eyebrows.details}
+            title={page.diagram.title}
+            lead={page.diagram.lead}
+            locale={locale}
+            align="start"
+          />
+          <PipelineTrack diagram={page.diagram.nodes} locale={locale} />
+        </Fragment>
+      )}
+      {plan.detailsKind === "diagram" && page.diagram && (
+        <Fragment>
+          <SectionHeading
+            eyebrow={eyebrows.details}
+            title={page.diagram.title}
+            lead={page.diagram.lead}
+            locale={locale}
+            align="start"
+          />
+          <NodeConnectionDiagram diagram={page.diagram.nodes} />
+        </Fragment>
+      )}
     </div>
   </section>
 
-  <section class="mk-band mk-band--ink mk-band--flush" id="faq">
+  <section class:list={["mk-band", plan.faqBand]} id="faq">
     <div class="mk-wrap">
       <TwoColumnHairlineFaq locale={locale} title={page.faq.title} items={page.faq.items} />
     </div>

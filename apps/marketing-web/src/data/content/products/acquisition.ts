@@ -87,7 +87,16 @@ export const acquisition: Source<ProductContent> = {
     title: t("Guards applying to every purchase", "适用于每笔购买的护栏"),
     cards: [
       {
-        visual: "bid",
+        panel: {
+          kind: "facts",
+          title: t("Frozen quote digest", "冻结报价摘要"),
+          rows: [
+            { k: t("Bound fields", "摘要绑定字段"), v: t("Amount, currency, fee, close", "金额、币种、费用、截止") },
+            { k: t("Digest format", "摘要算法"), v: v("SHA-256") },
+            { k: t("On price shift", "价格变动时"), v: { t: t("Invalidated immediately", "立即失效"), tone: "warning" } },
+            { k: t("Batch inclusion", "允许并入批次"), v: { t: t("Forbidden", "禁止"), tone: "danger" } },
+          ],
+        },
         title: t("The quote is the contract", "报价摘要即约定"),
         body: t("Approval binds to one quote digest. Any different price requires a fresh approval.", "批准严格绑定单份报价摘要，金额变动必须重新批准。"),
       },

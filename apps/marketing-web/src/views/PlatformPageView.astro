@@ -1,18 +1,18 @@
 ---
-import ChamferDivider from "../components/ChamferDivider.astro";
 import CollapsedTileMatrix from "../components/CollapsedTileMatrix.astro";
 import ConversionCtaCard from "../components/ConversionCtaCard.astro";
 import CrosshairDualInspector from "../components/CrosshairDualInspector.astro";
 import ExactStatusAuditTable from "../components/ExactStatusAuditTable.astro";
-import NodeConnectionDiagram from "../components/NodeConnectionDiagram.astro";
 import PillarHero from "../components/PillarHero.astro";
+import PipelineTrack from "../components/PipelineTrack.astro";
 import TwoColumnHairlineFaq from "../components/TwoColumnHairlineFaq.astro";
 import DataTable from "../components/ui/DataTable.astro";
 import SectionHeading from "../components/ui/SectionHeading.astro";
-import { platformById, platformPages } from "../data/content/platforms";
-import { localize, type Locale } from "../data/localize";
+import { platformById, platformPages, platformRoles } from "../data/content/platforms";
+import { localize, t, type Locale } from "../data/localize";
 import { routeLabel, type PlatformSlug } from "../data/routes";
 import { siteCopy } from "../data/site-copy";
+import type { PlatformId } from "../data/types";
 import Layout from "../layouts/Layout.astro";
 import { faqNode, techArticleNode } from "../seo/structured-data";
 
@@ -23,7 +23,38 @@ interface Props {
 const { locale, slug } = Astro.props;
 const route = `platforms/${slug}` as const;
 const page = localize(platformPages[slug], locale);
-const { conversion } = siteCopy(locale);
+const { conversion, filter, platformState } = siteCopy(locale);
+
+const isPlatformId = (value: PlatformSlug): value is PlatformId =>
+  value !== "registrars" && value !== "marketplaces" && value !== "dns-providers";
+const roleLabel = {
+  registrar: filter.registrar,
+  dns: filter.dns,
+  marketplace: filter.marketplace,
+  acquisition: filter.acquisition,
+};
+const platformMeta = isPlatformId(slug)
+  ? (() => {
+      const plat = platformById(slug);
+      return {
+        plate: plat.plate,
+        roles: platformRoles
+          .filter((role) => plat.roles[role] !== "none")
+          .map((role) => ({
+            label: roleLabel[role],
+            state: plat.roles[role],
+            stateLabel: platformState[plat.roles[role]],
+          })),
+      };
+    })()
+  : undefined;
+
+const eyebrows = {
+  table: t("Capabilities", "能力与权限")[locale],
+  boundary: t("Boundary", "边界与链路")[locale],
+  gates: t("Qualification", "验收状态")[locale],
+  related: t("Directory", "关联平台")[locale],
+};
 ---
 
 <Layout
@@ -35,6 +66,9 @@ const { conversion } = siteCopy(locale);
 >
   <PillarHero
     locale={locale}
+    route={route}
+    variant="dossier"
+    platformMeta={platformMeta}
     emblem={page.emblem}
     title={page.title}
     lead={page.lead}
@@ -42,43 +76,43 @@ const { conversion } = siteCopy(locale);
     secondary={{ label: routeLabel("platforms", locale), route: "platforms" }}
     strip={page.strip}
   />
-  <section class="mk-band mk-band--ink">
+  <section class="mk-band mk-band--framed">
     <div class="mk-wrap">
-      <SectionHeading title={page.tiles.title} lead={page.tiles.lead} locale={locale} />
-      <CollapsedTileMatrix locale={locale} platforms={page.tiles.ids.map(platformById)} columns={page.tiles.columns} currentRoute={route} anchors />
-    </div>
-  </section>
-  <ChamferDivider from="ink" to="panel" />
-  <section class="mk-band mk-band--panel">
-    <div class="mk-wrap">
-      <SectionHeading title={page.table.title} lead={page.table.lead} locale={locale} align="start" />
+      <SectionHeading eyebrow={eyebrows.table} title={page.table.title} lead={page.table.lead} locale={locale} align="start" />
       <DataTable locale={locale} caption={page.table.title} columns={page.table.columns} rows={page.table.rows} />
     </div>
   </section>
-  <ChamferDivider from="panel" to="ink" />
+  {(page.inspector || page.diagram) && (
+    <section class="mk-band mk-band--recessed">
+      <div class="mk-wrap boundary-stack">
+        {page.diagram && (
+          <div>
+            <SectionHeading eyebrow={eyebrows.boundary} title={page.diagram.title} lead={page.diagram.lead} locale={locale} align="start" />
+            <PipelineTrack diagram={page.diagram.nodes} locale={locale} />
+          </div>
+        )}
+        {page.inspector && (
+          <div>
+            <SectionHeading eyebrow={!page.diagram ? eyebrows.boundary : undefined} title={page.inspector.title} lead={page.inspector.lead} locale={locale} align="start" />
+            <CrosshairDualInspector locale={locale} panes={page.inspector.panes} />
+          </div>
+        )}
+      </div>
+    </section>
+  )}
   <section class="mk-band mk-band--ink">
     <div class="mk-wrap">
-      {page.diagram && (
-        <Fragment>
-          <SectionHeading title={page.diagram.title} lead={page.diagram.lead} locale={locale} />
-          <NodeConnectionDiagram diagram={page.diagram.nodes} />
-        </Fragment>
-      )}
-      {page.inspector && (
-        <Fragment>
-          <SectionHeading title={page.inspector.title} lead={page.inspector.lead} locale={locale} />
-          <CrosshairDualInspector locale={locale} panes={page.inspector.panes} />
-        </Fragment>
-      )}
-    </div>
-  </section>
-  <section class="mk-band mk-band--ink mk-band--flush">
-    <div class="mk-wrap">
-      <SectionHeading title={page.gates.title} lead={page.gates.lead} locale={locale} align="start" />
+      <SectionHeading eyebrow={eyebrows.gates} title={page.gates.title} lead={page.gates.lead} locale={locale} align="start" />
       <ExactStatusAuditTable locale={locale} caption={page.gates.title} rows={page.gates.rows} />
     </div>
   </section>
-  <section class="mk-band mk-band--ink mk-band--flush">
+  <section class="mk-band mk-band--panel">
+    <div class="mk-wrap">
+      <SectionHeading eyebrow={eyebrows.related} title={page.tiles.title} lead={page.tiles.lead} locale={locale} align="start" />
+      <CollapsedTileMatrix locale={locale} platforms={page.tiles.ids.map(platformById)} columns={page.tiles.columns} currentRoute={route} anchors />
+    </div>
+  </section>
+  <section class="mk-band mk-band--ink">
     <div class="mk-wrap">
       <TwoColumnHairlineFaq locale={locale} title={page.faq.title} items={page.faq.items} />
     </div>
@@ -88,3 +122,7 @@ const { conversion } = siteCopy(locale);
     secondary={{ label: routeLabel("guides/least-privilege-credentials", locale), route: "guides/least-privilege-credentials" }}
   />
 </Layout>
+
+<style>
+  .boundary-stack{display:grid;gap:var(--space-12)}
+</style>

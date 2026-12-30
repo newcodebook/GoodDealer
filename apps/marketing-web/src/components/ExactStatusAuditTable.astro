@@ -22,14 +22,17 @@ const { audit } = siteCopy(locale);
     </thead>
     <tbody>
       {
-        rows.map((row) => (
-          <tr>
-            <th scope="row"><RichText text={row.control} locale={locale} /></th>
-            <td><StatusPill status={row.status} locale={locale} /></td>
-            <td><RichText text={row.detail} locale={locale} /></td>
-            <td class="ref">{row.evidence}</td>
-          </tr>
-        ))
+        rows.map((row) => {
+          const [kind, refId] = row.evidence.split(" · ", 2);
+          return (
+            <tr>
+              <th scope="row"><RichText text={row.control} locale={locale} /></th>
+              <td><StatusPill status={row.status} locale={locale} /></td>
+              <td><RichText text={row.detail} locale={locale} /></td>
+              <td class="ref"><span class="ref-kind">{kind}</span>{refId && <span class="ref-id">{refId}</span>}</td>
+            </tr>
+          );
+        })
       }
     </tbody>
   </table>
@@ -52,5 +55,7 @@ const { audit } = siteCopy(locale);
   td{color:var(--text-2)}
   td:nth-child(2){width:150px}
   td:nth-child(2) :global(.mk-pill){margin-block-start:2px}
-  .ref{width:190px;font-family:var(--font-mono);font-size:0.75rem;font-variant-ligatures:none}
+  .ref{display:table-cell;width:210px}
+  .ref-kind{display:block;font-family:var(--font-sans);font-size:0.6875rem;line-height:1.35;color:var(--text-3)}
+  .ref-id{display:block;margin-block-start:2px;font-family:var(--font-mono);font-size:0.75rem;line-height:1.4;font-variant-ligatures:none;color:var(--text-1)}
 </style>

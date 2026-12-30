@@ -12,17 +12,20 @@ import UiPanel from "./ui/UiPanel.astro";
 interface Props {
   id: string;
   locale: Locale;
+  eyebrow?: string;
   title: string;
   lead?: string;
   items: { icon: IconName; title: string; body: string; panel: PanelSpec }[];
+  reverse?: boolean;
 }
-const { id, locale, title, lead, items } = Astro.props;
+const { id, locale, eyebrow, title, lead, items, reverse = false } = Astro.props;
 const { app } = siteCopy(locale);
+const previewLabel = locale === "zh" ? "界面预览" : "Live preview";
 if (items.length > 5) throw new Error("AccordionLivePreview switches at most five panels");
 ---
 
-<SectionHeading title={title} lead={lead} locale={locale} align="start" />
-<div class="live">
+<SectionHeading eyebrow={eyebrow} title={title} lead={lead} locale={locale} align="start" />
+<div class:list={["live", reverse && "reverse"]}>
   <div class="list">
     {
       items.map((item, index) => (
@@ -34,19 +37,27 @@ if (items.length > 5) throw new Error("AccordionLivePreview switches at most fiv
     }
   </div>
   <div class="view">
-    {
-      items.map((item, index) => (
-        <figure class="pane" data-n={index + 1} role="group" aria-label={`${item.panel.title}. ${app.sample}`}>
-          <UiPanel panel={item.panel} locale={locale} />
-        </figure>
-      ))
-    }
-    <p class="mk-meta">{app.sample}</p>
+    <div class="view-bar" aria-hidden="true">
+      <span class="lights"><i></i><i></i><i></i></span>
+      <span class="view-label">{previewLabel}</span>
+    </div>
+    <div class="view-well">
+      {
+        items.map((item, index) => (
+          <figure class="pane" data-n={index + 1} role="group" aria-label={`${item.panel.title}. ${app.sample}`}>
+            <UiPanel panel={item.panel} locale={locale} />
+          </figure>
+        ))
+      }
+      <p class="mk-meta">{app.sample}</p>
+    </div>
   </div>
 </div>
 
 <style>
   .live{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:var(--space-12);align-items:start}
+  .reverse{grid-template-columns:minmax(0,7fr) minmax(0,5fr)}
+  .reverse .view{order:-1}
   details{border-block-end:1px solid var(--mk-hairline)}
   details:first-child{border-block-start:1px solid var(--mk-hairline)}
   summary{display:flex;align-items:center;gap:var(--space-3);min-height:56px;padding-inline:12px 6px;list-style:none;cursor:pointer;font-size:0.9375rem;font-weight:var(--weight-medium);color:var(--text-2);transition:color var(--dur-base) var(--ease-out),background-color var(--dur-base) var(--ease-out)}
@@ -57,12 +68,18 @@ if (items.length > 5) throw new Error("AccordionLivePreview switches at most fiv
   summary :global(.chev){margin-inline-start:auto;color:var(--text-3);transition:transform var(--dur-base) var(--ease-out)}
   [open] > summary :global(.chev){transform:rotate(180deg)}
   details p{padding:0 var(--space-6) var(--space-5) 40px}
-  /* All panes share one cell so switching never moves the page; stage the panel on an illuminated drafting surface. */
-  .view{position:relative;display:grid;gap:var(--space-3);padding:var(--space-6);border:1px solid var(--mk-hairline);border-radius:calc(var(--mk-radius) + 4px);background:radial-gradient(ellipse 84% 70% at 50% 24%,color-mix(in oklab,var(--gd-panel-hover) 82%,transparent),var(--gd-chrome) 78%);box-shadow:inset 0 1px 0 color-mix(in oklab,var(--gd-text) 5%,transparent);overflow:hidden}
-  .view::before{content:"";position:absolute;inset:0;background:radial-gradient(circle,color-mix(in oklab,var(--gd-line-hover) 62%,transparent) 1px,transparent 1.4px) 0 0/16px 16px;mask-image:radial-gradient(ellipse 85% 80% at 50% 48%,rgb(0 0 0 / .45),transparent 82%);pointer-events:none}
+  /* All panes share one cell so switching never moves the page; stage the panel inside machined window chrome. */
+  .view{border:1px solid var(--mk-border);border-radius:calc(var(--mk-radius) + 2px);background:var(--gd-ink);box-shadow:var(--mk-rim),var(--mk-shadow-stage);overflow:hidden}
+  .view-bar{display:flex;align-items:center;gap:12px;min-height:36px;padding:6px 14px;border-block-end:1px solid var(--gd-line);background:linear-gradient(180deg,color-mix(in oklab,var(--gd-panel-hover) 58%,var(--gd-panel-raised)),var(--gd-chrome));box-shadow:inset 0 1px 0 color-mix(in oklab,var(--gd-text) 8%,transparent)}
+  .lights{display:flex;gap:6px}
+  .lights i{width:9px;height:9px;border-radius:50%;border:1px solid var(--gd-line-hover);background:color-mix(in oklab,var(--gd-panel-hover) 82%,transparent)}
+  .view-label{margin-inline-start:auto;font-family:var(--font-mono);font-size:0.65625rem;letter-spacing:0.06em;text-transform:uppercase;color:var(--text-3)}
+  :lang(zh) .view-label{font-family:var(--font-sans);font-size:0.6875rem;letter-spacing:0.04em;text-transform:none}
+  .view-well{position:relative;display:grid;gap:var(--space-3);padding:var(--space-6);background:radial-gradient(ellipse 84% 70% at 50% 24%,color-mix(in oklab,var(--gd-panel-hover) 82%,transparent),var(--gd-chrome) 78%);overflow:hidden}
+  .view-well::before{content:"";position:absolute;inset:0;background:radial-gradient(circle,color-mix(in oklab,var(--gd-line-hover) 62%,transparent) 1px,transparent 1.4px) 0 0/16px 16px;mask-image:radial-gradient(ellipse 85% 80% at 50% 48%,rgb(0 0 0 / .45),transparent 82%);pointer-events:none}
   .pane{position:relative;grid-area:1/1;visibility:hidden;opacity:0;transition:opacity var(--dur-slow) var(--ease-out)}
-  .pane :global(.panel){border:0;border-radius:var(--mk-radius);box-shadow:var(--mk-shadow-stage)}
-  .view .mk-meta{position:relative;grid-row:2;text-align:center}
+  .pane :global(.panel){border-color:color-mix(in oklab,var(--gd-line-hover) 92%,transparent);border-radius:var(--mk-radius);box-shadow:var(--mk-shadow-tray)}
+  .view-well .mk-meta{position:relative;grid-row:2;text-align:center}
   .live:has([data-n="1"][open]) .pane[data-n="1"],.live:has([data-n="2"][open]) .pane[data-n="2"],.live:has([data-n="3"][open]) .pane[data-n="3"],.live:has([data-n="4"][open]) .pane[data-n="4"],.live:has([data-n="5"][open]) .pane[data-n="5"],.live:not(:has([open])) .pane[data-n="1"]{visibility:visible;opacity:1}
-  @media (max-width:900px){.live{grid-template-columns:minmax(0,1fr);gap:var(--space-6)}.view{padding:var(--space-4)}}
+  @media (max-width:900px){.live,.reverse{grid-template-columns:minmax(0,1fr);gap:var(--space-6)}.reverse .view{order:0}.view-well{padding:var(--space-4)}}
 </style>

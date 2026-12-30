@@ -39,7 +39,7 @@ const sides = [diagram.left, diagram.right];
 </div>
 
 <style>
-  .diagram{display:grid;grid-template-columns:minmax(0,1fr) minmax(220px,.72fr) minmax(0,1fr);align-items:stretch}
+  .diagram{display:grid;grid-template-columns:minmax(0,1fr) minmax(220px,.72fr) minmax(0,1fr);align-items:stretch;padding:var(--space-6);border:1px solid var(--mk-hairline);border-radius:calc(var(--mk-radius) + 4px);background:radial-gradient(ellipse 76% 64% at 50% 50%,color-mix(in oklab,var(--gd-panel-hover) 50%,transparent),var(--gd-chrome) 84%);box-shadow:inset 0 1px 0 color-mix(in oklab,var(--gd-text) 5%,transparent)}
   .card{padding:var(--space-6);border:1px solid var(--mk-border);border-radius:var(--mk-radius);background:var(--mk-surface-card);box-shadow:var(--mk-rim),var(--mk-shadow-tray)}
   .cap{margin-block-start:3px;font-size:13.5px;line-height:1.5;color:var(--text-2)}
   dl{margin-block-start:var(--space-4);border-block-start:1px solid var(--mk-hairline)}

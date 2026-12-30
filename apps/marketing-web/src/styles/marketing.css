@@ -27,9 +27,10 @@
   --mk-tracking-display:-0.026em;
 }
 /* Pages with secondary sticky chrome keep anchors and focus clear (WCAG 2.4.11). */
-:root:has([data-product-subnav]){--mk-sticky:8.25rem}
+:root:has([data-product-subnav]){--mk-sticky:9.25rem}
 :root:has([data-glossary-bar]){--mk-sticky:8rem}
 :root:has([data-sticky-thead]){--mk-sticky:10.25rem}
+:is(#tour,#workbench,#details,#faq,#controls,#data-classes,#disclosure,#gates,#activation,#flat-rate,#entitlements){scroll-margin-top:var(--mk-sticky)}
 
 html{background:var(--gd-ink);color-scheme:dark;font-size:100%;font-kerning:normal;font-optical-sizing:auto;text-rendering:optimizeLegibility;scroll-padding-top:var(--mk-sticky);-webkit-text-size-adjust:100%;text-size-adjust:100%;scrollbar-gutter:stable}
 @media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
@@ -56,10 +57,18 @@ code{font-family:var(--font-mono);font-size:.85em;line-height:1;font-variant-lig
 /* ── bands ── */
 .mk-band{position:relative;padding-block:var(--mk-band-y)}
 .mk-band--ink{--mk-band-bg:var(--gd-ink);background:var(--gd-ink)}
-.mk-band--panel{--mk-band-bg:var(--gd-panel);background:radial-gradient(ellipse 88% 260px at 50% 0%,color-mix(in oklab,var(--gd-panel-hover) 72%,transparent),transparent 74%),var(--gd-panel)}
-.mk-band--recessed{--mk-band-bg:var(--gd-chrome);background:radial-gradient(ellipse 80% 54% at 50% 0%,color-mix(in oklab,var(--gd-panel-raised) 65%,transparent),transparent 72%),var(--gd-chrome);border-block:1px solid var(--mk-hairline)}
+.mk-band--panel{--mk-band-bg:var(--gd-panel);background:radial-gradient(ellipse 88% 300px at 50% 0%,color-mix(in oklab,var(--gd-panel-hover) 86%,transparent),transparent 74%),var(--gd-panel);box-shadow:inset 0 1px 0 color-mix(in oklab,var(--gd-text) 8%,transparent)}
+.mk-band--recessed{--mk-band-bg:var(--gd-chrome);background:radial-gradient(ellipse 80% 54% at 50% 0%,color-mix(in oklab,var(--gd-panel-raised) 74%,transparent),transparent 72%),var(--gd-chrome);border-block:1px solid var(--mk-hairline);box-shadow:inset 0 1px 0 color-mix(in oklab,var(--gd-text) 7%,transparent);overflow:clip}
+.mk-band--recessed::before{content:"";position:absolute;inset:0;background:radial-gradient(circle,color-mix(in oklab,var(--gd-line-hover) 56%,transparent) 1px,transparent 1.4px) 0 0/20px 20px;mask-image:radial-gradient(ellipse 78% 76% at 50% 45%,rgb(0 0 0 / .44),transparent 82%);pointer-events:none}
+.mk-band--recessed > .mk-wrap{position:relative}
+.mk-band--framed{--mk-band-bg:var(--gd-chrome);padding-block:0;border-block:1px solid var(--mk-hairline);background:radial-gradient(ellipse 82% 240px at 50% 0%,color-mix(in oklab,var(--gd-panel-hover) 56%,transparent),transparent 76%),var(--gd-chrome)}
+.mk-band--framed > .mk-wrap{position:relative;padding-block:var(--mk-band-y);padding-inline:clamp(var(--space-6),4vw,var(--space-12));border-inline:1px solid var(--mk-hairline)}
+.mk-band--framed > .mk-wrap::before,.mk-band--framed > .mk-wrap::after{content:"";position:absolute;top:-4px;width:7px;height:7px;border:1px solid var(--gd-line-hover);background:var(--gd-ink);pointer-events:none}
+.mk-band--framed > .mk-wrap::before{left:-4px}
+.mk-band--framed > .mk-wrap::after{right:-4px}
 .mk-band--tight{padding-block:72px}
 .mk-band--flush{padding-block-start:0}
+@media (max-width:760px){.mk-band--framed > .mk-wrap{border-inline:0;padding-inline:var(--mk-gutter)}.mk-band--framed > .mk-wrap::before,.mk-band--framed > .mk-wrap::after{display:none}}
 
 /* ── type ── */
 .mk-h1{font-family:var(--font-display);font-size:clamp(2.25rem,1.5rem + 2.4vw,3.75rem);font-weight:var(--weight-semibold);line-height:1.07;letter-spacing:var(--mk-tracking-display);text-wrap:balance}

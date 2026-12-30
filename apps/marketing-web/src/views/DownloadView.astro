@@ -3,6 +3,7 @@ import ChamferDivider from "../components/ChamferDivider.astro";
 import ConversionCtaCard from "../components/ConversionCtaCard.astro";
 import EditorialPageHeader from "../components/EditorialPageHeader.astro";
 import ExactStatusAuditTable from "../components/ExactStatusAuditTable.astro";
+import HairlinePracticeGrid from "../components/HairlinePracticeGrid.astro";
 import TwoColumnHairlineFaq from "../components/TwoColumnHairlineFaq.astro";
 import Icon from "../components/ui/Icon.astro";
 import RichText from "../components/ui/RichText.astro";
@@ -64,14 +65,13 @@ const feedHref = locale === "zh" ? "/zh/feed.xml" : "/feed.xml";
     </div>
   </section>
 
-  <section class="mk-band mk-band--ink mk-band--flush" id="gates">
+  <section class="mk-band mk-band--framed" id="gates">
     <div class="mk-wrap">
       <SectionHeading title={page.gates.title} lead={page.gates.lead} locale={locale} align="start" />
       <ExactStatusAuditTable locale={locale} caption={page.gates.title} rows={page.gates.rows} />
     </div>
   </section>
 
-  <ChamferDivider from="ink" to="panel" />
   <section class="mk-band mk-band--panel" id="activation">
     <div class="mk-wrap">
       <SectionHeading title={page.activation.title} lead={page.activation.lead} locale={locale} />
@@ -86,9 +86,7 @@ const feedHref = locale === "zh" ? "/zh/feed.xml" : "/feed.xml";
   <section class="mk-band mk-band--ink">
     <div class="mk-wrap">
       <SectionHeading title={page.bounds.title} locale={locale} align="start" />
-      <ul class="bounds">
-        {page.bounds.items.map((item) => <li><Icon name={item.icon} size={18} /><h3 class="mk-h3">{item.title}</h3><p class="mk-body">{item.body}</p></li>)}
-      </ul>
+      <HairlinePracticeGrid locale={locale} items={page.bounds.items} columns={4} />
     </div>
   </section>
   <section class="mk-band mk-band--ink mk-band--flush">
@@ -125,9 +123,6 @@ const feedHref = locale === "zh" ? "/zh/feed.xml" : "/feed.xml";
   .steps li{counter-increment:step;position:relative;display:grid;align-content:start;gap:6px;padding:var(--space-8) var(--space-6) 0 0}
   .steps li::before{content:counter(step);position:absolute;top:-14px;inset-inline-start:0;display:grid;place-items:center;min-width:1.75rem;min-height:1.75rem;padding:0.1875rem 0.375rem;border:1px solid color-mix(in oklab,var(--gd-gold) 34%,var(--mk-border));border-radius:var(--radius-sm);background:var(--gd-panel-raised);box-shadow:var(--mk-rim);font-family:var(--font-mono);font-size:0.75rem;color:var(--gd-gold)}
   .guide{margin-block-start:var(--space-10);text-align:center}
-  .bounds{display:grid;grid-template-columns:repeat(4,1fr);gap:var(--space-8)}
-  .bounds li{display:grid;align-content:start;gap:7px}
-  .bounds :global(svg){margin-block-end:var(--space-2);color:var(--text-2)}
-  @media (max-width:900px){.scoreboard dl{grid-template-columns:repeat(2,minmax(0,1fr))}.scoreboard dl div:nth-child(2){border-inline-end:0}.scoreboard dl div:nth-child(n+3){border-block-start:1px solid var(--mk-hairline)}.bounds{grid-template-columns:1fr 1fr}.steps{grid-template-columns:1fr;border-block-start:0;gap:var(--space-6)}.steps li{padding:0 0 0 46px}.steps li::before{top:-2px}}
-  @media (max-width:640px){.builds,.bounds{grid-template-columns:1fr}.builds > li{padding:var(--space-5)}}
+  @media (max-width:900px){.scoreboard dl{grid-template-columns:repeat(2,minmax(0,1fr))}.scoreboard dl div:nth-child(2){border-inline-end:0}.scoreboard dl div:nth-child(n+3){border-block-start:1px solid var(--mk-hairline)}.steps{grid-template-columns:1fr;border-block-start:0;gap:var(--space-6)}.steps li{padding:0 0 0 46px}.steps li::before{top:-2px}}
+  @media (max-width:640px){.builds{grid-template-columns:1fr}.builds > li{padding:var(--space-5)}}
 </style>

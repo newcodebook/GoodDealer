@@ -1,0 +1,88 @@
+---
+// Directional horizontal pipeline shell with telemetry header bar and 3 balanced stage modules.
+import mark from "@gooddealer/ui/assets/logo/mark.svg?url";
+import type { Locale } from "../data/localize";
+import type { NodeDiagramCopy } from "../data/types";
+import Icon from "./ui/Icon.astro";
+import PanelCell from "./ui/PanelCell.astro";
+
+interface Props {
+  diagram: NodeDiagramCopy;
+  locale: Locale;
+}
+const { diagram, locale } = Astro.props;
+const forwardLabel = locale === "zh" ? "去向" : "Forward";
+const backLabel = locale === "zh" ? "回读" : "Read-back";
+---
+
+<div class="pipe-shell">
+  <div class="pipe-bar">
+    <span class="chip fwd"><i aria-hidden="true"></i><b>{forwardLabel}</b><span>{diagram.forward}</span></span>
+    <span class="chip back"><i aria-hidden="true"></i><b>{backLabel}</b><span>{diagram.back}</span></span>
+  </div>
+  <div class="pipe-grid">
+    <section class="stage stage--left">
+      <div class="stage-head"><span class="idx">01</span><h3 class="mk-h3">{diagram.left.title}</h3></div>
+      <p class="cap">{diagram.left.caption}</p>
+      <dl>
+        {diagram.left.rows.map((row) => <div><dt>{row.k}</dt><dd><PanelCell cell={row.v} /></dd></div>)}
+      </dl>
+    </section>
+
+    <div class="link" aria-hidden="true"><span class="node"><Icon name="arrow-right" size={14} /></span></div>
+
+    <section class="stage stage--center">
+      <div class="stage-head"><span class="idx">02</span><h3 class="mk-h3">{diagram.center.title}</h3></div>
+      <div class="seal-well">
+        <img src={mark} alt="" width="40" height="40" loading="lazy" />
+        <p class="cap">{diagram.center.caption}</p>
+      </div>
+    </section>
+
+    <div class="link" aria-hidden="true"><span class="node"><Icon name="arrow-right" size={14} /></span></div>
+
+    <section class="stage stage--right">
+      <div class="stage-head"><span class="idx">03</span><h3 class="mk-h3">{diagram.right.title}</h3></div>
+      <p class="cap">{diagram.right.caption}</p>
+      <dl>
+        {diagram.right.rows.map((row) => <div><dt>{row.k}</dt><dd><PanelCell cell={row.v} /></dd></div>)}
+      </dl>
+    </section>
+  </div>
+</div>
+
+<style>
+  .pipe-shell{border:1px solid var(--mk-border);border-radius:calc(var(--mk-radius) + 2px);background:var(--mk-surface-card);box-shadow:var(--mk-rim),var(--mk-shadow-tray);overflow:hidden}
+  .pipe-bar{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2) var(--space-5);padding:12px var(--space-5);border-block-end:1px solid var(--mk-hairline);background:color-mix(in oklab,var(--gd-chrome) 84%,var(--gd-panel))}
+  .chip{display:inline-flex;align-items:center;gap:7px;font-family:var(--font-mono);font-size:0.75rem;color:var(--text-2)}
+  :lang(zh) .chip{font-family:var(--font-sans)}
+  .chip i{width:6px;height:6px;border-radius:50%;flex:none}
+  .chip b{font-weight:var(--weight-medium);color:var(--text-3);text-transform:uppercase;letter-spacing:0.06em;font-size:0.65625rem}
+  :lang(zh) .chip b{text-transform:none;letter-spacing:0.03em;font-size:0.6875rem}
+  .fwd i{background:var(--gd-gold)}
+  .back i{background:var(--gd-blue)}
+  .pipe-grid{display:grid;grid-template-columns:minmax(0,1fr) 40px minmax(0,.88fr) 40px minmax(0,1fr);align-items:stretch;gap:0;padding:var(--space-6)}
+  .stage{display:flex;flex-direction:column;gap:var(--space-2);padding:var(--space-5);border:1px solid var(--mk-hairline);border-radius:var(--radius-md);background:color-mix(in oklab,var(--gd-ink) 56%,var(--gd-panel))}
+  .stage--center{border-block-start:2px solid color-mix(in oklab,var(--gd-gold) 72%,transparent);background:radial-gradient(ellipse 84% 70% at 50% 24%,color-mix(in oklab,var(--gd-gold) 12%,transparent),transparent 74%),color-mix(in oklab,var(--gd-ink) 64%,var(--gd-panel))}
+  .stage--right{border-block-start:2px solid color-mix(in oklab,var(--gd-blue) 68%,transparent)}
+  .stage-head{display:flex;align-items:center;gap:10px}
+  .idx{font-family:var(--font-mono);font-size:0.6875rem;font-variant-numeric:tabular-nums;color:var(--text-3);padding:2px 6px;border:1px solid var(--mk-hairline);border-radius:var(--radius-xs);background:var(--gd-panel-raised)}
+  .stage--center .idx{color:var(--gd-gold);border-color:color-mix(in oklab,var(--gd-gold) 36%,var(--mk-hairline))}
+  .stage--right .idx{color:var(--gd-blue);border-color:color-mix(in oklab,var(--gd-blue) 36%,var(--mk-hairline))}
+  .cap{font-size:0.8125rem;line-height:1.5;color:var(--text-2)}
+  dl{margin-block-start:auto;padding-block-start:var(--space-3);border-block-start:1px solid var(--mk-hairline)}
+  dl > div{display:flex;justify-content:space-between;align-items:baseline;gap:var(--space-3);padding-block:7px;border-block-end:1px solid var(--mk-hairline);font-size:0.8125rem}
+  dl > div:last-child{border-block-end:0;padding-block-end:0}
+  dt{color:var(--text-2)}
+  dd{font-family:var(--font-mono);font-size:0.75rem;text-align:end;font-variant-ligatures:none}
+  .seal-well{flex:1;display:grid;place-items:center;align-content:center;gap:var(--space-3);margin-block-start:var(--space-3);padding:var(--space-4);border:1px dashed var(--mk-hairline);border-radius:var(--radius-sm);text-align:center}
+  .link{position:relative;display:grid;place-items:center}
+  .link::before{content:"";position:absolute;inset-block:50% auto;inset-inline:0;border-block-start:1px dashed var(--gd-line-hover)}
+  .node{position:relative;display:grid;place-items:center;width:28px;height:28px;border:1px solid var(--mk-border);border-radius:50%;background:var(--gd-chrome);color:var(--text-2);box-shadow:var(--mk-rim)}
+  @media (max-width:900px){
+    .pipe-grid{grid-template-columns:minmax(0,1fr);padding:var(--space-4)}
+    .link{height:38px}
+    .link::before{inset-block:0;inset-inline:50% auto;border-block-start:0;border-inline-start:1px dashed var(--gd-line-hover)}
+    .node :global(svg){transform:rotate(90deg)}
+  }
+</style>

@@ -51,6 +51,7 @@ const minw = minWidth <= 560 ? "sm" : minWidth <= 680 ? "md" : minWidth <= 760 ?
   thead th{background:color-mix(in oklab,var(--gd-chrome) 62%,transparent);font-family:var(--font-mono);font-size:0.6875rem;font-weight:var(--weight-medium);letter-spacing:0.08em;text-transform:uppercase;color:var(--text-3)}
   :lang(zh) thead th{font-family:var(--font-sans);font-size:0.75rem;font-weight:var(--weight-medium);letter-spacing:0.04em;text-transform:none;color:var(--text-2)}
   tbody th{font-weight:var(--weight-semibold);color:var(--text-1)}
+  tbody :global(code){white-space:nowrap;overflow-wrap:normal}
   td{color:var(--text-2)}
   td[data-tone="system"]{color:var(--gd-blue)}
   td[data-tone="value"]{color:var(--gd-gold)}

@@ -1,0 +1,52 @@
+---
+// Borderless typographic relief grid separated by single 1px hairlines (Clerk-style quiet craft contrast).
+import type { Locale } from "../data/localize";
+import type { IconName } from "../data/types";
+import Icon from "./ui/Icon.astro";
+import RichText from "./ui/RichText.astro";
+
+interface Props {
+  locale: Locale;
+  items: { icon?: IconName; index?: string; title: string; body: string }[];
+  columns?: 3 | 4;
+}
+const { locale, items, columns = 3 } = Astro.props;
+---
+
+<ul class="practice" data-cols={columns}>
+  {
+    items.map((item) => (
+      <li>
+        <div class="head">
+          {item.index && <span class="idx">{item.index}</span>}
+          {item.icon && <Icon name={item.icon} size={17} />}
+        </div>
+        <h3 class="mk-h3">{item.title}</h3>
+        <p class="mk-body"><RichText text={item.body} locale={locale} /></p>
+      </li>
+    ))
+  }
+</ul>
+
+<style>
+  .practice{display:grid;border-block-start:1px solid var(--mk-hairline)}
+  .practice[data-cols="3"]{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .practice[data-cols="4"]{grid-template-columns:repeat(4,minmax(0,1fr))}
+  li{display:grid;align-content:start;gap:var(--space-2);padding:var(--space-7) var(--space-6) var(--space-2) 0}
+  li + li{padding-inline-start:var(--space-6);border-inline-start:1px solid var(--mk-hairline)}
+  .head{display:flex;align-items:center;gap:var(--space-2);margin-block-end:var(--space-2)}
+  .idx{font-family:var(--font-mono);font-size:0.75rem;font-variant-numeric:tabular-nums;color:var(--gd-gold)}
+  .head :global(svg){color:var(--text-2)}
+  @media (max-width:960px){
+    .practice[data-cols="3"],.practice[data-cols="4"]{grid-template-columns:repeat(2,minmax(0,1fr))}
+    li{padding:var(--space-6) var(--space-5) var(--space-4) 0}
+    li:nth-child(odd){padding-inline-start:0;border-inline-start:0}
+    li:nth-child(even){padding-inline-start:var(--space-5);border-inline-start:1px solid var(--mk-hairline)}
+    li:nth-child(n+3){border-block-start:1px solid var(--mk-hairline)}
+  }
+  @media (max-width:600px){
+    .practice[data-cols="3"],.practice[data-cols="4"]{grid-template-columns:minmax(0,1fr)}
+    li,li:nth-child(even){padding:var(--space-5) 0;border-inline-start:0}
+    li + li{border-block-start:1px solid var(--mk-hairline)}
+  }
+</style>

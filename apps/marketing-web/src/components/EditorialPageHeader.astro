@@ -3,6 +3,7 @@ import type { Locale } from "../data/localize";
 import { routeLabel, routePath, type RouteKey } from "../data/routes";
 import { siteCopy } from "../data/site-copy";
 import { breadcrumbTrail } from "../seo/structured-data";
+import CircuitTraceBackdrop from "./CircuitTraceBackdrop.astro";
 import Icon from "./ui/Icon.astro";
 import RichText from "./ui/RichText.astro";
 
@@ -12,14 +13,16 @@ interface Props {
   title: string;
   lead: string;
   align?: "center" | "start";
+  backdrop?: "spot" | "trace";
   /** Dates, reading time or scope, in mono. */
   facts?: string[];
 }
-const { locale, route, title, lead, align = "start", facts = [] } = Astro.props;
+const { locale, route, title, lead, align = "start", backdrop = "spot", facts = [] } = Astro.props;
 const trail = breadcrumbTrail(route);
 ---
 
 <section class:list={["head", "mk-band--ink", align]}>
+  {backdrop === "trace" && <CircuitTraceBackdrop />}
   <div class="mk-wrap">
     <nav aria-label={siteCopy(locale).nav.breadcrumb}>
       <ol>
@@ -54,7 +57,8 @@ const trail = breadcrumbTrail(route);
   ol :global(svg){color:var(--text-3)}
   a{display:inline-flex;align-items:center;min-height:24px;color:var(--text-3);text-decoration:none}
   a:hover{color:var(--text-1);text-decoration:underline;text-underline-offset:3px}
-  .facts{gap:6px 18px;margin-block-start:var(--space-6);font-family:var(--font-mono);font-size:0.75rem;font-variant-numeric:tabular-nums lining-nums;font-variant-ligatures:none;color:var(--text-3)}
+  .facts{gap:6px 10px;margin-block-start:var(--space-6);font-family:var(--font-mono);font-size:0.75rem;font-variant-numeric:tabular-nums lining-nums;font-variant-ligatures:none;color:var(--text-2)}
+  .facts li{padding:3px 10px;border:1px solid var(--mk-hairline);border-radius:var(--radius-full);background:color-mix(in oklab,var(--gd-panel-raised) 76%,transparent)}
   .center{text-align:center}
   .center .mk-h1,.center .mk-lead{margin-inline:auto}
   .center ol,.center .facts{justify-content:center}

@@ -74,13 +74,12 @@ const page = localize(pricing, locale);
     </div>
   </section>
 
-  <section class="mk-band mk-band--panel mk-band--flush" id="entitlements">
+  <section class="mk-band mk-band--recessed" id="entitlements">
     <div class="mk-wrap">
       <SectionHeading eyebrow={page.matrix.eyebrow} title={page.matrix.title} locale={locale} />
       <DashedComparisonMatrix locale={locale} caption={page.matrix.caption} columns={page.matrix.columns} groups={page.matrix.groups} />
     </div>
   </section>
-  <ChamferDivider from="panel" to="ink" />
 
   <section class="mk-band mk-band--ink">
     <div class="mk-wrap">
@@ -102,20 +101,21 @@ const page = localize(pricing, locale);
   :lang(zh) .intro .mk-lead{max-width:32ic}
   .legal{margin-block-start:var(--space-2);margin-inline:auto;max-width:64ch;text-align:center;text-wrap:balance;font-size:0.8125rem;line-height:1.55;color:var(--text-3)}
   :lang(zh) .legal{max-width:40ic}
-  .engines{border-block:1px solid var(--mk-hairline)}
-  .engines li{display:grid;grid-template-columns:auto minmax(0,1fr) auto 72px;align-items:center;gap:var(--space-5);padding:var(--space-5) var(--space-3);transition:background-color var(--dur-base) var(--ease-out)}
+  .engines{border:1px solid var(--mk-border);border-radius:var(--mk-radius);background:var(--mk-surface-card);box-shadow:var(--mk-rim),var(--mk-shadow-tray);overflow:hidden}
+  .engines li{display:grid;grid-template-columns:auto minmax(0,1fr) auto 92px;align-items:center;gap:var(--space-5);padding:var(--space-5) var(--space-6);transition:background-color var(--dur-base) var(--ease-out)}
+  .engines li .mk-chip{width:36px;height:36px;background:linear-gradient(180deg,var(--gd-panel-hover),var(--gd-chrome))}
   .engines li + li{border-block-start:1px solid var(--mk-hairline)}
   .engines li:hover{background:color-mix(in oklab,var(--gd-panel-hover) 40%,transparent)}
-  .engines b{justify-self:end;font-size:1.25rem;font-weight:var(--weight-medium);letter-spacing:-0.015em;font-variant-ligatures:none}
+  .engines b{justify-self:end;padding-inline-start:var(--space-5);border-inline-start:1px dashed var(--mk-hairline);font-size:1.25rem;font-weight:var(--weight-medium);letter-spacing:-0.015em;font-variant-ligatures:none}
   .continuity{display:grid;gap:var(--space-3);margin-block-start:var(--space-10);padding:var(--space-6) var(--space-6) var(--space-2);border-block-start:1px solid color-mix(in oklab,var(--gd-gold) 44%,var(--mk-border));background:linear-gradient(180deg,color-mix(in oklab,var(--gd-gold) 6%,transparent),transparent 76%)}
   .continuity ul{display:grid;gap:var(--space-2);margin-block-start:var(--space-2);padding-block-start:var(--space-4);border-block-start:1px solid var(--mk-hairline)}
   .continuity li{display:grid;grid-template-columns:15px minmax(0,1fr);gap:10px;align-items:start;font-size:0.875rem;line-height:1.6;color:var(--text-2)}
   .continuity li :global(svg){margin-block-start:4px;color:var(--gd-gold)}
   @media (max-width:760px){
     .hero{padding-block-start:44px}
-    .engines li{grid-template-columns:auto minmax(0,1fr);gap:var(--space-3) var(--space-4);padding-inline:0}
+    .engines li{grid-template-columns:auto minmax(0,1fr);gap:var(--space-3) var(--space-4);padding:var(--space-4)}
     .engines a{grid-column:2}
-    .engines b{grid-column:2;justify-self:start}
+    .engines b{grid-column:2;justify-self:start;padding-inline-start:0;border-inline-start:0}
     .continuity{padding-inline:var(--space-4)}
   }
 </style>

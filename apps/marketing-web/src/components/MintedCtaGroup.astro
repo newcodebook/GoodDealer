@@ -15,8 +15,9 @@ interface Props {
   secondary?: CtaTarget;
   variant?: "capsule" | "pair";
   align?: "center" | "start";
+  muted?: boolean;
 }
-const { locale, primary, secondary, variant = "pair", align = "center" } = Astro.props;
+const { locale, primary, secondary, variant = "pair", align = "center", muted = false } = Astro.props;
 const href = (target: CtaTarget) => {
   if (target.route === "account") {
     if (ACCOUNT_WEB_URL === null) {
@@ -29,7 +30,7 @@ const href = (target: CtaTarget) => {
 ---
 
 <div class:list={["cta", variant, align]}>
-  <a class="mk-stamp" href={href(primary)}>{primary.label}</a>
+  <a class:list={["mk-stamp", muted && "mk-stamp--ghost"]} href={href(primary)}>{primary.label}</a>
   {secondary && (
     <a class={variant === "capsule" ? "mk-stamp mk-stamp--ghost secondary-btn" : "mk-quiet"} href={href(secondary)}>
       {secondary.label}<Icon name="arrow-right" size={14} />
