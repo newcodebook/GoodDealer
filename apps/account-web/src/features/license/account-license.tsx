@@ -313,13 +313,14 @@ export function AccountLicense(props: AccountLicenseProps) {
             </div>
             <span className="gd-t-body-2">{copy.checkoutSummary}</span>
             <Input
+              id="license-campaign-code"
               label={copy.campaignCode}
               mono
               maxLength={64}
               autoComplete="off"
               value={campaignCode}
               hint={copy.campaignHint}
-              {...(campaignValid ? {} : { error: copy.campaignHint })}
+              {...(campaignValid ? {} : { error: copy.campaignInvalid })}
               onChange={(event) => setCampaignCode(event.currentTarget.value)}
             />
             <span className="license-fineprint">{copy.checkoutTerms}</span>
@@ -350,7 +351,7 @@ export function AccountLicense(props: AccountLicenseProps) {
       </Dialog>
 
       <Dialog
-        open={dialog?.kind === "refund"}
+        open={dialog?.kind === "refund" && view.refund !== null}
         onClose={closeDialog}
         closeLabel={shellCopy.close}
         title={copy.refundTitle}

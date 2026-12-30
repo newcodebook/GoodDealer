@@ -28,11 +28,18 @@ async function readBoundaryResponse<T>(
   response: Response,
   parse: (value: unknown) => { readonly success: true; readonly data: T } | { readonly success: false },
 ): Promise<AdminBoundaryOutcome<T>> {
+  if (response.redirected) {
+    return { ok: false, kind: "unavailable", httpStatus: null };
+  }
   if (response.status === 404) {
     return { ok: false, kind: "denied", httpStatus: 404 };
   }
   if (response.status !== 200) {
     return { ok: false, kind: "unavailable", httpStatus: response.status };
+  }
+  const mediaType = (response.headers.get("content-type") ?? "").split(";", 1)[0]?.trim().toLowerCase();
+  if (mediaType !== "application/json") {
+    return { ok: false, kind: "invalid", httpStatus: response.status };
   }
   let raw: unknown;
   try {

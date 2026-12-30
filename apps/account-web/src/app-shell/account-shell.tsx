@@ -20,7 +20,7 @@ import {
 } from "@gooddealer/ui";
 import markUrl from "@gooddealer/ui/assets/logo/mark-flat.svg";
 import mark16Url from "@gooddealer/ui/assets/logo/mark-16.svg";
-import { useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import type { AccountRouteId } from "./account-route";
 import "./account-shell.css";
@@ -56,8 +56,11 @@ const compactQuery = "(max-width: 1024px) and (min-width: 641px)";
 /** Matches the CSS breakpoint where the persistent rail collapses into a slide-over drawer. */
 const phoneQuery = "(max-width: 640px)";
 
+const canMatchMedia = () => typeof window !== "undefined" && typeof window.matchMedia === "function";
+
 function subscribeMedia(queryString: string) {
   return (onChange: () => void): (() => void) => {
+    if (!canMatchMedia()) return () => undefined;
     const query = window.matchMedia(queryString);
     query.addEventListener("change", onChange);
     return () => query.removeEventListener("change", onChange);
@@ -69,11 +72,19 @@ const subscribePhone = subscribeMedia(phoneQuery);
 
 /** Server rendering has no viewport, so it renders the full rail. */
 function useCompactRail(): boolean {
-  return useSyncExternalStore(subscribeCompact, () => window.matchMedia(compactQuery).matches, () => false);
+  return useSyncExternalStore(
+    subscribeCompact,
+    () => (canMatchMedia() ? window.matchMedia(compactQuery).matches : false),
+    () => false,
+  );
 }
 
 function usePhoneDrawer(): boolean {
-  return useSyncExternalStore(subscribePhone, () => window.matchMedia(phoneQuery).matches, () => false);
+  return useSyncExternalStore(
+    subscribePhone,
+    () => (canMatchMedia() ? window.matchMedia(phoneQuery).matches : false),
+    () => false,
+  );
 }
 
 /** Web-native account shell: brand sidebar, top bar, content, and an optional status bar. */
@@ -83,6 +94,10 @@ export function AccountShell(props: AccountShellProps) {
   const compact = useCompactRail();
   const phone = usePhoneDrawer();
   const [drawerOpen, setDrawerOpen] = useState(false);
+
+  useEffect(() => {
+    if (!phone && drawerOpen) setDrawerOpen(false);
+  }, [phone, drawerOpen]);
   const icons: Record<AccountRouteId, ReactNode> = {
     license: <KeyRoundIcon size={16} />,
     devices: <MonitorIcon size={16} />,
@@ -147,7 +162,14 @@ export function AccountShell(props: AccountShellProps) {
         toolbar={(
           <header className="account-topbar">
             {phone ? (
-              <IconButton size="sm" variant="outline" label={copy.openMenu} onClick={() => setDrawerOpen(true)}>
+              <IconButton
+                size="sm"
+                variant="outline"
+                label={copy.openMenu}
+                aria-expanded={phone && drawerOpen}
+                aria-haspopup="dialog"
+                onClick={() => setDrawerOpen(true)}
+              >
                 <MenuIcon size={15} />
               </IconButton>
             ) : null}

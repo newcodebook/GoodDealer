@@ -73,8 +73,11 @@ const sectionRoutes = {
 const compactQuery = "(max-width: 1080px) and (min-width: 641px)";
 const phoneQuery = "(max-width: 640px)";
 
+const canMatchMedia = () => typeof window !== "undefined" && typeof window.matchMedia === "function";
+
 function subscribeMedia(queryString: string) {
   return (onChange: () => void): (() => void) => {
+    if (!canMatchMedia()) return () => undefined;
     const query = window.matchMedia(queryString);
     query.addEventListener("change", onChange);
     return () => query.removeEventListener("change", onChange);
@@ -85,11 +88,19 @@ const subscribeCompact = subscribeMedia(compactQuery);
 const subscribePhone = subscribeMedia(phoneQuery);
 
 function useCompactRail(): boolean {
-  return useSyncExternalStore(subscribeCompact, () => window.matchMedia(compactQuery).matches, () => false);
+  return useSyncExternalStore(
+    subscribeCompact,
+    () => (canMatchMedia() ? window.matchMedia(compactQuery).matches : false),
+    () => false,
+  );
 }
 
 function usePhoneDrawer(): boolean {
-  return useSyncExternalStore(subscribePhone, () => window.matchMedia(phoneQuery).matches, () => false);
+  return useSyncExternalStore(
+    subscribePhone,
+    () => (canMatchMedia() ? window.matchMedia(phoneQuery).matches : false),
+    () => false,
+  );
 }
 
 /**
@@ -131,6 +142,10 @@ export function AdminShell(props: AdminShellProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [internalCommandOpen, setInternalCommandOpen] = useState(false);
 
+  useEffect(() => {
+    if (!phone && drawerOpen) setDrawerOpen(false);
+  }, [phone, drawerOpen]);
+
   const isCommandOpen = commandMenuOpen ?? internalCommandOpen;
   const setCommandOpen = (next: boolean) => {
     if (onCommandMenuOpenChange !== undefined) onCommandMenuOpenChange(next);
@@ -141,6 +156,8 @@ export function AdminShell(props: AdminShellProps) {
     if (commandItems === undefined || commandItems.length === 0) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        // Yield to any other open modal dialog so Cmd/Ctrl+K never stacks overlays.
+        if (!isCommandOpen && document.querySelector('[role="dialog"][aria-modal="true"], dialog[open]') !== null) return;
         event.preventDefault();
         if (onCommandMenuOpenChange !== undefined) onCommandMenuOpenChange(!isCommandOpen);
         else setInternalCommandOpen(!isCommandOpen);
@@ -242,7 +259,14 @@ export function AdminShell(props: AdminShellProps) {
         toolbar={(
           <header className="admin-topbar">
             {phone ? (
-              <IconButton size="sm" variant="outline" label={copy.openMenu} onClick={() => setDrawerOpen(true)}>
+              <IconButton
+                size="sm"
+                variant="outline"
+                label={copy.openMenu}
+                aria-expanded={phone && drawerOpen}
+                aria-haspopup="dialog"
+                onClick={() => setDrawerOpen(true)}
+              >
                 <MenuIcon size={15} />
               </IconButton>
             ) : null}
@@ -293,6 +317,8 @@ export function AdminShell(props: AdminShellProps) {
           commandMenu: (
             <CommandMenu
               open={isCommandOpen}
+              label={copy.searchPlaceholder}
+              escapeLabel={copy.commandCloseHint}
               items={commandItems}
               placeholder={copy.commandPlaceholder}
               emptyText={copy.searchEmpty}

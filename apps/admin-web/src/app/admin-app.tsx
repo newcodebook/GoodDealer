@@ -25,7 +25,7 @@ export interface AdminAppProps {
  * until their Cloud staff endpoints and scopes are registered.
  */
 export function AdminApp({ controller, locale, onLocaleChange, environment }: AdminAppProps) {
-  const state = useSyncExternalStore(controller.subscribe, controller.getState);
+  const state = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
   const shellCopy = getAdminBoundaryCopy(locale, "adminShell");
   const environmentLabel = shellCopy[adminEnvironmentLabelKey(environment)];
   const environmentTone = environment === "production" ? "success" : environment === "staging" ? "warning" : "neutral";
@@ -76,11 +76,11 @@ export function AdminApp({ controller, locale, onLocaleChange, environment }: Ad
         <StatusBar
           left={[
             <><StatusDot kind="success" size={6} />{shellCopy.statusBoundaryVerified}</>,
-            `surface: ${state.surface}`,
+            shellCopy.statusSurfaceLabel.replace("{surface}", state.surface),
           ]}
           right={[
             environmentLabel,
-            `admin-protocol v${ADMIN_PROTOCOL_VERSION}`,
+            shellCopy.statusProtocolVersion.replace("{version}", String(ADMIN_PROTOCOL_VERSION)),
           ]}
         />
       )}
@@ -90,6 +90,7 @@ export function AdminApp({ controller, locale, onLocaleChange, environment }: Ad
         surface={state.surface}
         protocolVersion={ADMIN_PROTOCOL_VERSION}
         environmentLabel={environmentLabel}
+        checking={state.checking}
         probeState={state.probeState}
         onRunProbe={() => { void controller.validateBoundary(); }}
       />

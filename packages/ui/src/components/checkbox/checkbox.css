@@ -1,9 +1,8 @@
-/* Checkbox — token-only. Ported from brand/components/inputs/Checkbox.jsx. The one literal
-   color in the reference (a slightly-lighter hover border, #3A4256) is replaced with the named
-   token --gd-check-hover-border (see tokens/colors.css — kept distinct from --gd-line-hover,
-   the button/select hover border, because the reference genuinely uses a different value here);
-   the tick/dash stroke color moves to an inline style on the <path> using --gd-on-accent (see
-   button.css for why that token exists). */
+/* Checkbox — token-only. Ported from brand/components/inputs/Checkbox.jsx. The reference
+   hover border (#3A4256) is replaced with --gd-control-border-hover so interactive control
+   boundaries clear WCAG 1.4.11 (>=3:1) on dark surfaces (the earlier --gd-check-hover-border
+   token was removed once unused); the tick/dash stroke color moves to an inline style on the
+   <path> using --gd-on-accent (see button.css for why that token exists). */
 .gd-check {
   display: inline-flex;
   align-items: center;

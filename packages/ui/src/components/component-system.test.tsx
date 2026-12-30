@@ -144,5 +144,28 @@ describe("generic calculations and safe button semantics", () => {
     );
     expect(inputHtml).toMatch(/^<div class="gd-field"><label class="gd-field-label" for="pw-field">Password<\/label>/u);
     expect(inputHtml).toContain("gd-input-action");
+
+    for (const idProp of [{}, { id: "" }] as const) {
+      const autoHtml = renderToStaticMarkup(
+        <Input
+          {...idProp}
+          label="Password"
+          type="password"
+          hint="12+ chars"
+          endAction={<button type="button" aria-label="Show password"><EyeIcon size={14} /></button>}
+        />,
+      );
+      const labelMatch = autoHtml.match(/^<div class="gd-field"><label class="gd-field-label" for="([^"]+)">Password<\/label>/u);
+      expect(labelMatch, JSON.stringify(idProp)).not.toBeNull();
+      const generatedId = labelMatch![1]!;
+      expect(generatedId.length).toBeGreaterThan(0);
+      const inputTag = autoHtml.match(/<input\b[^>]*>/u)?.[0] ?? "";
+      expect(inputTag).toContain('class="gd-input"');
+      expect(inputTag).toContain('type="password"');
+      expect(inputTag).toContain(`id="${generatedId}"`);
+      expect(inputTag).toContain(`aria-describedby="${generatedId}-hint"`);
+      expect(autoHtml).toContain(`<span id="${generatedId}-hint" class="gd-field-hint">12+ chars</span>`);
+      expect(autoHtml).not.toMatch(/<label[^>]*>(?:(?!<\/label>).)*<button/su);
+    }
   });
 });

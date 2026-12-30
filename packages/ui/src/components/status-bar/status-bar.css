@@ -19,6 +19,14 @@
   color: var(--text-2);
   user-select: none;
 }
+.gd-statusbar::-webkit-scrollbar {
+  display: none;
+}
+.gd-statusbar button:focus-visible,
+.gd-statusbar a:focus-visible {
+  outline: 2px solid transparent;
+  box-shadow: var(--focus-ring-inset);
+}
 .gd-statusbar-seg {
   display: inline-flex;
   align-items: center;

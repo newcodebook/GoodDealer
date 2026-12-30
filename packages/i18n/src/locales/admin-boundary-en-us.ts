@@ -47,6 +47,8 @@ export const enUSAdminBoundary = {
     statusMaintenance: "Maintenance mode active",
     statusBoundaryVerified: "Staff boundary verified",
     statusBoundaryPending: "Boundary pending",
+    statusSurfaceLabel: "Surface: {surface}",
+    statusProtocolVersion: "Admin protocol v{version}",
     statusQueue: "Queue",
     statusLatency: "p95",
     statusDevices: "Online",

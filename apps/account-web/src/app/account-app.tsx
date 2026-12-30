@@ -1,5 +1,5 @@
 import { getAccountBoundaryCopy, type Locale } from "@gooddealer/i18n/account";
-import { AlertTriangleIcon, Banner, Skeleton, StatusBar, StatusDot } from "@gooddealer/ui";
+import { AlertTriangleIcon, Banner, Skeleton, StatusBar, StatusDot, type StatusDotKind } from "@gooddealer/ui";
 import markFlatUrl from "@gooddealer/ui/assets/logo/mark-flat.svg";
 import { useEffect, useSyncExternalStore } from "react";
 
@@ -7,8 +7,21 @@ import { AccountShell } from "../app-shell/account-shell";
 import { productionAccountRouteIds } from "../app-shell/account-route";
 import { AccountAccess } from "../features/access/account-access";
 import { AccountLicense } from "../features/license/account-license";
+import { licenseView, type LicensePhase } from "../features/license/license-view";
 import type { AccountController } from "./account-controller";
 import "./account-app.css";
+
+const licensePhaseStatus = {
+  active: { textKey: "statusLicenseActive", dotKind: "active" },
+  cancelling: { textKey: "statusLicenseActive", dotKind: "standby" },
+  ending: { textKey: "statusLicenseActive", dotKind: "standby" },
+  read_only: { textKey: "statusLicenseReadOnly", dotKind: "warning" },
+  none: { textKey: "statusLicenseNone", dotKind: "standby" },
+  checkout_pending: { textKey: "statusLicensePending", dotKind: "standby" },
+} as const satisfies Record<LicensePhase, {
+  readonly textKey: "statusLicenseActive" | "statusLicenseReadOnly" | "statusLicenseNone" | "statusLicensePending";
+  readonly dotKind: StatusDotKind;
+}>;
 
 export interface AccountAppProps {
   readonly controller: AccountController;
@@ -25,7 +38,7 @@ export interface AccountAppProps {
  * Cloud-backed routes only. All state and side effects live in the controller; this renders them.
  */
 export function AccountApp({ controller, locale, onLocaleChange, environmentLabel, timeZone }: AccountAppProps) {
-  const state = useSyncExternalStore(controller.subscribe, controller.getState);
+  const state = useSyncExternalStore(controller.subscribe, controller.getState, controller.getState);
   const shellCopy = getAccountBoundaryCopy(locale, "accountShell");
   const licenseCopy = getAccountBoundaryCopy(locale, "accountLicense");
   const label = environmentLabel === undefined ? {} : { environmentLabel };
@@ -41,7 +54,7 @@ export function AccountApp({ controller, locale, onLocaleChange, environmentLabe
     return (
       <div className="account-loading" aria-busy="true">
         <img src={markFlatUrl} width="28" height="28" alt="" aria-hidden="true" className="account-loading-mark" />
-        <span className="account-sr-only">{shellCopy.statusRefreshed}</span>
+        <span className="account-sr-only">{shellCopy.statusLoading}</span>
       </div>
     );
   }
@@ -67,30 +80,22 @@ export function AccountApp({ controller, locale, onLocaleChange, environmentLabe
     );
   }
 
-  const licenseStatusText = (() => {
-    const billing = state.billingStatus;
-    if (billing === null) return shellCopy.statusSurface;
-    switch (billing.state) {
-      case "active":
-      case "cancellation_pending":
-      case "cancel_at_period_end":
-        return shellCopy.statusLicenseActive;
-      case "commercial_read_only":
-        return shellCopy.statusLicenseReadOnly;
-      case "none":
-        return shellCopy.statusLicenseNone;
-      default:
-        return shellCopy.statusLicensePending;
-    }
-  })();
+  const { text: licenseStatusText, dotKind: statusDotKind } = state.billingStatus === null
+    ? {
+        text: state.refreshing ? shellCopy.statusLoading : shellCopy.statusUnavailable,
+        dotKind: "neutral" as const,
+      }
+    : (() => {
+        const view = licenseView(state.billingStatus, state.evaluatedAtMs, state.refund.kind);
+        const status = licensePhaseStatus[view.phase];
+        return { text: shellCopy[status.textKey], dotKind: status.dotKind };
+      })();
 
-  const statusDotKind = state.billingStatus?.state === "active"
-    ? "active"
-    : state.billingStatus?.state === "commercial_read_only"
-      ? "warning"
-      : state.billingStatus === null
-        ? "neutral"
-        : "standby";
+  const cloudStateText = state.billingStatus === null
+    ? shellCopy.statusUnverified
+    : state.refreshing
+      ? shellCopy.statusLoading
+      : shellCopy.statusRefreshed;
 
   return (
     <AccountShell
@@ -116,7 +121,7 @@ export function AccountApp({ controller, locale, onLocaleChange, environmentLabe
           ]}
           right={[
             ...(environmentLabel === undefined ? [] : [environmentLabel]),
-            shellCopy.statusRefreshed,
+            cloudStateText,
           ]}
         />
       )}
@@ -124,7 +129,7 @@ export function AccountApp({ controller, locale, onLocaleChange, environmentLabe
       {state.billingStatus === null ? (
         // No authoritative status for this account yet: show only why, never a guessed state or action.
         <div className="account-pending" aria-live="polite" aria-busy={state.refreshing}>
-          {state.licenseNotice === null ? (state.refreshing ? <Skeleton lines={3} label={shellCopy.statusRefreshed} /> : null) : (
+          {state.licenseNotice === null ? (state.refreshing ? <Skeleton lines={3} label={shellCopy.statusLoading} /> : null) : (
             <Banner
               tone={state.licenseNotice.tone === "error" ? "danger" : "sync"}
               icon={state.licenseNotice.tone === "error" ? <AlertTriangleIcon size={15} /> : undefined}

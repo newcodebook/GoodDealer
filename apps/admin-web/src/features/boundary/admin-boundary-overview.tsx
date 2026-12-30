@@ -9,6 +9,7 @@ export interface AdminBoundaryOverviewProps {
   readonly surface: "admin";
   readonly protocolVersion: number;
   readonly environmentLabel: string;
+  readonly checking: boolean;
   readonly probeState: AdminProbeState;
   readonly onRunProbe: () => void;
 }
@@ -18,7 +19,7 @@ export interface AdminBoundaryOverviewProps {
  * proves today without composing unbacked business consoles.
  */
 export function AdminBoundaryOverview(props: AdminBoundaryOverviewProps) {
-  const { locale, surface, protocolVersion, environmentLabel, probeState, onRunProbe } = props;
+  const { locale, surface, protocolVersion, environmentLabel, checking, probeState, onRunProbe } = props;
   const copy = getAdminBoundaryCopy(locale, "adminAccess");
 
   return (
@@ -60,7 +61,7 @@ export function AdminBoundaryOverview(props: AdminBoundaryOverviewProps) {
                 ) : null}
               </div>
               <div>
-                <Button variant="primary" size="md" disabled={probeState === "running"} onClick={onRunProbe}>
+                <Button variant="primary" size="md" disabled={checking || probeState === "running"} onClick={onRunProbe}>
                   {probeState === "running" ? copy.probeRunning : copy.probeAction}
                 </Button>
               </div>

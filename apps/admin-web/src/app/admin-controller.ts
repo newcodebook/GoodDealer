@@ -57,7 +57,7 @@ export class AdminController {
   }
 
   async validateBoundary(): Promise<void> {
-    if (this.#state.phase !== "verified" || this.#state.probeState === "running") return;
+    if (this.#state.phase !== "verified" || this.#state.checking || this.#state.probeState === "running") return;
     const generation = this.#generation;
     this.#update({ probeState: "running" });
     const result = await this.#client.validateBoundary();
@@ -67,6 +67,7 @@ export class AdminController {
       return;
     }
     if (result.kind === "denied") {
+      this.#generation += 1;
       this.#update({ phase: "denied", surface: null, probeState: "failed" });
       return;
     }

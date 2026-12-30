@@ -92,6 +92,7 @@ export function designScreens(): readonly DesignScreen[] {
                 surface="admin"
                 protocolVersion={1}
                 environmentLabel={shellCopy.envStaging}
+                checking={false}
                 probeState={variant === "probe-ok" ? "accepted" : "idle"}
                 onRunProbe={() => navigate("dashboard")}
               />

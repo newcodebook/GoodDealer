@@ -9,6 +9,9 @@
   border-bottom: 1px solid var(--gd-line);
   align-items: flex-end;
 }
+.gd-tabs::-webkit-scrollbar {
+  display: none;
+}
 .gd-tab {
   background: none;
   border: none;
@@ -30,7 +33,7 @@
 }
 .gd-tab:focus-visible {
   outline: 2px solid transparent;
-  box-shadow: var(--focus-ring);
+  box-shadow: var(--focus-ring-inset);
   border-radius: 4px;
 }
 .gd-tab--active {
@@ -42,7 +45,7 @@
   position: absolute;
   left: 8px;
   right: 8px;
-  bottom: -1px;
+  bottom: 0;
   height: 2px;
   background: var(--gd-gold);
 }

@@ -40,26 +40,78 @@ describe("createSameOriginAdminClient", () => {
     });
   });
 
-  it("fails closed on uniform 404 denial, non-200 status, and network/redirect throws", async () => {
+  it("fails closed on uniform 404 denial, non-200 status, redirected responses, and network/redirect throws", async () => {
     expect(await createSameOriginAdminClient(async () => new Response("", { status: 404 })).readIdentity()).toEqual({
       ok: false,
       kind: "denied",
       httpStatus: 404,
     });
-    expect(await createSameOriginAdminClient(async () => new Response("", { status: 500 })).readIdentity()).toEqual({
+    for (const status of [204, 401, 403, 500]) {
+      expect(await createSameOriginAdminClient(async () => new Response(null, { status })).readIdentity()).toEqual({
+        ok: false,
+        kind: "unavailable",
+        httpStatus: status,
+      });
+    }
+    const redirected = {
+      redirected: true,
+      status: 200,
+      headers: new Headers({ "content-type": "application/json" }),
+      json: async () => ({ surface: "admin" }),
+    } as Response;
+    expect(await createSameOriginAdminClient(async () => redirected).readIdentity()).toEqual({
       ok: false,
       kind: "unavailable",
-      httpStatus: 500,
+      httpStatus: null,
     });
     expect(await createSameOriginAdminClient(async () => { throw new TypeError("redirect blocked"); }).validateBoundary()).toEqual({
       ok: false,
       kind: "unavailable",
       httpStatus: null,
     });
+    expect(await createSameOriginAdminClient(async () => { throw new TypeError("network down"); }).readIdentity()).toEqual({
+      ok: false,
+      kind: "unavailable",
+      httpStatus: null,
+    });
+  });
+
+  it("requires application/json content-type and accepts charset parameters", async () => {
+    const html = new Response("<html></html>", {
+      status: 200,
+      headers: { "content-type": "text/html; charset=utf-8" },
+    });
+    expect(await createSameOriginAdminClient(async () => html).readIdentity()).toEqual({
+      ok: false,
+      kind: "invalid",
+      httpStatus: 200,
+    });
+    const missingContentType = {
+      redirected: false,
+      status: 200,
+      headers: new Headers(),
+      json: async () => ({ surface: "admin" }),
+    } as Response;
+    expect(await createSameOriginAdminClient(async () => missingContentType).readIdentity()).toEqual({
+      ok: false,
+      kind: "invalid",
+      httpStatus: 200,
+    });
+    const jsonWithCharset = new Response(JSON.stringify({ surface: "admin" }), {
+      status: 200,
+      headers: { "content-type": "application/json; charset=utf-8" },
+    });
+    expect(await createSameOriginAdminClient(async () => jsonWithCharset).readIdentity()).toEqual({
+      ok: true,
+      data: { surface: "admin" },
+    });
   });
 
   it("rejects malformed JSON, extra properties, and wrong surface payloads", async () => {
-    const nonJson = new Response("not-json", { status: 200 });
+    const nonJson = new Response("not-json", {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
     expect(await createSameOriginAdminClient(async () => nonJson).readIdentity()).toEqual({
       ok: false,
       kind: "invalid",

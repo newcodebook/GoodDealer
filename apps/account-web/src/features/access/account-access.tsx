@@ -265,7 +265,7 @@ export function AccountAccess(props: AccountAccessProps) {
                   />
                 ) : null}
 
-                <Button type="submit" variant="primary" size="lg" block disabled={busy} icon={busy ? <RefreshCwIcon size={14} className="access-spin" /> : undefined}>
+                <Button type="submit" variant="primary" size="lg" block disabled={busy} icon={busy ? <RefreshCwIcon size={14} className="gd-spin-icon" /> : undefined}>
                   {busy ? (step === "sign_in" ? copy.signingIn : copy.submitting)
                     : step === "sign_in" ? copy.signIn
                       : step === "register" ? copy.createAccount
@@ -283,7 +283,7 @@ export function AccountAccess(props: AccountAccessProps) {
                   {step === "register" ? <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => goTo("sign_in")}>{copy.switchToSignIn}</Button> : null}
                   {step === "verify" ? (
                     <>
-                      <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => props.onResendVerification(email)}>{copy.resendVerification}</Button>
+                      <Button type="button" variant="ghost" size="sm" disabled={busy || email === ""} onClick={() => { setField("code", ""); props.onResendVerification(email); }}>{copy.resendVerification}</Button>
                       <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => goTo("sign_in")}>{copy.backToSignIn}</Button>
                     </>
                   ) : null}

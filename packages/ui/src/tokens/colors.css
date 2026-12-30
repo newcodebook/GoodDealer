@@ -1,8 +1,8 @@
 /* GoodDealer — color tokens. Raw (--gd-*) → semantic aliases. 70 ink / 20 gold / 10 blue.
-   Ported verbatim from brand/tokens/colors.css (single production source of truth going
+   Ported from brand/tokens/colors.css (single production source of truth going
    forward — brand/ remains the read-only design reference, see packages/ui/README.md).
-   Seven additions beyond the brand token set: --gd-on-accent and six hover/active
-   tokens (see bottom of file). */
+   Production additions beyond the brand token set live inline (control borders, semantic
+   statuses, --focus-ring-inset) and in the sections at the bottom of this file. */
 :root{
 /* Ink (70%) — stage */
 --gd-ink:#0A0B0F;
@@ -65,6 +65,7 @@
 --lease-active:var(--gd-gold); /* executing device: solid dot */
 --lease-standby:var(--gd-blue); /* standby device: hollow dot */
 --focus-ring:0 0 0 2px rgba(77,141,255,0.88);
+--focus-ring-inset:inset 0 0 0 2px rgba(77,141,255,0.88);
 /* Intentional addition (packages/ui production layer only — not in brand/tokens/colors.css):
    content color drawn on top of a solid saturated accent fill (primary/danger button label,
    checked checkbox tick, checked switch knob). brand/components used a raw #fff literal for
@@ -76,16 +77,14 @@
    hover/active shades for controls whose reference (brand/components) expressed these states
    as one-off hex literals. Naming them keeps components token-only without collapsing distinct
    reference values into a single lightened/darkened color-mix() formula (that formula produced
-   the wrong RGB for near-black surfaces — see review finding C1 — and, for --gd-check-hover-border
-   vs --gd-line-hover, silently merged two hover colors the reference kept genuinely different).
-   Button/Select hover-border and Checkbox hover-border differ in the reference on purpose
-   (#343B4E vs #3A4256); they get separate tokens rather than being forced to match. */
+   the wrong RGB for near-black surfaces — see review finding C1). Checkbox hover borders now
+   use --gd-control-border-hover for WCAG 1.4.11 (>=3:1) contrast, so the earlier
+   --gd-check-hover-border token was removed. */
 --gd-blue-hover:#6098FF; /* primary button hover — literal match to brand/components/buttons/Button.jsx .gd-btn--primary:hover */
 --gd-blue-fill:#2B62D6; /* WCAG AA (>=4.5:1) solid fill behind --gd-on-accent white button labels */
 --gd-blue-fill-hover:#366EE0;
 --gd-panel-hover:#1A1E28; /* secondary button hover background — literal match to Button.jsx .gd-btn--secondary:hover */
 --gd-line-hover:#343B4E; /* secondary button hover border + select hover border — literal match to Button.jsx and inputs/Select.jsx */
---gd-check-hover-border:#3A4256; /* checkbox hover border — literal match to inputs/Checkbox.jsx; deliberately not --gd-line-hover, see note above */
 /* Danger hover/active are NOT literal reference matches: brand/components/buttons/Button.jsx
    computed its hover (#D65A45) and active (#B04533) off its own literal #C9503C base, which
    packages/ui already rejected in favor of the canonical --gd-danger (#E5735F) — see README

@@ -1,4 +1,4 @@
-import type { CSSProperties, InputHTMLAttributes, ReactNode } from "react";
+import { useId, type CSSProperties, type InputHTMLAttributes, type ReactNode } from "react";
 
 import "../shared/field.css";
 import "./input.css";
@@ -16,7 +16,7 @@ export interface InputProps
   mono?: boolean;
   prefix?: ReactNode;
   suffix?: ReactNode;
-  /** Trailing interactive control (for example, a password visibility toggle). Requires `id`. */
+  /** Trailing interactive control (for example, a password visibility toggle). Auto-generates an `id` when paired with `label`. */
   endAction?: ReactNode;
   /** Error message; also colors the border and replaces `hint` when present. */
   error?: string;
@@ -26,18 +26,21 @@ export interface InputProps
 }
 
 export function Input({ label, size = "md", mono, prefix, suffix, endAction, error, hint, style, ...rest }: InputProps) {
+  const generatedId = useId();
+  // Use `||` (not `??`) so an empty `id=""` falls back to a generated id instead of trapping endAction inside <label>.
+  const inputId = rest.id || (endAction !== undefined && label ? generatedId : undefined);
   const wrapClassName = ["gd-input-wrap", `gd-input-wrap--${size}`, error ? "gd-input-wrap--error" : null]
     .filter(Boolean)
     .join(" ");
   const inputClassName = ["gd-input", mono ? "gd-input--mono" : null].filter(Boolean).join(" ");
   const hintClassName = ["gd-field-hint", error ? "gd-field-hint--error" : null].filter(Boolean).join(" ");
-  const hintId = rest.id && (error || hint) ? `${rest.id}-hint` : undefined;
+  const hintId = inputId && (error || hint) ? `${inputId}-hint` : undefined;
   const describedBy = [rest["aria-describedby"], hintId].filter(Boolean).join(" ") || undefined;
   const invalid = error ? true : rest["aria-invalid"];
   const fieldWrap = (
     <span className={wrapClassName}>
       {prefix && <span className="gd-input-affix">{prefix}</span>}
-      <input className={inputClassName} {...rest} aria-invalid={invalid} aria-describedby={describedBy} />
+      <input className={inputClassName} {...rest} id={inputId} aria-invalid={invalid} aria-describedby={describedBy} />
       {suffix && <span className="gd-input-affix">{suffix}</span>}
       {endAction && <span className="gd-input-action">{endAction}</span>}
     </span>
@@ -49,10 +52,10 @@ export function Input({ label, size = "md", mono, prefix, suffix, endAction, err
   );
 
   // Interactive endAction buttons cannot legally sit inside a wrapping <label>, so associate via htmlFor.
-  if (endAction !== undefined && label && rest.id) {
+  if (endAction !== undefined && label && inputId) {
     return (
       <div className="gd-field" style={style}>
-        <label className="gd-field-label" htmlFor={rest.id}>{label}</label>
+        <label className="gd-field-label" htmlFor={inputId}>{label}</label>
         {fieldWrap}
         {feedback}
       </div>

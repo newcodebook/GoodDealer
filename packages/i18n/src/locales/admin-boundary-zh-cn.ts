@@ -44,6 +44,8 @@ export const zhCNAdminBoundary = {
     statusMaintenance: "维护模式已启用",
     statusBoundaryVerified: "员工边界已验证",
     statusBoundaryPending: "边界待验证",
+    statusSurfaceLabel: "边界表面：{surface}",
+    statusProtocolVersion: "管理协议 v{version}",
     statusQueue: "队列",
     statusLatency: "p95",
     statusDevices: "在线设备",

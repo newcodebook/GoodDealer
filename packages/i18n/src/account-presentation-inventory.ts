@@ -9,9 +9,9 @@ import type { PresentationCopyInventoryEntry } from "./presentation-inventory";
  * continuation, pairing codes, usage meters, and editable billing profiles.
  */
 export const accountPresentationCopyInventory = {
-  accountShell: { source: "AccountShell.jsx", typedBoundary: "AccountShellProps", localeKeyCount: 34, exactBrandCopyKeys: 10 },
+  accountShell: { source: "AccountShell.jsx", typedBoundary: "AccountShellProps", localeKeyCount: 37, exactBrandCopyKeys: 10 },
   accountAccess: { source: "../desktop/SignIn.jsx", typedBoundary: "AccountAccessStep", localeKeyCount: 58, exactBrandCopyKeys: 9 },
-  accountLicense: { source: "License.jsx", typedBoundary: "LicenseView", localeKeyCount: 96, exactBrandCopyKeys: 13 },
+  accountLicense: { source: "License.jsx", typedBoundary: "LicenseView", localeKeyCount: 97, exactBrandCopyKeys: 13 },
   accountDevices: { source: "Devices.jsx", typedBoundary: "AccountDeviceView", localeKeyCount: 40, exactBrandCopyKeys: 12 },
   accountBilling: { source: "Billing.jsx", typedBoundary: "AccountInvoiceView", localeKeyCount: 36, exactBrandCopyKeys: 10 },
   accountSecurity: { source: "Security.jsx", typedBoundary: "AccountSessionView", localeKeyCount: 47, exactBrandCopyKeys: 12 },
@@ -21,5 +21,5 @@ export const accountPresentationCopyInventory = {
 } as const satisfies Record<AccountPresentation, PresentationCopyInventoryEntry>;
 
 export const reconciledAccountPresentationCount = 9 as const;
-export const reconciledAccountLocaleKeyCount = 442 as const;
+export const reconciledAccountLocaleKeyCount = 446 as const;
 export const reconciledAccountExactBrandCopyKeyCount = 85 as const;

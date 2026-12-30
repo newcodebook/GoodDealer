@@ -73,7 +73,7 @@
   transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
 }
 .gd-desktop-shell-telemetry-btn:hover { background: var(--gd-panel-raised); color: var(--text-1); }
-.gd-desktop-shell-telemetry-btn:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.gd-desktop-shell-telemetry-btn:focus-visible { outline: none; box-shadow: var(--focus-ring-inset); }
 
 .gd-desktop-shell-telemetry-popover {
   position: absolute;
