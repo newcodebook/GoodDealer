@@ -2,6 +2,7 @@ import { formatDate, getAccountCopy, type Locale } from "@gooddealer/i18n/accoun
 import {
   AlertTriangleIcon,
   Badge,
+  Banner,
   Button,
   Callout,
   Checkbox,
@@ -38,16 +39,17 @@ export interface AccountDevicesProps {
   readonly devices: readonly AccountDeviceView[];
   readonly deviceLimit: number;
   readonly busy: boolean;
+  readonly notice?: string | null;
   readonly onRemove: (deviceId: string) => void;
   readonly onOpenDownload: () => void;
 }
 
 /**
- * Devices and execution rights. The web side shows lease state and can remove a Standby device to
- * free a slot; handing execution rights over needs both devices present, so it stays in Desktop.
+ * Pure controlled devices and execution rights view. The web side shows lease state and can
+ * remove a Standby device to free a slot; handing execution rights over stays in Desktop.
  */
 export function AccountDevices(props: AccountDevicesProps) {
-  const { locale, timeZone, devices, deviceLimit, busy } = props;
+  const { locale, timeZone, devices, deviceLimit, busy, notice = null } = props;
   const copy = getAccountCopy(locale, "accountDevices");
   const shellCopy = getAccountCopy(locale, "accountShell");
   const [removing, setRemoving] = useState<AccountDeviceView | null>(null);
@@ -56,22 +58,24 @@ export function AccountDevices(props: AccountDevicesProps) {
   const full = devices.length >= deviceLimit;
   const date = (value: string) => formatDate(locale, Date.parse(value), { year: "numeric", month: "2-digit", day: "2-digit", timeZone });
   const dateTime = (value: string) => formatDate(locale, Date.parse(value), { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", timeZone });
-  const count = (template: string) => template.replace("{count}", String(devices.length)).replace("{limit}", String(deviceLimit));
+  const count = (template: string) => template
+    .replace("{count}", devices.length.toLocaleString(locale))
+    .replace("{limit}", deviceLimit.toLocaleString(locale));
   const close = () => { setRemoving(null); setAcknowledged(false); };
 
   return (
     <div className="devices">
-      {/* Three facts the list cannot show at a glance. Standby count and quota are already the two
-          halves of "bound / limit". Gold marks only the Active device (ownership of execution rights);
-          the Epoch is a system counter and stays neutral. */}
       <MetricStrip
         wrap
         metrics={[
-          { key: "bound", label: copy.metricBound, value: count(copy.boundValue), meta: copy.metricBoundMeta.replace("{limit}", String(deviceLimit)) },
+          { key: "bound", label: copy.metricBound, value: count(copy.boundValue), meta: copy.metricBoundMeta.replace("{limit}", deviceLimit.toLocaleString(locale)) },
           { key: "active", label: copy.metricActive, value: active?.displayName ?? "—", tone: active === null ? "muted" : "gold", mono: false, meta: active === null ? copy.noActive : copy.metricActiveMeta },
-          { key: "epoch", label: copy.metricEpoch, value: active?.leaseEpoch == null ? "—" : copy.epochValue.replace("{epoch}", String(active.leaseEpoch)), tone: active?.leaseEpoch == null ? "muted" : "body", meta: copy.metricEpochMeta },
+          { key: "epoch", label: copy.metricEpoch, value: active?.leaseEpoch == null ? "—" : copy.epochValue.replace("{epoch}", active.leaseEpoch.toLocaleString(locale)), tone: active?.leaseEpoch == null ? "muted" : "body", meta: copy.metricEpochMeta },
         ]}
       />
+      <div className="devices-notice" aria-live="polite">
+        {notice === null ? null : <Banner tone="sync">{notice}</Banner>}
+      </div>
       <div className="devices-body">
         <Panel flush title={copy.listTitle}>
           {devices.length === 0 ? (
@@ -98,7 +102,7 @@ export function AccountDevices(props: AccountDevicesProps) {
                     <span className="devices-row-state">
                       <StatusDot kind={device.state} />
                       {device.state === "active" ? <Badge tone="gold">{copy.stateActive}</Badge> : <Badge tone="sync" mono={false}>{copy.stateStandby}</Badge>}
-                      {device.leaseEpoch === null ? null : <span className="devices-epoch">{copy.epochValue.replace("{epoch}", String(device.leaseEpoch))}</span>}
+                      {device.leaseEpoch === null ? null : <span className="devices-epoch">{copy.epochValue.replace("{epoch}", device.leaseEpoch.toLocaleString(locale))}</span>}
                     </span>
                   </div>
                   <div className="devices-row-meta">
@@ -109,7 +113,15 @@ export function AccountDevices(props: AccountDevicesProps) {
                   <span className="devices-row-actions">
                     {/* The Active device is never removable here: it must hand off in Desktop first. */}
                     {device.state === "active" ? null : (
-                      <Button size="sm" variant="secondary" disabled={busy} onClick={() => setRemoving(device)}>{copy.remove}</Button>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        disabled={busy}
+                        aria-label={`${copy.remove} ${device.displayName}`}
+                        onClick={() => setRemoving(device)}
+                      >
+                        {copy.remove}
+                      </Button>
                     )}
                   </span>
                 </div>
@@ -172,7 +184,11 @@ export function AccountDevices(props: AccountDevicesProps) {
             <span className="devices-dialog-lead">{copy.removeLead.replace("{device}", removing.displayName)}</span>
             <div className="devices-dialog-facts">
               <span>{copy.removeConsequence}</span>
-              <span>{copy.removeQuota.replace("{from}", `${devices.length}/${deviceLimit}`).replace("{to}", `${devices.length - 1}/${deviceLimit}`)}</span>
+              <span>
+                {copy.removeQuota
+                  .replace("{from}", `${devices.length.toLocaleString(locale)}/${deviceLimit.toLocaleString(locale)}`)
+                  .replace("{to}", `${(devices.length - 1).toLocaleString(locale)}/${deviceLimit.toLocaleString(locale)}`)}
+              </span>
               <span>{copy.removeActiveUnaffected}</span>
             </div>
             <div className="devices-dialog-ack">

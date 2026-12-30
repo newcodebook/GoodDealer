@@ -1,6 +1,7 @@
 import { getAdminCopy, type Locale } from "@gooddealer/i18n/admin-console";
 import {
   Badge,
+  Banner,
   Button,
   Checkbox,
   Dialog,
@@ -39,14 +40,16 @@ export interface AdminAuditProps {
   readonly locale: Locale;
   readonly events: readonly AdminAuditEventView[];
   readonly initialEventId?: string | null;
+  readonly notice?: string | null;
+  readonly onExport?: () => void;
 }
 
 /**
- * Append-only signed audit ledger across the three real Cloud audit kinds (`user`, `staff`,
- * `service`) verified via OpenBao Transit hash chains. Never mentions external SIEM export.
+ * Pure controlled append-only signed audit ledger across the three real Cloud audit kinds
+ * (`user`, `staff`, `service`) verified via OpenBao Transit hash chains.
  */
 export function AdminAudit(props: AdminAuditProps) {
-  const { locale, events, initialEventId = null } = props;
+  const { locale, events, initialEventId = null, notice = null, onExport } = props;
   const copy = getAdminCopy(locale, "adminAudit");
 
   const [query, setQuery] = useState("");
@@ -109,14 +112,17 @@ export function AdminAudit(props: AdminAuditProps) {
       <MetricStrip
         wrap
         metrics={[
-          { key: "total", label: copy.metricTotal, value: String(events.length), meta: copy.metricTotalMeta },
-          { key: "staff", label: copy.metricStaff, value: String(counts.staff), tone: "warning", meta: copy.metricStaffMeta },
-          { key: "service", label: copy.metricService, value: String(counts.service), meta: copy.metricServiceMeta },
-          { key: "sensitive", label: copy.metricSensitive, value: String(counts.sensitive), tone: "danger", meta: copy.metricSensitiveMeta },
+          { key: "total", label: copy.metricTotal, value: events.length.toLocaleString(locale), meta: copy.metricTotalMeta },
+          { key: "staff", label: copy.metricStaff, value: counts.staff.toLocaleString(locale), tone: "warning", meta: copy.metricStaffMeta },
+          { key: "service", label: copy.metricService, value: counts.service.toLocaleString(locale), meta: copy.metricServiceMeta },
+          { key: "sensitive", label: copy.metricSensitive, value: counts.sensitive.toLocaleString(locale), tone: "danger", meta: copy.metricSensitiveMeta },
           { key: "chain", label: copy.metricChain, value: copy.metricChainValue, tone: "success", meta: copy.metricChainMeta },
           { key: "retention", label: copy.metricRetention, value: copy.metricRetentionValue, meta: copy.metricRetentionMeta },
         ]}
       />
+      <div aria-live="polite">
+        {notice === null ? null : <Banner tone="sync">{notice}</Banner>}
+      </div>
 
       <Toolbar
         region
@@ -124,6 +130,7 @@ export function AdminAudit(props: AdminAuditProps) {
           <>
             <Input
               size="sm"
+              aria-label={copy.searchPlaceholder}
               prefix={<SearchIcon size={13} />}
               placeholder={copy.searchPlaceholder}
               value={query}
@@ -148,7 +155,16 @@ export function AdminAudit(props: AdminAuditProps) {
             />
           </>
         )}
-        right={<Button size="sm" icon={<DownloadIcon size={13} />}>{copy.exportLog}</Button>}
+        right={(
+          <Button
+            size="sm"
+            icon={<DownloadIcon size={13} />}
+            disabled={onExport === undefined}
+            onClick={onExport}
+          >
+            {copy.exportLog}
+          </Button>
+        )}
       />
 
       <div className="aaud-table-wrap">
@@ -161,9 +177,9 @@ export function AdminAudit(props: AdminAuditProps) {
           onRowClick={setSelected}
           emptyText={copy.empty}
           label={copy.colAction}
-          hiddenColumnsLabel={(count) => copy.hiddenColumns.replace("{count}", String(count))}
+          hiddenColumnsLabel={(count) => copy.hiddenColumns.replace("{count}", count.toLocaleString(locale))}
           style={{ flex: 1, minHeight: 0, border: "none", borderRadius: 0 }}
-          footer={<span className="aaud-foot">{copy.footerSummary.replace("{count}", String(filtered.length))}</span>}
+          footer={<span className="aaud-foot">{copy.footerSummary.replace("{count}", filtered.length.toLocaleString(locale))}</span>}
         />
       </div>
 

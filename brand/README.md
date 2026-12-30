@@ -1,12 +1,12 @@
 # GoodDealer Design System
 
-GoodDealer 是一款「本地执行、云端同步」的域名资产管理桌面客户端（Tauri）：域名投资人在一个界面统一管理分散在多个平台上的资产——注册信息、DNS、价格、销售状态、所有权验证、竞价与购买、批量操作。首发平台为 Cloudflare、Spaceship（含 SellerHub）、Atom（含 AtomRegistrar）、Afternic、Namecheap、Dynadot、GoDaddy、Porkbun；一个平台可同时是注册商、DNS、交易市场和获取渠道（`docs/adr/0027-multi-platform-domain-providers-and-marketplaces.md`）。最多两台绑定设备，单活动设备持有执行权（Active 金实心点 / Standby 蓝空心点）；平台凭据永不上云。
+GoodDealer 是一款「本地执行、云端同步」的域名资产管理桌面客户端（Tauri）：域名投资人在一个界面统一管理分散在多个平台上的资产——注册信息、DNS、价格、销售状态、所有权验证、竞价与购买、批量操作。首发范围涵盖 12 个平台：Cloudflare、Spaceship（含 SellerHub）、Atom（含 AtomRegistrar）、Afternic、Namecheap、Dynadot、GoDaddy、Porkbun、Sedo、阿里云（Alibaba Cloud）、易名（eName）与 22.cn；一个平台可同时是注册商、DNS、交易市场和获取渠道（`docs/adr/0027-multi-platform-domain-providers-and-marketplaces.md`）。最多两台绑定设备，单活动设备持有执行权（Active 金实心点 / Standby 蓝空心点）；平台凭据永不上云。
 
 **视觉气质**：私人银行终端 / 硬件钱包，而非通用 SaaS。资产感（金）、掌控感（黑）、安全感（蓝）。桌面客户端默认中文优先（zh-CN 默认 locale，en-US 其次）；公开官网（`apps/marketing-web`）为兼顾全球域名投资人检索，根路径 `/` 为英文（`x-default`），简体中文位于 `/zh/`。
 
 ## Sources
 
-- Codebase: `GoodDealer/` monorepo（本地挂载，只读）。`apps/desktop`、`apps/account-web` 与 `packages/ui` 已按本目录重建，`apps/admin-web` 仍为占位——**`brand/` 目录与 `docs/` 是设计事实源**：
+- Codebase: `GoodDealer/` monorepo（本地挂载，只读）。`apps/desktop`、`apps/account-web` 与 `packages/ui` 已按本目录重建，`apps/admin-web` 生产入口为 fail-closed 边界探针、全部 12 个运营台界面位于 `visual-fixtures` 设计宿主——**`brand/` 目录与 `docs/` 是设计事实源**：
   - `brand/README.md` 品牌视觉规范（色彩 70/20/10、金色分层、红线）
   - `brand/logo/SPEC.md` 主标制图规范（本项目已重设计为「圩印 Coin Seal」：外圆内方 + 骑缝；完整规范见 `guidelines/coin-seal-spec.html`）
   - `brand/tokens/brand.css|json` 官方 token（`--gd-*`）

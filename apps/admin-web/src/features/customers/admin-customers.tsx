@@ -1,4 +1,4 @@
-import { getAdminCopy, type Locale } from "@gooddealer/i18n/admin-console";
+import { formatMoney, formatNumber, getAdminCopy, type Locale } from "@gooddealer/i18n/admin-console";
 import {
   Badge,
   Banner,
@@ -22,6 +22,8 @@ import { useMemo, useState } from "react";
 
 import "./admin-customers.css";
 
+export type AdminCustomerPurpose = "support_case" | "data_rights_request" | "security_incident";
+
 export interface AdminCustomerView {
   readonly id: string;
   readonly name: string;
@@ -38,20 +40,50 @@ export interface AdminCustomerView {
   readonly securityEpoch: number;
 }
 
+export interface AdminCustomersMetrics {
+  readonly total: number;
+  readonly active: number;
+  readonly refundWindow: number;
+  readonly pastDue: number;
+  readonly newThisMonth: number;
+  readonly netNewThisMonth: number;
+  readonly churnedThisMonth: number;
+  readonly churnRatePct: number;
+  readonly footerMrrK: number;
+}
+
 export interface AdminCustomersProps {
   readonly locale: Locale;
   readonly customers: readonly AdminCustomerView[];
+  readonly metrics: AdminCustomersMetrics;
   readonly initialStatusFilter?: "all" | "active" | "refund" | "past_due" | "churned";
   readonly initialSelectedId?: string | null;
+  readonly notice?: string | null;
   readonly onInspectSlot?: (customerId: string) => void;
+  readonly onExport?: () => void;
+  readonly onRevokeSessions?: (customerId: string, purpose: AdminCustomerPurpose) => void;
+  readonly onSendReset?: (customerId: string, purpose: AdminCustomerPurpose) => void;
+  readonly onSetSuspended?: (customerId: string, suspended: boolean, purpose: AdminCustomerPurpose) => void;
 }
 
 /**
- * Purpose-bound cross-customer directory. Never offers impersonation or self-registration creation;
- * inspecting a row opens a right-docked sheet bound to `adminPurposeRef` and `staff_audit`.
+ * Pure controlled purpose-bound cross-customer directory. Never offers impersonation or
+ * self-registration creation; inspecting a row opens a right-docked sheet bound to `adminPurposeRef`.
  */
 export function AdminCustomers(props: AdminCustomersProps) {
-  const { locale, customers, initialStatusFilter = "all", initialSelectedId = null, onInspectSlot } = props;
+  const {
+    locale,
+    customers,
+    metrics,
+    initialStatusFilter = "all",
+    initialSelectedId = null,
+    notice = null,
+    onInspectSlot,
+    onExport,
+    onRevokeSessions,
+    onSendReset,
+    onSetSuspended,
+  } = props;
   const copy = getAdminCopy(locale, "adminCustomers");
   const shellCopy = getAdminCopy(locale, "adminShell");
   const termLabels = { monthly: copy.termMonthly, annual: copy.termAnnual, ten_year: copy.termTenYear } as const;
@@ -71,8 +103,7 @@ export function AdminCustomers(props: AdminCustomersProps) {
   const [selected, setSelected] = useState<AdminCustomerView | null>(
     () => (initialSelectedId === null ? null : customers.find((item) => item.id === initialSelectedId) ?? null),
   );
-  const [purpose, setPurpose] = useState<"support_case" | "data_rights_request" | "security_incident">("support_case");
-  const [notice, setNotice] = useState<string | null>(null);
+  const [purpose, setPurpose] = useState<AdminCustomerPurpose>("support_case");
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -98,6 +129,8 @@ export function AdminCustomers(props: AdminCustomersProps) {
     if (status === "churned") return <Badge tone="neutral" mono={false}>{copy.statusChurned}</Badge>;
     return <Badge tone="success" mono={false}>{copy.statusActive}</Badge>;
   };
+
+  const signedInt = (value: number) => `${value >= 0 ? "+" : ""}${value.toLocaleString(locale)}`;
 
   const columns: readonly TableColumn<AdminCustomerView>[] = [
     {
@@ -137,8 +170,8 @@ export function AdminCustomers(props: AdminCustomersProps) {
         </span>
       ),
     },
-    { key: "devices", label: copy.colDevices, numeric: true, priority: "secondary", render: (row) => <span className="acust-mono">{row.devices}</span> },
-    { key: "syncedRecords", label: copy.colSyncedRecords, numeric: true, priority: "supplementary", render: (row) => <span className="acust-mono acust-muted">{row.syncedRecords.toLocaleString()}</span> },
+    { key: "devices", label: copy.colDevices, numeric: true, priority: "secondary", render: (row) => <span className="acust-mono">{row.devices.toLocaleString(locale)}</span> },
+    { key: "syncedRecords", label: copy.colSyncedRecords, numeric: true, priority: "supplementary", render: (row) => <span className="acust-mono acust-muted">{row.syncedRecords.toLocaleString(locale)}</span> },
     {
       key: "mrr",
       label: copy.colMrr,
@@ -149,30 +182,29 @@ export function AdminCustomers(props: AdminCustomersProps) {
     { key: "lastSeen", label: copy.colLastSeen, numeric: true, priority: "supplementary", render: (row) => <span className="acust-mono acust-faint">{row.lastSeen}</span> },
   ];
 
-  const recordAction = (label: string) => {
-    setNotice(copy.actionDoneNotice.replace("{action}", label));
-  };
-
   return (
     <div className="acust">
       <MetricStrip
         wrap
         metrics={[
-          { key: "total", label: copy.metricTotal, value: "2,847", meta: copy.metricTotalMeta },
-          { key: "active", label: copy.metricActive, value: "2,413", tone: "success", meta: copy.metricActiveMeta },
-          { key: "refund", label: copy.metricRefund, value: "92", meta: copy.metricRefundMeta },
-          { key: "pastDue", label: copy.metricPastDue, value: "48", tone: "warning", meta: copy.metricPastDueMeta },
-          { key: "new", label: copy.metricNew, value: "+124", tone: "success", meta: copy.metricNewMeta },
-          { key: "churned", label: copy.metricChurned, value: "53", tone: "danger", meta: copy.metricChurnedMeta },
+          { key: "total", label: copy.metricTotal, value: metrics.total.toLocaleString(locale), meta: copy.metricTotalMeta },
+          { key: "active", label: copy.metricActive, value: metrics.active.toLocaleString(locale), tone: "success", meta: copy.metricActiveMeta },
+          { key: "refund", label: copy.metricRefund, value: metrics.refundWindow.toLocaleString(locale), meta: copy.metricRefundMeta },
+          { key: "pastDue", label: copy.metricPastDue, value: metrics.pastDue.toLocaleString(locale), tone: "warning", meta: copy.metricPastDueMeta },
+          { key: "new", label: copy.metricNew, value: signedInt(metrics.newThisMonth), tone: "success", meta: copy.metricNewMeta.replace("{net}", signedInt(metrics.netNewThisMonth)) },
+          { key: "churned", label: copy.metricChurned, value: metrics.churnedThisMonth.toLocaleString(locale), tone: "danger", meta: copy.metricChurnedMeta.replace("{rate}", formatNumber(locale, metrics.churnRatePct, { maximumFractionDigits: 1 })) },
         ]}
       />
-      {notice === null ? null : <Banner tone="sync">{notice}</Banner>}
+      <div aria-live="polite">
+        {notice === null ? null : <Banner tone="sync">{notice}</Banner>}
+      </div>
       <Toolbar
         region
         left={(
           <>
             <Input
               size="sm"
+              aria-label={copy.searchPlaceholder}
               prefix={<SearchIcon size={13} />}
               placeholder={copy.searchPlaceholder}
               value={query}
@@ -181,6 +213,7 @@ export function AdminCustomers(props: AdminCustomersProps) {
             />
             <Select
               size="sm"
+              aria-label={copy.colTerm}
               options={[
                 { value: "all", label: copy.allTerms },
                 { value: "monthly", label: copy.termMonthly },
@@ -192,13 +225,23 @@ export function AdminCustomers(props: AdminCustomersProps) {
             />
             <Select
               size="sm"
+              aria-label={copy.colStatus}
               options={statusOptions.map((item) => ({ value: item.key, label: item.label }))}
               value={statusFilter}
               onChange={(event) => { setStatusFilter(event.currentTarget.value as typeof statusFilter); setPage(1); }}
             />
           </>
         )}
-        right={<Button size="sm" icon={<DownloadIcon size={13} />} onClick={() => recordAction(copy.exportCsv)}>{copy.exportCsv}</Button>}
+        right={(
+          <Button
+            size="sm"
+            icon={<DownloadIcon size={13} />}
+            disabled={onExport === undefined}
+            onClick={onExport}
+          >
+            {copy.exportCsv}
+          </Button>
+        )}
       />
       <div className="acust-table-wrap">
         <Table
@@ -210,7 +253,7 @@ export function AdminCustomers(props: AdminCustomersProps) {
           onRowClick={setSelected}
           emptyText={copy.empty}
           label={copy.colCustomer}
-          hiddenColumnsLabel={(count) => copy.hiddenColumns.replace("{count}", String(count))}
+          hiddenColumnsLabel={(count) => copy.hiddenColumns.replace("{count}", count.toLocaleString(locale))}
           style={{ flex: 1, minHeight: 0, border: "none", borderRadius: 0 }}
           footer={(
             <Pagination
@@ -220,7 +263,13 @@ export function AdminCustomers(props: AdminCustomersProps) {
               onPageChange={setPage}
               onPageSizeChange={(next) => { setPageSize(next); setPage(1); }}
               labels={{ perPage: shellCopy.perPage, previous: shellCopy.prevPage, next: shellCopy.nextPage }}
-              note={<span className="acust-mono">{copy.footerSummary.replace("{count}", String(customers.length)).replace("{mrr}", "19.9")}</span>}
+              note={(
+                <span className="acust-mono">
+                  {copy.footerSummary
+                    .replace("{count}", customers.length.toLocaleString(locale))
+                    .replace("{mrr}", formatNumber(locale, metrics.footerMrrK, { minimumFractionDigits: 1, maximumFractionDigits: 1 }))}
+                </span>
+              )}
             />
           )}
         />
@@ -263,28 +312,34 @@ export function AdminCustomers(props: AdminCustomersProps) {
               <span className="gd-t-label">{copy.purposeLabel}</span>
               <Select
                 size="sm"
+                aria-label={copy.purposeLabel}
                 options={[
                   { value: "support_case", label: copy.purposeSupport },
                   { value: "data_rights_request", label: copy.purposeDataRights },
                   { value: "security_incident", label: copy.purposeSecurity },
                 ]}
                 value={purpose}
-                onChange={(event) => setPurpose(event.currentTarget.value as typeof purpose)}
+                onChange={(event) => setPurpose(event.currentTarget.value as AdminCustomerPurpose)}
               />
             </div>
 
             <div className="acust-ribbon">
               <div><span className="gd-t-label">{copy.statTerm}</span><strong>{termLabels[selected.term]}</strong></div>
-              <div><span className="gd-t-label">{copy.statMrr}</span><strong className="acust-gold">{selected.mrr > 0 ? `$${selected.mrr}` : "—"}</strong></div>
-              <div><span className="gd-t-label">{copy.statDevices}</span><strong>{selected.devices} / 2</strong></div>
-              <div><span className="gd-t-label">{copy.statRecords}</span><strong>{selected.syncedRecords.toLocaleString()}</strong></div>
+              <div>
+                <span className="gd-t-label">{copy.statMrr}</span>
+                <strong className="acust-gold">
+                  {selected.mrr > 0 ? formatMoney(locale, selected.mrr, "USD", { minimumFractionDigits: 0, maximumFractionDigits: 2 }) : "—"}
+                </strong>
+              </div>
+              <div><span className="gd-t-label">{copy.statDevices}</span><strong>{selected.devices.toLocaleString(locale)} / 2</strong></div>
+              <div><span className="gd-t-label">{copy.statRecords}</span><strong>{selected.syncedRecords.toLocaleString(locale)}</strong></div>
             </div>
 
             <KeyValueList>
               <KeyValueRow label={copy.kvSince} value={selected.since} mono />
               <KeyValueRow label={copy.kvLastSeen} value={selected.lastSeen} mono />
               <KeyValueRow label={copy.kvProvider} value={copy.kvProviderValue} />
-              <KeyValueRow label={copy.kvEpoch} value={`Epoch ${selected.securityEpoch}`} mono />
+              <KeyValueRow label={copy.kvEpoch} value={copy.epochValue.replace("{epoch}", selected.securityEpoch.toLocaleString(locale))} mono />
               <KeyValueRow
                 label={copy.kvRefund}
                 value={selected.refundUntil === null ? copy.kvRefundClosed : copy.kvRefundOpen.replace("{date}", selected.refundUntil)}
@@ -297,16 +352,27 @@ export function AdminCustomers(props: AdminCustomersProps) {
             </KeyValueList>
 
             <div className="acust-actions">
-              <Button size="sm" variant="secondary" onClick={() => recordAction(`${copy.actionRevokeSessions} (${selected.id})`)}>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={onRevokeSessions === undefined}
+                onClick={() => onRevokeSessions?.(selected.id, purpose)}
+              >
                 {copy.actionRevokeSessions}
               </Button>
-              <Button size="sm" variant="secondary" onClick={() => recordAction(`${copy.actionSendReset} (${selected.id})`)}>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={onSendReset === undefined}
+                onClick={() => onSendReset?.(selected.id, purpose)}
+              >
                 {copy.actionSendReset}
               </Button>
               <Button
                 size="sm"
                 variant={selected.status === "churned" ? "secondary" : "danger"}
-                onClick={() => recordAction(`${selected.status === "churned" ? copy.actionRestore : copy.actionSuspend} (${selected.id})`)}
+                disabled={onSetSuspended === undefined}
+                onClick={() => onSetSuspended?.(selected.id, selected.status !== "churned", purpose)}
               >
                 {selected.status === "churned" ? copy.actionRestore : copy.actionSuspend}
               </Button>

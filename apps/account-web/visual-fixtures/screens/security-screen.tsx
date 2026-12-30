@@ -1,4 +1,4 @@
-import type { Locale } from "@gooddealer/i18n/account-console";
+import { getAccountCopy, type Locale } from "@gooddealer/i18n/account-console";
 import { useState } from "react";
 
 import { AccountSecurity, type AccountSessionView } from "../../src/features/security/account-security";
@@ -42,9 +42,11 @@ const fixtures: Record<SecurityVariant, readonly AccountSessionView[]> = {
 };
 
 export function SecurityScreen({ variant, locale, navigate }: { readonly variant: string; readonly locale: Locale; readonly navigate: (screenId: string) => void }) {
+  const copy = getAccountCopy(locale, "accountSecurity");
   const [sessions, setSessions] = useState(fixtures[(variant in fixtures ? variant : "active") as SecurityVariant]);
   const [epoch, setEpoch] = useState(7);
   const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
 
   return (
     <FixtureShell locale={locale} routeId="security" epoch={epoch} onNavigateScreen={navigate}>
@@ -54,11 +56,13 @@ export function SecurityScreen({ variant, locale, navigate }: { readonly variant
         securityEpoch={epoch}
         sessions={sessions}
         busy={busy}
+        notice={notice}
         onRevokeSession={(sessionId) => {
           setBusy(true);
           setTimeout(() => {
             setBusy(false);
             setSessions((current) => current.filter((item) => item.sessionId !== sessionId));
+            setNotice(copy.revokedNotice);
           }, 300);
         }}
         onRevokeAllOthers={() => {
@@ -66,11 +70,13 @@ export function SecurityScreen({ variant, locale, navigate }: { readonly variant
           setTimeout(() => {
             setBusy(false);
             setSessions((current) => current.filter((item) => item.current));
+            setNotice(copy.revokedNotice);
           }, 300);
         }}
         onChangePassword={() => {
           setEpoch((value) => value + 1);
           setSessions((current) => current.filter((item) => item.current));
+          setNotice(copy.passwordUpdated);
         }}
       />
     </FixtureShell>

@@ -43,7 +43,7 @@
   - **统一凭据托管与原地轮换**：`crates/secure-host-core/src/credentials.rs` 与 `apps/desktop/src-tauri/src/provider_runtime/connections.rs` 统一接管 11 个已实现平台（仅 `Dynadot` 待沙盒验收）的多角色预检、单凭据 OS Keychain 托管、`account_fingerprint` 同账号约束（易名与 22.cn 按 `connection_id` 绑定以支持过期会话 Cookie 原地轮换）、原地 `credential_generation` 递增轮换/升权以及撤销清理（易名与 22.cn 在 Desktop GUI 中走独立无 IPC 的 `incognito` 官方页登录 WebView 自动采集与清理关闭流程，见 `apps/desktop/src-tauri/src/provider_runtime/webview_session_capture.rs`；无 `AppHandle` 的无头测试/CLI 及其他平台继续使用 Linux GTK、Windows Win32 与 macOS 原生掩码窗口）。
   - **统一执行证据 V2（`ProviderExecutionEvidenceV2`）**：[provider_action_evidence.rs](../crates/local-storage/src/active_workspace/business/provider_action_evidence.rs) 与 [execution_evidence.rs](../crates/secure-host-core/src/desktop_device_identity/execution_evidence.rs) 将全部外部写操作批准签名收敛为单一定长用途（`sign_provider_action_approval_transcript` / `sign_device_audit_event_transcript` / `sign_execution_fact_transcript`），经 Cloud `202612120001`（`audit-provider-execution-evidence-v2`）与 `202612120002`（`execution-provider-action-evidence-v2`）迁移与本机 3 流封链/drain 对账对接，不构造无真实执行证据的空证明。
   - **工作流与实盘验证脚本**：[live_investor_suite](../apps/desktop/src-tauri/src/live_investor_suite/mod.rs) 已接入 V2 API（含 `stage1` 6 平台刷新/委派/Outbox、`stage2` 双市场并发与双进程冷启动恢复、`stage3` SellerHub+Cloudflare DNS 因果联动、`stage4` 一键切换 DNS 并干净回滚、`export-backup` 与 `import-backup`），仅在 `--features development-qualification` 且明确人工批准触发 Milestone 7 后于受控实体域名（`aie.cc` / `biteyou.com`）运行。
-  - **共享开发 Cloud 与平台范围**：Active Grant 的 `commercialAuthority v2` 包含 43 项商业能力：Afternic、Atom、Sedo、Spaceship、易名、22.cn 市场 observe/write，Cloudflare 与阿里云 `Alidns` DNS observe/write（含 Zone Provision/Record Import/Zone Delete/TXT Write），GoDaddy/Namecheap/Porkbun/Spaceship/易名/22.cn DNS observe/write（TXT 验证写入），以及 Cloudflare/GoDaddy/Namecheap/Porkbun/Spaceship/阿里云/易名/22.cn Registrar（含 Registrar NS 更新）。按修订后的 [ADR-0020](adr/0020-commercial-entitlement-and-local-access.md)，本机 Cloud 支持基于 `CommercialCapabilityPolicy`（`bundle:pro-providers` / `disabledCapabilities` kill-switch）与 `202611260001` Grant 修订账本派发能力；共享开发 Cloud VPS 现行基线 `20261225T142606Z-reader-cursor-ttl-fix` 已部署并验证读游标跨 TTL 续租恢复。
+  - **共享开发 Cloud 与平台范围**：Active Grant 的 `commercialAuthority v2` 包含 43 项商业能力：Afternic、Atom、Sedo、Spaceship、易名、22.cn 市场 observe/write，Cloudflare 与阿里云 `Alidns` DNS observe/write（含 Zone Provision/Record Import/Zone Delete/TXT Write），GoDaddy/Namecheap/Porkbun/Spaceship/易名/22.cn DNS observe/write（TXT 验证写入），以及 Cloudflare/GoDaddy/Namecheap/Porkbun/Spaceship/阿里云/易名/22.cn Registrar（含 Registrar NS 更新）。按修订后的 [ADR-0020](adr/0020-commercial-entitlement-and-local-access.md)，本机 Cloud 支持基于 `CommercialCapabilityPolicy`（`bundle:pro-providers` / `disabledCapabilities` kill-switch）与 `202611260001` Grant 修订账本派发能力；共享开发 Cloud VPS 现行基线 `20261226T041403Z-wave2-providers` 已部署并保持 active（43 项商业能力；`gooddealer-cloud-development.service` 与 `gooddealer-provider-worker-development.service` 均为 `active`；`https://api.gooddealer.com/healthz` 返回失败关闭 HTTP 401 `UNAUTHENTICATED`）。
   - **休眠/取消与电源围栏**：[ProviderLane](../apps/desktop/src-tauri/src/provider_lane.rs) 与工作流调度共享 Linux/Windows/macOS `NativePowerGate` 与 `NativeCloudCancelFence`；休眠/退出立即撤销当前 epoch 并由启动恢复逻辑重新接续未完成步骤。
 
 ## 丢机强制接管与首次云恢复
@@ -62,7 +62,7 @@ Native 在发领取前通过原 publication 锁持久化安装资格与 journal 
 
 设置与无副本 Standby 页面已接“在本机接收”的一次确认、同步字段限制说明、Provider 重连说明和 Native 状态轮询。开始回复丢失后仅读原进度；工作流或 port 变化使旧确认失效。local-storage 使用本机固定加密库、持久加密 journal 和不可变安装回执完成首次安装；追加迁移 `202611190005`。每个未知 mutation 先查询精确回执，取消意图先落盘，不能盲目重发激活。
 
-激活成功但回复丢失后，重开先收到 Active Grant 也只能进入 `target_installation_pending`：专用准入仅允许 receipt/status/cancel；原激活回执、匹配 Active Grant 与新鲜 execution context 全部通过后才开放资产库和正常后台。Host/SQLCipher 覆盖非空资产、代次及墓碑、网络回复丢失和关闭重开；最终整合检查与独立复审记录在 [执行台账](phase0/PHASE0_EXECUTION_PLAN.md) 和 [审查记录](reviews/2026-11-19-target-installation-review.md)。上述强制接管与 `202612060001` 全新 Standby 纯云恢复链路已入库并获本机测试覆盖（Cloud `rebootstrap/reopen` 单事务端口已实现，Native 生产 `apply_rebootstrap_plan` 仍失败关闭），GDBK v2 独立跨机备份已实现下文所述创建、离线查看/导出及授权导入；已有副本强制替换与真实双设备/发行资格仍待完成。
+激活成功但回复丢失后，重开先收到 Active Grant 也只能进入 `target_installation_pending`：专用准入仅允许 receipt/status/cancel；原激活回执、匹配 Active Grant 与新鲜 execution context 全部通过后才开放资产库和正常后台。Host/SQLCipher 覆盖非空资产、代次及墓碑、网络回复丢失和关闭重开；最终整合检查与独立复审记录在 [执行台账](phase0/PHASE0_EXECUTION_PLAN.md) 和 [审查记录](reviews/2026-11-19-target-installation-review.md)。上述强制接管与 `202612060001` 全新 Standby 纯云恢复链路已入库并获本机测试覆盖（Cloud `rebootstrap/reopen` 单事务端口已实现，Native 生产 `apply_rebootstrap_plan` 仍失败关闭），GDBK v3 独立便携备份（兼容 v2 离线读取）已实现下文所述创建、离线查看/导出及授权导入；已有副本强制替换与真实双设备/发行资格仍待完成。
 
 取消或过期后，Cloud 精确确认原工作流 cancelled/failed、Native 证明从未打开安装数据库且授权仍匹配时，现可对新工作流重新预览确认。首次 SQL open 前先持久化 started；可能写入、旧版未知证据、文件截断或授权变化都不能重标 Fresh。custody Head v2 原子保存新 journal 与最多 8 个原始加密终态文件引用，保留原请求字节；历史满明确拒绝，不删除证据。后台先按原 requestId 对账，轮询不会自动批准新交接。界面保留旧工作流的恢复/等待终态/授权变化/历史满原因，开始丢回复只读原状态。范围及验收见 [重新接收工作包](phase0/TARGET_INSTALLATION_RETRY_TASK_FRAME.md)；最终根检查和独立复审已通过，证据见 [重新接收审查](reviews/2026-11-19-target-installation-retry-review.md)。
 
@@ -115,7 +115,7 @@ Native 在发领取前通过原 publication 锁持久化安装资格与 journal 
 - 普通交接 switch view 使用严格 v2 回执；Cloud 从唯一已消费 proof、释放原因为 normal_handoff 的来源 Lease 及匹配目标能力派生，不从工作流 status 推断成功。
   本地追加迁移 `202611180002` 保存不可变 attempt/receipt/refusal；已签完整请求只进 Native custody。Native 授权地板 v3 保存具名 capabilities，并单独记最后本机 Active epoch，旧地板升级保留所有拒绝重放信息：v1 缺失的历史 Active epoch 保持未知，v2 已记录的值保持不变；旧商业记录仅映射历史 Cloudflare observe 权限。
   初始普通请求也已由 `202611190004` 保存精确字节与幂等键，Cloud request v2 比较 Native 派生的来源 Lease epoch；未知响应先走固定 resolve，再决定只重发原请求或消解更早代次。回答和本地屏障/冻结同事务提交。
-  来源后台在原同步 lane 推进，交接与证据上传各有独立退避；已签 proof 使用当前已验签上下文中的真实密钥版本。首次目标引导、强制接管及纯云全新 Standby 恢复（`202612060001`）已组合；Cloud `rebootstrap/reopen` 已实现单事务持久化而 Native 生产 `apply_rebootstrap_plan` 保持 `unavailable`，已有副本强制替换仍未完成；独立跨机备份由 GDBK v2 单独交付，不改变这些 Cloud 恢复边界。
+  来源后台在原同步 lane 推进，交接与证据上传各有独立退避；已签 proof 使用当前已验签上下文中的真实密钥版本。首次目标引导、强制接管及纯云全新 Standby 恢复（`202612060001`）已组合；Cloud `rebootstrap/reopen` 已实现单事务持久化而 Native 生产 `apply_rebootstrap_plan` 保持 `unavailable`，已有副本强制替换仍未完成；独立跨机备份由 GDBK v3 单独交付（兼容 v2 离线读取），不改变这些 Cloud 恢复边界。
 - `local-storage` 的 [desktop_local_host](../crates/local-storage/src/desktop_local_host/mod.rs)
   是唯一数据库与事务聚合所有者，内部按授权、业务、同步、Provider 协调和恢复拆分。
   私有实现与数据库、密钥、文件 handle 不成为跨 crate API。
@@ -126,7 +126,7 @@ Native 在发领取前通过原 publication 锁持久化安装资格与 journal 
 ## Provider
 
 - 十二个首发平台在 `secure-host-core` 的 `provider_services` 各有一个私有 Service 骨架（ADR-0027“平台 Service 骨架”），镜像协议能力 manifest；统一通过 `admit_provider_execution` 检查角色与资格。Dynadot 目前仅保留骨架，尚未实现 Native adapter。
-- 其余 11 个平台（Cloudflare、Afternic、Spaceship、GoDaddy、Namecheap、Porkbun、阿里云、Atom、Sedo、易名、22.cn）均已实现对应能力 trait Adapter（其中易名与 22.cn 按 ADR-0038 使用受限隔离官方登录窗口采集会话），并在 [domain_provider_contracts](../packages/protocol/src/domain-providers/) 与 [capability_resolver](../crates/local-storage/src/active_workspace/business/capability_resolver.rs) 保持跨语言能力描述符镜像一致。
+- 其余 11 个 Wave 2 平台（Cloudflare、Afternic、Spaceship、GoDaddy、Namecheap、Porkbun、阿里云、Atom、Sedo、易名、22.cn）均已实现对应能力 trait Adapter（其中易名与 22.cn 按 [ADR-0038](adr/0038-isolated-webview-session-capture-and-private-cn-adapters.md) 使用桌面端独立无 IPC 的 `incognito` 官方登录 WebView 自动采集会话，Dynadot 仅保留骨架），并在 [domain_provider_contracts](../packages/protocol/src/domain-providers/) 与 [capability_resolver](../crates/local-storage/src/active_workspace/business/capability_resolver.rs) 保持跨语言能力描述符镜像一致（Active Grant 现含 43 项商业能力）。
 - 默认生产构建通过 [Host 生产资格登记](../crates/local-storage/src/active_workspace/capability_qualification.rs) 与 Grant 商业权限双门禁控制执行准入；开发与真机联调可通过 `--features development-qualification` 在独立资格测试路径验证受控域名工作流。
 - [执行证据本地来源](../crates/local-storage/src/active_workspace/business/provider_action_evidence.rs)与 [设备证据签名器](../crates/secure-host-core/src/desktop_device_identity/execution_evidence.rs) 对所有 V2 批准、装置审计和执行事实签名并持久化三流封链。
 
@@ -145,16 +145,19 @@ Native 在发领取前通过原 publication 锁持久化安装资格与 journal 
   数据库是否实际应用这些迁移，必须依据相应环境的运行记录。
 - execution-context 已组合独立第四签名用途、锁定事务、签后期限复核及不可变历史；普通应用角色不能通过伪造
   租户变量读取该历史。设备审计/执行事实 ingest 复用原 ledger/封链表，以当前 Active 会话派生来源；严格核验历史时间、用途、批准与配对审计，精确重复返回原回执，已封链不接受新事件。真实签名语义拒绝可阻断首次封链，伪造签名不能污染猜测的流。
-  共享开发 OpenBao v2 已部署五个独立用途，经生产 signer/AppRole 完成 5 次签名和 20 次错用途拒绝；本机公开 registry 与部署生成物一致。共享开发 Cloud 随后已依次升级至 `a1fd98a`（2026-11-25，85 条迁移，含 030–033 与 SellerHub 商业测试权益）、`c8d91f4`（2026-11-26，88 条迁移，含 Grant revision）、`20261207T123907Z-p1-review-bb221954`（2026-12-07，92 条迁移），以及 `2026-12-10` 上线的 `20261210T150631Z-cf-obs-lock-order-fix` 与 `20261210T155723Z-oauth-lease-expiry-bound`（部署 Cloudflare 观测锁序/advisory lock/死锁重试/延迟 `observedAt` 修复，并将 OAuth `boundDesktopAccessExpiresAt` 约束为 `<= active lease onlineExpiresAt`；实盘验证 `server_revision=271`、`live_assets=263`、`cf_projections=68`、`cf_receipts=1381`、`audit_drain_records=2157`、`fact_drain_records=41`、`audit_quarantines=0`、`fact_quarantines=0` 与零 Postgres 报错）。具体环境与授权边界见[开发 Cloud](DEVELOPMENT_CLOUD.md)。生产 custody 资格与真实双设备验收仍独立。
-- Account Web 已组合账户访问和商业旅程；已有 staging 观察与其具体限制见
-  [开发 Cloud](DEVELOPMENT_CLOUD.md)。这些记录不能替代生产支付、邮件或发行证据。
+  共享开发 OpenBao v2 已部署五个独立用途，经生产 signer/AppRole 完成 5 次签名和 20 次错用途拒绝；本机公开 registry 与部署生成物一致。共享开发 Cloud 随后已依次升级至 `a1fd98a`（2026-11-25，85 条迁移，含 030–033 与 SellerHub 商业测试权益）、`c8d91f4`（2026-11-26，88 条迁移，含 Grant revision）、`20261207T123907Z-p1-review-bb221954`（2026-12-07，92 条迁移）、`2026-12-10` 上线的 `20261210T150631Z-cf-obs-lock-order-fix` 与 `20261210T155723Z-oauth-lease-expiry-bound`，以及现行基线 `20261226T041403Z-wave2-providers`（43 项商业能力；`gooddealer-cloud-development.service` 与 `gooddealer-provider-worker-development.service` 均为 `active`；`https://api.gooddealer.com/healthz` 返回失败关闭 HTTP 401 `UNAUTHENTICATED`）。具体环境与授权边界见[开发 Cloud](DEVELOPMENT_CLOUD.md)。生产 custody 资格与真实双设备验收仍独立。
+- **Web 应用生产面与预览面**：
+  - `apps/account-web`：生产构建仅组合账户访问与 License（经 `@gooddealer/i18n/account` 隔离），其余 6 个未接通后端的界面（`devices` / `billing` / `security` / `cloud-data` / `settings` / `download`）仅在 `visual-fixtures` 中以纯受控组件与 mock 夹具预览；已有 staging 观察与其具体限制见 [开发 Cloud](DEVELOPMENT_CLOUD.md)。
+  - `apps/admin-web`：生产构建仅为 fail-closed 边界探针（经 `@gooddealer/i18n/admin` 隔离），全部 12 个管理台界面位于 `visual-fixtures` 中以纯受控组件与 mock 夹具预览。
+  - `apps/marketing-web`：静态 Astro 站点，产出英文根路径 `/` 与简体中文 `/zh/`，不接入生产认证、商业或平台凭据。
+  以上记录均不能替代生产支付、邮件或发行证据。
 
 ## 恢复与发行工作
 
 换机云恢复与独立业务备份均为明确需要交付的能力。现有 GDBK v1 是安装绑定格式；其私有
 开发组合和 rebootstrap 故障协议已有测试，但生产 native 文件、密钥 custody 和恢复链路
 尚未完成，已有副本强制覆盖替换入口仍拒绝执行。普通交接、持来源接管及纯云全新 Standby 恢复已接入可用组合链路，Cloud `rebootstrap/reopen` 与 Native `rebootstrap` 测试受控执行路径已有测试，但 Native 生产 `apply_rebootstrap_plan` 仍关闭，仍不能替代已有副本覆盖或独立灾难恢复。
-GDBK v2 独立备份已从桌面设置接入加密创建，登录页、锁定页及本地工作区不可用时可打开备份。用户分别选择加密工件和恢复密钥。两份文件可在隔离的 SQLCipher 数据集中恢复域名、备注、标签与目标价，再另存可读 JSON。创建沿当前工作区授权复核，打开和导出使用独立入口。按 [ADR-0037](adr/0037-portable-backup-encrypted-credential-vault.md)，新建便携备份升级为 `GDBK\0V3\0` / `GDBK3-`（继续兼容打开 v2 / `GDBK2-`），严格区分于零秘密的 Cloud 同步与安装绑定 `GDBK\0V1\0`：保存非秘密连接清单，并在用户显式选择（界面默认勾选）时以独立 HKDF 分域子密钥加密封装平台凭据保险库，恢复时由原生层逐家探活、幂等跳过已连接账号并重签本地 OS Keyring 槽位。Linux 已验证源库与源密钥移除后的离线恢复与 JSON 导出，并在隔离桌面会话中从未登录应用经真实 GTK 窗口完成文件选择、资产查看与 JSON 导出。[备份与离线验证记录](reviews/2026-11-20-portable-backup-review.md)
+GDBK 独立便携备份（现行 v3，兼容 v2 离线读取）已从桌面设置接入加密创建，登录页、锁定页及本地工作区不可用时可打开备份。用户分别选择加密工件和恢复密钥。两份文件可在隔离的 SQLCipher 数据集中恢复域名、备注、标签与目标价，再另存可读 JSON。创建沿当前工作区授权复核，打开和导出使用独立入口。按 [ADR-0037](adr/0037-portable-backup-encrypted-credential-vault.md)，新建便携备份升级为 `GDBK\0V3\0` / `GDBK3-`（继续兼容打开 v2 / `GDBK2-`），严格区分于零秘密的 Cloud 同步与安装绑定 `GDBK\0V1\0`：保存非秘密连接清单，并在用户显式选择（界面默认勾选）时以独立 HKDF 分域子密钥加密封装平台凭据保险库，恢复时由原生层逐家探活、幂等跳过已连接账号并重签本地 OS Keyring 槽位。Linux 已验证源库与源密钥移除后的离线恢复与 JSON 导出，并在隔离桌面会话中从未登录应用经真实 GTK 窗口完成文件选择、资产查看与 JSON 导出。[备份与离线验证记录](reviews/2026-11-20-portable-backup-review.md)
 
 当前 Active 工作区可从同一备份查看页预览逐域名差异，一次确认后导入符合条件的缺失域名。用户可在预览前选择补齐同代次已有域名的空字段，预览列出即将写入的备注、标签、目标价格和有效的域名组合。已有非空字段保留，墓碑、待确认重新添加及其他代次受现有约束保护。新增和补齐分别使用常规创建与编辑，写入同一事务、Outbox 和回执。预览绑定当前工作区、授权代次和本地 revision。Windows/macOS 实机互恢复和其余换机云恢复场景继续验收和实施。
 

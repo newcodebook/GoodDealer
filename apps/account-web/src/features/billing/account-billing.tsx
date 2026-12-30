@@ -18,7 +18,7 @@ import {
   type TableColumn,
 } from "@gooddealer/ui";
 import markUrl from "@gooddealer/ui/assets/logo/mark-flat.svg";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { offerCopyKey } from "../license/license-view";
 import "./account-billing.css";
@@ -52,12 +52,53 @@ export function AccountBilling(props: AccountBillingProps) {
   const licenseCopy = getAccountCopy(locale, "accountLicense");
   const shellCopy = getAccountCopy(locale, "accountShell");
   const [receipt, setReceipt] = useState<AccountInvoiceView | null>(null);
-  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [copyStatus, setCopyStatus] = useState<{ readonly id: string; readonly ok: boolean } | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+  const mountedRef = useRef(true);
+  const copySeqRef = useRef(0);
+
+  const clearCopyTimer = () => {
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      copySeqRef.current += 1;
+      clearCopyTimer();
+    };
+  }, []);
+
+  const closeReceipt = () => {
+    copySeqRef.current += 1;
+    clearCopyTimer();
+    setReceipt(null);
+    setCopyStatus(null);
+  };
+
   const date = (value: string) => formatDate(locale, Date.parse(value), { year: "numeric", month: "2-digit", day: "2-digit", timeZone });
-  const copyInvoice = (invoiceId: string) => {
-    void navigator.clipboard?.writeText(invoiceId);
-    setCopiedId(invoiceId);
-    window.setTimeout(() => setCopiedId((current) => (current === invoiceId ? null : current)), 1800);
+  const copyInvoice = async (invoiceId: string) => {
+    const seq = ++copySeqRef.current;
+    clearCopyTimer();
+    let ok = false;
+    try {
+      if (navigator.clipboard === undefined) throw new Error("Clipboard unavailable");
+      await navigator.clipboard.writeText(invoiceId);
+      ok = true;
+    } catch {
+      ok = false;
+    }
+    if (!mountedRef.current || seq !== copySeqRef.current) return;
+    setCopyStatus({ id: invoiceId, ok });
+    copyTimerRef.current = window.setTimeout(() => {
+      copyTimerRef.current = null;
+      if (!mountedRef.current || seq !== copySeqRef.current) return;
+      setCopyStatus((current) => (current?.id === invoiceId ? null : current));
+    }, 1800);
   };
   const usd = (minor: number) => formatMoney(locale, minor / 100, "USD");
   const description = (invoice: AccountInvoiceView) => licenseCopy.termLicense.replace("{term}", licenseCopy[offerCopyKey[invoice.offer]]);
@@ -86,11 +127,13 @@ export function AccountBilling(props: AccountBillingProps) {
 
   return (
     <div className="billing">
-      {/* The provider is stated once, in its panel; the ribbon keeps the three money facts. */}
+      <span className="billing-live" role="status" aria-live="polite">
+        {copyStatus === null ? "" : copyStatus.ok ? copy.copied : copy.copyFailed}
+      </span>
       <MetricStrip
         wrap
         metrics={[
-          { key: "total", label: copy.metricTotal, value: usd(totalMinor), tone: paid.length === 0 ? "muted" : "gold", meta: copy.metricTotalMeta.replace("{count}", String(paid.length)) },
+          { key: "total", label: copy.metricTotal, value: usd(totalMinor), tone: paid.length === 0 ? "muted" : "gold", meta: copy.metricTotalMeta.replace("{count}", paid.length.toLocaleString(locale)) },
           { key: "latest", label: copy.metricLatest, value: latest === null ? "—" : usd(latest.amountMinor), tone: latest === null ? "muted" : "gold", meta: latest === null ? undefined : date(latest.issuedAt) },
           nextCharge === null
             ? { key: "next", label: copy.metricNext, value: copy.nextNone, tone: "muted", mono: false, meta: copy.nextNoneMeta }
@@ -98,8 +141,6 @@ export function AccountBilling(props: AccountBillingProps) {
         ]}
       />
       <div className="billing-body">
-        {/* The ledger is the work surface (page zoning ④) and leads; provider and custody facts are
-            static reference and follow it. */}
         <Panel flush title={copy.invoicesTitle}>
           <Table
             columns={columns}
@@ -109,8 +150,8 @@ export function AccountBilling(props: AccountBillingProps) {
             onRowClick={setReceipt}
             emptyText={copy.emptyInvoices}
             label={copy.invoicesTitle}
-            hiddenColumnsLabel={(count) => copy.hiddenColumns.replace("{count}", String(count))}
-            footer={<span className="billing-foot">{copy.ledgerSummary.replace("{count}", String(invoices.length))}</span>}
+            hiddenColumnsLabel={(count) => copy.hiddenColumns.replace("{count}", count.toLocaleString(locale))}
+            footer={<span className="billing-foot">{copy.ledgerSummary.replace("{count}", invoices.length.toLocaleString(locale))}</span>}
             style={{ border: "none", borderRadius: 0 }}
           />
         </Panel>
@@ -137,11 +178,11 @@ export function AccountBilling(props: AccountBillingProps) {
 
       <Dialog
         open={receipt !== null}
-        onClose={() => { setReceipt(null); setCopiedId(null); }}
+        onClose={closeReceipt}
         title={receipt?.invoiceId}
         width={480}
         closeLabel={shellCopy.close}
-        footer={<Button onClick={() => { setReceipt(null); setCopiedId(null); }}>{copy.close}</Button>}
+        footer={<Button onClick={closeReceipt}>{copy.close}</Button>}
       >
         {receipt === null ? null : (
           <div className="billing-receipt">
@@ -161,10 +202,12 @@ export function AccountBilling(props: AccountBillingProps) {
                 actions={(
                   <IconButton
                     size="sm"
-                    label={copiedId === receipt.invoiceId ? copy.copied : copy.copyInvoiceId}
-                    onClick={() => copyInvoice(receipt.invoiceId)}
+                    label={copyStatus?.id === receipt.invoiceId
+                      ? (copyStatus.ok ? copy.copied : copy.copyFailed)
+                      : copy.copyInvoiceId}
+                    onClick={() => { void copyInvoice(receipt.invoiceId); }}
                   >
-                    {copiedId === receipt.invoiceId ? <CheckIcon size={13} /> : <CopyIcon size={13} />}
+                    {copyStatus?.id === receipt.invoiceId && copyStatus.ok ? <CheckIcon size={13} /> : <CopyIcon size={13} />}
                   </IconButton>
                 )}
               />

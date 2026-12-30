@@ -17,6 +17,8 @@ import { useMemo, useState } from "react";
 
 import "./account-cloud-data.css";
 
+const ALL_PORTFOLIOS = "__all__";
+
 /** Allowlisted domain projection synced to Cloud: zero registrar identity, BIN, expiry, or task state. */
 export interface AccountCloudDomainView {
   readonly entityId: string;
@@ -56,19 +58,31 @@ export function AccountCloudData(props: AccountCloudDataProps) {
   const shellCopy = getAccountCopy(locale, "accountShell");
   const [tab, setTab] = useState<"projection" | "evidence">("projection");
   const [query, setQuery] = useState("");
-  const [portfolioFilter, setPortfolioFilter] = useState(copy.allPortfolios);
+  const [portfolioFilter, setPortfolioFilter] = useState(ALL_PORTFOLIOS);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
-  const portfolios = useMemo(
-    () => [copy.allPortfolios, ...Array.from(new Set(domains.map((item) => item.portfolio)))],
-    [copy.allPortfolios, domains],
+  const portfolioNames = useMemo(
+    () => Array.from(new Set(domains.map((item) => item.portfolio))),
+    [domains],
   );
+
+  const portfolioOptions = useMemo(
+    () => [
+      { value: ALL_PORTFOLIOS, label: copy.allPortfolios },
+      ...portfolioNames.map((name) => ({ value: name, label: name })),
+    ],
+    [copy.allPortfolios, portfolioNames],
+  );
+
+  const activePortfolio = portfolioFilter === ALL_PORTFOLIOS || portfolioNames.includes(portfolioFilter)
+    ? portfolioFilter
+    : ALL_PORTFOLIOS;
 
   const filtered = useMemo(() => {
     const normalized = query.trim().toLowerCase();
     return domains.filter((item) => {
-      if (portfolioFilter !== copy.allPortfolios && item.portfolio !== portfolioFilter) return false;
+      if (activePortfolio !== ALL_PORTFOLIOS && item.portfolio !== activePortfolio) return false;
       if (normalized === "") return true;
       return (
         item.entityId.toLowerCase().includes(normalized)
@@ -76,13 +90,14 @@ export function AccountCloudData(props: AccountCloudDataProps) {
         || item.note.toLowerCase().includes(normalized)
       );
     });
-  }, [copy.allPortfolios, domains, portfolioFilter, query]);
+  }, [activePortfolio, domains, query]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const currentPage = Math.min(page, totalPages);
   const pagedDomains = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
   const dateTime = (value: string) => formatDate(locale, Date.parse(value), { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", timeZone });
+  const revisionLabel = (rev: number) => copy.metricRevisionValue.replace("{rev}", rev.toLocaleString(locale));
 
   const projectionColumns: readonly TableColumn<AccountCloudDomainView>[] = [
     { key: "entityId", label: copy.colDomain, priority: "essential", render: (row) => <span className="cloud-mono cloud-strong">{row.entityId}</span> },
@@ -115,14 +130,14 @@ export function AccountCloudData(props: AccountCloudDataProps) {
       render: (row) => (
         row.cloudflareDnsCount === null
           ? <span className="cloud-faint">{copy.dnsNone}</span>
-          : <span className="cloud-mono">{copy.dnsCountSummary.replace("{count}", String(row.cloudflareDnsCount))}</span>
+          : <span className="cloud-mono">{copy.dnsCountSummary.replace("{count}", row.cloudflareDnsCount.toLocaleString(locale))}</span>
       ),
     },
     { key: "note", label: copy.colNote, priority: "supplementary", render: (row) => <span className="cloud-muted">{row.note || copy.noPrice}</span> },
   ];
 
   const evidenceColumns: readonly TableColumn<AccountCloudEvidenceView>[] = [
-    { key: "revision", label: copy.colRevision, priority: "essential", render: (row) => <span className="cloud-mono cloud-gold">rev {row.revision.toLocaleString()}</span> },
+    { key: "revision", label: copy.colRevision, priority: "essential", render: (row) => <span className="cloud-mono cloud-gold">{revisionLabel(row.revision)}</span> },
     { key: "summary", label: copy.colEvent, priority: "essential", render: (row) => <span className="cloud-strong">{row.summary}</span> },
     {
       key: "kind",
@@ -131,7 +146,7 @@ export function AccountCloudData(props: AccountCloudDataProps) {
       render: (row) => <Badge tone={row.kind === "evidence" ? "sync" : "neutral"} mono={false}>{row.kind === "evidence" ? copy.kindEvidence : copy.kindSync}</Badge>,
     },
     { key: "sourceDevice", label: copy.colDevice, priority: "secondary", render: (row) => <span className="cloud-muted">{row.sourceDevice}</span> },
-    { key: "itemCount", label: copy.colItems, numeric: true, priority: "secondary", render: (row) => <span className="cloud-mono">{row.itemCount.toLocaleString()}</span> },
+    { key: "itemCount", label: copy.colItems, numeric: true, priority: "secondary", render: (row) => <span className="cloud-mono">{row.itemCount.toLocaleString(locale)}</span> },
     { key: "recordedAt", label: copy.colTime, numeric: true, priority: "essential", render: (row) => <span className="cloud-mono cloud-faint">{dateTime(row.recordedAt)}</span> },
   ];
 
@@ -140,10 +155,10 @@ export function AccountCloudData(props: AccountCloudDataProps) {
       <MetricStrip
         wrap
         metrics={[
-          { key: "domains", label: copy.metricDomains, value: domains.length.toLocaleString(), meta: copy.metricDomainsMeta },
-          { key: "portfolios", label: copy.metricPortfolios, value: String(Math.max(0, portfolios.length - 1)), meta: copy.metricPortfoliosMeta },
-          { key: "revision", label: copy.metricRevision, value: copy.metricRevisionValue.replace("{rev}", currentRevision.toLocaleString()), meta: copy.metricRevisionMeta },
-          { key: "evidence", label: copy.metricEvidence, value: evidence.length.toLocaleString(), tone: "blue", meta: copy.metricEvidenceMeta },
+          { key: "domains", label: copy.metricDomains, value: domains.length.toLocaleString(locale), meta: copy.metricDomainsMeta },
+          { key: "portfolios", label: copy.metricPortfolios, value: portfolioNames.length.toLocaleString(locale), meta: copy.metricPortfoliosMeta },
+          { key: "revision", label: copy.metricRevision, value: revisionLabel(currentRevision), meta: copy.metricRevisionMeta },
+          { key: "evidence", label: copy.metricEvidence, value: evidence.length.toLocaleString(locale), tone: "blue", meta: copy.metricEvidenceMeta },
         ]}
       />
 
@@ -170,6 +185,7 @@ export function AccountCloudData(props: AccountCloudDataProps) {
               <>
                 <Input
                   size="sm"
+                  aria-label={copy.searchPlaceholder}
                   prefix={<SearchIcon size={13} />}
                   placeholder={copy.searchPlaceholder}
                   value={query}
@@ -178,8 +194,9 @@ export function AccountCloudData(props: AccountCloudDataProps) {
                 />
                 <Select
                   size="sm"
-                  options={portfolios}
-                  value={portfolios.includes(portfolioFilter) ? portfolioFilter : copy.allPortfolios}
+                  aria-label={copy.colPortfolio}
+                  options={portfolioOptions}
+                  value={activePortfolio}
                   onChange={(event) => { setPortfolioFilter(event.currentTarget.value); setPage(1); }}
                 />
               </>
@@ -195,7 +212,7 @@ export function AccountCloudData(props: AccountCloudDataProps) {
               maxHeight="100%"
               emptyText={copy.emptyProjection}
               label={copy.tabProjection}
-              hiddenColumnsLabel={(count) => copy.hiddenColumns.replace("{count}", String(count))}
+              hiddenColumnsLabel={(count) => copy.hiddenColumns.replace("{count}", count.toLocaleString(locale))}
               style={{ flex: 1, minHeight: 0, border: "none", borderRadius: 0 }}
               footer={(
                 <Pagination
@@ -221,12 +238,12 @@ export function AccountCloudData(props: AccountCloudDataProps) {
             maxHeight="100%"
             emptyText={copy.emptyEvidence}
             label={copy.tabEvidence}
-            hiddenColumnsLabel={(count) => copy.hiddenColumns.replace("{count}", String(count))}
+            hiddenColumnsLabel={(count) => copy.hiddenColumns.replace("{count}", count.toLocaleString(locale))}
             style={{ flex: 1, minHeight: 0, border: "none", borderRadius: 0 }}
             footer={(
               <div className="cloud-evidence-foot">
                 <span>{copy.evidenceFooter}</span>
-                <span className="cloud-mono">rev {currentRevision.toLocaleString()}</span>
+                <span className="cloud-mono">{revisionLabel(currentRevision)}</span>
               </div>
             )}
           />

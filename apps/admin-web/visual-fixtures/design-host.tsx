@@ -1,19 +1,27 @@
 import { supportedLocales, type Locale } from "@gooddealer/i18n/admin-console";
 import { Badge, SegmentedControl } from "@gooddealer/ui";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { designScreens } from "./design-screens";
 import { screenGroups } from "./screen-registry";
 
+export function parseDesignHash(hash: string): readonly string[] {
+  try {
+    return decodeURIComponent(hash.slice(1)).split("/");
+  } catch {
+    return [];
+  }
+}
+
 /** Design-review host: all 12 Admin Web screens rendered from typed mock data, outside production. */
 export function DesignHost({ initialScreenId }: { readonly initialScreenId?: string }) {
-  const screens = designScreens();
-  const fromHash = typeof location === "undefined" ? [] : decodeURIComponent(location.hash.slice(1)).split("/");
+  const screens = useMemo(() => designScreens(), []);
+  const fromHash = typeof location === "undefined" ? [] : parseDesignHash(location.hash);
   const [activeId, setActiveId] = useState(
     initialScreenId ?? (screens.some((screen) => screen.id === fromHash[0]) ? fromHash[0] ?? "" : screens[0]?.id ?? ""),
   );
   const [variants, setVariants] = useState<Readonly<Record<string, string>>>(
-    fromHash[1] === undefined || fromHash[0] === undefined ? {} : { [fromHash[0]]: fromHash[1] },
+    fromHash[1] === undefined || fromHash[1] === "" || fromHash[0] === undefined ? {} : { [fromHash[0]]: fromHash[1] },
   );
   const [locale, setLocale] = useState<Locale>("zh-CN");
   const [maintenance, setMaintenance] = useState(false);
@@ -24,6 +32,22 @@ export function DesignHost({ initialScreenId }: { readonly initialScreenId?: str
   useEffect(() => {
     document.documentElement.lang = locale;
   }, [locale]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handleHashChange = () => {
+      const next = parseDesignHash(window.location.hash);
+      const nextId = next[0];
+      if (nextId !== undefined && screens.some((screen) => screen.id === nextId)) {
+        setActiveId(nextId);
+        if (next[1] !== undefined && next[1] !== "") {
+          setVariants((current) => ({ ...current, [nextId]: next[1]! }));
+        }
+      }
+    };
+    window.addEventListener("hashchange", handleHashChange);
+    return () => window.removeEventListener("hashchange", handleHashChange);
+  }, [screens]);
 
   useEffect(() => {
     if (typeof history !== "undefined") {

@@ -77,6 +77,7 @@ export const zhCNAccountConsole = {
     close: "关闭",
     copyInvoiceId: "复制发票号",
     copied: "已复制",
+    copyFailed: "复制失败",
     ledgerSummary: "{count} 张记录 · USD · Stripe 托管结账",
   },
   accountSecurity: {
@@ -242,6 +243,7 @@ export const zhCNAccountConsole = {
     checksumPending: "待正式签名构建后公布",
     copyChecksum: "复制校验值",
     copied: "已复制",
+    copyFailed: "复制失败",
     bindTitle: "安装后：通过系统浏览器绑定账户",
     bindStep1Title: "在桌面客户端发起登录",
     bindStep1Body: "选择「在浏览器中登录」，客户端生成 PKCE S256 校验参数与本地 loopback 回调。",

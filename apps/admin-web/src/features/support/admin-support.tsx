@@ -1,4 +1,4 @@
-import { getAdminCopy, type Locale } from "@gooddealer/i18n/admin-console";
+import { formatNumber, getAdminCopy, type Locale } from "@gooddealer/i18n/admin-console";
 import {
   Badge,
   Banner,
@@ -39,28 +39,45 @@ export interface AdminTicketView {
   readonly messages: readonly AdminTicketMessageView[];
 }
 
+export interface AdminSupportMetrics {
+  readonly avgFirstResponseLabel: string;
+  readonly closureRatePct: number;
+}
+
 export interface AdminSupportProps {
   readonly locale: Locale;
-  readonly initialTickets: readonly AdminTicketView[];
+  readonly tickets: readonly AdminTicketView[];
+  readonly metrics: AdminSupportMetrics;
   readonly staffOptions: readonly string[];
   readonly currentOperator: string;
   readonly initialTicketId?: string | null;
+  readonly notice?: string | null;
+  readonly onUpdateTicket?: (id: string, patch: Partial<Pick<AdminTicketView, "assignee" | "priority" | "status">>) => void;
+  readonly onSendReply?: (id: string, body: string) => void;
 }
 
 /**
- * Purpose-bound support queue. Selecting a ticket opens a right-docked sheet showing the
- * hairline thread, `adminPurposeRef` disclosure, assignee/priority selectors, and reply composer.
+ * Pure controlled purpose-bound support queue. Selecting a ticket opens a right-docked sheet
+ * showing the hairline thread, `adminPurposeRef` disclosure, and delegated update callbacks.
  */
 export function AdminSupport(props: AdminSupportProps) {
-  const { locale, initialTickets, staffOptions, currentOperator, initialTicketId = null } = props;
+  const {
+    locale,
+    tickets,
+    metrics,
+    staffOptions,
+    currentOperator,
+    initialTicketId = null,
+    notice = null,
+    onUpdateTicket,
+    onSendReply,
+  } = props;
   const copy = getAdminCopy(locale, "adminSupport");
 
-  const [tickets, setTickets] = useState<readonly AdminTicketView[]>(initialTickets);
   const [tab, setTab] = useState<"open" | "pending" | "resolved" | "all">("open");
   const [query, setQuery] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(initialTicketId);
   const [reply, setReply] = useState("");
-  const [notice, setNotice] = useState<string | null>(null);
 
   const selected = useMemo(
     () => (selectedId === null ? null : tickets.find((item) => item.id === selectedId) ?? null),
@@ -101,26 +118,10 @@ export function AdminSupport(props: AdminSupportProps) {
     return <Badge tone="success" mono={false}>{copy.statusResolved}</Badge>;
   };
 
-  const updateTicket = (id: string, patch: Partial<AdminTicketView>) => {
-    setTickets((current) => current.map((item) => (item.id === id ? { ...item, ...patch } : item)));
-  };
-
-  const sendReply = () => {
-    if (selected === null || reply.trim() === "") return;
-    const message: AdminTicketMessageView = {
-      id: `MSG-${Date.now()}`,
-      author: currentOperator,
-      role: "staff",
-      at: "now",
-      body: reply.trim(),
-    };
-    setTickets((current) => current.map((item) => (
-      item.id === selected.id
-        ? { ...item, status: item.status === "open" ? "pending" : item.status, assignee: item.assignee ?? currentOperator, updatedAt: "now", messages: [...item.messages, message] }
-        : item
-    )));
+  const submitReply = () => {
+    if (selected === null || onSendReply === undefined || reply.trim() === "") return;
+    onSendReply(selected.id, reply.trim());
     setReply("");
-    setNotice(copy.replySent);
   };
 
   const columns: readonly TableColumn<AdminTicketView>[] = [
@@ -139,15 +140,17 @@ export function AdminSupport(props: AdminSupportProps) {
       <MetricStrip
         wrap
         metrics={[
-          { key: "open", label: copy.metricOpen, value: String(counts.open + counts.pending), tone: "warning", meta: copy.metricOpenMeta },
-          { key: "high", label: copy.metricHigh, value: String(counts.high), tone: counts.high > 0 ? "danger" : "success", meta: copy.metricHighMeta },
-          { key: "response", label: copy.metricResponse, value: "42m", meta: copy.metricResponseMeta },
-          { key: "resolved", label: copy.metricResolved, value: String(counts.resolved), tone: "success", meta: copy.metricResolvedMeta },
-          { key: "unassigned", label: copy.metricUnassigned, value: String(counts.unassigned), meta: copy.metricUnassignedMeta },
-          { key: "dataRights", label: copy.metricDataRights, value: String(counts.dataRights), meta: copy.metricDataRightsMeta },
+          { key: "open", label: copy.metricOpen, value: (counts.open + counts.pending).toLocaleString(locale), tone: "warning", meta: copy.metricOpenMeta },
+          { key: "high", label: copy.metricHigh, value: counts.high.toLocaleString(locale), tone: counts.high > 0 ? "danger" : "success", meta: copy.metricHighMeta },
+          { key: "response", label: copy.metricResponse, value: metrics.avgFirstResponseLabel, meta: copy.metricResponseMeta },
+          { key: "resolved", label: copy.metricResolved, value: counts.resolved.toLocaleString(locale), tone: "success", meta: copy.metricResolvedMeta.replace("{rate}", formatNumber(locale, metrics.closureRatePct, { maximumFractionDigits: 0 })) },
+          { key: "unassigned", label: copy.metricUnassigned, value: counts.unassigned.toLocaleString(locale), meta: copy.metricUnassignedMeta },
+          { key: "dataRights", label: copy.metricDataRights, value: counts.dataRights.toLocaleString(locale), meta: copy.metricDataRightsMeta },
         ]}
       />
-      {notice === null ? null : <Banner tone="sync">{notice}</Banner>}
+      <div aria-live="polite">
+        {notice === null ? null : <Banner tone="sync">{notice}</Banner>}
+      </div>
 
       <div className="asup-tabs">
         <Tabs
@@ -167,6 +170,7 @@ export function AdminSupport(props: AdminSupportProps) {
         left={(
           <Input
             size="sm"
+            aria-label={copy.searchPlaceholder}
             prefix={<SearchIcon size={13} />}
             placeholder={copy.searchPlaceholder}
             value={query}
@@ -186,7 +190,7 @@ export function AdminSupport(props: AdminSupportProps) {
           onRowClick={(row) => setSelectedId(row.id)}
           emptyText={copy.empty}
           label={copy.colSubject}
-          hiddenColumnsLabel={(count) => copy.hiddenColumns.replace("{count}", String(count))}
+          hiddenColumnsLabel={(count) => copy.hiddenColumns.replace("{count}", count.toLocaleString(locale))}
           style={{ flex: 1, minHeight: 0, border: "none", borderRadius: 0 }}
         />
       </div>
@@ -202,12 +206,20 @@ export function AdminSupport(props: AdminSupportProps) {
           <>
             <Button onClick={() => { setSelectedId(null); setReply(""); }}>{copy.close}</Button>
             {selected.assignee === null ? (
-              <Button variant="secondary" onClick={() => updateTicket(selected.id, { assignee: currentOperator, status: "pending" })}>
+              <Button
+                variant="secondary"
+                disabled={onUpdateTicket === undefined}
+                onClick={() => onUpdateTicket?.(selected.id, { assignee: currentOperator, status: "pending" })}
+              >
                 {copy.claim}
               </Button>
             ) : null}
             {selected.status !== "resolved" ? (
-              <Button variant="primary" onClick={() => updateTicket(selected.id, { status: "resolved" })}>
+              <Button
+                variant="primary"
+                disabled={onUpdateTicket === undefined}
+                onClick={() => onUpdateTicket?.(selected.id, { status: "resolved" })}
+              >
                 {copy.markResolved}
               </Button>
             ) : null}
@@ -232,6 +244,7 @@ export function AdminSupport(props: AdminSupportProps) {
               <Select
                 size="sm"
                 label={copy.colAssignee}
+                disabled={onUpdateTicket === undefined}
                 value={selected.assignee ?? ""}
                 options={[
                   { value: "", label: copy.unassigned },
@@ -239,19 +252,20 @@ export function AdminSupport(props: AdminSupportProps) {
                 ]}
                 onChange={(event) => {
                   const val = event.currentTarget.value;
-                  updateTicket(selected.id, { assignee: val === "" ? null : val });
+                  onUpdateTicket?.(selected.id, { assignee: val === "" ? null : val });
                 }}
               />
               <Select
                 size="sm"
                 label={copy.colPriority}
+                disabled={onUpdateTicket === undefined}
                 value={selected.priority}
                 options={[
                   { value: "high", label: copy.prioHigh },
                   { value: "normal", label: copy.prioNormal },
                   { value: "low", label: copy.prioLow },
                 ]}
-                onChange={(event) => updateTicket(selected.id, { priority: event.currentTarget.value as AdminTicketView["priority"] })}
+                onChange={(event) => onUpdateTicket?.(selected.id, { priority: event.currentTarget.value as AdminTicketView["priority"] })}
               />
             </div>
 
@@ -273,10 +287,16 @@ export function AdminSupport(props: AdminSupportProps) {
                 placeholder={copy.replyPlaceholder}
                 rows={4}
                 value={reply}
+                disabled={onSendReply === undefined}
                 onChange={(event) => setReply(event.currentTarget.value)}
               />
               <div className="asup-composer-actions">
-                <Button variant="primary" size="sm" disabled={reply.trim() === ""} onClick={sendReply}>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={onSendReply === undefined || reply.trim() === ""}
+                  onClick={submitReply}
+                >
                   {copy.sendReply}
                 </Button>
               </div>

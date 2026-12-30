@@ -32,36 +32,55 @@ export interface AdminAnnouncementView {
   readonly readRatePct: number | null;
 }
 
-export interface AdminAnnouncementsProps {
-  readonly locale: Locale;
-  readonly initialItems: readonly AdminAnnouncementView[];
-  readonly initialComposeOpen?: boolean;
+export interface AdminAnnouncementDraft {
+  readonly title: string;
+  readonly body: string;
+  readonly audience: AnnouncementAudience;
+  readonly mode: "draft" | "publish";
+  readonly schedule: "now" | "later";
+  readonly status: AnnouncementStatus;
+  readonly dateLabel: string;
+  readonly audienceCount: number;
 }
 
-const AUDIENCE_COUNTS: Record<AnnouncementAudience, number> = {
-  all: 2847,
-  active: 2413,
-  monthly: 1420,
-  annual: 780,
-  ten_year: 213,
-};
+export interface AdminAnnouncementsProps {
+  readonly locale: Locale;
+  readonly items: readonly AdminAnnouncementView[];
+  readonly audienceCounts: Record<AnnouncementAudience, number>;
+  readonly scheduledDateLabel?: string;
+  readonly notice?: string | null;
+  readonly initialComposeOpen?: boolean;
+  readonly onCompose?: (draft: AdminAnnouncementDraft) => void;
+  readonly onPublish?: (id: string) => void;
+  readonly onReschedule?: (id: string) => void;
+  readonly onView?: (id: string) => void;
+}
 
 /**
- * Operational notices ledger scoped honestly to in-app announcements and status notices.
- * Uses ONE flush hairline Panel (no stacked card soup) and exact recipient counts on publish.
+ * Pure controlled operational notices ledger scoped to in-app announcements and status notices.
+ * Uses ONE flush hairline Panel and delegates all mutations, counts, and notices to its caller.
  */
 export function AdminAnnouncements(props: AdminAnnouncementsProps) {
-  const { locale, initialItems, initialComposeOpen = false } = props;
+  const {
+    locale,
+    items,
+    audienceCounts,
+    scheduledDateLabel,
+    notice = null,
+    initialComposeOpen = false,
+    onCompose,
+    onPublish,
+    onReschedule,
+    onView,
+  } = props;
   const copy = getAdminCopy(locale, "adminAnnouncements");
 
-  const [items, setItems] = useState<readonly AdminAnnouncementView[]>(initialItems);
   const [filter, setFilter] = useState<"all" | AnnouncementStatus>("all");
   const [composeOpen, setComposeOpen] = useState(initialComposeOpen);
   const [draftTitle, setDraftTitle] = useState("");
   const [draftAudience, setDraftAudience] = useState<AnnouncementAudience>("all");
   const [draftSchedule, setDraftSchedule] = useState<"now" | "later">("now");
   const [draftBody, setDraftBody] = useState("");
-  const [notice, setNotice] = useState<string | null>(null);
 
   const audienceLabels: Record<AnnouncementAudience, string> = {
     all: copy.audienceAll,
@@ -78,9 +97,9 @@ export function AdminAnnouncements(props: AdminAnnouncementsProps) {
     avgRead: (() => {
       const rates = items.map((item) => item.readRatePct).filter((value): value is number => value !== null);
       if (rates.length === 0) return "—";
-      return `${Math.round(rates.reduce((sum, value) => sum + value, 0) / rates.length)}%`;
+      return `${Math.round(rates.reduce((sum, value) => sum + value, 0) / rates.length).toLocaleString(locale)}%`;
     })(),
-  }), [items]);
+  }), [items, locale]);
 
   const filtered = useMemo(
     () => items.filter((item) => (filter === "all" ? true : item.status === filter)),
@@ -102,29 +121,24 @@ export function AdminAnnouncements(props: AdminAnnouncementsProps) {
   };
 
   const submitCompose = (mode: "draft" | "publish") => {
-    if (draftTitle.trim() === "") return;
+    if (onCompose === undefined || draftTitle.trim() === "") return;
     const status: AnnouncementStatus = mode === "draft" ? "draft" : draftSchedule === "now" ? "published" : "scheduled";
-    const nextId = `ANN-${String(items.length + 45).padStart(4, "0")}`;
-    const next: AdminAnnouncementView = {
-      id: nextId,
+    const dateLabel = status === "published"
+      ? copy.dateNow
+      : status === "scheduled"
+        ? (scheduledDateLabel ?? copy.scheduleLater)
+        : copy.statusDraft;
+    onCompose({
       title: draftTitle.trim(),
       body: draftBody.trim(),
       audience: draftAudience,
-      audienceCount: AUDIENCE_COUNTS[draftAudience],
+      mode,
+      schedule: draftSchedule,
       status,
-      dateLabel: status === "published" ? copy.dateNow : status === "scheduled" ? "2027-01-05" : "draft",
-      readRatePct: status === "published" ? 0 : null,
-    };
-    setItems((current) => [next, ...current]);
-    setNotice(copy.publishedNotice);
+      dateLabel,
+      audienceCount: audienceCounts[draftAudience],
+    });
     resetCompose();
-  };
-
-  const publishExisting = (id: string) => {
-    setItems((current) => current.map((item) => (
-      item.id === id ? { ...item, status: "published", dateLabel: copy.dateNow, readRatePct: item.readRatePct ?? 0 } : item
-    )));
-    setNotice(copy.publishedNotice);
   };
 
   return (
@@ -132,20 +146,22 @@ export function AdminAnnouncements(props: AdminAnnouncementsProps) {
       <MetricStrip
         wrap
         metrics={[
-          { key: "published", label: copy.metricPublished, value: String(counts.published), tone: "success", meta: copy.metricPublishedMeta },
-          { key: "scheduled", label: copy.metricScheduled, value: String(counts.scheduled), meta: copy.metricScheduledMeta },
-          { key: "draft", label: copy.metricDraft, value: String(counts.draft), meta: copy.metricDraftMeta },
-          { key: "reach", label: copy.metricReach, value: "2,847", meta: copy.metricReachMeta },
+          { key: "published", label: copy.metricPublished, value: counts.published.toLocaleString(locale), tone: "success", meta: copy.metricPublishedMeta },
+          { key: "scheduled", label: copy.metricScheduled, value: counts.scheduled.toLocaleString(locale), meta: copy.metricScheduledMeta },
+          { key: "draft", label: copy.metricDraft, value: counts.draft.toLocaleString(locale), meta: copy.metricDraftMeta },
+          { key: "reach", label: copy.metricReach, value: audienceCounts.all.toLocaleString(locale), meta: copy.metricReachMeta },
           { key: "read", label: copy.metricAvgRead, value: counts.avgRead, tone: "gold", meta: copy.metricAvgReadMeta },
         ]}
       />
-      {notice === null ? null : <Banner tone="sync">{notice}</Banner>}
+      <div aria-live="polite">
+        {notice === null ? null : <Banner tone="sync">{notice}</Banner>}
+      </div>
 
       <Toolbar
         region
         left={(
           <SegmentedControl
-            label={copy.filterAll}
+            label={copy.filterLabel}
             value={filter}
             onChange={(value) => setFilter(value as typeof filter)}
             items={[
@@ -157,7 +173,13 @@ export function AdminAnnouncements(props: AdminAnnouncementsProps) {
           />
         )}
         right={(
-          <Button variant="primary" size="sm" icon={<PlusIcon size={13} />} onClick={() => setComposeOpen(true)}>
+          <Button
+            variant="primary"
+            size="sm"
+            icon={<PlusIcon size={13} />}
+            disabled={onCompose === undefined}
+            onClick={() => setComposeOpen(true)}
+          >
             {copy.compose}
           </Button>
         )}
@@ -179,24 +201,45 @@ export function AdminAnnouncements(props: AdminAnnouncementsProps) {
                     </div>
                     <p className="aann-copy">{item.body}</p>
                     <div className="aann-meta">
-                      <span>{copy.audiencePrefix}: {audienceLabels[item.audience]} ({item.audienceCount.toLocaleString()})</span>
+                      <span>{copy.audiencePrefix}: {audienceLabels[item.audience]} ({item.audienceCount.toLocaleString(locale)})</span>
                       <span className="aann-faint">·</span>
                       <span className="aann-mono aann-faint">{item.dateLabel}</span>
                       {item.readRatePct === null ? null : (
                         <>
                           <span className="aann-faint">·</span>
-                          <span className="aann-mono">{copy.readRate.replace("{pct}", String(item.readRatePct))}</span>
+                          <span className="aann-mono">{copy.readRate.replace("{pct}", item.readRatePct.toLocaleString(locale))}</span>
                         </>
                       )}
                     </div>
                   </div>
                   <div className="aann-row-actions">
                     {item.status === "draft" ? (
-                      <Button size="sm" variant="primary" onClick={() => publishExisting(item.id)}>{copy.actionPublish}</Button>
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        disabled={onPublish === undefined}
+                        onClick={() => onPublish?.(item.id)}
+                      >
+                        {copy.actionPublish}
+                      </Button>
                     ) : item.status === "scheduled" ? (
-                      <Button size="sm" variant="secondary" onClick={() => publishExisting(item.id)}>{copy.actionReschedule}</Button>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        disabled={onReschedule === undefined}
+                        onClick={() => onReschedule?.(item.id)}
+                      >
+                        {copy.actionReschedule}
+                      </Button>
                     ) : (
-                      <Button size="sm" variant="ghost">{copy.actionView}</Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={onView === undefined}
+                        onClick={() => onView?.(item.id)}
+                      >
+                        {copy.actionView}
+                      </Button>
                     )}
                   </div>
                 </article>
@@ -215,11 +258,19 @@ export function AdminAnnouncements(props: AdminAnnouncementsProps) {
         footer={(
           <>
             <Button onClick={resetCompose}>{copy.cancel}</Button>
-            <Button variant="secondary" disabled={draftTitle.trim() === ""} onClick={() => submitCompose("draft")}>
+            <Button
+              variant="secondary"
+              disabled={onCompose === undefined || draftTitle.trim() === ""}
+              onClick={() => submitCompose("draft")}
+            >
               {copy.saveDraft}
             </Button>
-            <Button variant="primary" disabled={draftTitle.trim() === ""} onClick={() => submitCompose("publish")}>
-              {copy.confirmPublish.replace("{count}", AUDIENCE_COUNTS[draftAudience].toLocaleString())}
+            <Button
+              variant="primary"
+              disabled={onCompose === undefined || draftTitle.trim() === ""}
+              onClick={() => submitCompose("publish")}
+            >
+              {copy.confirmPublish.replace("{count}", audienceCounts[draftAudience].toLocaleString(locale))}
             </Button>
           </>
         )}

@@ -1,40 +1,250 @@
-import { getAdminCopy } from "@gooddealer/i18n/admin-console";
+import { getAdminCopy, type Locale } from "@gooddealer/i18n/admin-console";
+import { useState } from "react";
 
 import { productionAdminRouteIds } from "../src/app-shell/admin-route";
 import { AdminAccess } from "../src/features/access/admin-access";
-import { AdminAnnouncements } from "../src/features/announcements/admin-announcements";
+import {
+  AdminAnnouncements,
+  type AdminAnnouncementDraft,
+  type AdminAnnouncementView,
+} from "../src/features/announcements/admin-announcements";
 import { AdminAudit } from "../src/features/audit/admin-audit";
 import { AdminBoundaryOverview } from "../src/features/boundary/admin-boundary-overview";
-import { AdminConfig } from "../src/features/config/admin-config";
+import { AdminConfig, type AdminFlagView } from "../src/features/config/admin-config";
 import { AdminCustomers } from "../src/features/customers/admin-customers";
 import { AdminDashboard } from "../src/features/dashboard/admin-dashboard";
-import { AdminFleet } from "../src/features/fleet/admin-fleet";
+import { AdminFleet, type AdminFleetDeviceView } from "../src/features/fleet/admin-fleet";
 import { AdminInfra } from "../src/features/infra/admin-infra";
 import { AdminLicenses } from "../src/features/licenses/admin-licenses";
 import { AdminRevenue } from "../src/features/revenue/admin-revenue";
-import { AdminSupport } from "../src/features/support/admin-support";
+import { AdminSupport, type AdminTicketMessageView, type AdminTicketView } from "../src/features/support/admin-support";
 import { AdminFixtureShell } from "./fixture-shell";
 import {
+  mockAnnouncementAudienceCounts,
   mockAnnouncements,
+  mockAnnouncementScheduledDate,
   mockAuditEvents,
   mockCustomers,
+  mockCustomersMetrics,
   mockDashboardAttentionMeta,
   mockFlags,
   mockFleetDevices,
+  mockFleetMetrics,
   mockIncidents,
+  mockInfraMetrics,
   mockInfraServices,
   mockLicenses,
+  mockLicensesMetrics,
   mockMrrSeries,
   mockMrrTotal,
   mockQueues,
   mockRecentTransactions,
   mockRetryQueue,
+  mockRevenueMetrics,
   mockSigningPurposes,
+  mockSupportMetrics,
   mockTermMix,
   mockTickets,
   mockTransactions,
 } from "./mock-data";
 import { plannedScreens, type DesignScreen } from "./screen-registry";
+
+function CustomersFixture({
+  locale,
+  variant,
+  navigate,
+}: {
+  readonly locale: Locale;
+  readonly variant: string;
+  readonly navigate: (screenId: string) => void;
+}) {
+  const copy = getAdminCopy(locale, "adminCustomers");
+  const [notice, setNotice] = useState<string | null>(null);
+  const record = (action: string) => setNotice(copy.actionDoneNotice.replace("{action}", action));
+  return (
+    <AdminCustomers
+      locale={locale}
+      customers={mockCustomers(locale)}
+      metrics={mockCustomersMetrics}
+      initialStatusFilter={variant === "refund" ? "refund" : "all"}
+      initialSelectedId={variant === "inspect" ? "C-10428" : null}
+      notice={notice}
+      onInspectSlot={() => navigate("licenses")}
+      onExport={() => record(copy.exportCsv)}
+      onRevokeSessions={(id) => record(`${copy.actionRevokeSessions} (${id})`)}
+      onSendReset={(id) => record(`${copy.actionSendReset} (${id})`)}
+      onSetSuspended={(id, suspended) => record(`${suspended ? copy.actionSuspend : copy.actionRestore} (${id})`)}
+    />
+  );
+}
+
+function RevenueFixture({ locale, variant }: { readonly locale: Locale; readonly variant: string }) {
+  const copy = getAdminCopy(locale, "adminRevenue");
+  const [notice, setNotice] = useState<string | null>(null);
+  return (
+    <AdminRevenue
+      locale={locale}
+      metrics={mockRevenueMetrics}
+      termMix={mockTermMix(locale)}
+      transactions={mockTransactions}
+      retryQueue={mockRetryQueue(locale)}
+      initialRefundId={variant === "refund" ? "TX-88211" : null}
+      notice={notice}
+      onRedrive={(id) => setNotice(copy.redriveNotice.replace("{id}", id))}
+      onRefund={(id) => setNotice(copy.refundNotice.replace("{id}", id))}
+      onExport={() => setNotice(copy.exportStatement)}
+    />
+  );
+}
+
+function FleetFixture({ locale, variant }: { readonly locale: Locale; readonly variant: string }) {
+  const copy = getAdminCopy(locale, "adminFleet");
+  const [devices, setDevices] = useState<readonly AdminFleetDeviceView[]>(() => mockFleetDevices(locale));
+  const [notice, setNotice] = useState<string | null>(null);
+  return (
+    <AdminFleet
+      locale={locale}
+      devices={devices}
+      metrics={mockFleetMetrics}
+      initialRevokeId={variant === "revoke" ? "D-8794" : null}
+      notice={notice}
+      onForceRevoke={(deviceId) => {
+        setDevices((current) => current.map((item) => (item.id === deviceId ? { ...item, state: "removed", health: "stale" } : item)));
+        setNotice(copy.revokedNotice.replace("{id}", deviceId));
+      }}
+      onExport={() => setNotice(copy.exportBtn)}
+    />
+  );
+}
+
+function AuditFixture({ locale, variant }: { readonly locale: Locale; readonly variant: string }) {
+  const copy = getAdminCopy(locale, "adminAudit");
+  const [notice, setNotice] = useState<string | null>(null);
+  return (
+    <AdminAudit
+      locale={locale}
+      events={mockAuditEvents}
+      initialEventId={variant === "inspect" ? "AUD-9041" : null}
+      notice={notice}
+      onExport={() => setNotice(copy.exportLog)}
+    />
+  );
+}
+
+function SupportFixture({ locale, variant }: { readonly locale: Locale; readonly variant: string }) {
+  const copy = getAdminCopy(locale, "adminSupport");
+  const [tickets, setTickets] = useState<readonly AdminTicketView[]>(() => mockTickets(locale));
+  const [notice, setNotice] = useState<string | null>(null);
+  const nowLabel = locale === "zh-CN" ? "刚刚" : "Just now";
+  const currentOperator = "ops-lin";
+
+  return (
+    <AdminSupport
+      locale={locale}
+      tickets={tickets}
+      metrics={mockSupportMetrics}
+      staffOptions={["ops-lin", "ops-chen", "ops-wu"]}
+      currentOperator={currentOperator}
+      initialTicketId={variant === "inspect" ? "T-4821" : null}
+      notice={notice}
+      onUpdateTicket={(id, patch) => {
+        setTickets((current) => current.map((item) => (item.id === id ? { ...item, ...patch } : item)));
+      }}
+      onSendReply={(id, body) => {
+        const message: AdminTicketMessageView = {
+          id: `MSG-${Date.now()}`,
+          author: currentOperator,
+          role: "staff",
+          at: nowLabel,
+          body,
+        };
+        setTickets((current) => current.map((item) => (
+          item.id === id
+            ? { ...item, status: item.status === "open" ? "pending" : item.status, assignee: item.assignee ?? currentOperator, updatedAt: nowLabel, messages: [...item.messages, message] }
+            : item
+        )));
+        setNotice(copy.replySent);
+      }}
+    />
+  );
+}
+
+function AnnouncementsFixture({ locale, variant }: { readonly locale: Locale; readonly variant: string }) {
+  const copy = getAdminCopy(locale, "adminAnnouncements");
+  const [items, setItems] = useState<readonly AdminAnnouncementView[]>(() => mockAnnouncements(locale));
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const handleCompose = (draft: AdminAnnouncementDraft) => {
+    const next: AdminAnnouncementView = {
+      id: `ANN-${String(items.length + 45).padStart(4, "0")}`,
+      title: draft.title,
+      body: draft.body,
+      audience: draft.audience,
+      audienceCount: draft.audienceCount,
+      status: draft.status,
+      dateLabel: draft.dateLabel,
+      readRatePct: draft.status === "published" ? 0 : null,
+    };
+    setItems((current) => [next, ...current]);
+    setNotice(copy.publishedNotice);
+  };
+
+  return (
+    <AdminAnnouncements
+      locale={locale}
+      items={items}
+      audienceCounts={mockAnnouncementAudienceCounts}
+      scheduledDateLabel={mockAnnouncementScheduledDate}
+      notice={notice}
+      initialComposeOpen={variant === "compose"}
+      onCompose={handleCompose}
+      onPublish={(id) => {
+        setItems((current) => current.map((item) => (
+          item.id === id ? { ...item, status: "published", dateLabel: copy.dateNow, readRatePct: item.readRatePct ?? 0 } : item
+        )));
+        setNotice(copy.publishedNotice);
+      }}
+      onReschedule={(id) => {
+        setNotice(`${copy.actionReschedule}: ${id}`);
+      }}
+      onView={(id) => {
+        setNotice(`${copy.actionView}: ${id}`);
+      }}
+    />
+  );
+}
+
+function ConfigFixture({
+  locale,
+  variant,
+  maintenance,
+  onMaintenanceChange,
+}: {
+  readonly locale: Locale;
+  readonly variant: string;
+  readonly maintenance: boolean;
+  readonly onMaintenanceChange: (next: boolean) => void;
+}) {
+  const copy = getAdminCopy(locale, "adminConfig");
+  const shellCopy = getAdminCopy(locale, "adminShell");
+  const [flags, setFlags] = useState<readonly AdminFlagView[]>(() => mockFlags(locale));
+  const [notice, setNotice] = useState<string | null>(null);
+  return (
+    <AdminConfig
+      locale={locale}
+      flags={flags}
+      environmentLabel={shellCopy.envStaging}
+      maintenance={variant === "maintenance" ? true : maintenance}
+      notice={notice}
+      onToggleFlag={(key, next) => {
+        setFlags((current) => current.map((item) => (item.key === key ? { ...item, enabled: next } : item)));
+        setNotice(copy.flagNotice.replace("{key}", key));
+      }}
+      onMaintenanceChange={onMaintenanceChange}
+      initialConfirmOpen={variant === "confirm"}
+    />
+  );
+}
 
 export function designScreens(): readonly DesignScreen[] {
   const specs = new Map(plannedScreens().map((screen) => [screen.id, screen]));
@@ -145,13 +355,7 @@ export function designScreens(): readonly DesignScreen[] {
         const shellCopy = getAdminCopy(locale, "adminShell");
         return (
           <AdminFixtureShell locale={locale} activeRouteId="customers" title={shellCopy.customers} navigate={navigate} maintenance={maintenance} onMaintenanceChange={onMaintenanceChange}>
-            <AdminCustomers
-              locale={locale}
-              customers={mockCustomers(locale)}
-              initialStatusFilter={variant === "refund" ? "refund" : "all"}
-              initialSelectedId={variant === "inspect" ? "C-10428" : null}
-              onInspectSlot={() => navigate("licenses")}
-            />
+            <CustomersFixture locale={locale} variant={variant} navigate={navigate} />
           </AdminFixtureShell>
         );
       },
@@ -167,6 +371,7 @@ export function designScreens(): readonly DesignScreen[] {
           <AdminFixtureShell locale={locale} activeRouteId="licenses" title={shellCopy.licenses} navigate={navigate} maintenance={maintenance} onMaintenanceChange={onMaintenanceChange}>
             <AdminLicenses
               locale={locale}
+              metrics={mockLicensesMetrics}
               termMix={mockTermMix(locale)}
               licenses={mockLicenses}
               initialSelectedId={variant === "inspect" ? "LIC-4408" : null}
@@ -184,13 +389,7 @@ export function designScreens(): readonly DesignScreen[] {
         const shellCopy = getAdminCopy(locale, "adminShell");
         return (
           <AdminFixtureShell locale={locale} activeRouteId="revenue" title={shellCopy.revenue} navigate={navigate} maintenance={maintenance} onMaintenanceChange={onMaintenanceChange}>
-            <AdminRevenue
-              locale={locale}
-              termMix={mockTermMix(locale)}
-              transactions={mockTransactions}
-              retryQueue={mockRetryQueue(locale)}
-              initialRefundId={variant === "refund" ? "TX-88211" : null}
-            />
+            <RevenueFixture locale={locale} variant={variant} />
           </AdminFixtureShell>
         );
       },
@@ -204,11 +403,7 @@ export function designScreens(): readonly DesignScreen[] {
         const shellCopy = getAdminCopy(locale, "adminShell");
         return (
           <AdminFixtureShell locale={locale} activeRouteId="fleet" title={shellCopy.fleet} navigate={navigate} maintenance={maintenance} onMaintenanceChange={onMaintenanceChange}>
-            <AdminFleet
-              locale={locale}
-              initialDevices={mockFleetDevices(locale)}
-              initialRevokeId={variant === "revoke" ? "D-8794" : null}
-            />
+            <FleetFixture locale={locale} variant={variant} />
           </AdminFixtureShell>
         );
       },
@@ -220,6 +415,7 @@ export function designScreens(): readonly DesignScreen[] {
           <AdminFixtureShell locale={locale} activeRouteId="infra" title={shellCopy.infra} navigate={navigate} maintenance={maintenance} onMaintenanceChange={onMaintenanceChange}>
             <AdminInfra
               locale={locale}
+              metrics={mockInfraMetrics}
               services={mockInfraServices(locale)}
               incidents={mockIncidents(locale)}
               queues={mockQueues(locale)}
@@ -238,11 +434,7 @@ export function designScreens(): readonly DesignScreen[] {
         const shellCopy = getAdminCopy(locale, "adminShell");
         return (
           <AdminFixtureShell locale={locale} activeRouteId="audit" title={shellCopy.audit} navigate={navigate} maintenance={maintenance} onMaintenanceChange={onMaintenanceChange}>
-            <AdminAudit
-              locale={locale}
-              events={mockAuditEvents}
-              initialEventId={variant === "inspect" ? "AUD-9041" : null}
-            />
+            <AuditFixture locale={locale} variant={variant} />
           </AdminFixtureShell>
         );
       },
@@ -256,13 +448,7 @@ export function designScreens(): readonly DesignScreen[] {
         const shellCopy = getAdminCopy(locale, "adminShell");
         return (
           <AdminFixtureShell locale={locale} activeRouteId="support" title={shellCopy.support} navigate={navigate} maintenance={maintenance} onMaintenanceChange={onMaintenanceChange}>
-            <AdminSupport
-              locale={locale}
-              initialTickets={mockTickets(locale)}
-              staffOptions={["ops-lin", "ops-chen", "ops-wu"]}
-              currentOperator="ops-lin"
-              initialTicketId={variant === "inspect" ? "T-4821" : null}
-            />
+            <SupportFixture locale={locale} variant={variant} />
           </AdminFixtureShell>
         );
       },
@@ -276,11 +462,7 @@ export function designScreens(): readonly DesignScreen[] {
         const shellCopy = getAdminCopy(locale, "adminShell");
         return (
           <AdminFixtureShell locale={locale} activeRouteId="announcements" title={shellCopy.announcements} navigate={navigate} maintenance={maintenance} onMaintenanceChange={onMaintenanceChange}>
-            <AdminAnnouncements
-              locale={locale}
-              initialItems={mockAnnouncements(locale)}
-              initialComposeOpen={variant === "compose"}
-            />
+            <AnnouncementsFixture locale={locale} variant={variant} />
           </AdminFixtureShell>
         );
       },
@@ -296,14 +478,7 @@ export function designScreens(): readonly DesignScreen[] {
         const activeMaint = variant === "maintenance" ? true : maintenance;
         return (
           <AdminFixtureShell locale={locale} activeRouteId="config" title={shellCopy.config} navigate={navigate} maintenance={activeMaint} onMaintenanceChange={onMaintenanceChange}>
-            <AdminConfig
-              locale={locale}
-              initialFlags={mockFlags(locale)}
-              environmentLabel={shellCopy.envStaging}
-              maintenance={activeMaint}
-              onMaintenanceChange={onMaintenanceChange}
-              initialConfirmOpen={variant === "confirm"}
-            />
+            <ConfigFixture locale={locale} variant={variant} maintenance={maintenance} onMaintenanceChange={onMaintenanceChange} />
           </AdminFixtureShell>
         );
       },

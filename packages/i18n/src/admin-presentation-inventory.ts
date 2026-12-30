@@ -10,18 +10,18 @@ import type { PresentationCopyInventoryEntry } from "./presentation-inventory";
 export const adminPresentationCopyInventory = {
   adminShell: { source: "AdminShell.jsx", typedBoundary: "AdminShellProps", localeKeyCount: 54, exactBrandCopyKeys: 16 },
   adminAccess: { source: "AdminShell.jsx", typedBoundary: "AdminBoundaryState", localeKeyCount: 30, exactBrandCopyKeys: 0 },
-  adminDashboard: { source: "AdminDashboard.jsx", typedBoundary: "AdminDashboardProps", localeKeyCount: 51, exactBrandCopyKeys: 17 },
-  adminCustomers: { source: "Customers.jsx", typedBoundary: "AdminCustomerView", localeKeyCount: 62, exactBrandCopyKeys: 31 },
-  adminLicenses: { source: "Licenses.jsx", typedBoundary: "AdminLicenseView", localeKeyCount: 47, exactBrandCopyKeys: 17 },
-  adminFleet: { source: "Fleet.jsx", typedBoundary: "AdminFleetDeviceView", localeKeyCount: 47, exactBrandCopyKeys: 17 },
-  adminRevenue: { source: "Revenue.jsx", typedBoundary: "AdminRevenueView", localeKeyCount: 51, exactBrandCopyKeys: 17 },
+  adminDashboard: { source: "AdminDashboard.jsx", typedBoundary: "AdminDashboardProps", localeKeyCount: 53, exactBrandCopyKeys: 16 },
+  adminCustomers: { source: "Customers.jsx", typedBoundary: "AdminCustomerView", localeKeyCount: 63, exactBrandCopyKeys: 29 },
+  adminLicenses: { source: "Licenses.jsx", typedBoundary: "AdminLicenseView", localeKeyCount: 50, exactBrandCopyKeys: 18 },
+  adminFleet: { source: "Fleet.jsx", typedBoundary: "AdminFleetDeviceView", localeKeyCount: 48, exactBrandCopyKeys: 16 },
+  adminRevenue: { source: "Revenue.jsx", typedBoundary: "AdminRevenueView", localeKeyCount: 51, exactBrandCopyKeys: 16 },
   adminInfra: { source: "SyncInfra.jsx", typedBoundary: "AdminInfraView", localeKeyCount: 30, exactBrandCopyKeys: 11 },
-  adminSupport: { source: "Support.jsx", typedBoundary: "AdminTicketView", localeKeyCount: 44, exactBrandCopyKeys: 23 },
+  adminSupport: { source: "Support.jsx", typedBoundary: "AdminTicketView", localeKeyCount: 44, exactBrandCopyKeys: 22 },
   adminAudit: { source: "Audit.jsx", typedBoundary: "AdminAuditRecordView", localeKeyCount: 44, exactBrandCopyKeys: 7 },
-  adminConfig: { source: "Config.jsx", typedBoundary: "AdminConfigView", localeKeyCount: 36, exactBrandCopyKeys: 10 },
-  adminAnnouncements: { source: "Announcements.jsx", typedBoundary: "AdminAnnouncementView", localeKeyCount: 42, exactBrandCopyKeys: 16 },
+  adminConfig: { source: "Config.jsx", typedBoundary: "AdminConfigView", localeKeyCount: 38, exactBrandCopyKeys: 11 },
+  adminAnnouncements: { source: "Announcements.jsx", typedBoundary: "AdminAnnouncementView", localeKeyCount: 43, exactBrandCopyKeys: 16 },
 } as const satisfies Record<AdminPresentation, PresentationCopyInventoryEntry>;
 
 export const reconciledAdminPresentationCount = 12 as const;
-export const reconciledAdminLocaleKeyCount = 538 as const;
-export const reconciledAdminExactBrandCopyKeyCount = 182 as const;
+export const reconciledAdminLocaleKeyCount = 548 as const;
+export const reconciledAdminExactBrandCopyKeyCount = 178 as const;

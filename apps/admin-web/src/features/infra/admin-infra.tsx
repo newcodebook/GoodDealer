@@ -1,7 +1,13 @@
-import { getAdminCopy, type Locale } from "@gooddealer/i18n/admin-console";
+import { formatNumber, getAdminCopy, type Locale } from "@gooddealer/i18n/admin-console";
 import { Badge, MetricStrip, Panel, ProgressBar, StatusDot } from "@gooddealer/ui";
 
 import "./admin-infra.css";
+
+export interface AdminInfraMetrics {
+  readonly uptimePct: number;
+  readonly latencyMs: number;
+  readonly errorRatePct: number;
+}
 
 export interface AdminInfraServiceView {
   readonly id: string;
@@ -37,6 +43,7 @@ export interface AdminSigningPurposeView {
 
 export interface AdminInfraProps {
   readonly locale: Locale;
+  readonly metrics: AdminInfraMetrics;
   readonly services: readonly AdminInfraServiceView[];
   readonly incidents: readonly AdminIncidentView[];
   readonly queues: readonly AdminQueueMetricView[];
@@ -44,15 +51,16 @@ export interface AdminInfraProps {
 }
 
 /**
- * Cloud control-plane infrastructure monitor. Reflects only real Cloud services and OpenBao
+ * Pure Cloud control-plane infrastructure monitor. Reflects only real Cloud services and OpenBao
  * Transit purpose-isolated signing keys — no Cloud-side registrar connectors or 12-region grid.
  */
 export function AdminInfra(props: AdminInfraProps) {
-  const { locale, services, incidents, queues, signingPurposes } = props;
+  const { locale, metrics, services, incidents, queues, signingPurposes } = props;
   const copy = getAdminCopy(locale, "adminInfra");
 
   const activeIncidents = incidents.filter((item) => item.status !== "completed").length;
   const outboxDepth = queues.find((item) => item.id === "email_outbox")?.depth ?? 0;
+  const pct2 = (value: number) => `${formatNumber(locale, value, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
 
   const statusMeta = (status: AdminInfraServiceView["status"]) => {
     switch (status) {
@@ -76,12 +84,12 @@ export function AdminInfra(props: AdminInfraProps) {
       <MetricStrip
         wrap
         metrics={[
-          { key: "uptime", label: copy.metricUptime, value: "99.97%", tone: "success", meta: copy.metricUptimeMeta },
-          { key: "outbox", label: copy.metricOutbox, value: String(outboxDepth), tone: outboxDepth > 25 ? "warning" : "body", meta: copy.metricOutboxMeta },
-          { key: "latency", label: copy.metricLatency, value: "41ms", meta: copy.metricLatencyMeta },
-          { key: "errorRate", label: copy.metricErrorRate, value: "0.04%", tone: "success", meta: copy.metricErrorRateMeta },
-          { key: "incidents", label: copy.metricIncidents, value: String(activeIncidents), tone: activeIncidents > 0 ? "warning" : "success", meta: copy.metricIncidentsMeta },
-          { key: "keys", label: copy.metricKeys, value: String(signingPurposes.length), meta: copy.metricKeysMeta },
+          { key: "uptime", label: copy.metricUptime, value: pct2(metrics.uptimePct), tone: metrics.uptimePct >= 99.9 ? "success" : metrics.uptimePct >= 99 ? "warning" : "danger", meta: copy.metricUptimeMeta },
+          { key: "outbox", label: copy.metricOutbox, value: outboxDepth.toLocaleString(locale), tone: outboxDepth > 25 ? "warning" : "body", meta: copy.metricOutboxMeta },
+          { key: "latency", label: copy.metricLatency, value: `${metrics.latencyMs.toLocaleString(locale)}ms`, meta: copy.metricLatencyMeta },
+          { key: "errorRate", label: copy.metricErrorRate, value: pct2(metrics.errorRatePct), tone: metrics.errorRatePct <= 0.1 ? "success" : metrics.errorRatePct <= 1 ? "warning" : "danger", meta: copy.metricErrorRateMeta },
+          { key: "incidents", label: copy.metricIncidents, value: activeIncidents.toLocaleString(locale), tone: activeIncidents > 0 ? "warning" : "success", meta: copy.metricIncidentsMeta },
+          { key: "keys", label: copy.metricKeys, value: signingPurposes.length.toLocaleString(locale), meta: copy.metricKeysMeta },
         ]}
       />
 
@@ -103,11 +111,11 @@ export function AdminInfra(props: AdminInfraProps) {
                   <div className="ainfra-service-stats">
                     <span>
                       <span className="gd-t-label">{copy.latencyLabel}</span>
-                      <span className={`ainfra-mono${service.latencyMs >= 180 ? " ainfra-warn" : ""}`}>{service.latencyMs}ms</span>
+                      <span className={`ainfra-mono${service.latencyMs >= 180 ? " ainfra-warn" : ""}`}>{service.latencyMs.toLocaleString(locale)}ms</span>
                     </span>
                     <span>
                       <span className="gd-t-label">{copy.uptimeLabel}</span>
-                      <span className="ainfra-mono">{service.uptimePct.toFixed(2)}%</span>
+                      <span className="ainfra-mono">{pct2(service.uptimePct)}</span>
                     </span>
                   </div>
                 </article>
@@ -143,12 +151,12 @@ export function AdminInfra(props: AdminInfraProps) {
             <div className="ainfra-queues">
               {queues.map((queue) => {
                 const pct = queue.capacity > 0 ? Math.min(100, Math.round((queue.depth / queue.capacity) * 100)) : 0;
-                const tone = pct >= 75 ? "warning" : pct >= 90 ? "danger" : "sync";
+                const tone = pct >= 90 ? "danger" : pct >= 75 ? "warning" : "sync";
                 return (
                   <div key={queue.id} className="ainfra-queue-item">
                     <div className="ainfra-queue-head">
                       <span className="ainfra-strong">{queue.label}</span>
-                      <span className="ainfra-mono ainfra-muted">{queue.depth} / {queue.capacity} {copy.queueUnit}</span>
+                      <span className="ainfra-mono ainfra-muted">{queue.depth.toLocaleString(locale)} / {queue.capacity.toLocaleString(locale)} {copy.queueUnit}</span>
                     </div>
                     <ProgressBar value={pct} height={6} tone={tone} label={queue.label} />
                   </div>

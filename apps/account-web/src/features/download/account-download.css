@@ -1,4 +1,5 @@
 .download { display: flex; flex-direction: column; min-height: 0; container-type: inline-size; }
+.download-live { position: absolute; clip-path: inset(50%); overflow: hidden; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; white-space: nowrap; }
 .download-inner { display: flex; flex-direction: column; gap: 16px; width: 100%; max-width: 980px; padding: 20px 24px 32px; }
 .download-hero { display: flex; flex-wrap: wrap; align-items: center; gap: 20px; padding: 22px 24px; border: 1px solid color-mix(in oklab, var(--gd-gold) 28%, var(--gd-line-strong)); border-radius: var(--radius-lg); background: linear-gradient(105deg, color-mix(in oklab, var(--gd-gold) 7%, transparent), transparent 54%), var(--surface-panel-elevated); box-shadow: var(--rim-gold), var(--shadow-panel); }
 .download-hero img { flex: none; }
@@ -25,6 +26,7 @@
 .download-checksum { display: flex; flex-direction: column; gap: 4px; padding-top: 10px; border-top: 1px solid var(--gd-line); }
 .download-checksum-pending { color: var(--text-3); font-size: var(--text-xs); }
 .download-checksum-val { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--text-2); font-family: var(--font-mono); font-size: var(--text-2xs); font-variant-ligatures: none; }
+.download-checksum-val > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .download-card-foot { display: flex; flex-direction: column; gap: 8px; margin-top: auto; }
 .download-size { color: var(--text-3); font-family: var(--font-mono); font-size: var(--text-2xs); }
 .download-linux-note { display: flex; align-items: flex-start; gap: 10px; padding: 11px 14px; border-block: 1px solid var(--gd-line); color: var(--text-2); font-size: var(--text-xs); line-height: 1.55; }

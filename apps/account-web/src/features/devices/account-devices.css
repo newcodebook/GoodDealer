@@ -1,4 +1,6 @@
 .devices { display: flex; flex-direction: column; min-height: 0; container-type: inline-size; }
+.devices-notice { width: 100%; max-width: 1200px; padding: 16px 18px 0; }
+.devices-notice:empty { padding: 0; }
 .devices-body { display: flex; flex-direction: column; gap: 16px; width: 100%; max-width: 1200px; padding: 18px; }
 /* The Epoch is a system counter, not value or ownership, so it is set in mono text-3 rather than gold. */
 .devices-epoch { color: var(--text-3); font-family: var(--font-mono); font-size: var(--text-2xs); font-variant-numeric: tabular-nums; }

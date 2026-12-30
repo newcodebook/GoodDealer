@@ -80,6 +80,7 @@ export const enUSAccountConsole = {
     close: "Close",
     copyInvoiceId: "Copy invoice ID",
     copied: "Copied",
+    copyFailed: "Copy failed",
     ledgerSummary: "{count} records · USD · Stripe-hosted checkout",
   },
   accountSecurity: {
@@ -245,6 +246,7 @@ export const enUSAccountConsole = {
     checksumPending: "Published after signed release builds",
     copyChecksum: "Copy checksum",
     copied: "Copied",
+    copyFailed: "Copy failed",
     bindTitle: "After install: bind via system browser",
     bindStep1Title: "Start sign-in in Desktop",
     bindStep1Body: "Choose \"Sign in with browser\". The client prepares PKCE S256 parameters and a local loopback callback.",

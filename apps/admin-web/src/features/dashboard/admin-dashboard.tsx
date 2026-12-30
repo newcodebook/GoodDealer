@@ -1,4 +1,4 @@
-import { getAdminCopy, type Locale } from "@gooddealer/i18n/admin-console";
+import { formatMoney, formatNumber, getAdminCopy, type Locale } from "@gooddealer/i18n/admin-console";
 import {
   ActivityIcon,
   ArrowRightIcon,
@@ -44,6 +44,7 @@ export interface AdminRecentTransactionRow {
 export interface AdminDashboardAttentionMeta {
   readonly webhookQueueCount: number;
   readonly webhookIncidentId: string;
+  readonly pastDueCount: number;
   readonly pastDueCustomer: string;
   readonly pastDueOrg: string;
   readonly switchCustomer: string;
@@ -82,23 +83,30 @@ export interface AdminDashboardProps {
 }
 
 /**
- * Operations overview: 6-cell MetricStrip, interactive token-only 12-month MRR bar chart with
- * zero-CLS readout chip, integrated hairline term mix, recent transactions, control-plane alerts,
- * and a 5-cell seamed fleet health ribbon.
+ * Pure operations overview: 6-cell MetricStrip, interactive token-only 12-month MRR bar chart,
+ * integrated hairline term mix, recent transactions, control-plane alerts, and fleet health ribbon.
  */
 export function AdminDashboard(props: AdminDashboardProps) {
   const { locale, mrrSeries, termMix, recentTransactions, fleetStates, attentionMeta, onNavigate } = props;
   const copy = getAdminCopy(locale, "adminDashboard");
   const [selectedIdx, setSelectedIdx] = useState(Math.max(0, mrrSeries.length - 1));
 
+  const wholeUsd = (amount: number) => formatMoney(locale, amount, "USD", { minimumFractionDigits: 0, maximumFractionDigits: 0 });
+  const compactUsd = (amount: number, maxFraction = 1) => formatMoney(locale, amount, "USD", {
+    notation: "compact",
+    minimumFractionDigits: 0,
+    maximumFractionDigits: maxFraction,
+  });
+
   const maxVal = Math.max(...mrrSeries.map((point) => point.valueK), 1);
   const minVal = Math.min(...mrrSeries.map((point) => point.valueK), 0);
   const activePoint = mrrSeries[selectedIdx] ?? mrrSeries.at(-1) ?? { month: "—", valueK: 0 };
   const prevPoint = selectedIdx > 0 ? mrrSeries[selectedIdx - 1] : undefined;
-  const momPct = prevPoint && prevPoint.valueK > 0
-    ? (((activePoint.valueK - prevPoint.valueK) / prevPoint.valueK) * 100).toFixed(1)
-    : "0.0";
-  const momText = `${Number(momPct) >= 0 ? "+" : ""}${momPct}% MoM`;
+  const momNum = prevPoint && prevPoint.valueK > 0
+    ? ((activePoint.valueK - prevPoint.valueK) / prevPoint.valueK) * 100
+    : 0;
+  const momDeltaStr = `${momNum >= 0 ? "+" : ""}${formatNumber(locale, momNum, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+  const momText = copy.momDelta.replace("{delta}", momDeltaStr);
 
   const txColumns: readonly TableColumn<AdminRecentTransactionRow>[] = [
     { key: "id", label: copy.colTxId, render: (row) => <span className="adash-mono adash-faint">{row.id}</span> },
@@ -134,7 +142,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
       tone: "warning" as const,
       title: copy.attnWebhookTitle,
       meta: copy.attnWebhookMeta
-        .replace("{count}", String(attentionMeta.webhookQueueCount))
+        .replace("{count}", attentionMeta.webhookQueueCount.toLocaleString(locale))
         .replace("{incident}", attentionMeta.webhookIncidentId),
       cta: copy.attnWebhookCta,
       route: "infra" as const,
@@ -143,27 +151,43 @@ export function AdminDashboard(props: AdminDashboardProps) {
       key: "pastdue",
       icon: <CreditCardIcon size={14} />,
       tone: "danger" as const,
-      title: copy.attnPastDueTitle,
+      title: copy.attnPastDueTitle.replace("{count}", attentionMeta.pastDueCount.toLocaleString(locale)),
       meta: copy.attnPastDueMeta
         .replace("{customer}", attentionMeta.pastDueCustomer)
         .replace("{org}", attentionMeta.pastDueOrg),
       cta: copy.attnPastDueCta,
       route: "revenue" as const,
     },
-    { key: "tickets", icon: <LifeBuoyIcon size={14} />, tone: "warning" as const, title: copy.attnTicketsTitle, meta: copy.attnTicketsMeta, cta: copy.attnTicketsCta, route: "support" as const },
+    {
+      key: "tickets",
+      icon: <LifeBuoyIcon size={14} />,
+      tone: "warning" as const,
+      title: copy.attnTicketsTitle.replace("{count}", props.highPriorityTickets.toLocaleString(locale)),
+      meta: copy.attnTicketsMeta,
+      cta: copy.attnTicketsCta,
+      route: "support" as const,
+    },
     {
       key: "switch",
       icon: <CpuIcon size={14} />,
       tone: "warning" as const,
-      title: copy.attnSwitchTitle,
+      title: copy.attnSwitchTitle.replace("{count}", fleetStates.draining.toLocaleString(locale)),
       meta: copy.attnSwitchMeta
         .replace("{customer}", attentionMeta.switchCustomer)
         .replace("{device}", attentionMeta.switchDeviceId)
-        .replace("{epoch}", String(attentionMeta.switchEpoch)),
+        .replace("{epoch}", attentionMeta.switchEpoch.toLocaleString(locale)),
       cta: copy.attnSwitchCta,
       route: "fleet" as const,
     },
-    { key: "refund", icon: <UsersIcon size={14} />, tone: "neutral" as const, title: copy.attnRefundTitle, meta: copy.attnRefundMeta, cta: copy.attnRefundCta, route: "customers" as const },
+    {
+      key: "refund",
+      icon: <UsersIcon size={14} />,
+      tone: "neutral" as const,
+      title: copy.attnRefundTitle.replace("{count}", props.refundEligible.toLocaleString(locale)),
+      meta: copy.attnRefundMeta,
+      cta: copy.attnRefundCta,
+      route: "customers" as const,
+    },
   ];
 
   const fleetCells = [
@@ -182,47 +206,51 @@ export function AdminDashboard(props: AdminDashboardProps) {
           {
             key: "customers",
             label: copy.metricCustomers,
-            value: props.activeCustomers.toLocaleString(),
-            meta: copy.metricCustomersMeta.replace("{refund}", String(props.refundEligible)).replace("{churn}", String(props.churnRate)),
+            value: props.activeCustomers.toLocaleString(locale),
+            meta: copy.metricCustomersMeta
+              .replace("{refund}", props.refundEligible.toLocaleString(locale))
+              .replace("{churn}", formatNumber(locale, props.churnRate, { maximumFractionDigits: 1 })),
             onClick: () => onNavigate("customers"),
           },
           {
             key: "mrr",
             label: copy.metricMrr,
-            value: `$${props.mrr.toLocaleString()}`,
+            value: wholeUsd(props.mrr),
             tone: "gold",
-            meta: copy.metricMrrMeta.replace("{arr}", props.arr.toLocaleString()),
+            meta: copy.metricMrrMeta.replace("{arr}", props.arr.toLocaleString(locale)),
             onClick: () => onNavigate("revenue"),
           },
           {
             key: "devices",
             label: copy.metricDevices,
-            value: props.devicesOnline.toLocaleString(),
-            meta: copy.metricDevicesMeta.replace("{bound}", props.devicesBound.toLocaleString()),
+            value: props.devicesOnline.toLocaleString(locale),
+            meta: copy.metricDevicesMeta.replace("{bound}", props.devicesBound.toLocaleString(locale)),
             onClick: () => onNavigate("fleet"),
           },
           {
             key: "sync",
             label: copy.metricSync,
-            value: `${props.uptimePct}%`,
+            value: `${formatNumber(locale, props.uptimePct, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`,
             tone: "success",
-            meta: copy.metricSyncMeta.replace("{queue}", String(props.queueDepth)).replace("{latency}", String(props.latencyMs)),
+            meta: copy.metricSyncMeta
+              .replace("{queue}", props.queueDepth.toLocaleString(locale))
+              .replace("{latency}", props.latencyMs.toLocaleString(locale)),
             onClick: () => onNavigate("infra"),
           },
           {
             key: "tickets",
             label: copy.metricTickets,
-            value: String(props.openTickets),
+            value: props.openTickets.toLocaleString(locale),
             tone: "warning",
-            meta: copy.metricTicketsMeta.replace("{high}", String(props.highPriorityTickets)),
+            meta: copy.metricTicketsMeta.replace("{high}", props.highPriorityTickets.toLocaleString(locale)),
             onClick: () => onNavigate("support"),
           },
           {
             key: "alerts",
             label: copy.metricAlerts,
-            value: String(props.activeAlerts),
+            value: props.activeAlerts.toLocaleString(locale),
             tone: props.activeAlerts > 0 ? "danger" : "success",
-            meta: copy.metricAlertsMeta.replace("{degraded}", String(props.degradedServices)),
+            meta: copy.metricAlertsMeta.replace("{degraded}", props.degradedServices.toLocaleString(locale)),
             onClick: () => onNavigate("infra"),
           },
         ]}
@@ -237,16 +265,16 @@ export function AdminDashboard(props: AdminDashboardProps) {
               actions={(
                 <span className="adash-readout">
                   <span className="adash-readout-month">{activePoint.month}</span>
-                  <span className="adash-readout-val">${activePoint.valueK.toFixed(1)}k</span>
+                  <span className="adash-readout-val">{compactUsd(activePoint.valueK * 1000)}</span>
                   <span className="adash-readout-delta">{momText}</span>
                 </span>
               )}
             >
               <div className="adash-chart-wrap" role="region" aria-label={copy.chartRegionLabel}>
                 <div className="adash-chart-guides" aria-hidden="true">
-                  <span>${maxVal.toFixed(0)}k</span>
-                  <span>${((maxVal + minVal) / 2).toFixed(0)}k</span>
-                  <span>${minVal.toFixed(0)}k</span>
+                  <span>{compactUsd(maxVal * 1000, 0)}</span>
+                  <span>{compactUsd(((maxVal + minVal) / 2) * 1000, 0)}</span>
+                  <span>{compactUsd(minVal * 1000, 0)}</span>
                 </div>
                 <div className="adash-bars">
                   {mrrSeries.map((point, index) => {
@@ -255,13 +283,17 @@ export function AdminDashboard(props: AdminDashboardProps) {
                     const isLast = index === mrrSeries.length - 1;
                     const isSelected = index === selectedIdx;
                     const prev = index > 0 ? mrrSeries[index - 1] : undefined;
-                    const d = prev && prev.valueK > 0 ? (((point.valueK - prev.valueK) / prev.valueK) * 100).toFixed(1) : "0.0";
+                    const d = prev && prev.valueK > 0 ? ((point.valueK - prev.valueK) / prev.valueK) * 100 : 0;
+                    const deltaLabel = `${d >= 0 ? "+" : ""}${formatNumber(locale, d, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
                     return (
                       <button
                         key={point.month}
                         type="button"
                         className={`adash-bar-col${isSelected ? " adash-bar-col--active" : ""}`}
-                        aria-label={copy.chartBarAria.replace("{month}", point.month).replace("{value}", point.valueK.toFixed(1)).replace("{delta}", `${Number(d) >= 0 ? "+" : ""}${d}%`)}
+                        aria-label={copy.chartBarAria
+                          .replace("{month}", point.month)
+                          .replace("{value}", formatNumber(locale, point.valueK, { minimumFractionDigits: 1, maximumFractionDigits: 1 }))
+                          .replace("{delta}", deltaLabel)}
                         aria-pressed={isSelected}
                         onMouseEnter={() => setSelectedIdx(index)}
                         onFocus={() => setSelectedIdx(index)}
@@ -283,8 +315,10 @@ export function AdminDashboard(props: AdminDashboardProps) {
                       <span className={`adash-swatch adash-swatch--${row.swatch}`} aria-hidden="true" />
                       <span>{row.label}</span>
                     </span>
-                    <span className="adash-mix-count">{row.count.toLocaleString()} <small>{copy.termCountUnit}</small></span>
-                    <span className="adash-mix-meta">{row.mrrUsd > 0 ? `$${(row.mrrUsd / 1000).toFixed(1)}k MRR` : copy.termFixedNote}</span>
+                    <span className="adash-mix-count">{row.count.toLocaleString(locale)} <small>{copy.termCountUnit}</small></span>
+                    <span className="adash-mix-meta">
+                      {row.mrrUsd > 0 ? copy.termMrrMeta.replace("{amount}", compactUsd(row.mrrUsd)) : copy.termFixedNote}
+                    </span>
                   </div>
                 ))}
               </div>
@@ -307,7 +341,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
           </div>
 
           <aside className="adash-side">
-            <Panel flush title={copy.attentionTitle} actions={<Badge tone="warning" mono={false}>{copy.attentionCount.replace("{count}", String(attentionRows.length))}</Badge>}>
+            <Panel flush title={copy.attentionTitle} actions={<Badge tone="warning" mono={false}>{copy.attentionCount.replace("{count}", attentionRows.length.toLocaleString(locale))}</Badge>}>
               {attentionRows.map((item) => (
                 <div key={item.key} className="adash-attn">
                   <span className={`adash-attn-chip adash-attn-chip--${item.tone}`}>{item.icon}</span>
@@ -334,7 +368,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
                   <StatusDot kind={cell.dot} size={7} />
                   <span>{cell.label}</span>
                 </span>
-                <span className={`adash-fleet-count adash-fleet-count--${cell.tone}`}>{cell.count.toLocaleString()}</span>
+                <span className={`adash-fleet-count adash-fleet-count--${cell.tone}`}>{cell.count.toLocaleString(locale)}</span>
               </div>
             ))}
           </div>

@@ -38,17 +38,18 @@ export interface AccountSecurityProps {
   readonly securityEpoch: number;
   readonly sessions: readonly AccountSessionView[];
   readonly busy: boolean;
+  readonly notice?: string | null;
   readonly onRevokeSession: (sessionId: string) => void;
   readonly onRevokeAllOthers: () => void;
   readonly onChangePassword: (currentPassword: string, newPassword: string) => void;
 }
 
 /**
- * Account security: active desktop/web sessions, password rotation (Security Epoch), and local
- * credential custody notice. Passkeys remain planned; IP addresses and locations are absent.
+ * Pure controlled account security: active desktop/web sessions, password rotation (Security Epoch),
+ * and local credential custody notice. Passkeys remain planned; IP addresses and locations are absent.
  */
 export function AccountSecurity(props: AccountSecurityProps) {
-  const { locale, timeZone, securityEpoch, sessions, busy } = props;
+  const { locale, timeZone, securityEpoch, sessions, busy, notice = null } = props;
   const copy = getAccountCopy(locale, "accountSecurity");
   const shellCopy = getAccountCopy(locale, "accountShell");
   const [dialog, setDialog] = useState<"password" | "revoke_all" | null>(null);
@@ -58,7 +59,6 @@ export function AccountSecurity(props: AccountSecurityProps) {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPasswords, setShowPasswords] = useState(false);
   const [pwError, setPwError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   const otherSessions = sessions.filter((session) => !session.current);
   const desktopCount = sessions.filter((session) => session.clientKind === "desktop").length;
@@ -87,7 +87,6 @@ export function AccountSecurity(props: AccountSecurityProps) {
     const next = newPassword;
     closeDialog();
     props.onChangePassword(current, next);
-    setNotice(copy.passwordUpdated);
   };
 
   const toggleButton = (
@@ -109,12 +108,14 @@ export function AccountSecurity(props: AccountSecurityProps) {
           {
             key: "sessions",
             label: copy.metricSessions,
-            value: String(sessions.length),
-            meta: copy.metricSessionsMeta.replace("{desktop}", String(desktopCount)).replace("{web}", String(webCount)),
+            value: sessions.length.toLocaleString(locale),
+            meta: copy.metricSessionsMeta
+              .replace("{desktop}", desktopCount.toLocaleString(locale))
+              .replace("{web}", webCount.toLocaleString(locale)),
           },
           { key: "auth", label: copy.metricAuth, value: copy.metricAuthValue, mono: false, meta: copy.metricAuthMeta },
           { key: "passkey", label: copy.metricPasskey, value: copy.metricPasskeyValue, tone: "muted", mono: false, meta: copy.metricPasskeyMeta },
-          { key: "epoch", label: copy.metricEpoch, value: copy.metricEpochValue.replace("{epoch}", String(securityEpoch)), meta: copy.metricEpochMeta },
+          { key: "epoch", label: copy.metricEpoch, value: copy.metricEpochValue.replace("{epoch}", securityEpoch.toLocaleString(locale)), meta: copy.metricEpochMeta },
         ]}
       />
 
@@ -158,10 +159,8 @@ export function AccountSecurity(props: AccountSecurityProps) {
                       size="sm"
                       variant="secondary"
                       disabled={busy}
-                      onClick={() => {
-                        props.onRevokeSession(session.sessionId);
-                        setNotice(copy.revokedNotice);
-                      }}
+                      aria-label={`${copy.revoke} ${session.label}`}
+                      onClick={() => props.onRevokeSession(session.sessionId)}
                     >
                       {copy.revoke}
                     </Button>
@@ -239,7 +238,6 @@ export function AccountSecurity(props: AccountSecurityProps) {
             type={showPasswords ? "text" : "password"}
             name="current-password"
             autoComplete="current-password"
-            minLength={12}
             maxLength={1024}
             required
             endAction={toggleButton}
@@ -290,24 +288,23 @@ export function AccountSecurity(props: AccountSecurityProps) {
               disabled={busy || !ackRevokeAll || otherSessions.length === 0}
               onClick={() => {
                 props.onRevokeAllOthers();
-                setNotice(copy.revokedNotice);
                 closeDialog();
               }}
             >
-              {copy.confirmRevokeAll.replace("{count}", String(otherSessions.length))}
+              {copy.confirmRevokeAll.replace("{count}", otherSessions.length.toLocaleString(locale))}
             </Button>
           </>
         )}
       >
         <div className="security-dialog-form">
           <div className="security-danger-box">
-            {copy.revokeAllBody.replace("{count}", String(otherSessions.length))}
+            {copy.revokeAllBody.replace("{count}", otherSessions.length.toLocaleString(locale))}
           </div>
           <div className="security-dialog-ack">
             <Checkbox
               checked={ackRevokeAll}
               onChange={() => setAckRevokeAll((value) => !value)}
-              label={copy.revokeAllAck.replace("{count}", String(otherSessions.length))}
+              label={copy.revokeAllAck.replace("{count}", otherSessions.length.toLocaleString(locale))}
             />
           </div>
         </div>

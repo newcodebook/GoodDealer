@@ -27,31 +27,34 @@ export interface AdminFlagView {
 
 export interface AdminConfigProps {
   readonly locale: Locale;
-  readonly initialFlags: readonly AdminFlagView[];
+  readonly flags: readonly AdminFlagView[];
   readonly environmentLabel: string;
   readonly maintenance: boolean;
-  readonly onMaintenanceChange: (next: boolean) => void;
+  readonly notice?: string | null;
+  readonly onToggleFlag?: (key: string, next: boolean) => void;
+  readonly onMaintenanceChange?: (next: boolean) => void;
   readonly initialConfirmOpen?: boolean;
 }
 
 /**
- * Operational flags, fixed commercial policy summary, and Cloud Maintenance Mode.
- * Enabling maintenance mode is strictly gated behind a Tier-3 danger ceremony with explicit
- * acknowledgment — never a silent Switch toggle.
+ * Pure controlled operational flags, fixed commercial policy summary, and Cloud Maintenance Mode.
+ * Enabling maintenance mode is gated behind a Tier-3 danger ceremony with explicit acknowledgment.
  */
 export function AdminConfig(props: AdminConfigProps) {
-  const { locale, initialFlags, environmentLabel, maintenance, onMaintenanceChange, initialConfirmOpen = false } = props;
+  const {
+    locale,
+    flags,
+    environmentLabel,
+    maintenance,
+    notice = null,
+    onToggleFlag,
+    onMaintenanceChange,
+    initialConfirmOpen = false,
+  } = props;
   const copy = getAdminCopy(locale, "adminConfig");
 
-  const [overrides, setOverrides] = useState<Readonly<Record<string, boolean>>>({});
   const [confirmOpen, setConfirmOpen] = useState(initialConfirmOpen);
   const [ack, setAck] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
-
-  const flags = useMemo(
-    () => initialFlags.map((item) => ({ ...item, enabled: overrides[item.key] ?? item.enabled })),
-    [initialFlags, overrides],
-  );
 
   const sections = useMemo(() => {
     const groups: Array<{ section: AdminFlagView["section"]; items: AdminFlagView[] }> = [];
@@ -63,13 +66,6 @@ export function AdminConfig(props: AdminConfigProps) {
     return groups;
   }, [flags]);
 
-  const toggleFlag = (key: string) => {
-    const current = flags.find((item) => item.key === key);
-    if (current === undefined) return;
-    setOverrides((prev) => ({ ...prev, [key]: !current.enabled }));
-    setNotice(copy.flagNotice.replace("{key}", key));
-  };
-
   const sectionLabel = (section: AdminFlagView["section"]) => (
     section === "control_plane" ? copy.sectionControlPlane : copy.sectionReplication
   );
@@ -80,14 +76,16 @@ export function AdminConfig(props: AdminConfigProps) {
   };
 
   const confirmEnable = () => {
-    if (!ack) return;
+    if (!ack || onMaintenanceChange === undefined) return;
     onMaintenanceChange(true);
     closeConfirm();
   };
 
   return (
     <div className="acfg">
-      {notice === null ? null : <Banner tone="sync">{notice}</Banner>}
+      <div aria-live="polite">
+        {notice === null ? null : <Banner tone="sync">{notice}</Banner>}
+      </div>
 
       <div className="acfg-grid">
         <div className="acfg-main">
@@ -100,7 +98,9 @@ export function AdminConfig(props: AdminConfigProps) {
                 title={copy.flagsGroupTitle.replace("{section}", sectionLabel(group.section))}
                 actions={(
                   <span className="acfg-mono acfg-faint">
-                    {copy.flagsEnabledCount.replace("{enabled}", String(enabledCount)).replace("{total}", String(group.items.length))}
+                    {copy.flagsEnabledCount
+                      .replace("{enabled}", enabledCount.toLocaleString(locale))
+                      .replace("{total}", group.items.length.toLocaleString(locale))}
                   </span>
                 )}
               >
@@ -115,13 +115,14 @@ export function AdminConfig(props: AdminConfigProps) {
                         <p className="acfg-flag-desc">{flag.description}</p>
                       </div>
                       <div className="acfg-rollout">
-                        <span className="acfg-mono acfg-faint">{copy.rolloutLabel} {flag.rolloutPct}%</span>
+                        <span className="acfg-mono acfg-faint">{copy.rolloutLabel} {flag.rolloutPct.toLocaleString(locale)}%</span>
                         <ProgressBar value={flag.rolloutPct} height={5} tone={flag.enabled ? "sync" : "neutral"} label={flag.title} />
                       </div>
                       <Switch
                         checked={flag.enabled}
                         ariaLabel={flag.title}
-                        onChange={() => toggleFlag(flag.key)}
+                        disabled={onToggleFlag === undefined}
+                        onChange={() => onToggleFlag?.(flag.key, !flag.enabled)}
                       />
                     </div>
                   ))}
@@ -149,7 +150,7 @@ export function AdminConfig(props: AdminConfigProps) {
               <div className="acfg-maint-head">
                 <span className="acfg-strong">{copy.maintenanceHeading}</span>
                 <Badge tone={maintenance ? "danger" : "success"} mono={false}>
-                  {maintenance ? "active" : "standby"}
+                  {maintenance ? copy.maintenanceStatusActive : copy.maintenanceStatusStandby}
                 </Badge>
               </div>
               <p className="acfg-note">{copy.maintenanceBody}</p>
@@ -158,11 +159,19 @@ export function AdminConfig(props: AdminConfigProps) {
               ) : null}
               <div>
                 {maintenance ? (
-                  <Button variant="secondary" onClick={() => onMaintenanceChange(false)}>
+                  <Button
+                    variant="secondary"
+                    disabled={onMaintenanceChange === undefined}
+                    onClick={() => onMaintenanceChange?.(false)}
+                  >
                     {copy.maintenanceDisableBtn}
                   </Button>
                 ) : (
-                  <Button variant="danger" onClick={() => setConfirmOpen(true)}>
+                  <Button
+                    variant="danger"
+                    disabled={onMaintenanceChange === undefined}
+                    onClick={() => setConfirmOpen(true)}
+                  >
                     {copy.maintenanceEnableBtn}
                   </Button>
                 )}
@@ -191,7 +200,11 @@ export function AdminConfig(props: AdminConfigProps) {
         footer={(
           <>
             <Button onClick={closeConfirm}>{copy.cancel}</Button>
-            <Button variant="danger" disabled={!ack} onClick={confirmEnable}>
+            <Button
+              variant="danger"
+              disabled={!ack || onMaintenanceChange === undefined}
+              onClick={confirmEnable}
+            >
               {copy.maintenanceConfirmAction}
             </Button>
           </>

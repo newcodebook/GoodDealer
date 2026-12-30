@@ -110,6 +110,7 @@ export const repositoryTopology = Object.freeze([
       publicEntrypoint("check-boundaries", "scripts/check-boundaries.mjs"),
       publicEntrypoint("marketing-web-output-policy", "scripts/marketing-web-output-policy.mjs"),
       publicEntrypoint("web-dist-isolation-policy", "scripts/web-dist-isolation-policy.mjs"),
+      publicEntrypoint("extract-marketing-og-glyphs", "scripts/extract-marketing-og-glyphs.py"),
       publicEntrypoint("generate-marketing-og-images", "scripts/generate-marketing-og-images.mjs"),
       publicEntrypoint("validate-gate-closure", "scripts/validate-gate-closure-attestation.mjs"),
       publicEntrypoint("record-candidate", "scripts/record-candidate.mjs"),

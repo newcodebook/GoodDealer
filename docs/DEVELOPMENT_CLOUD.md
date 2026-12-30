@@ -29,14 +29,14 @@ Desktop / developer
 | 公网 origin | `https://api.gooddealer.com`；Cloudflare 橙云开启。 |
 | VPS | `207.180.208.139`；同机还运行其他业务，禁止覆盖全局 Nginx、Docker 或防火墙配置。 |
 | Cloud 服务 | `gooddealer-cloud-development.service`；专用 `gooddealer` 用户；只监听 `127.0.0.1:3100`。 |
-| Account Web | `https://account.gooddealer.com`；静态文件位于 `/var/www/account.gooddealer.com`，同源 `/v1/*` 与 `/billing/approval/*` 代理到 Cloud，其余路径（含 `/billing/success`、`/billing/cancel`）回退到 `index.html`。当前发布于 `20261207T123907Z-p1-review-bb221954`（React + Vite 构建，`GOODDEALER_ACCOUNT_WEB_ENVIRONMENT=staging`，只组合 access 与 License）；上一份静态构件保留为 `/var/www/account.gooddealer.com.previous-20261207T123907Z-p1-review-bb221954` 以便回滚。注册、Resend 验证邮件、密码登录、session discovery、恢复和服务端退出此前已由真实无数据库权限测试用户走通；新界面的真实账户旅程待复验。 |
+| Account Web | `https://account.gooddealer.com`；静态文件位于 `/var/www/account.gooddealer.com`，同源 `/v1/*` 与 `/billing/approval/*` 代理到 Cloud，其余路径（含 `/billing/success`、`/billing/cancel`）回退到 `index.html`。当前共享 Cloud 发布基线为 `20261226T041403Z-wave2-providers`（历史 Account Web staging 静态构件记录为 2026-12-07 的 `20261207T123907Z-p1-review-bb221954`，`GOODDEALER_ACCOUNT_WEB_ENVIRONMENT=staging`，只组合 access 与 License；静态目录回滚备份见下方历史证据）。注册、Resend 验证邮件、密码登录、session discovery、恢复和服务端退出此前已由真实无数据库权限测试用户走通；新界面的真实账户旅程待复验。 |
 | Provider worker | `gooddealer-provider-worker-development.service`；专用 Unix/数据库身份；每 5 秒有界 drain provider operation、receipt、reconciliation、due-authority 与 release 作业。 |
 | 开发邮件 | `gooddealer-mailpit-development.service`；无持久数据库，SMTP/API 分别只监听 `127.0.0.1:1025` 与 `127.0.0.1:8025`，不经 Nginx 或 Cloudflare 暴露。 |
 | Migration 服务 | `gooddealer-cloud-development-migrate.service`；专用 `gooddealer-migrator` 用户；按发布运行的 oneshot，常态为 `inactive`。 |
-| Cloud 发布目录 | `/opt/gooddealer-development/releases/<release-id>`；`/opt/gooddealer-development/current` 当前指向 `20261207T123907Z-p1-review-bb221954`，完整源码提交 `bb221954508a4f5cc74898c4a2305f90e400733f`（基于已验证冻结候选 `4936efcfcbcb7ddc767536772522cdcfd65daff5`，92 条迁移；本次新增纯云恢复 `202612060001` 与 Sedo 写入/同步拒绝证据 `202612060002`–`202612070001`）。受控备份位于 `/root/gooddealer-cutover-backups/20261207T123907Z-p1-review-bb221954`。上一 release `20261126T030916Z-grant-revision-c8d91f4` 保留用于回滚。 |
+| Cloud 发布目录 | `/opt/gooddealer-development/releases/<release-id>`；`/opt/gooddealer-development/current` 当前基线为 `20261226T041403Z-wave2-providers`（43 项商业能力；`gooddealer-cloud-development.service` 与 `gooddealer-provider-worker-development.service` 均为 `active`；`https://api.gooddealer.com/healthz` 返回 HTTP 401 `UNAUTHENTICATED`）。此前已记录的 2026-12-07 历史发布为 `20261207T123907Z-p1-review-bb221954`（`bb221954508a4f5cc74898c4a2305f90e400733f`，92 条迁移），更早回滚记录见下方历史证据。 |
 | Node/pnpm | Node `26.12.1`、pnpm `12.16.1`，必须与仓库 `package.json` 的 `packageManager` 和 `engines` 一致；当前 release 已使用这组精确工具链安装依赖并构建。systemd unit 固定调用 `/opt/gooddealer-development/runtime/node/bin/node`，该路径是指向 `runtime/node-26.12.1`（官方 tarball，按 `SHASUMS256.txt` 校验）的链接；Node 26 不再附带 corepack，pnpm 以 npm 安装在同一 runtime 内。上一版 `runtime/node-24.18.1` 保留，代码回滚到旧 release 时须同时把链接指回它。 |
 | PostgreSQL | `gooddealer-postgres-development` 容器；PostgreSQL `18.4`；只映射 `127.0.0.1:55433`。该版本低于仓库锁定的 18.6 资格版本，只是开发运行事实。 |
-| 数据库 | `gooddealer_development`；migrator `gooddealer_cloud_owner` 与普通 App、Account API、Identity capability issuer、Provider ingress、Provider worker 五个 runtime 登录角色相互隔离。2026-11-20 只读复核时为 `f872727` 的 71 条；随后于 `a1fd98a` 前进至 85 条、`c8d91f4` 前进至 88 条（含 Grant 商业 revision `202611260001`），并于 2026-12-07 随当前 release `20261207T123907Z-p1-review-bb221954`（`bb221954`）前向迁移至完整 92 条迁移（新增 `202612060001`–`202612070001`）。部署审查中五个 runtime 登录隔离，12 个相关角色均为 `NOSUPERUSER NOBYPASSRLS NOCREATEROLE`。 |
+| 数据库 | `gooddealer_development`；migrator `gooddealer_cloud_owner` 与普通 App、Account API、Identity capability issuer、Provider ingress、Provider worker 五个 runtime 登录角色相互隔离。历史只读记录依次为 `f872727`（71 条）、`a1fd98a`（85 条）、`c8d91f4`（88 条，含 Grant 商业 revision `202611260001`）与 2026-12-07 `20261207T123907Z-p1-review-bb221954`（92 条，含 `202612060001`–`202612070001`）；当前 Cloud 基线已切换至 `20261226T041403Z-wave2-providers`（实盘迁移账本以本手册只读检查命令为准）。部署审查中五个 runtime 登录隔离，12 个相关角色均为 `NOSUPERUSER NOBYPASSRLS NOCREATEROLE`。 |
 | PostgreSQL 持久卷 | `gooddealer-postgres-development-data`；禁止因测试、发布或排障重建。 |
 | Nginx 站点 | `/etc/nginx/conf.d/api.gooddealer.com.conf`；只拥有该域名，不得修改其他站点。 |
 | Account Nginx 站点 | `/etc/nginx/conf.d/account.gooddealer.com.conf`；Cloudflare origin lock、HSTS、CSP 与 `no-store` 已启用。 |
@@ -50,12 +50,12 @@ API、Identity capability issuer、Provider ingress、Provider worker 五个相�
 `gooddealer-migrator` 身份和 Owner URL 应用迁移；Owner 凭据不进入常驻 Cloud 进程。源码迁移的完整有序目录以
 [`apps/cloud/src/db/migrations.ts`](../apps/cloud/src/db/migrations.ts) 为准，不能用本文的历史部署数量代替。
 M015 已是规范化商业 baseline，不存在 M018 compatibility migration；M019 前必须由角色管理员运行
-受控 role provisioning。当前已实际部署 `20261207T123907Z-p1-review-bb221954`（`bb221954`，基于冻结验证候选 `4936efcf`，含设备授权、交接、引导、强制接管、纯云恢复及受控 `rebootstrap/reopen`、Afternic/SellerHub/Atom/Sedo 写入与拒绝证据、Grant 商业 revision 在内的 92 条迁移与源码）；
-这不代表真实设备旅程、真实 Afternic/Spaceship/Atom/Sedo 写入或外部 Gate 已经完成验收；不得
+受控 role provisioning。当前已部署并验证活跃的基线为 `20261226T041403Z-wave2-providers`（43 项商业能力；`gooddealer-cloud-development.service` 与 `gooddealer-provider-worker-development.service` 均为 `active`；`https://api.gooddealer.com/healthz` 返回 HTTP 401 `UNAUTHENTICATED`）；更早的 `20261207T123907Z-p1-review-bb221954` 历史发布详情保留在下方证据章节。
+这不代表真实设备旅程、真实平台写入或外部 Gate 已经完成验收；不得
 通过修改 ledger 或 checksum alias 绕过漂移检查。
 
-最新部署记录显示 Cloud、worker 均 active，migrator 为 inactive、最近结果为 success；`/etc/gooddealer/commercial/development.json` 已于 2026-12-07 补齐 `"cloudflare:dns:write"` 与 `"sedo:marketplace:write"`，现包含全部 18 项 `featureEntitlements`（覆盖 `DESKTOP_COMMERCIAL_CAPABILITIES` 全部 16 项能力及 `feature:portfolio`/`feature:provider-read` 共 18 项；修改前备份位于同目录 `development.json.bak-before-20261207T123907Z-p1-review-bb221954`）。需要注意的是：
-- **发布边界**：在线 release `20261207T123907Z-p1-review-bb221954`（`bb221954`）早于本机仓库随后按修订后 [ADR-0020](adr/0020-commercial-entitlement-and-local-access.md) 新增的 `CommercialCapabilityPolicy` / `bundle:pro-providers` 运行时能力解析；因此当前共享开发 VPS 仍按 `DESKTOP_COMMERCIAL_CAPABILITIES ∩ snapshot.featureEntitlements` 精确交集解析权限（且不含本地未上线的策略配置），直至后续获得用户授权再执行新的 Cloud release 切换。
+当前运行态核验显示 `gooddealer-cloud-development.service` 与 `gooddealer-provider-worker-development.service` 均 `active`，`https://api.gooddealer.com/healthz` 返回失败关闭 HTTP `401`（`UNAUTHENTICATED`），商业配置对应现行 `20261226T041403Z-wave2-providers` 的 43 项商业能力（2026-12-07 的 18 项权益历史快照备份见下方历史证据）。需要注意的是：
+- **发布边界**：在线 release `20261226T041403Z-wave2-providers` 已承载现行 43 项商业能力目录；后续仓库变更仍需在获得用户明确授权后再执行新的 Cloud release 切换。
 - **已有 Stripe test 订阅的商业快照不会仅因配置更新自动刷新**，仍需该订阅触发下一次 `customer.subscription.*` webhook 事件（例如在 Stripe Test Dashboard / CLI 更新一条无关 metadata）后再由 Desktop 刷新 Grant。
 开发组合根已装配独立 Identity ingress、Argon2id 账号访问服务、loopback Mailpit outbox worker，以及
 Stripe 官方 SDK 的 test-mode catalog、Checkout、webhook 和退款 adapter；PayPal 保持失败关闭。

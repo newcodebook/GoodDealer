@@ -26,6 +26,8 @@ test("platform-neutral validation builds the deployable Account Web bundle first
     packageManifest.scripts["check:platform-neutral"],
     /^pnpm --filter @gooddealer\/account-web build && /u,
   );
+  assert.ok(packageManifest.scripts["check:platform-neutral"].includes("pnpm --filter @gooddealer/desktop build"));
+  assert.ok(packageManifest.scripts["check:platform-neutral"].includes("node scripts/web-dist-isolation-policy.mjs"));
 });
 
 test("rejects added selectors and removed check stages", () => {

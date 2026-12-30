@@ -1,35 +1,112 @@
 import { getAdminCopy, type Locale } from "@gooddealer/i18n/admin-console";
 
-import type { AdminAnnouncementView } from "../src/features/announcements/admin-announcements";
+import type {
+  AdminAnnouncementView,
+  AnnouncementAudience,
+} from "../src/features/announcements/admin-announcements";
 import type { AdminAuditEventView } from "../src/features/audit/admin-audit";
 import type { AdminFlagView } from "../src/features/config/admin-config";
-import type { AdminCustomerView } from "../src/features/customers/admin-customers";
+import type {
+  AdminCustomersMetrics,
+  AdminCustomerView,
+} from "../src/features/customers/admin-customers";
 import type {
   AdminDashboardAttentionMeta,
   AdminMrrPoint,
   AdminRecentTransactionRow,
   AdminTermMixRow,
 } from "../src/features/dashboard/admin-dashboard";
-import type { AdminFleetDeviceView } from "../src/features/fleet/admin-fleet";
+import type {
+  AdminFleetDeviceView,
+  AdminFleetMetrics,
+} from "../src/features/fleet/admin-fleet";
 import type {
   AdminIncidentView,
+  AdminInfraMetrics,
   AdminInfraServiceView,
   AdminQueueMetricView,
   AdminSigningPurposeView,
 } from "../src/features/infra/admin-infra";
-import type { AdminLicenseView } from "../src/features/licenses/admin-licenses";
+import type {
+  AdminLicensesMetrics,
+  AdminLicenseView,
+} from "../src/features/licenses/admin-licenses";
 import type {
   AdminRetryQueueRow,
+  AdminRevenueMetrics,
   AdminTransactionView,
 } from "../src/features/revenue/admin-revenue";
-import type { AdminTicketView } from "../src/features/support/admin-support";
+import type {
+  AdminSupportMetrics,
+  AdminTicketView,
+} from "../src/features/support/admin-support";
 
 export const mockMrrTotal = 19900;
 export const mockMrrLabel = "$19.9k";
 
+export const mockCustomersMetrics: AdminCustomersMetrics = {
+  total: 2847,
+  active: 2413,
+  refundWindow: 92,
+  pastDue: 48,
+  newThisMonth: 124,
+  netNewThisMonth: 71,
+  churnedThisMonth: 53,
+  churnRatePct: 1.8,
+  footerMrrK: 19.9,
+};
+
+export const mockLicensesMetrics: AdminLicensesMetrics = {
+  active: 2413,
+  refundWindow: 92,
+  renewalsThisMonth: 297,
+  pastDue: 48,
+  fixedExpiring90d: 7,
+};
+
+export const mockRevenueMetrics: AdminRevenueMetrics = {
+  netNewMrrUsd: 1840,
+  refundsUsd: 9.8,
+  refundCount: 1,
+  pastDueUsd: 4120,
+  todayNetUsd: 694,
+};
+
+export const mockFleetMetrics: AdminFleetMetrics = {
+  bound: 4106,
+  customerCount: 2413,
+  active: 1842,
+  standby: 1903,
+  switching: 59,
+  waitingExpiry: 302,
+  alerts: 37,
+};
+
+export const mockInfraMetrics: AdminInfraMetrics = {
+  uptimePct: 99.97,
+  latencyMs: 41,
+  errorRatePct: 0.04,
+};
+
+export const mockSupportMetrics: AdminSupportMetrics = {
+  avgFirstResponseLabel: "42m",
+  closureRatePct: 91,
+};
+
+export const mockAnnouncementAudienceCounts: Record<AnnouncementAudience, number> = {
+  all: 2847,
+  active: 2413,
+  monthly: 1420,
+  annual: 780,
+  ten_year: 213,
+};
+
+export const mockAnnouncementScheduledDate = "2027-01-05";
+
 export const mockDashboardAttentionMeta: AdminDashboardAttentionMeta = {
   webhookQueueCount: 14,
   webhookIncidentId: "INC-241",
+  pastDueCount: 2,
   pastDueCustomer: "Sana Qureshi",
   pastDueOrg: "Halcyon Group",
   switchCustomer: "Sana Qureshi",
@@ -84,12 +161,12 @@ export function mockCustomers(locale: Locale): readonly AdminCustomerView[] {
 }
 
 export const mockLicenses: readonly AdminLicenseView[] = [
-  { id: "LIC-4421", customer: "Harbor Domains", term: "annual", slotState: "active", devices: 2, mrr: 8.17, scheduleDate: "2027-03-14", daysUntil: 75, status: "active", refundUntil: null, authorityEpoch: 12 },
-  { id: "LIC-4419", customer: "Kestrel Ventures", term: "ten_year", slotState: "active", devices: 1, mrr: 0, scheduleDate: "2036-12-21", daysUntil: 3645, status: "active", refundUntil: "2027-01-04", authorityEpoch: 2 },
-  { id: "LIC-4408", customer: "Bayside Studio", term: "monthly", slotState: "refund_retry_wait", devices: 2, mrr: 9.8, scheduleDate: "2027-01-08", daysUntil: 10, status: "past_due", refundUntil: null, authorityEpoch: 9 },
-  { id: "LIC-4402", customer: "Northstar Digital", term: "monthly", slotState: "manual_resolution", devices: 0, mrr: 0, scheduleDate: "2026-12-30", daysUntil: 1, status: "past_due", refundUntil: null, authorityEpoch: 4 },
-  { id: "LIC-4395", customer: "Cedar Ridge Names", term: "annual", slotState: "cancellation_pending", devices: 2, mrr: 8.17, scheduleDate: "2027-11-02", daysUntil: 308, status: "active", refundUntil: null, authorityEpoch: 15 },
-  { id: "LIC-4389", customer: "Meridian Assets", term: "monthly", slotState: "checkout_pending", devices: 1, mrr: 9.8, scheduleDate: "2027-01-24", daysUntil: 26, status: "active", refundUntil: "2027-01-07", authorityEpoch: 1 },
+  { id: "LIC-4421", customer: "Harbor Domains", term: "annual", providerLabel: "Stripe", slotState: "active", devices: 2, mrr: 8.17, scheduleDate: "2027-03-14", daysUntil: 75, status: "active", refundUntil: null, authorityEpoch: 12 },
+  { id: "LIC-4419", customer: "Kestrel Ventures", term: "ten_year", providerLabel: "Stripe", slotState: "active", devices: 1, mrr: 0, scheduleDate: "2036-12-21", daysUntil: 3645, status: "active", refundUntil: "2027-01-04", authorityEpoch: 2 },
+  { id: "LIC-4408", customer: "Bayside Studio", term: "monthly", providerLabel: "Stripe", slotState: "refund_retry_wait", devices: 2, mrr: 9.8, scheduleDate: "2027-01-08", daysUntil: 10, status: "past_due", refundUntil: null, authorityEpoch: 9 },
+  { id: "LIC-4402", customer: "Northstar Digital", term: "monthly", providerLabel: "Stripe", slotState: "manual_resolution", devices: 0, mrr: 0, scheduleDate: "2026-12-30", daysUntil: 1, status: "past_due", refundUntil: null, authorityEpoch: 4 },
+  { id: "LIC-4395", customer: "Cedar Ridge Names", term: "annual", providerLabel: "Stripe", slotState: "cancellation_pending", devices: 2, mrr: 8.17, scheduleDate: "2027-11-02", daysUntil: 308, status: "active", refundUntil: null, authorityEpoch: 15 },
+  { id: "LIC-4389", customer: "Meridian Assets", term: "monthly", providerLabel: "Stripe", slotState: "checkout_pending", devices: 1, mrr: 9.8, scheduleDate: "2027-01-24", daysUntil: 26, status: "active", refundUntil: "2027-01-07", authorityEpoch: 1 },
 ];
 
 export const mockTransactions: readonly AdminTransactionView[] = [

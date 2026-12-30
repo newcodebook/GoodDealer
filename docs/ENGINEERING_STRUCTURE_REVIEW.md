@@ -11,7 +11,7 @@
 | 业务数据库混合多个能力 | `active_workspace/business/` 分为 assets、provider_observations、reads、inbox、outbox、conflicts、checkpoint、database、wire、repair 私有模块；测试在同一模块树下按能力分组 | 单一 BusinessDatabase；原有事务步骤、提交栅栏和调用 API 保持；没有独立 repository writer |
 | Listing 无法表达多市场、多账户 | 新迁移 `202611180001` 扩展原有资源绑定表，Listing 包含连接与资源身份；同域名/连接最多一个未 detached 的 Listing，旧 incarnation 保留 | Registrar/DNS 保留单资源唯一性；绑定身份不可变；平台必须匹配连接；跨工作区 FK 和禁止物理删除保持 |
 | 工作区授权被备份命名掩盖 | verifier、可信绑定、已验证快照和替换下限使用 WorkspaceAuthority 语义；BackupArtifactState 单独持有容器与原生发布状态 | 工件状态不能产生执行授权；仍在同一个 publication mutex 下原子约束；锁顺序、epoch、签名用途与既有错误码不变 |
-| Cloudflare 协调器看似通用平台实现 | Native `provider_credential_orchestrator/mod.rs` 只导出窄操作面，实际协调在私有 `cloudflare.rs`，测试独立 | 持久计划与提交裁决属于 local-storage；秘密和 HTTPS 属于 Secure Host；未引入通用 Provider 引擎 |
+| 平台协调边界收敛（历史审查结论已由 ADR-0036 演进） | 现行 Native 协调位于 `apps/desktop/src-tauri/src/provider_runtime/`，统一凭据与正交 Adapter 位于 `crates/secure-host-core/src/{credentials.rs,adapters/}` | 持久计划与提交裁决属于 local-storage；秘密和 HTTPS 属于 Secure Host；平台私有类型不跨出 Host |
 | Unix custody 混合 OS 密钥库细节 | macOS Keychain、Linux Secret Service 与其他 Unix 拒绝实现位于 `desktop_custody/` 私有后端，文件身份和事务策略仍属于 custody 所有者 | 没有新增跨 crate 的路径、key slot 或秘密接口；Windows 仍有独立的 handle 实现位置 |
 | 源码布局检查会因拆分失效 | rebootstrap 策略扫描所有拆出的生产文件；平台清单检查只有在测试模块确实受 cfg(test) 约束时才排除它 | 保留生产/test 隔离的反例测试，不能通过搬文件隐藏执行路径 |
 

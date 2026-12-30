@@ -14,9 +14,15 @@ import {
   TerminalIcon,
 } from "@gooddealer/ui";
 import appIconTileUrl from "@gooddealer/ui/assets/logo/app-icon-tile.svg";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import "./account-download.css";
+
+export interface AccountDownloadArtifact {
+  readonly id: "macos" | "windows";
+  readonly sha256: string;
+  readonly sizeLabel: string;
+}
 
 export interface AccountDownloadProps {
   readonly locale: Locale;
@@ -24,17 +30,41 @@ export interface AccountDownloadProps {
   readonly mode: "pre-release" | "preview";
   readonly detectedOs: "macos" | "windows";
   readonly previewVersion?: string;
+  readonly artifacts?: readonly AccountDownloadArtifact[];
+  readonly onDownload?: (platformId: "macos" | "windows") => void;
 }
 
 /**
- * Desktop client download & release-gate status. Pre-release mode disables downloads truthfully
- * and lists open external gates; public targets are macOS (.dmg) and Windows (.exe) only.
+ * Pure controlled Desktop client download & release-gate status. Pre-release mode disables
+ * downloads truthfully; digests and sizes are never fabricated in production source.
  */
 export function AccountDownload(props: AccountDownloadProps) {
-  const { locale, mode, detectedOs, previewVersion = "1.0.0-sample" } = props;
+  const { locale, mode, detectedOs, previewVersion, artifacts = [], onDownload } = props;
   const copy = getAccountCopy(locale, "accountDownload");
   const isPreview = mode === "preview";
-  const [copiedTarget, setCopiedTarget] = useState<string | null>(null);
+  const [copyStatus, setCopyStatus] = useState<{ readonly id: string; readonly ok: boolean } | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+  const mountedRef = useRef(true);
+  const copySeqRef = useRef(0);
+
+  const clearCopyTimer = () => {
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      copySeqRef.current += 1;
+      clearCopyTimer();
+    };
+  }, []);
+
+  const artifactsById = new Map(artifacts.map((artifact) => [artifact.id, artifact]));
+  const detectedArtifact = artifactsById.get(detectedOs);
 
   const platforms = [
     {
@@ -42,16 +72,14 @@ export function AccountDownload(props: AccountDownloadProps) {
       title: copy.macTitle,
       variant: copy.macVariant,
       icon: <LaptopIcon size={24} />,
-      checksum: isPreview ? "e3b0c44298fc1c149afbf4c8996fb924" : null,
-      size: isPreview ? "48.2 MB" : null,
+      artifact: isPreview ? artifactsById.get("macos") ?? null : null,
     },
     {
       id: "windows" as const,
       title: copy.winTitle,
       variant: copy.winVariant,
       icon: <MonitorIcon size={24} />,
-      checksum: isPreview ? "9f86d081884c7d659a2feaa0c55ad015" : null,
-      size: isPreview ? "41.6 MB" : null,
+      artifact: isPreview ? artifactsById.get("windows") ?? null : null,
     },
   ];
 
@@ -63,14 +91,31 @@ export function AccountDownload(props: AccountDownloadProps) {
     copy.gateLiveBilling,
   ];
 
-  const copyChecksum = (id: string, value: string) => {
-    void navigator.clipboard?.writeText(value);
-    setCopiedTarget(id);
-    window.setTimeout(() => setCopiedTarget((current) => (current === id ? null : current)), 1800);
+  const copyChecksum = async (id: string, value: string) => {
+    const seq = ++copySeqRef.current;
+    clearCopyTimer();
+    let ok = false;
+    try {
+      if (navigator.clipboard === undefined) throw new Error("Clipboard unavailable");
+      await navigator.clipboard.writeText(value);
+      ok = true;
+    } catch {
+      ok = false;
+    }
+    if (!mountedRef.current || seq !== copySeqRef.current) return;
+    setCopyStatus({ id, ok });
+    copyTimerRef.current = window.setTimeout(() => {
+      copyTimerRef.current = null;
+      if (!mountedRef.current || seq !== copySeqRef.current) return;
+      setCopyStatus((current) => (current?.id === id ? null : current));
+    }, 1800);
   };
 
   return (
     <div className="download">
+      <span className="download-live" role="status" aria-live="polite">
+        {copyStatus === null ? "" : copyStatus.ok ? copy.copied : copy.copyFailed}
+      </span>
       <div className="download-inner">
         <section className="download-hero">
           <img src={appIconTileUrl} width="56" height="56" alt="" />
@@ -78,7 +123,9 @@ export function AccountDownload(props: AccountDownloadProps) {
             <div className="download-hero-head">
               <h2 className="download-hero-title">{copy.heroTitle}</h2>
               <Badge tone={isPreview ? "gold" : "warning"} mono={false}>
-                {isPreview ? `${copy.previewBadge} · v${previewVersion}` : copy.prereleaseBadge}
+                {isPreview
+                  ? (previewVersion === undefined ? copy.previewBadge : `${copy.previewBadge} · v${previewVersion}`)
+                  : copy.prereleaseBadge}
               </Badge>
             </div>
             <p className="gd-t-body-2">{copy.heroBody}</p>
@@ -87,8 +134,9 @@ export function AccountDownload(props: AccountDownloadProps) {
             <Button
               size="lg"
               variant={isPreview ? "primary" : "secondary"}
-              disabled={!isPreview}
+              disabled={!isPreview || onDownload === undefined || detectedArtifact === undefined}
               icon={<DownloadIcon size={15} />}
+              onClick={() => onDownload?.(detectedOs)}
             >
               {isPreview
                 ? copy.downloadBtn.replace("{platform}", detectedOs === "macos" ? copy.macTitle : copy.winTitle)
@@ -117,6 +165,9 @@ export function AccountDownload(props: AccountDownloadProps) {
         <section className="download-targets" aria-label={copy.publicTargetsTitle}>
           {platforms.map((platform) => {
             const recommended = platform.id === detectedOs;
+            const artifact = platform.artifact;
+            const isCopied = copyStatus?.id === platform.id && copyStatus.ok;
+            const isFailed = copyStatus?.id === platform.id && !copyStatus.ok;
             return (
               <article key={platform.id} className={`download-card${recommended ? " download-card--rec" : ""}`}>
                 <div className="download-card-head">
@@ -131,32 +182,30 @@ export function AccountDownload(props: AccountDownloadProps) {
                 </div>
                 <div className="download-checksum">
                   <span className="gd-t-label">{copy.checksumLabel}</span>
-                  {platform.checksum === null ? (
+                  {artifact === null ? (
                     <span className="download-checksum-pending">{copy.checksumPending}</span>
-                  ) : (() => {
-                    const checksum = platform.checksum;
-                    return (
-                      <span className="download-checksum-val">
-                        <span>{checksum}…</span>
-                        <IconButton
-                          size="sm"
-                          label={copiedTarget === platform.id ? copy.copied : copy.copyChecksum}
-                          onClick={() => copyChecksum(platform.id, checksum)}
-                        >
-                          {copiedTarget === platform.id ? <CheckIcon size={13} /> : <CopyIcon size={13} />}
-                        </IconButton>
-                      </span>
-                    );
-                  })()}
+                  ) : (
+                    <span className="download-checksum-val">
+                      <span>{artifact.sha256}</span>
+                      <IconButton
+                        size="sm"
+                        label={isCopied ? copy.copied : isFailed ? copy.copyFailed : copy.copyChecksum}
+                        onClick={() => { void copyChecksum(platform.id, artifact.sha256); }}
+                      >
+                        {isCopied ? <CheckIcon size={13} /> : <CopyIcon size={13} />}
+                      </IconButton>
+                    </span>
+                  )}
                 </div>
                 <div className="download-card-foot">
-                  {platform.size === null ? null : <span className="download-size">{platform.size}</span>}
+                  {artifact === null ? null : <span className="download-size">{artifact.sizeLabel}</span>}
                   <Button
                     size="sm"
                     block
                     variant={isPreview && recommended ? "primary" : "secondary"}
-                    disabled={!isPreview}
+                    disabled={!isPreview || onDownload === undefined || artifact === null}
                     icon={<DownloadIcon size={13} />}
+                    onClick={() => onDownload?.(platform.id)}
                   >
                     {isPreview ? copy.downloadBtn.replace("{platform}", platform.title) : copy.unavailable}
                   </Button>

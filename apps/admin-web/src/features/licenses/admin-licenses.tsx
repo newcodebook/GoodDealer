@@ -1,4 +1,4 @@
-import { getAdminCopy, type Locale } from "@gooddealer/i18n/admin-console";
+import { formatMoney, formatNumber, getAdminCopy, type Locale } from "@gooddealer/i18n/admin-console";
 import {
   Badge,
   Button,
@@ -33,6 +33,7 @@ export interface AdminLicenseView {
   readonly id: string;
   readonly customer: string;
   readonly term: "monthly" | "annual" | "ten_year";
+  readonly providerLabel: string;
   readonly slotState: CommercialSlotState;
   readonly devices: number;
   readonly mrr: number;
@@ -43,25 +44,36 @@ export interface AdminLicenseView {
   readonly authorityEpoch: number;
 }
 
+export interface AdminLicensesMetrics {
+  readonly active: number;
+  readonly refundWindow: number;
+  readonly renewalsThisMonth: number;
+  readonly pastDue: number;
+  readonly fixedExpiring90d: number;
+}
+
 export interface AdminLicensesProps {
   readonly locale: Locale;
+  readonly metrics: AdminLicensesMetrics;
   readonly termMix: readonly AdminTermMixRow[];
   readonly licenses: readonly AdminLicenseView[];
   readonly initialSelectedId?: string | null;
 }
 
 /**
- * Licenses & CommercialProviderSlot inspector. Never mints shareable checkout URLs; keeps
+ * Pure licenses & CommercialProviderSlot inspector. Never mints shareable checkout URLs; keeps
  * recurring MRR strictly separated from 10-year fixed-term receipts.
  */
 export function AdminLicenses(props: AdminLicensesProps) {
-  const { locale, termMix, licenses, initialSelectedId = null } = props;
+  const { locale, metrics, termMix, licenses, initialSelectedId = null } = props;
   const copy = getAdminCopy(locale, "adminLicenses");
   const custCopy = getAdminCopy(locale, "adminCustomers");
   const shellCopy = getAdminCopy(locale, "adminShell");
   const termLabels = { monthly: custCopy.termMonthly, annual: custCopy.termAnnual, ten_year: custCopy.termTenYear } as const;
   const totalMrr = termMix.reduce((sum, item) => sum + item.mrrUsd, 0);
   const totalLicenses = termMix.reduce((sum, item) => sum + item.count, 0);
+  const wholeUsd = (amount: number) => formatMoney(locale, amount, "USD", { minimumFractionDigits: 0, maximumFractionDigits: 0 });
+  const compactUsd = (amount: number) => formatMoney(locale, amount, "USD", { notation: "compact", minimumFractionDigits: 0, maximumFractionDigits: 1 });
 
   const [query, setQuery] = useState("");
   const [termFilter, setTermFilter] = useState<"all" | AdminLicenseView["term"]>("all");
@@ -85,6 +97,16 @@ export function AdminLicenses(props: AdminLicensesProps) {
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const currentPage = Math.min(page, totalPages);
   const pagedRows = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+
+  const slotLabel = (slot: CommercialSlotState) => {
+    switch (slot) {
+      case "active": return copy.slotActive;
+      case "checkout_pending": return copy.slotCheckoutPending;
+      case "cancellation_pending": return copy.slotCancellationPending;
+      case "refund_retry_wait": return copy.slotRefundRetry;
+      case "manual_resolution": return copy.slotManual;
+    }
+  };
 
   const slotBadge = (slot: CommercialSlotState) => {
     switch (slot) {
@@ -119,9 +141,9 @@ export function AdminLicenses(props: AdminLicensesProps) {
         </span>
       ),
     },
-    { key: "provider", label: copy.colProvider, priority: "supplementary", render: () => <span className="alic-muted">Stripe</span> },
+    { key: "provider", label: copy.colProvider, priority: "supplementary", render: (row) => <span className="alic-muted">{row.providerLabel}</span> },
     { key: "slotState", label: copy.colSlot, priority: "essential", render: (row) => slotBadge(row.slotState) },
-    { key: "devices", label: copy.colDevices, priority: "supplementary", render: (row) => <span className="alic-mono">{row.devices} <span className="alic-faint">/ 2</span></span> },
+    { key: "devices", label: copy.colDevices, priority: "supplementary", render: (row) => <span className="alic-mono">{row.devices.toLocaleString(locale)} <span className="alic-faint">/ 2</span></span> },
     {
       key: "mrr",
       label: copy.colMrr,
@@ -138,7 +160,7 @@ export function AdminLicenses(props: AdminLicensesProps) {
         <div className="alic-schedule">
           <span className={`alic-mono${row.status === "past_due" ? " alic-warn" : ""}`}>{row.scheduleDate}</span>
           <span className={`alic-schedule-note${row.daysUntil <= 30 && row.term === "ten_year" ? " alic-warn" : ""}`}>
-            {row.term === "ten_year" ? copy.fixedExpiryNote : copy.renewsInDays.replace("{days}", String(row.daysUntil))}
+            {row.term === "ten_year" ? copy.fixedExpiryNote : copy.renewsInDays.replace("{days}", row.daysUntil.toLocaleString(locale))}
           </span>
         </div>
       ),
@@ -159,19 +181,19 @@ export function AdminLicenses(props: AdminLicensesProps) {
       <MetricStrip
         wrap
         metrics={[
-          { key: "active", label: copy.metricActive, value: "2,413", meta: copy.metricActiveMeta },
-          { key: "mrr", label: copy.metricMrr, value: `$${totalMrr.toLocaleString()}`, tone: "gold", meta: copy.metricMrrMeta },
-          { key: "refund", label: copy.metricRefund, value: "92", meta: copy.metricRefundMeta },
-          { key: "renewals", label: copy.metricRenewals, value: "297", meta: copy.metricRenewalsMeta },
-          { key: "pastDue", label: copy.metricPastDue, value: "48", tone: "warning", meta: copy.metricPastDueMeta },
-          { key: "fixedEnding", label: copy.metricFixedExpiring, value: "7", tone: "warning", meta: copy.metricFixedExpiringMeta },
+          { key: "active", label: copy.metricActive, value: metrics.active.toLocaleString(locale), meta: copy.metricActiveMeta },
+          { key: "mrr", label: copy.metricMrr, value: wholeUsd(totalMrr), tone: "gold", meta: copy.metricMrrMeta },
+          { key: "refund", label: copy.metricRefund, value: metrics.refundWindow.toLocaleString(locale), meta: copy.metricRefundMeta },
+          { key: "renewals", label: copy.metricRenewals, value: metrics.renewalsThisMonth.toLocaleString(locale), meta: copy.metricRenewalsMeta },
+          { key: "pastDue", label: copy.metricPastDue, value: metrics.pastDue.toLocaleString(locale), tone: "warning", meta: copy.metricPastDueMeta },
+          { key: "fixedEnding", label: copy.metricFixedExpiring, value: metrics.fixedExpiring90d.toLocaleString(locale), tone: "warning", meta: copy.metricFixedExpiringMeta },
         ]}
       />
 
       <section className="alic-dist-band" aria-label={copy.distributionTitle}>
         <div className="alic-dist-head">
           <span className="gd-t-panel">{copy.distributionTitle}</span>
-          <span className="alic-mono alic-gold">${(totalMrr / 1000).toFixed(1)}k MRR</span>
+          <span className="alic-mono alic-gold">{copy.mrrCompact.replace("{amount}", compactUsd(totalMrr))}</span>
         </div>
         <ProgressBar
           height={8}
@@ -189,9 +211,9 @@ export function AdminLicenses(props: AdminLicensesProps) {
                 <span className={`alic-dot alic-dot--${row.key}`} aria-hidden="true" />
                 <span>{row.label}</span>
               </span>
-              <span className="alic-dist-count">{row.count.toLocaleString()} <small>{copy.unitLicense}</small></span>
+              <span className="alic-dist-count">{row.count.toLocaleString(locale)} <small>{copy.unitLicense}</small></span>
               <span className="alic-mono alic-faint">
-                {row.mrrUsd > 0 ? `$${(row.mrrUsd / 1000).toFixed(1)}k MRR` : copy.fixedTermNote}
+                {row.mrrUsd > 0 ? copy.mrrCompact.replace("{amount}", compactUsd(row.mrrUsd)) : copy.fixedTermNote}
               </span>
             </div>
           ))}
@@ -204,6 +226,7 @@ export function AdminLicenses(props: AdminLicensesProps) {
           <>
             <Input
               size="sm"
+              aria-label={copy.searchPlaceholder}
               prefix={<SearchIcon size={13} />}
               placeholder={copy.searchPlaceholder}
               value={query}
@@ -212,6 +235,7 @@ export function AdminLicenses(props: AdminLicensesProps) {
             />
             <Select
               size="sm"
+              aria-label={copy.colTerm}
               options={[
                 { value: "all", label: copy.allTerms },
                 { value: "monthly", label: custCopy.termMonthly },
@@ -223,6 +247,7 @@ export function AdminLicenses(props: AdminLicensesProps) {
             />
             <Select
               size="sm"
+              aria-label={copy.colSlot}
               options={[
                 { value: "all", label: copy.allSlots },
                 { value: "active", label: copy.slotActive },
@@ -248,7 +273,7 @@ export function AdminLicenses(props: AdminLicensesProps) {
           onRowClick={setSelected}
           emptyText={copy.empty}
           label={copy.distributionTitle}
-          hiddenColumnsLabel={(count) => copy.hiddenColumns.replace("{count}", String(count))}
+          hiddenColumnsLabel={(count) => copy.hiddenColumns.replace("{count}", count.toLocaleString(locale))}
           style={{ flex: 1, minHeight: 0, border: "none", borderRadius: 0 }}
           footer={(
             <Pagination
@@ -258,7 +283,13 @@ export function AdminLicenses(props: AdminLicensesProps) {
               onPageChange={setPage}
               onPageSizeChange={(next) => { setPageSize(next); setPage(1); }}
               labels={{ perPage: shellCopy.perPage, previous: shellCopy.prevPage, next: shellCopy.nextPage }}
-              note={<span className="alic-mono">{copy.footerSummary.replace("{count}", String(filtered.length)).replace("{mrr}", (totalMrr / 1000).toFixed(1))}</span>}
+              note={(
+                <span className="alic-mono">
+                  {copy.footerSummary
+                    .replace("{count}", filtered.length.toLocaleString(locale))
+                    .replace("{mrr}", formatNumber(locale, totalMrr / 1000, { minimumFractionDigits: 1, maximumFractionDigits: 1 }))}
+                </span>
+              )}
             />
           )}
         />
@@ -277,11 +308,11 @@ export function AdminLicenses(props: AdminLicensesProps) {
             <Callout compact tone="sync">{copy.inspectorPolicy}</Callout>
             <KeyValueList>
               <KeyValueRow label={copy.colCustomer} value={selected.customer} />
-              <KeyValueRow label={copy.kvAuthority} value={selected.status} mono />
-              <KeyValueRow label={copy.kvSlot} value={selected.slotState} mono />
+              <KeyValueRow label={copy.kvAuthority} value={selected.status === "past_due" ? custCopy.statusPastDue : custCopy.statusActive} />
+              <KeyValueRow label={copy.kvSlot} value={slotLabel(selected.slotState)} />
               <KeyValueRow label={copy.kvOffer} value={termLabels[selected.term]} />
-              <KeyValueRow label={copy.kvProvider} value="Stripe-hosted" />
-              <KeyValueRow label={copy.kvEpoch} value={`Epoch ${selected.authorityEpoch}`} mono />
+              <KeyValueRow label={copy.kvProvider} value={copy.kvProviderValue} />
+              <KeyValueRow label={copy.kvEpoch} value={copy.epochValue.replace("{epoch}", selected.authorityEpoch.toLocaleString(locale))} mono />
               <KeyValueRow label={copy.kvRefundWindow} value={selected.refundUntil ?? "—"} mono />
             </KeyValueList>
           </div>

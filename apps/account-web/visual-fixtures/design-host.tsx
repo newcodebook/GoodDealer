@@ -1,23 +1,51 @@
 import { supportedLocales, type Locale } from "@gooddealer/i18n/account-console";
 import { Badge, SegmentedControl } from "@gooddealer/ui";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { designScreens } from "./design-screens";
 import { screenGroups } from "./screen-registry";
 
+export function parseDesignHash(hash: string): readonly string[] {
+  try {
+    return decodeURIComponent(hash.slice(1)).split("/");
+  } catch {
+    return [];
+  }
+}
+
 /** Design-review host: every Account Web screen, rendered from mock data, outside production. */
 export function DesignHost({ initialScreenId }: { readonly initialScreenId?: string }) {
-  const screens = designScreens();
+  const screens = useMemo(() => designScreens(), []);
   // `#screen/variant` keeps the reviewed screen across reloads and makes it linkable.
-  const fromHash = typeof location === "undefined" ? [] : decodeURIComponent(location.hash.slice(1)).split("/");
+  const fromHash = typeof location === "undefined" ? [] : parseDesignHash(location.hash);
   const [activeId, setActiveId] = useState(initialScreenId ?? (screens.some((screen) => screen.id === fromHash[0]) ? fromHash[0] ?? "" : screens[0]?.id ?? ""));
-  const [variants, setVariants] = useState<Readonly<Record<string, string>>>(fromHash[1] === undefined || fromHash[0] === undefined ? {} : { [fromHash[0]]: fromHash[1] });
+  const [variants, setVariants] = useState<Readonly<Record<string, string>>>(
+    fromHash[1] === undefined || fromHash[1] === "" || fromHash[0] === undefined ? {} : { [fromHash[0]]: fromHash[1] },
+  );
   const [locale, setLocale] = useState<Locale>("zh-CN");
   const active = screens.find((screen) => screen.id === activeId);
   const variant = active === undefined ? "" : variants[active.id] ?? active.variants?.[0]?.id ?? "";
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handleHashChange = () => {
+      const next = parseDesignHash(window.location.hash);
+      const nextId = next[0];
+      if (nextId !== undefined && screens.some((screen) => screen.id === nextId)) {
+        setActiveId(nextId);
+        if (next[1] !== undefined && next[1] !== "") {
+          setVariants((current) => ({ ...current, [nextId]: next[1]! }));
+        }
+      }
+    };
+    window.addEventListener("hashchange", handleHashChange);
+    return () => window.removeEventListener("hashchange", handleHashChange);
+  }, [screens]);
+
   useEffect(() => {
     if (typeof history !== "undefined") history.replaceState(null, "", `#${activeId}${variant === "" ? "" : `/${variant}`}`);
   }, [activeId, variant]);
+
   const navigate = (screenId: string) => {
     if (screens.some((screen) => screen.id === screenId)) setActiveId(screenId);
   };

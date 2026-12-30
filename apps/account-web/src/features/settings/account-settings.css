@@ -1,4 +1,6 @@
 .acct-settings { display: flex; flex-direction: column; min-height: 0; container-type: inline-size; }
+.acct-settings-notice { width: 100%; max-width: 820px; padding: 16px 24px 0; }
+.acct-settings-notice:empty { padding: 0; }
 .acct-settings-inner { display: flex; flex-direction: column; gap: 16px; width: 100%; max-width: 820px; padding: 20px 24px 32px; }
 .acct-settings-identity { display: flex; align-items: center; gap: 14px; padding: 15px 16px; border-bottom: 1px solid var(--gd-line); background: linear-gradient(90deg, color-mix(in oklab, var(--gd-gold) 4%, transparent), transparent 48%); }
 .acct-settings-avatar { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 42px; height: 42px; border: 1px solid var(--gd-line-strong); border-radius: 50%; background: var(--gd-panel-raised); color: var(--gd-gold); }
