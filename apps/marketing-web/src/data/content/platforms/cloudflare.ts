@@ -48,7 +48,7 @@ export const cloudflare: Source<PlatformPageContent> = {
       },
       {
         title: t("Incompatible: Account-owned Token", "不兼容：账户级令牌"),
-        file: "Cloudflare compatibility matrix",
+        file: t("Cloudflare compatibility matrix", "Cloudflare 兼容矩阵"),
         lines: [
           { k: t("Registrar API", "注册商 API"), v: t("Marked incompatible by Cloudflare", "官方标注不兼容") },
           { k: t("Registrar NS & glue", "注册商 NS 与 glue"), v: t("Support ticket only (no API)", "无端点，需联系官方支持") },

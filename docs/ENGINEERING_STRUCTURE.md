@@ -25,7 +25,7 @@ apps/
   desktop/        Tauri 壳、Desktop 展示入口和最小应用组合
   cloud/          Cloud 领域、持久化、公开/内部边界及作业组合
   account-web/    独立账户与合规网页边界；开发部署含真实 Stripe test-mode 付款 UI
-  admin-web/      future: 独立内部管理展示边界
+  admin-web/      独立员工管理边界；生产仅含 fail-closed 边界验证，12 个运营台界面位于 visual-fixtures
   marketing-web/  静态营销站点
 packages/
   protocol/       严格跨语言 wire 合同

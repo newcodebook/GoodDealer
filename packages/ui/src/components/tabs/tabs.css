@@ -3,6 +3,8 @@
    few chrome uses of gold outside a value/ownership moment (see brand/README.md ICONOGRAPHY). */
 .gd-tabs {
   display: flex;
+  overflow-x: auto;
+  scrollbar-width: none;
   gap: 2px;
   border-bottom: 1px solid var(--gd-line);
   align-items: flex-end;
@@ -11,6 +13,7 @@
   background: none;
   border: none;
   cursor: pointer;
+  flex: none;
   font-family: var(--font-sans);
   font-size: var(--text-sm);
   color: var(--gd-text-muted);
@@ -19,13 +22,14 @@
   transition: color var(--dur-fast) var(--ease-out);
   display: inline-flex;
   align-items: center;
+  white-space: nowrap;
   gap: 6px;
 }
 .gd-tab:hover {
   color: var(--gd-text);
 }
 .gd-tab:focus-visible {
-  outline: none;
+  outline: 2px solid transparent;
   box-shadow: var(--focus-ring);
   border-radius: 4px;
 }

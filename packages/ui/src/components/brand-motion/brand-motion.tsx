@@ -112,10 +112,10 @@ function renderVariantGraphic(variant: BrandMotionVariant, prefix: string): Reac
           <circle className="r r3" cx="60" cy="60" r="30" fill="none" stroke="var(--gd-gold)" strokeWidth="1.4" />
           <circle className="r r2" cx="60" cy="60" r="30" fill="none" stroke="var(--gd-gold)" strokeWidth="1.4" />
           <circle className="r" cx="60" cy="60" r="30" fill="none" stroke="var(--gd-gold)" strokeWidth="1.4" />
-          <rect className="node" x="57.6" y="27.1" width="4.8" height="4.8" fill="var(--gd-gold)" />
-          <rect className="node" x="89.1" y="57.6" width="4.8" height="4.8" fill="var(--gd-gold)" />
-          <rect className="node" x="57.6" y="88.1" width="4.8" height="4.8" fill="var(--gd-gold)" />
-          <rect className="node" x="27.1" y="57.6" width="4.8" height="4.8" fill="var(--gd-gold)" />
+          <rect className="node" x="57.6" y="26.6" width="4.8" height="4.8" fill="var(--gd-gold)" />
+          <rect className="node" x="88.6" y="57.6" width="4.8" height="4.8" fill="var(--gd-gold)" />
+          <rect className="node" x="57.6" y="88.6" width="4.8" height="4.8" fill="var(--gd-gold)" />
+          <rect className="node" x="26.6" y="57.6" width="4.8" height="4.8" fill="var(--gd-gold)" />
           <g transform="translate(60 60) scale(.42) translate(-60 -60)">
             <path fillRule="evenodd" fill={`url(#${goldId})`} d={coinSealPath} />
           </g>
@@ -172,10 +172,10 @@ function renderVariantGraphic(variant: BrandMotionVariant, prefix: string): Reac
           <circle cx="60" cy="60" r="40" fill="none" stroke="var(--gd-gold)" strokeWidth="3.5" />
           <line x1="60" y1="24" x2="60" y2="96" stroke="var(--gd-gold)" strokeWidth="3.5" strokeLinecap="round" />
           <line className="glow" x1="60" y1="24" x2="60" y2="96" stroke="var(--gd-gold-flash)" strokeWidth="6" strokeLinecap="round" opacity="0" />
-          <circle className="goldL" cx="42" cy="60" r="9" fill="var(--gd-gold)" />
-          <circle className="blueL" cx="42" cy="60" r="9" fill="none" stroke="var(--gd-blue)" strokeWidth="3.5" opacity="0" />
-          <circle className="blueR" cx="78" cy="60" r="8" fill="none" stroke="var(--gd-blue)" strokeWidth="3.5" />
-          <circle className="goldR" cx="78" cy="60" r="8" fill="var(--gd-gold)" opacity="0" />
+          <circle className="goldL" cx="42" cy="60" r="8.5" fill="var(--gd-gold)" />
+          <circle className="blueL" cx="42" cy="60" r="7.25" fill="none" stroke="var(--gd-blue)" strokeWidth="3" opacity="0" />
+          <circle className="blueR" cx="78" cy="60" r="7.25" fill="none" stroke="var(--gd-blue)" strokeWidth="3" />
+          <circle className="goldR" cx="78" cy="60" r="8.5" fill="var(--gd-gold)" opacity="0" />
           <circle className="tok" cx="42" cy="60" r="4.5" fill="var(--gd-gold-highlight)" opacity="0" />
         </>
       );
@@ -184,9 +184,9 @@ function renderVariantGraphic(variant: BrandMotionVariant, prefix: string): Reac
         <>
           <circle cx="60" cy="60" r="40" fill="none" stroke="var(--gd-gold)" strokeWidth="3.5" />
           <line x1="60" y1="24" x2="60" y2="96" stroke="var(--gd-gold)" strokeWidth="3.5" strokeLinecap="round" />
-          <circle className="ahalo" cx="42" cy="60" r="9" fill="none" stroke="var(--gd-gold)" strokeWidth="2" opacity="0" />
-          <circle className="apulse" cx="42" cy="60" r="9" fill="var(--gd-gold)" />
-          <circle cx="78" cy="60" r="8" fill="none" stroke="var(--gd-blue)" strokeWidth="3.5" />
+          <circle className="ahalo" cx="42" cy="60" r="8.5" fill="none" stroke="var(--gd-gold)" strokeWidth="2" opacity="0" />
+          <circle className="apulse" cx="42" cy="60" r="8.5" fill="var(--gd-gold)" />
+          <circle cx="78" cy="60" r="7.25" fill="none" stroke="var(--gd-blue)" strokeWidth="3" />
         </>
       );
   }

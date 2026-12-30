@@ -9,13 +9,17 @@ import type { PresentationCopyInventoryEntry } from "./presentation-inventory";
  * continuation, pairing codes, usage meters, and editable billing profiles.
  */
 export const accountPresentationCopyInventory = {
-  accountShell: { source: "AccountShell.jsx", typedBoundary: "AccountShellProps", localeKeyCount: 19, exactBrandCopyKeys: 10 },
-  accountAccess: { source: "../desktop/SignIn.jsx", typedBoundary: "AccountAccessStep", localeKeyCount: 52, exactBrandCopyKeys: 9 },
+  accountShell: { source: "AccountShell.jsx", typedBoundary: "AccountShellProps", localeKeyCount: 34, exactBrandCopyKeys: 10 },
+  accountAccess: { source: "../desktop/SignIn.jsx", typedBoundary: "AccountAccessStep", localeKeyCount: 58, exactBrandCopyKeys: 9 },
   accountLicense: { source: "License.jsx", typedBoundary: "LicenseView", localeKeyCount: 96, exactBrandCopyKeys: 13 },
-  accountDevices: { source: "Devices.jsx", typedBoundary: "AccountDeviceView", localeKeyCount: 36, exactBrandCopyKeys: 12 },
-  accountBilling: { source: "Billing.jsx", typedBoundary: "AccountInvoiceView", localeKeyCount: 33, exactBrandCopyKeys: 10 },
+  accountDevices: { source: "Devices.jsx", typedBoundary: "AccountDeviceView", localeKeyCount: 40, exactBrandCopyKeys: 12 },
+  accountBilling: { source: "Billing.jsx", typedBoundary: "AccountInvoiceView", localeKeyCount: 36, exactBrandCopyKeys: 10 },
+  accountSecurity: { source: "Security.jsx", typedBoundary: "AccountSessionView", localeKeyCount: 47, exactBrandCopyKeys: 12 },
+  accountCloudData: { source: "CloudData.jsx", typedBoundary: "AccountCloudProjectionView", localeKeyCount: 39, exactBrandCopyKeys: 4 },
+  accountSettings: { source: "AccountSettings.jsx", typedBoundary: "AccountSettingsView", localeKeyCount: 42, exactBrandCopyKeys: 8 },
+  accountDownload: { source: "Download.jsx", typedBoundary: "AccountDownloadView", localeKeyCount: 50, exactBrandCopyKeys: 7 },
 } as const satisfies Record<AccountPresentation, PresentationCopyInventoryEntry>;
 
-export const reconciledAccountPresentationCount = 5 as const;
-export const reconciledAccountLocaleKeyCount = 236 as const;
-export const reconciledAccountExactBrandCopyKeyCount = 54 as const;
+export const reconciledAccountPresentationCount = 9 as const;
+export const reconciledAccountLocaleKeyCount = 442 as const;
+export const reconciledAccountExactBrandCopyKeyCount = 85 as const;

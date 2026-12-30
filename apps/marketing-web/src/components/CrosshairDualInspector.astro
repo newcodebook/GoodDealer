@@ -11,6 +11,8 @@ const { locale, panes } = Astro.props;
 const asText = (pane: InspectorPane) => pane.lines.map((line) => (line.v === undefined ? line.k : `${line.k}: ${line.v}`)).join("\n");
 const isCopyable = (pane: InspectorPane) =>
   !pane.lines.some((line) => typeof line.v === "string" && (line.v.includes("••••") || /never shown|从不显示/iu.test(line.v)));
+const isExcludedValue = (value: string | undefined) =>
+  typeof value === "string" && /\b(?:local only|not sent|never shown)\b|仅存本机|不发送|从不显示/iu.test(value);
 const readOnlyLabel = locale === "zh" ? "只读边界" : "Read-only";
 ---
 
@@ -27,11 +29,11 @@ const readOnlyLabel = locale === "zh" ? "只读边界" : "Read-only";
             <span class="spec-tag">{readOnlyLabel}</span>
           )}
         </div>
-        <dl translate="no">
+        <dl>
           {pane.lines.map((line) => (
             <div data-added={line.note ? "" : undefined}>
-              <dt>{line.k}</dt>
-              {line.v !== undefined && <dd>{line.v}</dd>}
+              <dt translate="no">{line.k}</dt>
+              {line.v !== undefined && <dd data-excluded={isExcludedValue(line.v) ? "" : undefined}>{line.v}</dd>}
               {line.note && <dd class="note">{line.note}</dd>}
             </div>
           ))}
@@ -65,6 +67,7 @@ const readOnlyLabel = locale === "zh" ? "只读边界" : "Read-only";
   dl > div:last-child{border-block-end:0}
   dt{color:var(--text-2);overflow-wrap:anywhere}
   dd{overflow-wrap:anywhere}
+  dd[data-excluded]{color:var(--text-3);font-style:normal}
   .note{grid-column:1/-1;font-family:var(--font-sans);font-size:0.75rem;line-height:1.55;color:var(--text-2)}
   @media (max-width:860px){.inspector{grid-template-columns:minmax(0,1fr)}.pane + .pane{border-inline-start:0;border-block-start:1px dotted var(--gd-line-hover)}}
   @media (max-width:420px){dl > div{grid-template-columns:minmax(0,1fr)}}

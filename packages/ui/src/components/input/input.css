@@ -7,18 +7,23 @@
   align-items: center;
   gap: 7px;
   background: var(--gd-ink);
-  border: 1px solid var(--gd-line-strong);
+  border: 1px solid var(--gd-control-border);
   border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-inset-control);
   padding: 0 9px;
   transition:
     border-color var(--dur-fast) var(--ease-out),
     box-shadow var(--dur-fast) var(--ease-out);
 }
-.gd-input-wrap:focus-within {
+.gd-input-wrap:hover:not(:has(.gd-input:disabled)) {
+  border-color: var(--gd-control-border-hover);
+}
+.gd-input-wrap:focus-within:not(:has(.gd-input-action button:focus-visible)) {
   border-color: var(--gd-blue);
   box-shadow: var(--focus-ring);
 }
-.gd-input-wrap--error {
+.gd-input-wrap--error,
+.gd-input-wrap--error:focus-within:not(:has(.gd-input-action button:focus-visible)) {
   border-color: var(--gd-danger);
 }
 .gd-input-wrap--sm {
@@ -40,9 +45,17 @@
   font-family: var(--font-sans);
   font-size: var(--text-sm);
 }
+.gd-input:-webkit-autofill,
+.gd-input:-webkit-autofill:hover,
+.gd-input:-webkit-autofill:focus {
+  -webkit-text-fill-color: var(--gd-text);
+  box-shadow: 0 0 0 100px var(--gd-ink) inset;
+  caret-color: var(--gd-text);
+}
 .gd-input--mono {
   font-family: var(--font-mono);
   font-variant-numeric: var(--numeric);
+  font-variant-ligatures: none;
 }
 .gd-input:disabled {
   opacity: 0.55;
@@ -56,4 +69,32 @@
   align-items: center;
   color: var(--gd-text-faint);
   font-size: var(--text-xs);
+}
+.gd-input-action {
+  display: flex;
+  flex: none;
+  align-items: center;
+  margin-right: -4px;
+}
+.gd-input-action button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--gd-text-muted);
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
+}
+.gd-input-action button:hover {
+  background: var(--gd-panel-raised);
+  color: var(--gd-text);
+}
+.gd-input-action button:focus-visible {
+  outline: 2px solid transparent;
+  box-shadow: var(--focus-ring);
 }

@@ -1,11 +1,15 @@
 import { AccessScreen, accessVariants } from "./screens/access-screen";
 import { BillingScreen, billingVariants } from "./screens/billing-screen";
+import { CloudDataScreen, cloudDataVariants } from "./screens/cloud-data-screen";
 import { DevicesScreen, devicesVariants } from "./screens/devices-screen";
+import { DownloadScreen, downloadVariants } from "./screens/download-screen";
 import { LicenseScreen, licenseVariants } from "./screens/license-screen";
+import { SecurityScreen, securityVariants } from "./screens/security-screen";
+import { SettingsScreen, settingsVariants } from "./screens/settings-screen";
 import { ShellScreen, shellVariants } from "./screens/shell-screen";
 import { plannedScreens, type DesignScreen } from "./screen-registry";
 
-/** Planned screens with the designed ones in place; a designed screen must have a plan entry. */
+/** Planned screens with the designed ones in place; all 9 Account Web screens are now designed. */
 export function designScreens(): readonly DesignScreen[] {
   const designed: readonly DesignScreen[] = [
     {
@@ -58,8 +62,47 @@ export function designScreens(): readonly DesignScreen[] {
       variants: billingVariants,
       render: ({ variant, locale }) => <BillingScreen variant={variant} locale={locale} />,
     },
+    {
+      id: "security",
+      group: "安全与数据",
+      title: "安全",
+      kitSource: "Security.jsx",
+      backing: "mock",
+      status: "designed",
+      variants: securityVariants,
+      render: ({ variant, locale, navigate }) => <SecurityScreen variant={variant} locale={locale} navigate={navigate} />,
+    },
+    {
+      id: "cloud-data",
+      group: "安全与数据",
+      title: "云端数据",
+      kitSource: "CloudData.jsx",
+      backing: "mock",
+      status: "designed",
+      variants: cloudDataVariants,
+      render: ({ variant, locale, navigate }) => <CloudDataScreen variant={variant} locale={locale} navigate={navigate} />,
+    },
+    {
+      id: "settings",
+      group: "其他",
+      title: "账户设置",
+      kitSource: "AccountSettings.jsx",
+      backing: "mock",
+      status: "designed",
+      variants: settingsVariants,
+      render: ({ variant, locale, navigate }) => <SettingsScreen variant={variant} locale={locale} navigate={navigate} />,
+    },
+    {
+      id: "download",
+      group: "其他",
+      title: "下载客户端",
+      kitSource: "Download.jsx",
+      backing: "mock",
+      status: "designed",
+      variants: downloadVariants,
+      render: ({ variant, locale, navigate }) => <DownloadScreen variant={variant} locale={locale} navigate={navigate} />,
+    },
   ];
-  // The plan is the index: each designed screen takes its plan's position.
   const byId = new Map(designed.map((screen) => [screen.id, screen]));
   return plannedScreens().map((screen) => byId.get(screen.id) ?? screen);
 }

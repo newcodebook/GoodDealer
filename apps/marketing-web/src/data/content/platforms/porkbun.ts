@@ -46,7 +46,7 @@ export const porkbun: Source<PlatformPageContent> = {
       },
       {
         title: t("Hard-excluded billing endpoints", "明确排除的资金端点"),
-        file: "Never called by GoodDealer",
+        file: t("Never called by GoodDealer", "GoodDealer 绝不调用"),
         lines: [
           { k: v("/domain/create · /renew"), v: t("Excluded", "禁止调用") },
           { k: v("/closeout/buy · /account/topup"), v: t("Excluded", "禁止调用") },

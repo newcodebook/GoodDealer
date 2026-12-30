@@ -22,6 +22,15 @@ export default defineConfig({
     assetsInlineLimit: 0,
     rollupOptions: {
       input: fileURLToPath(new URL("./index.html", import.meta.url)),
+      onwarn(warning, warn) {
+        if (warning.code === "MODULE_LEVEL_DIRECTIVE" && warning.id?.includes("lucide-react")) return;
+        warn(warning);
+      },
+      output: {
+        manualChunks(id) {
+          if (id.includes("/node_modules/react/") || id.includes("/node_modules/react-dom/")) return "react";
+        },
+      },
     },
   },
 });

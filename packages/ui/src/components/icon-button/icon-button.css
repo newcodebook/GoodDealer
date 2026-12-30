@@ -21,7 +21,7 @@
   background: var(--gd-panel);
 }
 .gd-iconbtn:focus-visible {
-  outline: none;
+  outline: 2px solid transparent;
   box-shadow: var(--focus-ring);
 }
 .gd-iconbtn[disabled] {
@@ -31,6 +31,7 @@
 .gd-iconbtn--outline {
   border-color: var(--gd-line-strong);
   background: var(--gd-panel-raised);
+  box-shadow: var(--rim-top), 0 1px 1px rgb(0 0 0 / 0.28);
 }
 .gd-iconbtn--sm {
   width: var(--control-sm);
@@ -39,4 +40,14 @@
 .gd-iconbtn--md {
   width: var(--control-md);
   height: var(--control-md);
+}
+@media (pointer: coarse) {
+  .gd-iconbtn--sm {
+    min-width: 36px;
+    min-height: 36px;
+  }
+  .gd-iconbtn--md {
+    min-width: 40px;
+    min-height: 40px;
+  }
 }

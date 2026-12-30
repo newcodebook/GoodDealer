@@ -89,10 +89,13 @@ export type { BannerProps, BannerTone, CalloutProps } from "./components/banner/
 export { ToastRegion } from "./components/toast/toast";
 export type { ToastItem, ToastRegionProps, ToastTone } from "./components/toast/toast";
 export {
-  AlertTriangleIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, CoinsIcon, CopyIcon,
-  DatabaseIcon, DownloadIcon, ExternalLinkIcon, FileTextIcon, GlobeIcon, HistoryIcon, InboxIcon, InfoIcon,
-  KeyRoundIcon, LifeBuoyIcon, ListChecksIcon, LogOutIcon, MailIcon,
-  MonitorIcon, PauseIcon, PlayIcon, ReceiptIcon, RefreshCwIcon, SearchIcon, SettingsIcon,
-  ShieldAlertIcon, ShieldCheckIcon, ShieldIcon, UploadIcon, XIcon,
+  ActivityIcon, AlertTriangleIcon, ArrowRightIcon, BellIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon,
+  CircleAlertIcon, ClockIcon, CloudIcon, CoinsIcon, CopyIcon, CpuIcon, CreditCardIcon,
+  DatabaseIcon, DollarSignIcon, DownloadIcon, ExternalLinkIcon, EyeIcon, EyeOffIcon, FileTextIcon, GlobeIcon,
+  HardDriveIcon, HistoryIcon, InboxIcon, InfoIcon, KeyRoundIcon, LaptopIcon, LayoutDashboardIcon,
+  LifeBuoyIcon, ListChecksIcon, LockIcon, LogOutIcon, MailIcon, MegaphoneIcon, MenuIcon,
+  MonitorIcon, PauseIcon, PlayIcon, PlusIcon, ReceiptIcon, RefreshCwIcon, ScrollTextIcon, SearchIcon,
+  ServerIcon, SettingsIcon, ShieldAlertIcon, ShieldCheckIcon, ShieldIcon, SlidersHorizontalIcon,
+  SmartphoneIcon, TerminalIcon, Trash2Icon, UploadIcon, UserIcon, UsersIcon, XIcon,
 } from "./components/icon/icon";
 export type { IconProps } from "./components/icon/icon";

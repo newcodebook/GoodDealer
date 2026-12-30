@@ -1,28 +1,33 @@
-import { getAccountCopy, type Locale } from "@gooddealer/i18n";
+import { getAccountCopy, supportedLocales, type Locale } from "@gooddealer/i18n";
 import {
   AppShell,
   Badge,
   DatabaseIcon,
+  Dialog,
   DownloadIcon,
   IconButton,
   KeyRoundIcon,
   LogOutIcon,
+  MenuIcon,
   MonitorIcon,
   NavigationRail,
   ReceiptIcon,
   RefreshCwIcon,
+  SegmentedControl,
   SettingsIcon,
   ShieldCheckIcon,
   type NavigationRailSection,
 } from "@gooddealer/ui";
 import markUrl from "@gooddealer/ui/assets/logo/mark-flat.svg";
-import { useSyncExternalStore, type ReactNode } from "react";
+import mark16Url from "@gooddealer/ui/assets/logo/mark-16.svg";
+import { useState, useSyncExternalStore, type ReactNode } from "react";
 
 import type { AccountRouteId } from "./account-route";
 import "./account-shell.css";
 
 export interface AccountShellProps {
   readonly locale: Locale;
+  readonly onLocaleChange?: (locale: Locale) => void;
   readonly title: string;
   readonly crumb?: string;
   /** Routes the account may open; anything else is never rendered as a link. */
@@ -47,25 +52,37 @@ const sectionRoutes = {
 } as const satisfies Record<string, readonly AccountRouteId[]>;
 
 /** Matches the CSS breakpoint where the sidebar narrows to an icon rail. */
-const compactQuery = "(max-width: 760px)";
+const compactQuery = "(max-width: 1024px) and (min-width: 641px)";
+/** Matches the CSS breakpoint where the persistent rail collapses into a slide-over drawer. */
+const phoneQuery = "(max-width: 640px)";
 
-function subscribeCompact(onChange: () => void): () => void {
-  const query = window.matchMedia(compactQuery);
-  query.addEventListener("change", onChange);
-  return () => query.removeEventListener("change", onChange);
+function subscribeMedia(queryString: string) {
+  return (onChange: () => void): (() => void) => {
+    const query = window.matchMedia(queryString);
+    query.addEventListener("change", onChange);
+    return () => query.removeEventListener("change", onChange);
+  };
 }
+
+const subscribeCompact = subscribeMedia(compactQuery);
+const subscribePhone = subscribeMedia(phoneQuery);
 
 /** Server rendering has no viewport, so it renders the full rail. */
 function useCompactRail(): boolean {
   return useSyncExternalStore(subscribeCompact, () => window.matchMedia(compactQuery).matches, () => false);
 }
 
+function usePhoneDrawer(): boolean {
+  return useSyncExternalStore(subscribePhone, () => window.matchMedia(phoneQuery).matches, () => false);
+}
+
 /** Web-native account shell: brand sidebar, top bar, content, and an optional status bar. */
 export function AccountShell(props: AccountShellProps) {
-  const { locale, title, crumb, availableRouteIds, activeRouteId, onNavigate, onSignOut, signingOut, onRefresh, refreshing, environmentLabel, banner, status, children } = props;
+  const { locale, onLocaleChange, title, crumb, availableRouteIds, activeRouteId, onNavigate, onSignOut, signingOut, onRefresh, refreshing, environmentLabel, banner, status, children } = props;
   const copy = getAccountCopy(locale, "accountShell");
-  // A narrow rail collapses to icons with tooltips and aria labels instead of clipping the labels.
   const compact = useCompactRail();
+  const phone = usePhoneDrawer();
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const icons: Record<AccountRouteId, ReactNode> = {
     license: <KeyRoundIcon size={16} />,
     devices: <MonitorIcon size={16} />,
@@ -83,12 +100,40 @@ export function AccountShell(props: AccountShellProps) {
     { key: "security-data", label: copy.securityDataSection, items: items(sectionRoutes.securityData) },
     { key: "footer", items: items(sectionRoutes.footer), placement: "end" as const },
   ].filter((section) => section.items.length > 0);
+  const selectRoute = (key: string) => {
+    const target = availableRouteIds.find((id) => id === key);
+    if (target !== undefined) {
+      onNavigate(target);
+      setDrawerOpen(false);
+    }
+  };
+  const railContent = (collapsed: boolean) => (
+    <NavigationRail
+      label={copy.navigationLabel}
+      sections={sections}
+      activeKey={activeRouteId}
+      collapsed={collapsed}
+      onSelect={selectRoute}
+      footer={(
+        <div className={`account-identity${collapsed ? " account-identity--compact" : ""}`}>
+          {collapsed ? null : (
+            <span className="account-identity-label">
+              <span className="account-identity-dot" aria-hidden="true" />
+              <span className="account-identity-state">{copy.signedIn}</span>
+            </span>
+          )}
+          <IconButton size="sm" label={copy.signOut} disabled={signingOut === true} onClick={onSignOut}><LogOutIcon size={14} /></IconButton>
+        </div>
+      )}
+    />
+  );
 
   return (
     <div className="account-shell">
+      <a className="account-skip" href="#account-main">{copy.skipToContent}</a>
       <AppShell
-        navigation={(
-          <aside className="account-sidebar">
+        navigation={phone ? undefined : (
+          <aside className={`account-sidebar${compact ? " account-sidebar--compact" : ""}`}>
             <div className="account-brand">
               <img src={markUrl} width="22" height="22" alt="" />
               <div className="account-brand-text">
@@ -96,34 +141,32 @@ export function AccountShell(props: AccountShellProps) {
                 <span className="account-brand-sub">{copy.brandSubtitle}</span>
               </div>
             </div>
-            <NavigationRail
-              label={copy.navigationLabel}
-              sections={sections}
-              activeKey={activeRouteId}
-              collapsed={compact}
-              onSelect={(key) => {
-                const target = availableRouteIds.find((id) => id === key);
-                if (target !== undefined) onNavigate(target);
-              }}
-              footer={(
-                <div className="account-identity">
-                  <span className="account-identity-state">{copy.signedIn}</span>
-                  <IconButton size="sm" label={copy.signOut} disabled={signingOut === true} onClick={onSignOut}><LogOutIcon size={14} /></IconButton>
-                </div>
-              )}
-            />
+            {railContent(compact)}
           </aside>
         )}
         toolbar={(
           <header className="account-topbar">
+            {phone ? (
+              <IconButton size="sm" variant="outline" label={copy.openMenu} onClick={() => setDrawerOpen(true)}>
+                <MenuIcon size={15} />
+              </IconButton>
+            ) : null}
             <h1 className="account-title">{title}</h1>
             {crumb === undefined ? null : <span className="account-crumb">{crumb}</span>}
-            {onRefresh === undefined && environmentLabel === undefined ? null : (
+            {onRefresh === undefined && environmentLabel === undefined && onLocaleChange === undefined ? null : (
               <div className="account-topbar-actions">
                 {environmentLabel === undefined ? null : <Badge tone="warning" mono={false}>{environmentLabel}</Badge>}
+                {onLocaleChange === undefined ? null : (
+                  <SegmentedControl
+                    label={copy.languageLabel}
+                    value={locale}
+                    onChange={onLocaleChange}
+                    items={supportedLocales.map((value) => ({ value, label: value === "zh-CN" ? copy.chineseLanguageLabel : copy.englishLanguageLabel }))}
+                  />
+                )}
                 {onRefresh === undefined ? null : (
                   <IconButton size="sm" label={copy.refresh} disabled={refreshing === true} onClick={onRefresh}>
-                    <RefreshCwIcon size={14} className={refreshing === true ? "account-spin" : undefined} />
+                    <RefreshCwIcon size={14} className={refreshing === true ? "gd-spin-icon" : undefined} />
                   </IconButton>
                 )}
               </div>
@@ -133,8 +176,27 @@ export function AccountShell(props: AccountShellProps) {
         {...(banner === undefined ? {} : { banner })}
         {...(status === undefined ? {} : { status })}
       >
-        {children}
+        <div id="account-main" className="account-main-anchor" tabIndex={-1}>
+          {children}
+        </div>
       </AppShell>
+      <Dialog
+        open={phone && drawerOpen}
+        placement="right"
+        width={280}
+        onClose={() => setDrawerOpen(false)}
+        closeLabel={copy.close}
+        title={(
+          <span className="account-drawer-title">
+            <img src={mark16Url} width="20" height="20" alt="" />
+            <span>{copy.productName}</span>
+          </span>
+        )}
+      >
+        <div className="account-drawer-rail">
+          {railContent(false)}
+        </div>
+      </Dialog>
     </div>
   );
 }

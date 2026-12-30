@@ -14,8 +14,9 @@ describe("Account Web design host", () => {
     expect(renderToStaticMarkup(<DesignHost initialScreenId="access" />)).toContain("MOCK DATA · NOT PRODUCTION");
   });
 
-  it("renders every variant of every designed screen", () => {
+  it("marks every kit screen as designed and renders every variant in both locales", () => {
     for (const screen of designScreens()) {
+      expect(screen.status, screen.id).toBe("designed");
       if (screen.render === undefined) continue;
       for (const variant of screen.variants ?? [{ id: "default", label: "default" }]) {
         const markup = renderToStaticMarkup(<>{screen.render({ variant: variant.id, locale: "zh-CN", navigate: () => undefined })}</>);
@@ -28,9 +29,9 @@ describe("Account Web design host", () => {
   it("never offers checkout while a provider slot is held", () => {
     const license = designScreens().find((screen) => screen.id === "license");
     const render = (variant: string) => renderToStaticMarkup(<>{license?.render?.({ variant, locale: "zh-CN", navigate: () => undefined })}</>);
-    expect(render("none")).toContain("选择年付");
+    expect(render("none")).toContain("选择 年付");
     for (const variant of ["active", "checkout-pending", "cancelling", "ending", "read-only"]) {
-      expect(render(variant), variant).not.toContain("选择年付");
+      expect(render(variant), variant).not.toContain("选择 年付");
     }
     expect(render("ten-year")).not.toContain(">取消续订</button>");
     expect(render("active")).toContain(">取消续订</button>");

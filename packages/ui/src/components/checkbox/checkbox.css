@@ -24,7 +24,7 @@
   height: 15px;
   flex: none;
   border-radius: var(--radius-xs);
-  border: 1px solid var(--gd-line-strong);
+  border: 1px solid var(--gd-control-border);
   background: var(--gd-ink);
   display: inline-flex;
   align-items: center;
@@ -34,15 +34,30 @@
     border-color var(--dur-fast) var(--ease-out);
 }
 .gd-check:hover .gd-check-box {
-  border-color: var(--gd-check-hover-border);
+  border-color: var(--gd-control-border-hover);
 }
 .gd-check input:focus-visible + .gd-check-box {
+  outline: 2px solid transparent;
   box-shadow: var(--focus-ring);
+}
+@media (forced-colors: active) {
+  .gd-check input:focus-visible + .gd-check-box {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+    box-shadow: none;
+  }
 }
 .gd-check input:checked + .gd-check-box,
 .gd-check-box--ind {
   background: var(--gd-blue-fill);
   border-color: var(--gd-blue-fill);
+}
+@media (forced-colors: active) {
+  .gd-check input:checked + .gd-check-box,
+  .gd-check-box--ind {
+    background: Highlight;
+    border-color: Highlight;
+  }
 }
 .gd-check svg {
   display: none;

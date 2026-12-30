@@ -133,7 +133,8 @@ const stepIcon = { done: "check", active: "arrow-right", waiting: "clock", manua
   .step small{font-family:var(--font-mono)}
   .state{font-size:11.5px;color:var(--text-2)}
   .step[data-state="manual"] .state{color:var(--gd-warning)}
-  .barrow{display:grid;grid-template-columns:minmax(86px,.8fr) 2fr minmax(72px,auto);gap:14px;align-items:center;min-height:38px;padding:5px 14px;border-block-end:1px solid var(--gd-line);font-family:var(--font-mono);font-variant-numeric:tabular-nums}
+  .barrow{display:grid;grid-template-columns:minmax(108px,auto) minmax(0,1fr) minmax(72px,auto);gap:14px;align-items:center;min-height:38px;padding:5px 14px;border-block-end:1px solid var(--gd-line);font-family:var(--font-mono);font-variant-numeric:tabular-nums}
+  .barrow > span:first-child{white-space:nowrap}
   .bar-svg{width:100%;height:6px;display:block}
   .bar-track{fill:color-mix(in oklab,var(--gd-line) 85%,var(--gd-ink))}
   .bar-fill{fill:var(--gd-blue)}

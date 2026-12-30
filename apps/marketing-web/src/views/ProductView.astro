@@ -186,6 +186,7 @@ const sectionOrder = plan.workbenchFirst ? (["workbench", "tour"] as const) : ([
               <TabbedAppWorkbench
                 id={`${slug}-bench`}
                 locale={locale}
+                eyebrow={eyebrows.workbench}
                 title={page.workbench.title}
                 lead={page.workbench.lead}
                 tabs={page.workbench.tabs}

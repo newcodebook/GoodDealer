@@ -88,7 +88,7 @@ export const workflows: Source<ProductContent> = {
     panes: [
       {
         title: t("Routine and attention", "常规与需留意"),
-        file: "Batch approval",
+        file: t("Batch approval", "批量审批"),
         lines: [
           { k: t("Reprice", "改价"), v: t("Routine", "常规") },
           { k: t("Publish or delist", "挂售或下架"), v: t("Routine", "常规") },
@@ -98,7 +98,7 @@ export const workflows: Source<ProductContent> = {
       },
       {
         title: t("High risk and money", "高风险与资金"),
-        file: "Dedicated confirmation",
+        file: t("Dedicated confirmation", "独立确认"),
         lines: [
           { k: t("Change nameservers", "变更 Nameserver"), v: t("Explicit acknowledgement", "单独勾选确认") },
           { k: t("DNS provider switch", "DNS 服务商切换"), v: t("Explicit acknowledgement", "单独勾选确认") },

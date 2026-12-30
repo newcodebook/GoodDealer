@@ -1,6 +1,5 @@
 import "@gooddealer/ui/tokens.css";
 import { getAccountCopy, type Locale } from "@gooddealer/i18n";
-import faviconUrl from "@gooddealer/ui/assets/logo/mark-16.svg";
 import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
 
@@ -14,12 +13,6 @@ import { initialAccountLocale, rememberAccountLocale } from "./app/account-local
 const environment = parseAccountWebEnvironment(__GOODDEALER_ACCOUNT_WEB_ENVIRONMENT__);
 const root = document.getElementById("root");
 if (root === null) throw new Error("Account Web root element is missing");
-
-const icon = document.createElement("link");
-icon.rel = "icon";
-icon.type = "image/svg+xml";
-icon.href = faviconUrl;
-document.head.append(icon);
 
 const controller = new AccountController({
   fetch: (path, init) => fetch(path, init),

@@ -102,4 +102,11 @@
 --gd-gold-gleam:#F7E4A8;
 --gd-gold-flash:#FFF7E0;
 --gd-gold-sheen:#FFFDF5;
+/* Surface-craft tokens shared by Account Web, Admin Web, and elevated overlays. */
+--gd-link-hover:#7AAAFF;
+--rim-top:inset 0 1px 0 color-mix(in oklab,var(--gd-text) 7%,transparent);
+--rim-top-strong:inset 0 1px 0 color-mix(in oklab,var(--gd-text) 11%,transparent);
+--rim-gold:inset 0 1px 0 color-mix(in oklab,var(--gd-gold-highlight) 32%,transparent);
+--surface-panel-elevated:linear-gradient(180deg,color-mix(in oklab,var(--gd-panel-raised) 52%,var(--gd-panel)) 0%,var(--gd-panel) 100%);
+--shadow-inset-control:inset 0 1px 2px rgb(0 0 0 / 0.36);
 }

@@ -3,6 +3,8 @@ import type { CommercialOffer } from "@gooddealer/protocol/account";
 import {
   Badge,
   Button,
+  CheckIcon,
+  CopyIcon,
   Dialog,
   IconButton,
   KeyValueList,
@@ -50,7 +52,13 @@ export function AccountBilling(props: AccountBillingProps) {
   const licenseCopy = getAccountCopy(locale, "accountLicense");
   const shellCopy = getAccountCopy(locale, "accountShell");
   const [receipt, setReceipt] = useState<AccountInvoiceView | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const date = (value: string) => formatDate(locale, Date.parse(value), { year: "numeric", month: "2-digit", day: "2-digit", timeZone });
+  const copyInvoice = (invoiceId: string) => {
+    void navigator.clipboard?.writeText(invoiceId);
+    setCopiedId(invoiceId);
+    window.setTimeout(() => setCopiedId((current) => (current === invoiceId ? null : current)), 1800);
+  };
   const usd = (minor: number) => formatMoney(locale, minor / 100, "USD");
   const description = (invoice: AccountInvoiceView) => licenseCopy.termLicense.replace("{term}", licenseCopy[offerCopyKey[invoice.offer]]);
   // Refunded invoices are not spend: the total, its count, and "latest payment" all read paid rows only,
@@ -63,12 +71,16 @@ export function AccountBilling(props: AccountBillingProps) {
     { key: "invoiceId", label: copy.colInvoice, render: (row) => <span className="billing-mono billing-strong">{row.invoiceId}</span> },
     { key: "issuedAt", label: copy.colDate, numeric: true, priority: "secondary", render: (row) => <span className="billing-mono">{date(row.issuedAt)}</span> },
     { key: "description", label: copy.colDescription, render: (row) => <span className="billing-strong">{description(row)}</span> },
-    { key: "amount", label: copy.colAmount, numeric: true, render: (row) => <Money amount={row.amountMinor / 100} size={12} tone={row.status === "refunded" ? "muted" : "gold"} /> },
+    { key: "amount", label: copy.colAmount, numeric: true, render: (row) => <Money amount={row.amountMinor / 100} size={12} tone={row.status === "refunded" ? "muted" : "gold"} showCurrency /> },
     { key: "status", label: copy.colStatus, render: (row) => row.status === "paid" ? <Badge tone="success">{copy.statusPaid}</Badge> : <Badge tone="neutral">{copy.statusRefunded}</Badge> },
     {
       key: "actions",
       align: "right",
-      render: (row) => <IconButton size="sm" label={copy.viewReceipt} onClick={(event) => { event.stopPropagation(); setReceipt(row); }}><ReceiptIcon size={14} /></IconButton>,
+      render: (row) => (
+        <Button size="sm" variant="ghost" icon={<ReceiptIcon size={13} />} onClick={(event) => { event.stopPropagation(); setReceipt(row); }}>
+          {copy.viewReceipt}
+        </Button>
+      ),
     },
   ];
 
@@ -98,36 +110,38 @@ export function AccountBilling(props: AccountBillingProps) {
             emptyText={copy.emptyInvoices}
             label={copy.invoicesTitle}
             hiddenColumnsLabel={(count) => copy.hiddenColumns.replace("{count}", String(count))}
+            footer={<span className="billing-foot">{copy.ledgerSummary.replace("{count}", String(invoices.length))}</span>}
             style={{ border: "none", borderRadius: 0 }}
           />
         </Panel>
-        <div className="billing-cards">
-          <Panel title={copy.providerTitle}>
+        <Panel flush title={copy.custodyTitle}>
+          <div className="billing-custody-grid">
             <div className="billing-provider">
               <span className="billing-provider-glyph"><ShieldCheckIcon size={20} /></span>
               <div className="billing-provider-copy">
+                <span className="billing-provider-title">{copy.providerTitle}</span>
                 <span className="billing-provider-name">{copy.providerName}</span>
                 <span className="billing-provider-detail">{copy.providerDetail}</span>
               </div>
             </div>
-          </Panel>
-          <Panel title={copy.custodyTitle}>
-            <KeyValueList>
-              <KeyValueRow label={copy.custodyCards} value={copy.custodyCardsValue} />
-              <KeyValueRow label={copy.custodyTax} value={copy.custodyTaxValue} />
-              <KeyValueRow label={copy.custodyRefund} value={copy.custodyRefundValue} />
-            </KeyValueList>
-          </Panel>
-        </div>
+            <div className="billing-custody-list">
+              <KeyValueList>
+                <KeyValueRow label={copy.custodyCards} value={copy.custodyCardsValue} />
+                <KeyValueRow label={copy.custodyTax} value={copy.custodyTaxValue} />
+                <KeyValueRow label={copy.custodyRefund} value={copy.custodyRefundValue} />
+              </KeyValueList>
+            </div>
+          </div>
+        </Panel>
       </div>
 
       <Dialog
         open={receipt !== null}
-        onClose={() => setReceipt(null)}
+        onClose={() => { setReceipt(null); setCopiedId(null); }}
         title={receipt?.invoiceId}
         width={480}
         closeLabel={shellCopy.close}
-        footer={<Button onClick={() => setReceipt(null)}>{copy.close}</Button>}
+        footer={<Button onClick={() => { setReceipt(null); setCopiedId(null); }}>{copy.close}</Button>}
       >
         {receipt === null ? null : (
           <div className="billing-receipt">
@@ -140,7 +154,20 @@ export function AccountBilling(props: AccountBillingProps) {
               {receipt.status === "paid" ? <Badge tone="success">{copy.statusPaid}</Badge> : <Badge tone="neutral">{copy.statusRefunded}</Badge>}
             </div>
             <KeyValueList>
-              <KeyValueRow label={copy.colInvoice} value={receipt.invoiceId} mono />
+              <KeyValueRow
+                label={copy.colInvoice}
+                value={receipt.invoiceId}
+                mono
+                actions={(
+                  <IconButton
+                    size="sm"
+                    label={copiedId === receipt.invoiceId ? copy.copied : copy.copyInvoiceId}
+                    onClick={() => copyInvoice(receipt.invoiceId)}
+                  >
+                    {copiedId === receipt.invoiceId ? <CheckIcon size={13} /> : <CopyIcon size={13} />}
+                  </IconButton>
+                )}
+              />
               <KeyValueRow label={copy.receiptIssued} value={date(receipt.issuedAt)} mono />
               <KeyValueRow label={copy.colDescription} value={description(receipt)} />
               <KeyValueRow label={copy.receiptMethod} value={copy.receiptMethodValue} />

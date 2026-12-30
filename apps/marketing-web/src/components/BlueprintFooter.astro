@@ -1,5 +1,5 @@
 ---
-import mark from "@gooddealer/ui/assets/logo/mark.svg?url";
+import mark from "@gooddealer/ui/assets/logo/mark-flat.svg?url";
 import { ACCOUNT_WEB_URL } from "../config";
 import type { Locale } from "../data/localize";
 import { routeLabel, routePath, routesInFamily, type RouteKey } from "../data/routes";
@@ -80,7 +80,7 @@ const legalKeys = routesInFamily("legal");
     </div>
   </div>
   <!-- Dot-matrix watermark: deterministic outlined JetBrains Mono vector path masked by dots. -->
-  <svg class="matrix" viewBox="0 0 1200 190" aria-hidden="true" preserveAspectRatio="xMidYMax meet">
+  <svg class="matrix" width="1200" height="190" viewBox="0 0 1200 190" aria-hidden="true" preserveAspectRatio="xMidYMax meet">
     <defs>
       <pattern id="mk-footer-watermark-dots" width="7" height="7" patternUnits="userSpaceOnUse"><circle cx="3.5" cy="3.5" r="1.5" fill="var(--mk-watermark-dot)" /></pattern>
     </defs>
@@ -111,7 +111,7 @@ const legalKeys = routesInFamily("legal");
   .legal a[aria-current]{color:var(--text-1);text-decoration:underline;text-decoration-color:var(--gd-gold);text-underline-offset:4px}
   .payment{font-size:0.75rem;line-height:1.5;color:var(--text-3)}
   .end{display:flex;align-items:center;gap:var(--space-4)}
-  .matrix{--mk-watermark-dot:color-mix(in oklab,var(--gd-line-hover) 95%,var(--gd-text-faint));width:100%;max-width:1400px;margin-inline:auto;margin-block-end:-10px;mask-image:linear-gradient(180deg,rgb(0 0 0 / .92) 0%,rgb(0 0 0 / .24) 100%)}
+  .matrix{--mk-watermark-dot:color-mix(in oklab,var(--gd-line-hover) 95%,var(--gd-text-faint));width:100%;height:auto;max-width:1400px;margin-inline:auto;margin-block-end:8px;mask-image:linear-gradient(180deg,rgb(0 0 0 / .92) 0%,rgb(0 0 0 / .24) 100%)}
   @media (prefers-reduced-motion:reduce){.brand{transition:none}}
   @media (max-width:1080px){.top{grid-template-columns:1fr;gap:var(--space-10)}.columns{grid-template-columns:repeat(3,minmax(0,1fr))}}
   @media (max-width:640px){.columns{grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-8) var(--space-5)}.top{padding-block:56px 40px}.bottom{align-items:flex-start}}

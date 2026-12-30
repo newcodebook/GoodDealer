@@ -4,8 +4,9 @@
   min-height: 84px;
   padding: var(--space-2) 10px;
   background: var(--gd-ink);
-  border: 1px solid var(--gd-line-strong);
+  border: 1px solid var(--gd-control-border);
   border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-inset-control);
   color: var(--gd-text);
   font-family: var(--font-sans);
   font-size: var(--text-sm);
@@ -19,16 +20,17 @@
   color: var(--gd-text-faint);
 }
 .gd-textarea:hover:not(:disabled) {
-  border-color: var(--gd-line-hover);
+  border-color: var(--gd-control-border-hover);
 }
 .gd-textarea:focus-visible {
-  outline: none;
+  outline: 2px solid transparent;
   border-color: var(--gd-blue);
   box-shadow: var(--focus-ring);
 }
 .gd-textarea--mono {
   font-family: var(--font-mono);
   font-variant-numeric: var(--numeric);
+  font-variant-ligatures: none;
 }
 .gd-textarea--error,
 .gd-textarea:user-invalid,

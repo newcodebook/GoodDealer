@@ -47,12 +47,15 @@ adapter with `account@gooddealer.com`; a test user without database or developme
 real registration, email verification, login, refresh recovery, and logout journey. Production email delivery
 and public-signup qualification remain separate.
 The presentation is designed from `brand/` on React with `@gooddealer/ui` and `@gooddealer/i18n`
-(zh-CN / en-US account copy). Every designed screen lives in `src/app-shell` and `src/features` and renders
-in the design host under `visual-fixtures` (`pnpm visual:dev`, typed mock data, labelled MOCK or CLOUD per
-screen). Production composes only the screens with a Cloud contract: access, and License as the single
-route pinned by `productionAccountRouteIds`, so signing in lands on License because there is no separate
-Overview. Devices and Billing are designed ahead of their Account Web routes and are never composed into
-production before those routes exist. A pending checkout is shown with a Continue action instead of
+(zh-CN / en-US account copy across all 9 presentations). Every designed screen lives in `src/app-shell`
+and `src/features` and renders in the design host under `visual-fixtures` (`pnpm visual:dev`, typed mock
+data, labelled MOCK or CLOUD per screen: `access`, `shell`, `license`, `devices`, `billing`, `security`,
+`cloud-data`, `settings`, and `download`). Signed-in navigation shells include a locale switcher
+(`zh-CN` / `en-US`), a responsive tablet rail and mobile drawer, and an authoritative `StatusBar`.
+Production composes only the screens with a Cloud contract: access, and License as the single route
+pinned by `productionAccountRouteIds`, so signing in lands on License because there is no separate
+Overview. Devices, Billing, Security, Cloud Data, Settings, and Download are designed ahead of their
+Account Web routes and are never composed into production before those routes exist. A pending checkout is shown with a Continue action instead of
 redirecting on load, so returning from Stripe's cancel page never bounces straight back to Stripe;
 continuing replays the stored request identity and receives a fresh approval handle.
 Launch exposes Stripe only; the optional PayPal adapter is not a launch or

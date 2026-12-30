@@ -100,7 +100,7 @@ const ctaHref = ACCOUNT_WEB_URL === null ? `${routePath("download", locale)}#gat
   .hint-btn:hover{color:var(--gd-gold)}
   .hint-pop{position:fixed;position-anchor:--hint;position-area:block-end span-inline-end;position-try-fallbacks:flip-block,flip-inline;inset:auto;margin:6px 0 0;width:min(320px,calc(100vw - 2 * var(--space-4)));padding:var(--space-3) var(--space-4);border:1px solid var(--mk-border-hover);border-radius:var(--radius-md);background:linear-gradient(180deg,var(--gd-panel-hover),var(--gd-panel-raised));box-shadow:var(--mk-rim),var(--shadow-overlay);font-size:0.8125rem;line-height:1.55;color:var(--text-1)}
   @supports not (position-area:block-end){
-    .hint-pop{margin:0}
+    .hint-pop{inset:0;margin:auto}
   }
   .renewal{margin-block-start:var(--space-5);padding-block-start:var(--space-4);border-block-start:1px solid var(--mk-hairline);font-size:0.75rem;line-height:1.55;color:var(--text-3)}
   .mk-meta{margin-block-start:var(--space-5);max-width:64ch;margin-inline:auto;text-align:center;text-wrap:balance}

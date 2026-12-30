@@ -30,13 +30,22 @@ const initialRows = [
   ["harbor.example", sources[3]![0], "27-02"],
 ];
 const rowHeight = 30;
-const firstRow = 62;
+const firstRow = 65;
 const clipId = `mk-agg-library-${locale}-${id}`;
 ---
 
-<svg viewBox="0 0 440 236" width="100%" aria-hidden="true" data-mk-agg data-fourth-source={sources[3]![0]}>
+<svg viewBox="0 0 440 236" width="440" height="236" aria-hidden="true" data-mk-agg data-fourth-source={sources[3]![0]}>
   <defs><clipPath id={clipId}><rect x="228" y="48" width="204" height="172"></rect></clipPath></defs>
-  {sources.map(([, y]) => <path data-agg-path d={`M104,${y} C152,${y} 168,202 228,202`} stroke="var(--gd-gold)" stroke-width="1" opacity="0.16" fill="none" />)}
+  <line x1="166" y1="34" x2="166" y2="178" stroke="var(--gd-line-hover)" stroke-width="1" opacity="0.7" />
+  <path d="M166,126 L228,126" stroke="var(--gd-gold)" stroke-width="1.2" opacity="0.34" fill="none" />
+  <circle cx="166" cy="126" r="3" fill="var(--gd-panel-raised)" stroke="var(--gd-gold)" stroke-width="1.2" opacity="0.75" />
+  <circle cx="228" cy="126" r="3" fill="var(--gd-gold)" opacity="0.85" />
+  {sources.map(([, y]) => (
+    <g>
+      <path data-agg-path d={`M104,${y} L166,${y} L166,126 L228,126`} stroke="var(--gd-gold)" stroke-width="1.2" opacity="0.16" fill="none" />
+      <circle cx="104" cy={y} r="2.2" fill="var(--gd-line-hover)" />
+    </g>
+  ))}
   {
     sources.map(([name, y]) => (
       <g>
@@ -81,7 +90,7 @@ const clipId = `mk-agg-library-${locale}-${id}`;
     { source: 3, rows: [["alpha.example", "27-08"], ["birch.example", "28-02"]] },
   ];
   const rowHeight = 30;
-  const firstRow = 62;
+  const firstRow = 65;
   const svgNamespace = "http://www.w3.org/2000/svg";
 
   const svgNode = <K extends keyof SVGElementTagNameMap>(
@@ -152,10 +161,10 @@ const clipId = `mk-agg-library-${locale}-${id}`;
     };
     const packetNode = (batch: Batch) => {
       const packet = svgNode("g", { class: "mk-pktfly" });
-      packet.style.setProperty("--sx", "156px");
+      packet.style.setProperty("--sx", "124px");
       packet.style.setProperty("--sy", `${sourceY[batch.source]}px`);
-      packet.style.setProperty("--ex", "180px");
-      packet.style.setProperty("--ey", "196px");
+      packet.style.setProperty("--ex", "208px");
+      packet.style.setProperty("--ey", "126px");
       packet.append(
         svgNode("rect", { x: -46, y: -23, width: 92, height: 46, rx: 6, fill: "var(--gd-panel-raised)", stroke: "var(--gd-gold)", "stroke-width": 1 }),
         svgNode("text", { x: -38, y: -9, fill: "var(--gd-gold)", "font-size": 9 }, `${names[batch.source]} · ${batch.rows.length}`),

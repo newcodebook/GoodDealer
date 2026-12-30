@@ -51,7 +51,7 @@ export function DesignHost({ initialScreenId }: { readonly initialScreenId?: str
           ))}
         </nav>
       </aside>
-      <main className="design-host-main" aria-label={active?.title}>
+      <div className="design-host-main" role="region" aria-label={active?.title}>
         <div className="design-host-variants">
           {active?.variants === undefined ? null : (
             <>
@@ -75,9 +75,9 @@ export function DesignHost({ initialScreenId }: { readonly initialScreenId?: str
         <div className="design-host-stage">
           {active?.render === undefined
             ? <p className="gd-t-body-2 design-host-pending">{active?.title} 尚未设计。设计依据：brand/ui_kits/account-web/{active?.kitSource}</p>
-            : <div key={`${active.id}:${variant}`} className="design-host-screen">{active.render({ variant, locale, navigate })}</div>}
+            : <div key={`${active.id}:${variant}:${locale}`} className="design-host-screen">{active.render({ variant, locale, navigate })}</div>}
         </div>
-      </main>
+      </div>
     </div>
   );
 }

@@ -3,5 +3,6 @@
 
    JetBrains Mono (OFL-1.1) is the one bundled face: valuations, revisions, domains, and codes are the
    brand's value signal and must render identically on every platform. It is self-hosted from npm, so
-   the Desktop WebView and the sites never request a third-party font origin (CSP font-src 'self'). */
-@import "@fontsource-variable/jetbrains-mono/wght.css";
+   the Desktop WebView and the sites never request a third-party font origin (CSP font-src 'self').
+   Uses Latin-only subsets (en / zh-Hans) to avoid shipping unused Cyrillic, Greek, and Vietnamese files. */
+@import "./fonts-latin.css";

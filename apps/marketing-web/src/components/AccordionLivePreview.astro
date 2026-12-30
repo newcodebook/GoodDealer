@@ -81,5 +81,6 @@ if (items.length > 5) throw new Error("AccordionLivePreview switches at most fiv
   .pane :global(.panel){border-color:color-mix(in oklab,var(--gd-line-hover) 92%,transparent);border-radius:var(--mk-radius);box-shadow:var(--mk-shadow-tray)}
   .view-well .mk-meta{position:relative;grid-row:2;text-align:center}
   .live:has([data-n="1"][open]) .pane[data-n="1"],.live:has([data-n="2"][open]) .pane[data-n="2"],.live:has([data-n="3"][open]) .pane[data-n="3"],.live:has([data-n="4"][open]) .pane[data-n="4"],.live:has([data-n="5"][open]) .pane[data-n="5"],.live:not(:has([open])) .pane[data-n="1"]{visibility:visible;opacity:1}
+  @media (prefers-reduced-motion:reduce){summary,summary :global(.chev),.pane{transition:none}}
   @media (max-width:900px){.live,.reverse{grid-template-columns:minmax(0,1fr);gap:var(--space-6)}.reverse .view{order:0}.view-well{padding:var(--space-4)}}
 </style>

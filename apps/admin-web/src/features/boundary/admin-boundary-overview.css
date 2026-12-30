@@ -1,0 +1,15 @@
+.admin-boundary { display: flex; flex-direction: column; min-height: 0; container-type: inline-size; }
+.admin-boundary-body { display: flex; flex-direction: column; gap: 16px; width: 100%; max-width: 1040px; padding: 18px; }
+.admin-boundary-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.admin-boundary-col { display: flex; flex-direction: column; gap: 14px; padding: 16px; border-right: 1px solid var(--gd-line); }
+.admin-boundary-col--probe { border-right: 0; }
+.admin-boundary-col p { margin: 0; line-height: 1.65; }
+.admin-boundary-head { display: flex; align-items: flex-start; gap: 10px; }
+.admin-boundary-head svg { flex: none; margin-top: 2px; color: var(--gd-success); }
+.admin-boundary-probe-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.admin-boundary-probe-title { color: var(--text-1); font-size: 13px; font-weight: var(--weight-semibold); }
+@container (max-width: 780px) {
+  .admin-boundary-grid { grid-template-columns: minmax(0, 1fr); }
+  .admin-boundary-col { border-right: 0; border-bottom: 1px solid var(--gd-line); }
+  .admin-boundary-col--probe { border-bottom: 0; }
+}

@@ -22,7 +22,7 @@ export const OG_LOCALES = Object.freeze(["en", "zh"]);
 
 const tokens = readFileSync(resolve(root, "packages/ui/src/tokens/colors.css"), "utf8");
 const markSvg = readFileSync(resolve(root, "packages/ui/src/assets/logo/mark.svg"), "utf8");
-const mark16Svg = readFileSync(resolve(root, "packages/ui/src/assets/logo/mark-16.svg"));
+const faviconSvg = readFileSync(resolve(root, "packages/ui/src/assets/logo/favicon.svg"));
 const glyphDocument = JSON.parse(readFileSync(resolve(root, "scripts/marketing-og-glyphs.json"), "utf8"));
 
 const parseHex = (hex) => [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
@@ -346,7 +346,7 @@ function outputs() {
     {
       path: resolve(publicDirectory, "favicon.svg"),
       kind: "raw",
-      draw: () => mark16Svg,
+      draw: () => faviconSvg,
     },
   );
   return list;

@@ -87,8 +87,16 @@ export function LicenseScreen({ variant, locale }: { readonly variant: string; r
     setTimeout(() => { setBusy(false); next(); }, 700);
   };
 
+  const shellLicenseStatus = status.state === "none"
+    ? "none"
+    : status.state === "commercial_read_only"
+      ? "read-only"
+      : status.state === "approval_pending"
+        ? "pending"
+        : "active";
+
   return (
-    <FixtureShell locale={locale} routeId="license">
+    <FixtureShell locale={locale} routeId="license" licenseStatus={shellLicenseStatus}>
       <AccountLicense
         locale={locale}
         timeZone="UTC"

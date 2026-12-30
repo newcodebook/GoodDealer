@@ -46,7 +46,7 @@ export const ename: Source<PlatformPageContent> = {
       },
       {
         title: t("Fail-closed error guards", "失败关闭拦截"),
-        file: "Observed 2026-12-25",
+        file: t("Observed 2026-12-25", "实测于 2026-12-25"),
         lines: [
           { k: v("OperateProtection (1111)"), v: t("Returns Forbidden", "立即拒收并提醒") },
           { k: v("err10000 / HTML login"), v: t("Marks session expired", "标记需重新登录") },

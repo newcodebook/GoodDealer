@@ -46,7 +46,7 @@ export const twoTwoCn: Source<PlatformPageContent> = {
       },
       {
         title: t("Blocked prompts (fail-closed)", "立即拦截的验证项"),
-        file: "Never collected or stored",
+        file: t("Never collected or stored", "绝不采集或保存"),
         lines: [
           { k: v("anquanma"), v: t("Returns Forbidden", "安全码不采集，返回受阻") },
           { k: v("b_mcode / b_mailcode"), v: t("Returns Forbidden", "短信/邮箱验证码不采集") },

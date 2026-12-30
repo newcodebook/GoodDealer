@@ -1,0 +1,39 @@
+.acfg { display: flex; flex: 1; flex-direction: column; min-height: 0; container-type: inline-size; }
+.acfg-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) 340px; align-items: start; gap: 16px; padding: 18px 20px 28px; }
+.acfg-main { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.acfg-side { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.acfg-mono { font-family: var(--font-mono); font-size: var(--text-2xs); font-variant-numeric: tabular-nums; font-variant-ligatures: none; }
+.acfg-strong { color: var(--text-1); font-size: 13px; font-weight: var(--weight-medium); }
+.acfg-faint { color: var(--text-3); }
+.acfg-note { margin: 0; color: var(--text-3); font-size: var(--text-xs); line-height: 1.55; }
+
+.acfg-flags { display: flex; flex-direction: column; }
+.acfg-flag-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 128px auto;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--gd-line);
+}
+.acfg-flag-row:last-child { border-bottom: 0; }
+.acfg-flag-copy { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.acfg-flag-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+.acfg-flag-desc { margin: 0; color: var(--text-3); font-size: var(--text-xs); line-height: 1.5; }
+.acfg-rollout { display: flex; flex-direction: column; gap: 5px; }
+
+.acfg-panel-stack { display: flex; flex-direction: column; gap: 12px; }
+.acfg-maint-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.acfg-dialog { display: flex; flex-direction: column; gap: 14px; }
+.acfg-dialog-body { margin: 0; color: var(--text-2); font-size: 13px; line-height: 1.6; }
+.acfg-ack { padding-top: 12px; border-top: 1px solid var(--gd-line); }
+
+@container (max-width: 960px) {
+  .acfg-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+@container (max-width: 640px) {
+  .acfg-grid { padding: 14px; }
+  .acfg-flag-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .acfg-rollout { grid-column: 1 / -1; }
+}

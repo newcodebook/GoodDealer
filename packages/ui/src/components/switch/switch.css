@@ -20,15 +20,18 @@
   height: 17px;
   flex: none;
   border-radius: var(--radius-full);
+  border: 1px solid var(--gd-control-border);
   background: var(--gd-line-strong);
   position: relative;
-  transition: background var(--dur-base) var(--ease-out);
+  transition:
+    background var(--dur-base) var(--ease-out),
+    border-color var(--dur-base) var(--ease-out);
 }
 .gd-switch-track:after {
   content: "";
   position: absolute;
-  left: 2px;
-  top: 2px;
+  left: 1px;
+  top: 1px;
   width: 13px;
   height: 13px;
   border-radius: 50%;
@@ -37,15 +40,30 @@
 }
 .gd-switch input:checked + .gd-switch-track {
   background: var(--gd-blue-fill);
+  border-color: transparent;
 }
 .gd-switch input:checked + .gd-switch-track:after {
   transform: translateX(13px);
   background: var(--gd-on-accent);
 }
 .gd-switch input:focus-visible + .gd-switch-track {
+  outline: 2px solid transparent;
   box-shadow: var(--focus-ring);
+}
+@media (forced-colors: active) {
+  .gd-switch input:focus-visible + .gd-switch-track {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+    box-shadow: none;
+  }
 }
 .gd-switch--disabled {
   opacity: 0.45;
   pointer-events: none;
+}
+@media (forced-colors: active) {
+  .gd-switch input:checked + .gd-switch-track {
+    background: Highlight;
+    border-color: Highlight;
+  }
 }

@@ -5,6 +5,7 @@ import {
   Badge,
   Banner,
   Button,
+  Callout,
   CheckIcon,
   Checkbox,
   Dialog,
@@ -200,7 +201,7 @@ export function AccountLicense(props: AccountLicenseProps) {
 
             {view.canCancel ? (
               <div className="license-actions">
-                <Button size="sm" variant="ghost" disabled={busy} onClick={() => setDialog({ kind: "cancel" })}>{copy.cancelRenewal}</Button>
+                <Button size="sm" variant="secondary" disabled={busy} onClick={() => setDialog({ kind: "cancel" })}>{copy.cancelRenewal}</Button>
               </div>
             ) : null}
           </Panel>
@@ -210,7 +211,7 @@ export function AccountLicense(props: AccountLicenseProps) {
               <div className="license-refund">
                 <span className="gd-t-body-2">{refundMessage}</span>
                 {progress?.canRetry === true ? <Button size="sm" disabled={busy} onClick={props.onRetryRefund}>{copy.retryRefund}</Button> : null}
-                {refundEligibilityVisible ? <Button size="sm" variant="ghost" disabled={busy} onClick={() => setDialog({ kind: "refund" })}>{copy.requestRefund}</Button> : null}
+                {refundEligibilityVisible ? <Button size="sm" variant="secondary" disabled={busy} onClick={() => setDialog({ kind: "refund" })}>{copy.requestRefund}</Button> : null}
               </div>
             </Panel>
           )}
@@ -237,7 +238,7 @@ export function AccountLicense(props: AccountLicenseProps) {
                     <span className="license-offer-name">{termName(offer)}</span>
                     {current ? <Badge tone="gold" mono={false}>{copy.current}</Badge> : null}
                     <span className="license-offer-price">
-                      <Money amount={offerListPrice[offer]} size={13} tone={current ? "gold" : "body"} />
+                      <Money amount={offerListPrice[offer]} size={13} tone={current ? "gold" : "body"} showCurrency />
                       <span className="license-offer-unit">{copy[offerUnitCopyKey[offer]]}</span>
                     </span>
                   </div>
@@ -261,15 +262,18 @@ export function AccountLicense(props: AccountLicenseProps) {
           </Panel>
         </aside>
 
-        {/* Explanatory reference sits below the work surface: it follows the comparison in DOM and focus
-            order, and the grid places it under the main column on wide layouts. */}
+        {/* Explanatory reference sits below the work surface as one flush 2-column architectural
+            ledger with zero nested bordered boxes. */}
         <div className="license-reference">
-          <Panel title={copy.authorityTitle}>
-            <div className="license-authority">
-              <img src={sealUrl} width="44" height="44" alt="" />
-              <div className="license-authority-copy">
+          <Panel flush title={copy.authorityTitle}>
+            <div className="license-footnote-grid">
+              <div className="license-authority">
+                <img src={sealUrl} width="44" height="44" alt="" />
                 <p className="gd-t-body-2">{copy.authorityBody}</p>
-                <p className="license-rule"><strong>{copy.readOnlyRuleTitle}</strong>{copy.readOnlyRuleBody}</p>
+              </div>
+              <div className="license-rule">
+                <strong className="gd-t-panel">{copy.readOnlyRuleTitle}</strong>
+                <p className="gd-t-body-2">{copy.readOnlyRuleBody}</p>
               </div>
             </div>
           </Panel>
@@ -308,7 +312,16 @@ export function AccountLicense(props: AccountLicenseProps) {
               <span className="license-offer-price"><Money amount={offerListPrice[dialog.offer]} size={15} showCurrency /><span className="license-offer-unit">{copy[offerUnitCopyKey[dialog.offer]]}</span></span>
             </div>
             <span className="gd-t-body-2">{copy.checkoutSummary}</span>
-            <Input label={copy.campaignCode} mono maxLength={64} autoComplete="off" value={campaignCode} hint={copy.campaignHint} onChange={(event) => setCampaignCode(event.currentTarget.value)} />
+            <Input
+              label={copy.campaignCode}
+              mono
+              maxLength={64}
+              autoComplete="off"
+              value={campaignCode}
+              hint={copy.campaignHint}
+              {...(campaignValid ? {} : { error: copy.campaignHint })}
+              onChange={(event) => setCampaignCode(event.currentTarget.value)}
+            />
             <span className="license-fineprint">{copy.checkoutTerms}</span>
           </div>
         ) : null}
@@ -331,9 +344,9 @@ export function AccountLicense(props: AccountLicenseProps) {
       >
         {/* Elevated tier (orange): access lasts to the paid-through date, so the outcome is predictable
             and needs an explanation, not the red acknowledgement gate reserved for irreversible acts. */}
-        <Banner tone="warning" icon={<AlertTriangleIcon size={15} />}>
+        <Callout compact tone="warning" icon={<AlertTriangleIcon size={15} />}>
           {copy.cancelBody.replace("{date}", view.paidThrough === null ? "—" : date(view.paidThrough))}
-        </Banner>
+        </Callout>
       </Dialog>
 
       <Dialog
@@ -382,16 +395,16 @@ function PhaseCallout(props: {
   switch (phase) {
     case "checkout_pending":
       return (
-        <Banner tone="sync" icon={<ExternalLinkIcon size={15} />} actions={<Button size="sm" variant="primary" disabled={busy} onClick={props.onContinueCheckout}>{copy.continueCheckout}</Button>}>
+        <Callout compact tone="sync" icon={<ExternalLinkIcon size={15} />} actions={<Button size="sm" variant="primary" disabled={busy} onClick={props.onContinueCheckout}>{copy.continueCheckout}</Button>}>
           {copy.checkoutPendingDetail}
-        </Banner>
+        </Callout>
       );
     case "cancelling":
-      return <Banner tone="sync">{copy.cancellingDetail}</Banner>;
+      return <Callout compact tone="sync">{copy.cancellingDetail}</Callout>;
     case "ending":
-      return <Banner tone="warning" icon={<AlertTriangleIcon size={15} />}>{copy.endingDetail.replace("{date}", paidThrough ?? "—")}</Banner>;
+      return <Callout compact tone="warning" icon={<AlertTriangleIcon size={15} />}>{copy.endingDetail.replace("{date}", paidThrough ?? "—")}</Callout>;
     case "read_only":
-      return <Banner tone="neutral" icon={<AlertTriangleIcon size={15} />}>{copy.readOnlyDetail}</Banner>;
+      return <Callout compact tone="neutral" icon={<AlertTriangleIcon size={15} />}>{copy.readOnlyDetail}</Callout>;
     case "none":
     case "active":
       return null;

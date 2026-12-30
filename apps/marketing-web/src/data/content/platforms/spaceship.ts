@@ -40,7 +40,7 @@ export const spaceship: Source<PlatformPageContent> = {
     panes: [
       {
         title: t("Visible in desktop UI", "桌面端可见状态"),
-        file: "Connections hub",
+        file: t("Connections hub", "连接中心"),
         lines: [
           { k: t("Platform", "平台"), v: v("Spaceship") },
           { k: t("Roles", "角色"), v: t("Registrar, DNS, SellerHub", "注册商、DNS、SellerHub") },
@@ -50,7 +50,7 @@ export const spaceship: Source<PlatformPageContent> = {
       },
       {
         title: t("OS secret store (optional GDBK v3 vault)", "原生系统密钥库（可选加密备份）"),
-        file: "Keychain / Credential Manager",
+        file: t("Keychain / Credential Manager", "钥匙串 / 凭据管理器"),
         lines: [
           { k: v("X-API-Key"), v: v("••••••••") },
           { k: v("X-API-Secret"), v: v("••••••••") },

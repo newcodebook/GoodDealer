@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   AlertTriangleIcon, AppShell, Banner, BatchBar, Button, Callout, CommandMenu,
-  ComparisonValueCard, DiffValue, Dialog, EditableCell, KeyValueList, KeyValueRow,
+  ComparisonValueCard, DiffValue, Dialog, EditableCell, EyeIcon, Input, KeyValueList, KeyValueRow,
   KpiStat, MetricStrip, Money, NavigationRail, Pagination, Panel, ProgressBar,
   SegmentedControl, StatusDot, Stepper, Table, Tag, Toolbar, Tooltip,
   getPageWindow, getVisibleColumns,
@@ -120,5 +120,29 @@ describe("generic calculations and safe button semantics", () => {
   it("defaults general action buttons to type=button but preserves explicit submit", () => {
     expect(Button({ children: "Action" }).props.type).toBe("button");
     expect(Button({ type: "submit", children: "Submit" }).props.type).toBe("submit");
+  });
+
+  it("supports right-docked Dialog sheets with SVG close icon, compact Callout, and Input endAction", () => {
+    const sheet = renderToStaticMarkup(
+      <Dialog open placement="right" onClose={vi.fn()} closeLabel="Close sheet" title="Inspector">
+        <Callout tone="warning" compact>Notice</Callout>
+      </Dialog>,
+    );
+    expect(sheet).toContain("gd-dialog-scrim--right");
+    expect(sheet).toContain("gd-dialog--sheet");
+    expect(sheet).toContain("gd-callout--compact");
+    expect(sheet).toContain("<svg");
+    expect(sheet).not.toContain("✕");
+
+    const inputHtml = renderToStaticMarkup(
+      <Input
+        id="pw-field"
+        label="Password"
+        type="password"
+        endAction={<button type="button" aria-label="Show password"><EyeIcon size={14} /></button>}
+      />,
+    );
+    expect(inputHtml).toMatch(/^<div class="gd-field"><label class="gd-field-label" for="pw-field">Password<\/label>/u);
+    expect(inputHtml).toContain("gd-input-action");
   });
 });

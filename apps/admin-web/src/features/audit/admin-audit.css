@@ -1,0 +1,12 @@
+.aaud { display: flex; flex: 1; flex-direction: column; min-height: 0; container-type: inline-size; }
+.aaud-table-wrap { display: flex; flex: 1; min-height: 260px; }
+.aaud .gd-table th, .aaud .gd-table td { padding: 0 9px; }
+.aaud-mono { font-family: var(--font-mono); font-size: var(--text-2xs); font-variant-numeric: tabular-nums; font-variant-ligatures: none; }
+.aaud-strong { color: var(--text-1); }
+.aaud-muted { color: var(--text-2); }
+.aaud-faint { color: var(--text-3); }
+.aaud-action { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-left: 0; }
+.aaud-action--sensitive { padding-left: 8px; border-left: 2px solid var(--gd-warning); }
+.aaud-foot { color: var(--text-3); font-family: var(--font-mono); font-size: var(--text-2xs); font-variant-ligatures: none; }
+.aaud-sheet { display: flex; flex-direction: column; gap: 14px; }
+.aaud-sheet-head { display: flex; align-items: center; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--gd-line); }

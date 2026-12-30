@@ -65,7 +65,39 @@ describe("Account Web copy", () => {
     expect(getAccountCopy("zh-CN", "accountBilling").custodyCardsValue).toContain("不经过 GoodDealer");
     expect(getAccountCopy("en-US", "accountBilling").custodyCardsValue).toContain("Never pass through GoodDealer");
     // Kit content without a product capability must not reappear as copy.
-    const all = JSON.stringify([license, getAccountCopy("zh-CN", "accountDevices"), getAccountCopy("zh-CN", "accountBilling")]);
-    for (const absent of ["LocalContinuation", "配对码", "轮换密钥", "下载证书", "本地密钥签发"]) expect(all).not.toContain(absent);
+    const all = JSON.stringify([
+      license,
+      getAccountCopy("zh-CN", "accountDevices"),
+      getAccountCopy("zh-CN", "accountBilling"),
+      getAccountCopy("zh-CN", "accountSecurity"),
+      getAccountCopy("zh-CN", "accountCloudData"),
+      getAccountCopy("zh-CN", "accountSettings"),
+      getAccountCopy("zh-CN", "accountDownload"),
+    ]);
+    for (const absent of [
+      "LocalContinuation",
+      "配对码",
+      "轮换密钥",
+      "下载证书",
+      "本地密钥签发",
+      "短信验证码",
+      "iPhone",
+      "Dynadot",
+      "永久买断",
+      "平台凭据经本地密钥加密保存",
+      "议价交割闭环",
+      "等待平台",
+      "异常位置",
+    ]) expect(all).not.toContain(absent);
+    // `accountLicense.providerPaypal` maps the optional protocol enum; launch-adjacent copy omits PayPal.
+    const withoutLicense = JSON.stringify([
+      getAccountCopy("zh-CN", "accountDevices"),
+      getAccountCopy("zh-CN", "accountBilling"),
+      getAccountCopy("zh-CN", "accountSecurity"),
+      getAccountCopy("zh-CN", "accountCloudData"),
+      getAccountCopy("zh-CN", "accountSettings"),
+      getAccountCopy("zh-CN", "accountDownload"),
+    ]);
+    expect(withoutLicense).not.toContain("PayPal");
   });
 });

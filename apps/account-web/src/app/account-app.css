@@ -7,6 +7,8 @@ html, body { margin: 0; background: var(--gd-ink); }
 
 /* The first session read is a few hundred milliseconds; a blank ink surface avoids flashing a sign-in
    form at a returning user who is about to land on the account. */
-.account-loading { flex: 1; background: var(--gd-ink); }
+.account-loading { display: flex; flex: 1; align-items: center; justify-content: center; background: var(--gd-ink); }
+.account-loading-mark { opacity: 0.42; }
+.account-sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .account-pending { padding: var(--space-4) 18px; }
 .account-pending:empty { padding: 0; }

@@ -15,6 +15,10 @@
   font-weight: var(--weight-medium);
   color: var(--gd-text-muted);
 }
+:lang(zh) .gd-field-label {
+  letter-spacing: 0.04em;
+  text-transform: none;
+}
 .gd-field-hint {
   font-size: var(--text-2xs);
   color: var(--gd-text-faint);

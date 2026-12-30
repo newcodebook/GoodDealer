@@ -18,9 +18,19 @@
 .gd-t-body{font:var(--weight-regular) var(--text-sm)/1.5 var(--font-sans);color:var(--text-1);margin:0}
 .gd-t-body-2{font:var(--weight-regular) var(--text-sm)/1.5 var(--font-sans);color:var(--text-2);margin:0}
 .gd-t-meta{font:var(--weight-regular) var(--text-2xs)/1.4 var(--font-sans);color:var(--text-3);margin:0}
-.gd-t-metric{font:var(--weight-medium) var(--text-2xl)/1.1 var(--font-mono);font-variant-numeric:tabular-nums;color:var(--text-1);margin:0}
-.gd-t-metric-sm{font:var(--weight-medium) var(--text-lg)/1.2 var(--font-mono);font-variant-numeric:tabular-nums;color:var(--text-1);margin:0}
-.gd-t-code{font:var(--weight-regular) var(--text-xs)/1.4 var(--font-mono);color:var(--text-2);margin:0}
+.gd-t-metric{font:var(--weight-medium) var(--text-2xl)/1.1 var(--font-mono);font-variant-numeric:tabular-nums;font-variant-ligatures:none;color:var(--text-1);margin:0}
+.gd-t-metric-sm{font:var(--weight-medium) var(--text-lg)/1.2 var(--font-mono);font-variant-numeric:tabular-nums;font-variant-ligatures:none;color:var(--text-1);margin:0}
+.gd-t-code{font:var(--weight-regular) var(--text-xs)/1.4 var(--font-mono);font-variant-ligatures:none;color:var(--text-2);margin:0}
 /* emphasis text helpers — one hue, one meaning */
 .gd-em-value{color:var(--emphasis-value)}
 .gd-em-system{color:var(--emphasis-system)}
+/* Han glyphs stay square without Latin tracking, faux uppercase, or tight English leading. */
+:lang(zh){text-autospace:normal;line-break:strict}
+:lang(zh) :is(code,pre,kbd,.gd-num,.gd-t-code,.gd-t-metric,.gd-t-metric-sm){text-autospace:no-autospace}
+:lang(zh) :is(.gd-t-display,.gd-t-title,.gd-t-section,.gd-t-panel){letter-spacing:0}
+:lang(zh) .gd-t-title{line-height:1.32}
+:lang(zh) .gd-t-section{line-height:1.38}
+:lang(zh) .gd-t-panel{line-height:1.4}
+:lang(zh) :is(.gd-t-body,.gd-t-body-2){line-height:1.65}
+:lang(zh) .gd-t-meta{line-height:1.52}
+:lang(zh) :is(.gd-t-label,.gd-caps){letter-spacing:0.04em;text-transform:none}

@@ -1,0 +1,57 @@
+.admin-shell { position: relative; display: flex; height: 100%; min-height: 0; }
+.admin-shell > .gd-appshell { flex: 1; }
+.admin-skip { position: fixed; top: var(--space-2); left: var(--space-2); z-index: 200; padding: var(--space-2) var(--space-3); border: 1px solid var(--gd-control-border); border-radius: var(--radius-sm); background: var(--gd-panel-raised); color: var(--text-1); font-size: var(--text-xs); text-decoration: none; transform: translateY(-200%); }
+.admin-skip:focus { transform: translateY(0); outline: 2px solid transparent; box-shadow: var(--focus-ring); }
+.admin-sidebar { display: flex; flex: none; flex-direction: column; width: 224px; min-height: 0; border-right: 1px solid var(--gd-line); background: var(--gd-panel); }
+.admin-sidebar--compact { width: 56px; }
+.admin-sidebar > .gd-navrail { flex: 1; width: auto; border-right: 0; }
+.admin-brand { display: flex; flex: none; align-items: center; gap: 10px; height: 52px; padding: 0 16px; border-bottom: 1px solid var(--gd-line); }
+.admin-sidebar--compact .admin-brand { justify-content: center; padding: 0; }
+.admin-sidebar--compact .admin-brand-text { display: none; }
+.admin-brand-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.admin-brand-name { color: var(--text-1); font-size: 14px; font-weight: var(--weight-semibold); letter-spacing: -0.01em; }
+.admin-brand-sub { color: var(--text-3); font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.04em; white-space: nowrap; }
+.admin-operator { display: flex; align-items: center; gap: 8px; margin-top: var(--space-2); padding: 10px 10px 4px 12px; border-top: 1px solid var(--gd-line); }
+.admin-operator--compact { justify-content: center; padding: 10px 0 4px; }
+.admin-operator-id { display: flex; flex: 1; align-items: center; gap: 9px; min-width: 0; }
+.admin-operator-avatar { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 26px; height: 26px; border: 1px solid var(--gd-line-strong); border-radius: 50%; background: var(--gd-panel-raised); color: var(--gd-gold); font-family: var(--font-mono); font-size: 11px; }
+.admin-operator-meta { display: flex; flex: 1; flex-direction: column; gap: 1px; min-width: 0; }
+.admin-operator-name { display: flex; align-items: center; gap: 6px; overflow: hidden; color: var(--text-1); font-size: 12px; white-space: nowrap; text-overflow: ellipsis; }
+.admin-operator-badge { padding: 0 4px; border: 1px solid color-mix(in oklab, var(--gd-gold) 42%, transparent); border-radius: 3px; color: var(--gd-gold); font-family: var(--font-mono); font-size: 9px; line-height: 13px; }
+.admin-operator-role { overflow: hidden; color: var(--text-3); font-family: var(--font-mono); font-size: 10px; white-space: nowrap; text-overflow: ellipsis; }
+.admin-topbar { display: flex; flex: none; align-items: center; gap: 12px; height: 52px; padding: 0 18px; border-bottom: 1px solid var(--gd-line); background: var(--gd-chrome); box-shadow: inset 0 1px 0 color-mix(in oklab, var(--gd-text) 4%, transparent); }
+.admin-title { overflow: hidden; min-width: 0; margin: 0; color: var(--text-1); font-size: 15px; font-weight: var(--weight-semibold); text-overflow: ellipsis; white-space: nowrap; }
+.admin-crumb { color: var(--text-3); font-size: var(--text-xs); white-space: nowrap; }
+.admin-topbar-actions { display: flex; flex: none; align-items: center; gap: 10px; margin-left: auto; }
+.admin-env { display: inline-flex; flex: none; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border: 1px solid var(--gd-line-strong); border-radius: var(--radius-full); background: var(--gd-panel-raised); color: var(--text-2); font-family: var(--font-mono); font-size: 11px; white-space: nowrap; }
+.admin-env-label { overflow: hidden; min-width: 0; text-overflow: ellipsis; }
+.admin-env-dot { width: 6px; height: 6px; flex: none; border-radius: 50%; background: currentcolor; }
+.admin-env--success { border-color: color-mix(in oklab, var(--gd-success) 38%, transparent); background: var(--gd-success-tint); color: var(--gd-success); }
+.admin-env--warning { border-color: color-mix(in oklab, var(--gd-warning) 38%, transparent); background: var(--gd-warning-tint); color: var(--gd-warning); }
+.admin-cmd-trigger { display: inline-flex; align-items: center; gap: 8px; height: 28px; min-width: 220px; padding: 0 8px 0 10px; border: 1px solid var(--gd-control-border); border-radius: var(--radius-sm); background: var(--gd-ink); box-shadow: var(--shadow-inset-control); color: var(--text-3); cursor: pointer; font-family: var(--font-sans); font-size: 12px; text-align: left; transition: border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
+.admin-cmd-trigger:hover { border-color: var(--gd-control-border-hover); color: var(--text-2); }
+.admin-cmd-trigger:focus-visible { outline: 2px solid transparent; box-shadow: var(--focus-ring); }
+.admin-cmd-label { overflow: hidden; flex: 1; text-overflow: ellipsis; white-space: nowrap; }
+.admin-cmd-kbd { margin-left: auto; padding: 0 4px; border: 1px solid var(--gd-line-strong); border-radius: 3px; background: var(--gd-panel); color: var(--text-3); font-family: var(--font-mono); font-size: 10px; line-height: 15px; }
+.admin-bell-wrap { position: relative; display: inline-flex; }
+.admin-bell-dot { position: absolute; top: -1px; right: -1px; width: 5px; height: 5px; border-radius: 50%; background: var(--gd-danger); }
+.admin-main-anchor { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; outline: none; }
+.admin-drawer-title { display: inline-flex; align-items: center; gap: 8px; }
+.admin-drawer-rail { display: flex; flex: 1; flex-direction: column; margin: -16px; min-height: calc(100% + 32px); }
+.admin-drawer-rail > .gd-navrail { flex: 1; width: 100%; border-right: 0; background: transparent; }
+@media (max-width: 1180px) {
+  .admin-cmd-trigger { min-width: auto; width: 32px; padding: 0; justify-content: center; }
+  .admin-cmd-label, .admin-cmd-kbd { display: none; }
+}
+@media (max-width: 1080px) and (min-width: 641px) {
+  .admin-sidebar { width: 56px; }
+  .admin-brand { justify-content: center; padding: 0; }
+  .admin-brand-text, .admin-operator-id { display: none; }
+  .admin-operator { justify-content: center; padding: 10px 0 4px; }
+}
+@media (max-width: 640px) {
+  .admin-topbar { gap: 8px; padding: 0 var(--space-3); }
+  .admin-crumb { display: none; }
+  .admin-env { max-width: 146px; padding: 0 8px; }
+  .admin-topbar-actions { gap: 6px; }
+}

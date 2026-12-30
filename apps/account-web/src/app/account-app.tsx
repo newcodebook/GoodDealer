@@ -1,5 +1,6 @@
 import { getAccountCopy, type Locale } from "@gooddealer/i18n";
-import { AlertTriangleIcon, Banner } from "@gooddealer/ui";
+import { AlertTriangleIcon, Banner, Skeleton, StatusBar, StatusDot } from "@gooddealer/ui";
+import markFlatUrl from "@gooddealer/ui/assets/logo/mark-flat.svg";
 import { useEffect, useSyncExternalStore } from "react";
 
 import { AccountShell } from "../app-shell/account-shell";
@@ -29,9 +30,21 @@ export function AccountApp({ controller, locale, onLocaleChange, environmentLabe
   const licenseCopy = getAccountCopy(locale, "accountLicense");
   const label = environmentLabel === undefined ? {} : { environmentLabel };
 
-  useEffect(() => { document.documentElement.lang = locale; }, [locale]);
+  useEffect(() => {
+    document.documentElement.lang = locale;
+    document.title = state.phase === "access"
+      ? `${getAccountCopy(locale, "accountAccess").context} · GoodDealer`
+      : `${shellCopy.license} · GoodDealer Account`;
+  }, [locale, shellCopy.license, state.phase]);
 
-  if (state.phase === "loading") return <div className="account-loading" aria-busy="true" />;
+  if (state.phase === "loading") {
+    return (
+      <div className="account-loading" aria-busy="true">
+        <img src={markFlatUrl} width="28" height="28" alt="" aria-hidden="true" className="account-loading-mark" />
+        <span className="account-sr-only">{shellCopy.statusRefreshed}</span>
+      </div>
+    );
+  }
 
   if (state.phase === "access") {
     return (
@@ -54,9 +67,35 @@ export function AccountApp({ controller, locale, onLocaleChange, environmentLabe
     );
   }
 
+  const licenseStatusText = (() => {
+    const billing = state.billingStatus;
+    if (billing === null) return shellCopy.statusSurface;
+    switch (billing.state) {
+      case "active":
+      case "cancellation_pending":
+      case "cancel_at_period_end":
+        return shellCopy.statusLicenseActive;
+      case "commercial_read_only":
+        return shellCopy.statusLicenseReadOnly;
+      case "none":
+        return shellCopy.statusLicenseNone;
+      default:
+        return shellCopy.statusLicensePending;
+    }
+  })();
+
+  const statusDotKind = state.billingStatus?.state === "active"
+    ? "active"
+    : state.billingStatus?.state === "commercial_read_only"
+      ? "warning"
+      : state.billingStatus === null
+        ? "neutral"
+        : "standby";
+
   return (
     <AccountShell
       locale={locale}
+      onLocaleChange={onLocaleChange}
       title={shellCopy.license}
       availableRouteIds={productionAccountRouteIds}
       activeRouteId="license"
@@ -69,11 +108,23 @@ export function AccountApp({ controller, locale, onLocaleChange, environmentLabe
       {...(state.signOutUnconfirmed
         ? { banner: <Banner tone="danger" icon={<AlertTriangleIcon size={15} />}>{shellCopy.signOutUnconfirmed}</Banner> }
         : {})}
+      status={(
+        <StatusBar
+          left={[
+            <><StatusDot kind={statusDotKind} size={6} />{licenseStatusText}</>,
+            shellCopy.statusSurface,
+          ]}
+          right={[
+            ...(environmentLabel === undefined ? [] : [environmentLabel]),
+            shellCopy.statusRefreshed,
+          ]}
+        />
+      )}
     >
       {state.billingStatus === null ? (
         // No authoritative status for this account yet: show only why, never a guessed state or action.
         <div className="account-pending" aria-live="polite" aria-busy={state.refreshing}>
-          {state.licenseNotice === null ? null : (
+          {state.licenseNotice === null ? (state.refreshing ? <Skeleton lines={3} label={shellCopy.statusRefreshed} /> : null) : (
             <Banner
               tone={state.licenseNotice.tone === "error" ? "danger" : "sync"}
               icon={state.licenseNotice.tone === "error" ? <AlertTriangleIcon size={15} /> : undefined}

@@ -41,7 +41,13 @@ export type Source<T> = T extends string
       ? readonly Source<Item>[]
     : T extends object
       ? {
-          readonly [K in keyof T]: K extends NonLocalizedKey ? T[K] : Source<T[K]>;
+          readonly [K in keyof T]: K extends "file"
+            ? string extends NonNullable<T[K]>
+              ? T[K] | Pair
+              : T[K]
+            : K extends NonLocalizedKey
+              ? T[K]
+              : Source<T[K]>;
         }
       : T;
 

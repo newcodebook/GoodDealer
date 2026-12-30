@@ -32,10 +32,14 @@
 :root:has([data-sticky-thead]){--mk-sticky:10.25rem}
 :is(#tour,#workbench,#details,#faq,#controls,#data-classes,#disclosure,#gates,#activation,#flat-rate,#entitlements){scroll-margin-top:var(--mk-sticky)}
 
-html{background:var(--gd-ink);color-scheme:dark;font-size:100%;font-kerning:normal;font-optical-sizing:auto;text-rendering:optimizeLegibility;scroll-padding-top:var(--mk-sticky);-webkit-text-size-adjust:100%;text-size-adjust:100%;scrollbar-gutter:stable}
+html{background:var(--gd-ink);color-scheme:dark;font-size:100%;font-kerning:normal;font-optical-sizing:auto;text-rendering:optimizeLegibility;scroll-padding-top:var(--mk-sticky);-webkit-text-size-adjust:100%;text-size-adjust:100%;scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:color-mix(in oklab,var(--gd-text) 20%,transparent) transparent}
+html::-webkit-scrollbar,.mk-scroll::-webkit-scrollbar{width:7px;height:7px}
+html::-webkit-scrollbar-thumb,.mk-scroll::-webkit-scrollbar-thumb{background:color-mix(in oklab,var(--gd-text) 18%,transparent);border-radius:4px}
+html::-webkit-scrollbar-thumb:hover,.mk-scroll::-webkit-scrollbar-thumb:hover{background:color-mix(in oklab,var(--gd-text) 32%,transparent)}
+html::-webkit-scrollbar-track,.mk-scroll::-webkit-scrollbar-track{background:transparent}
+::selection{background:color-mix(in oklab,var(--gd-blue) 30%,transparent)}
 @media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
-body{margin:0;background:var(--gd-ink);color:var(--text-1);font-family:var(--font-sans);font-size:0.9375rem;line-height:1.6}
-@media (min-resolution:2dppx){body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}}
+body{margin:0;background:var(--gd-ink);color:var(--text-1);font-family:var(--font-sans);font-size:0.9375rem;line-height:1.6;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
 *,*::before,*::after{box-sizing:border-box}
 h1,h2,h3,h4,p,ul,ol,dl,dd,figure,blockquote{margin:0;padding:0}
 ul,ol{list-style:none}
@@ -46,7 +50,7 @@ table{border-collapse:collapse;width:100%}
 code{font-family:var(--font-mono);font-size:.85em;line-height:1;font-variant-ligatures:none;color:var(--text-1);padding:0.1em 0.34em;vertical-align:0.02em;border:1px solid var(--mk-border);border-radius:var(--radius-xs);background:color-mix(in oklab,var(--gd-panel-raised) 88%,var(--gd-ink));overflow-wrap:anywhere}
 #main-heading:focus,#main-heading:focus-visible{outline:none}
 
-.mk{min-height:100vh;display:flex;flex-direction:column;overflow-x:clip} /* clip, not hidden: hidden would capture the sticky bar */
+.mk{min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;overflow-x:clip} /* clip, not hidden: hidden would capture the sticky bar */
 .mk main{flex:1}
 .mk-wrap{width:100%;max-width:calc(var(--mk-w) + 2 * var(--mk-gutter));margin-inline:auto;padding-inline:var(--mk-gutter)}
 .mk-icon{flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}

@@ -187,12 +187,25 @@ export const repositoryTopology = Object.freeze([
     runtime: "browser",
     trustDomain: "staff-admin",
     manifest: { ecosystem: "pnpm", path: "apps/admin-web/package.json", identity: "@gooddealer/admin-web" },
-    sourceRoots: ["src"],
-    publicEntrypoints: [publicEntrypoint("application", "src/index.ts")],
+    sourceRoots: ["src", "test", "visual-fixtures"],
+    publicEntrypoints: [
+      publicEntrypoint("application", "src/index.ts"),
+      publicEntrypoint("browser", "src/main.tsx"),
+      publicEntrypoint("vite", "vite.config.ts"),
+      publicEntrypoint("visual-fixtures", "visual-fixtures/main.tsx"),
+      publicEntrypoint("visual-vite", "vite.visual.config.ts"),
+    ],
     workspaceImports: [
+      workspaceImport("@gooddealer/i18n", "Admin Web copy and deterministic presentation formatting."),
       workspaceImport("@gooddealer/protocol", "Staff-admin DTO and scope contracts only.", ["./admin"]),
+      workspaceImport("@gooddealer/ui", "Shared UI root, tokens, and declared static assets.", [
+        ".",
+        "./assets/*",
+        "./tokens.css",
+      ]),
     ],
     protocolSubpaths: ["./admin"],
+    externalDependencies: ["@types/react", "@types/react-dom", "react", "react-dom", "vite"],
   }),
   topologyUnit({
     id: "cloud",

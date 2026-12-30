@@ -36,6 +36,7 @@ export const iconNames = [
   "route",
   "scale",
   "seal",
+  "search",
   "shield",
   "sliders",
   "stack",

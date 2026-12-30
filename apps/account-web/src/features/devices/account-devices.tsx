@@ -2,8 +2,8 @@ import { formatDate, getAccountCopy, type Locale } from "@gooddealer/i18n";
 import {
   AlertTriangleIcon,
   Badge,
-  Banner,
   Button,
+  Callout,
   Checkbox,
   Dialog,
   DownloadIcon,
@@ -81,53 +81,66 @@ export function AccountDevices(props: AccountDevicesProps) {
               <span className="gd-t-body-2">{copy.emptyDetail}</span>
               <Button size="sm" icon={<DownloadIcon size={13} />} onClick={props.onOpenDownload}>{copy.openDownload}</Button>
             </div>
-          ) : devices.map((device) => (
-            <div key={device.deviceId} className={`devices-row devices-row--${device.state}`}>
-              <MonitorIcon size={19} className="devices-row-icon" />
-              <div className="devices-row-identity">
-                <span className="devices-row-name">{device.displayName}</span>
-                <span className="devices-row-state">
-                  <StatusDot kind={device.state} />
-                  {device.state === "active" ? <Badge tone="gold">{copy.stateActive}</Badge> : <Badge tone="neutral" mono={false}>{copy.stateStandby}</Badge>}
-                  {device.leaseEpoch === null ? null : <span className="devices-epoch">{copy.epochValue.replace("{epoch}", String(device.leaseEpoch))}</span>}
-                </span>
+          ) : (
+            <>
+              <div className="devices-head" aria-hidden="true">
+                <span />
+                <span>{copy.colDevice}</span>
+                <span>{copy.colPlatform}</span>
+                <span>{copy.colLastSeen}</span>
+                <span />
               </div>
-              <div className="devices-row-meta">
-                <span className="devices-row-role">{device.state === "active" ? copy.activeMeta : copy.standbyMeta}</span>
-                <span className="devices-row-facts">{device.platform} · {copy.boundOn.replace("{date}", date(device.boundAt))}</span>
-              </div>
-              <span className="devices-row-seen">{copy.lastSeen.replace("{time}", dateTime(device.lastSeenAt))}</span>
-              <span className="devices-row-actions">
-                {/* The Active device is never removable here: it must hand off in Desktop first. */}
-                {device.state === "active" ? null : (
-                  <Button size="sm" variant="ghost" disabled={busy} onClick={() => setRemoving(device)}>{copy.remove}</Button>
-                )}
-              </span>
-            </div>
-          ))}
+              {devices.map((device) => (
+                <div key={device.deviceId} className={`devices-row devices-row--${device.state}`}>
+                  <MonitorIcon size={19} className="devices-row-icon" />
+                  <div className="devices-row-identity">
+                    <span className="devices-row-name">{device.displayName}</span>
+                    <span className="devices-row-state">
+                      <StatusDot kind={device.state} />
+                      {device.state === "active" ? <Badge tone="gold">{copy.stateActive}</Badge> : <Badge tone="sync" mono={false}>{copy.stateStandby}</Badge>}
+                      {device.leaseEpoch === null ? null : <span className="devices-epoch">{copy.epochValue.replace("{epoch}", String(device.leaseEpoch))}</span>}
+                    </span>
+                  </div>
+                  <div className="devices-row-meta">
+                    <span className="devices-row-role">{device.state === "active" ? copy.activeMeta : copy.standbyMeta}</span>
+                    <span className="devices-row-facts">{device.platform} · {copy.boundOn.replace("{date}", date(device.boundAt))}</span>
+                  </div>
+                  <span className="devices-row-seen">{copy.lastSeen.replace("{time}", dateTime(device.lastSeenAt))}</span>
+                  <span className="devices-row-actions">
+                    {/* The Active device is never removable here: it must hand off in Desktop first. */}
+                    {device.state === "active" ? null : (
+                      <Button size="sm" variant="secondary" disabled={busy} onClick={() => setRemoving(device)}>{copy.remove}</Button>
+                    )}
+                  </span>
+                </div>
+              ))}
+            </>
+          )}
         </Panel>
 
-        <div className="devices-cards">
-          <section className="devices-card">
-            <img src={activeLeaseUrl} width="30" height="30" alt="" />
-            <div className="devices-card-copy">
-              <span className="devices-card-title">{copy.leaseTitle}</span>
-              <span className="gd-t-body-2">{copy.leaseBody}</span>
-            </div>
-          </section>
-          <section className="devices-card devices-card--bind">
-            <span className="devices-card-title">{copy.bindTitle}</span>
-            {full ? (
-              <Banner tone="warning" icon={<AlertTriangleIcon size={15} />}>{count(copy.quotaFull)}</Banner>
-            ) : (
-              <ol className="devices-steps">
-                {[copy.bindStepInstall, copy.bindStepBrowser, copy.bindStepPassword, copy.bindStepReturn].map((step, index) => (
-                  <li key={step}><span className="devices-step-index">{index + 1}</span>{step}</li>
-                ))}
-              </ol>
-            )}
-          </section>
-        </div>
+        <Panel flush title={copy.leaseTitle}>
+          <div className="devices-ref-grid">
+            <section className="devices-ref-cell">
+              <img src={activeLeaseUrl} width="32" height="32" alt="" />
+              <div className="devices-card-copy">
+                <span className="devices-card-title">{copy.leaseTitle}</span>
+                <span className="gd-t-body-2">{copy.leaseBody}</span>
+              </div>
+            </section>
+            <section className="devices-ref-cell devices-ref-cell--bind">
+              <span className="devices-card-title">{copy.bindTitle}</span>
+              {full ? (
+                <Callout compact tone="warning" icon={<AlertTriangleIcon size={15} />}>{count(copy.quotaFull)}</Callout>
+              ) : (
+                <ol className="devices-steps">
+                  {[copy.bindStepInstall, copy.bindStepBrowser, copy.bindStepPassword, copy.bindStepReturn].map((step, index) => (
+                    <li key={step}><span className="devices-step-index">{index + 1}</span>{step}</li>
+                  ))}
+                </ol>
+              )}
+            </section>
+          </div>
+        </Panel>
       </div>
 
       <Dialog

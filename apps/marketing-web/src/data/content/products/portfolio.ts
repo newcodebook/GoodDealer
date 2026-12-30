@@ -133,7 +133,7 @@ export const portfolio: Source<ProductContent> = {
       },
       {
         title: t("Cloud replica", "云端副本"),
-        file: "Allowlisted fields only",
+        file: t("Allowlisted fields only", "仅白名单字段"),
         lines: [
           { k: v("domain"), v: v("northpier.example") },
           { k: v("target_price"), v: v("USD 4,800.00") },

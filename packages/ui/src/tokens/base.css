@@ -1,13 +1,14 @@
 /* GoodDealer — base element styles */
-*{box-sizing:border-box}
-html{color-scheme:dark}
-body{margin:0;background:var(--surface-app);color:var(--text-body);font-family:var(--font-sans);font-size:var(--text-sm);line-height:var(--leading-normal);-webkit-font-smoothing:antialiased}
+*{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:var(--gd-line-strong) transparent}
+html{color-scheme:dark;font-kerning:normal;font-optical-sizing:auto;text-rendering:optimizeLegibility}
+body{margin:0;background:var(--surface-app);color:var(--text-body);font-family:var(--font-sans);font-size:var(--text-sm);line-height:var(--leading-normal);-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
 a{color:var(--text-link);text-decoration:none}
-a:hover{color:#7AAAFF;text-decoration:underline;text-underline-offset:2px}
+a:hover{color:var(--gd-link-hover);text-decoration:underline;text-underline-offset:2px}
 ::selection{background:rgba(77,141,255,0.30)}
 code,pre,kbd{font-family:var(--font-mono)}
-::-webkit-scrollbar{width:10px;height:10px}
-::-webkit-scrollbar-thumb{background:var(--gd-line-strong);border-radius:5px;border:2px solid var(--surface-app)}
+::-webkit-scrollbar{width:6px;height:6px}
+::-webkit-scrollbar-thumb{background:var(--gd-line-strong);border-radius:3px}
+::-webkit-scrollbar-thumb:hover{background:var(--gd-line-hover)}
 ::-webkit-scrollbar-track{background:transparent}
 :focus-visible{outline:2px solid transparent;outline-offset:2px;box-shadow:var(--focus-ring)}
 /* Composite controls (Input/Select/Textarea/CommandSearch) draw the ring on their wrapper — the inner native control must not draw a second, stacked ring. */
@@ -15,3 +16,4 @@ code,pre,kbd{font-family:var(--font-mono)}
 .gd-inline-link{padding:0;border:none;border-radius:var(--radius-xs);background:none;color:var(--text-1);font:inherit;cursor:pointer;text-align:left}
 .gd-inline-link:hover{color:var(--gd-blue);text-decoration:underline}
 .gd-inline-link:focus-visible{outline:2px solid transparent;box-shadow:var(--focus-ring)}
+@media (forced-colors:active){:focus-visible{outline:2px solid Highlight;outline-offset:2px;box-shadow:none}}

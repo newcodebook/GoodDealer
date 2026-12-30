@@ -12,6 +12,8 @@ export const brandPresentationRoots = Object.freeze([
   "apps/marketing-web/src",
   "apps/account-web/src",
   "apps/account-web/visual-fixtures",
+  "apps/admin-web/src",
+  "apps/admin-web/visual-fixtures",
 ]);
 
 /** The token layer is the only place allowed to spell concrete colors and font families. */

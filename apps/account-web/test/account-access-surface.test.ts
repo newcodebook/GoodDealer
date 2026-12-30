@@ -43,6 +43,6 @@ describe("Account Web production surface", () => {
   it("composes only routes with a Cloud contract", () => {
     const app = readFileSync(join(packageRoot, "src", "app", "account-app.tsx"), "utf8");
     expect(app).toContain("availableRouteIds={productionAccountRouteIds}");
-    expect(app).not.toMatch(/features\/(?:devices|billing)\//u);
+    expect(app).not.toMatch(/features\/(?:devices|billing|security|cloud-data|settings|download)\//u);
   });
 });

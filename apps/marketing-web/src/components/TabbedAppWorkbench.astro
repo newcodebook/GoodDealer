@@ -9,16 +9,17 @@ import WorkbenchWindow from "./ui/WorkbenchWindow.astro";
 interface Props {
   id: string;
   locale: Locale;
+  eyebrow?: string;
   title: string;
   lead?: string;
   tabs: { icon: IconName; title: string; body: string; screen: AppScreen }[];
 }
-const { id, locale, title, lead, tabs } = Astro.props;
+const { id, locale, eyebrow, title, lead, tabs } = Astro.props;
 ---
 
 <div class="bench" data-tabs>
   <div class="bench-rail">
-    <SectionHeading title={title} lead={lead} locale={locale} align="start" />
+    <SectionHeading eyebrow={eyebrow} title={title} lead={lead} locale={locale} align="start" />
     <div class="tabs" role="tablist" aria-orientation="vertical" aria-label={title}>
       {
         tabs.map((tab, index) => (

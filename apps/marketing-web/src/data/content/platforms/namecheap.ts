@@ -47,7 +47,7 @@ export const namecheap: Source<PlatformPageContent> = {
       },
       {
         title: t("Rate limits & allowlist", "限速与白名单"),
-        file: "Namecheap API settings",
+        file: t("Namecheap API settings", "Namecheap API 设置"),
         lines: [
           { k: v("Per minute / hour / day"), v: v("50 / 700 / 8,000") },
           { k: v("Credential fields"), v: t("Zeroizing POST body only", "仅置入可清零 POST 表单体") },

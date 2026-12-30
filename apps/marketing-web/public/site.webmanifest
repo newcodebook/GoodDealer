@@ -1,0 +1,21 @@
+{
+  "name": "GoodDealer",
+  "short_name": "GoodDealer",
+  "description": "Local-first terminal for domain investors.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0A0B0F",
+  "theme_color": "#0A0B0F",
+  "icons": [
+    {
+      "src": "/favicon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/og/logo-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
