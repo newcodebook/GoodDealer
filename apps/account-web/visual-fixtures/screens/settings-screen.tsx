@@ -1,4 +1,4 @@
-import type { Locale } from "@gooddealer/i18n";
+import type { Locale } from "@gooddealer/i18n/account-console";
 import { useState } from "react";
 
 import { AccountSettings } from "../../src/features/settings/account-settings";

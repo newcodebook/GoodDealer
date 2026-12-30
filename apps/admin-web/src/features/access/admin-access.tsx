@@ -1,4 +1,4 @@
-import { getAdminCopy, supportedLocales, type Locale } from "@gooddealer/i18n";
+import { getAdminBoundaryCopy, supportedLocales, type Locale } from "@gooddealer/i18n/admin";
 import { AlertTriangleIcon, Badge, Button, Callout, RefreshCwIcon, SegmentedControl, ShieldAlertIcon, ShieldIcon } from "@gooddealer/ui";
 import markUrl from "@gooddealer/ui/assets/logo/mark.svg";
 
@@ -23,7 +23,7 @@ export interface AdminAccessProps {
  */
 export function AdminAccess(props: AdminAccessProps) {
   const { locale, onLocaleChange, phase, checking, environmentLabel, environmentTone, onRecheck } = props;
-  const copy = getAdminCopy(locale, "adminAccess");
+  const copy = getAdminBoundaryCopy(locale, "adminAccess");
 
   const notice = (() => {
     switch (phase) {
@@ -40,10 +40,10 @@ export function AdminAccess(props: AdminAccessProps) {
 
   return (
     <div className="admin-access">
-      <div className="admin-access-topbar">
+      <header className="admin-access-topbar">
         <span className="admin-access-context">
           <span className="gd-t-meta">{copy.context}</span>
-          <Badge tone={environmentTone === "success" ? "success" : environmentTone === "warning" ? "warning" : "neutral"} mono={false}>
+          <Badge tone={environmentTone} mono={false}>
             {environmentLabel}
           </Badge>
         </span>
@@ -55,7 +55,7 @@ export function AdminAccess(props: AdminAccessProps) {
             items={supportedLocales.map((value) => ({ value, label: value === "zh-CN" ? copy.chineseLanguageLabel : copy.englishLanguageLabel }))}
           />
         )}
-      </div>
+      </header>
 
       <main className="admin-access-stage">
         <section className="admin-access-card">
@@ -95,7 +95,6 @@ export function AdminAccess(props: AdminAccessProps) {
               <ShieldIcon size={14} />
               <span>{copy.auditDisclosure}</span>
             </span>
-            <span className="gd-t-meta">{copy.noLoginNote}</span>
           </footer>
         </section>
       </main>

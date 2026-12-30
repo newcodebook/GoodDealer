@@ -11,7 +11,7 @@ Presentation infrastructure for typed GoodDealer copy and deterministic locale-a
 
 ## Touchpoints
 
-- Supplies non-authoritative copy and formatting to application and UI consumers through the package root.
+- Supplies non-authoritative copy and formatting to application and UI consumers through trust-domain-isolated exports (`.`, `./account`, `./account-console`, `./admin`, `./admin-console`).
 - Describes product states owned by application and domain modules without granting those states.
 - Uses brand references only as design input and has no runtime access to hosts, storage, or networks.
 
@@ -29,7 +29,7 @@ cannot make those states available or authoritative.
 
 ## Principles
 
-- MUST: Keep supported locale dictionaries structurally aligned and expose only the package root.
+- MUST: Keep supported locale dictionaries structurally aligned and expose only the declared trust-domain entrypoints (`.`, `./account`, `./account-console`, `./admin`, `./admin-console`).
 - MUST: Keep formatting deterministic: dates default to UTC, money requires an explicit ISO currency, and invalid values fail closed.
 - MUST: Keep copy separate from rendering, routing, authorization, network access, secrets, and business state.
 - MUST: Treat brand references as design input only; production source does not import `brand/`.
@@ -61,7 +61,7 @@ cannot make those states available or authoritative.
 
 ## Current API
 
-Consumers import copy accessors, parsers, locale types, and formatters from `@gooddealer/i18n`.
+Consumers import copy accessors, parsers, locale types, and formatters from their owning `@gooddealer/i18n` entrypoint: `.` for Desktop, `./account` for Account Web's production boundary, `./account-console` for unbacked Account Web preview screens, `./admin` for Admin Web's production boundary, and `./admin-console` for unbacked Admin Web preview screens.
 Supported locale and presentation values are closed; unknown values are rejected instead of falling
 back to unrelated text.
 

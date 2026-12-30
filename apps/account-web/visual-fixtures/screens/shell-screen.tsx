@@ -1,4 +1,4 @@
-import { getAccountCopy, type Locale } from "@gooddealer/i18n";
+import { getAccountCopy, type Locale } from "@gooddealer/i18n/account-console";
 import { useState } from "react";
 
 import { AccountShell } from "../../src/app-shell/account-shell";

@@ -1,4 +1,4 @@
-import type { Locale } from "@gooddealer/i18n";
+import type { Locale } from "@gooddealer/i18n/account-console";
 
 import { AccountBilling, type AccountInvoiceView } from "../../src/features/billing/account-billing";
 import { FixtureShell } from "./fixture-shell";

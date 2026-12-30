@@ -1,4 +1,4 @@
-import { getAccountCopy, supportedLocales, type Locale } from "@gooddealer/i18n";
+import { getAccountBoundaryCopy, supportedLocales, type Locale } from "@gooddealer/i18n/account";
 import {
   AppShell,
   Badge,
@@ -79,7 +79,7 @@ function usePhoneDrawer(): boolean {
 /** Web-native account shell: brand sidebar, top bar, content, and an optional status bar. */
 export function AccountShell(props: AccountShellProps) {
   const { locale, onLocaleChange, title, crumb, availableRouteIds, activeRouteId, onNavigate, onSignOut, signingOut, onRefresh, refreshing, environmentLabel, banner, status, children } = props;
-  const copy = getAccountCopy(locale, "accountShell");
+  const copy = getAccountBoundaryCopy(locale, "accountShell");
   const compact = useCompactRail();
   const phone = usePhoneDrawer();
   const [drawerOpen, setDrawerOpen] = useState(false);

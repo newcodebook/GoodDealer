@@ -1,4 +1,4 @@
-import { formatDate, getAccountCopy, type Locale } from "@gooddealer/i18n";
+import { formatDate, getAccountCopy, type Locale } from "@gooddealer/i18n/account-console";
 import {
   Badge,
   Banner,

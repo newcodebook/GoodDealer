@@ -1,4 +1,4 @@
-import { getAccountCopy, type Locale } from "@gooddealer/i18n";
+import { getAccountCopy, type Locale } from "@gooddealer/i18n/account-console";
 import { StatusBar, StatusDot } from "@gooddealer/ui";
 import { useSyncExternalStore, type ReactNode } from "react";
 

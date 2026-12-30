@@ -5,7 +5,11 @@
   "type": "module",
   "sideEffects": false,
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./account": "./src/account-boundary-entry.ts",
+    "./account-console": "./src/account-console-entry.ts",
+    "./admin": "./src/admin-boundary-entry.ts",
+    "./admin-console": "./src/admin-console-entry.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",

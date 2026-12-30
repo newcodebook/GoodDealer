@@ -1,4 +1,4 @@
-import type { AccountCopy } from "@gooddealer/i18n";
+import type { AccountBoundaryCopy } from "@gooddealer/i18n/account";
 import type {
   BillingFirstPurchaseRefundAcceptedResponse,
   BillingFirstPurchaseRefundRejectionReason,
@@ -9,7 +9,7 @@ import type {
 
 import { refundablePurchase, type RefundEligibility } from "../../billing-refund-presentation";
 
-type LicenseCopy = AccountCopy["accountLicense"];
+type LicenseCopy = AccountBoundaryCopy["accountLicense"];
 
 /** Presentation phases of the Cloud billing state; several wire states share one phase. */
 export type LicensePhase = "none" | "checkout_pending" | "active" | "cancelling" | "ending" | "read_only";

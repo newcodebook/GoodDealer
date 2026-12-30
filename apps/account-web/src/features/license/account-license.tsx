@@ -1,4 +1,4 @@
-import { formatDate, getAccountCopy, type AccountCopy, type Locale } from "@gooddealer/i18n";
+import { formatDate, getAccountBoundaryCopy, type AccountBoundaryCopy, type Locale } from "@gooddealer/i18n/account";
 import type { BillingStatusReadResponse, CommercialOffer } from "@gooddealer/protocol/account";
 import {
   AlertTriangleIcon,
@@ -37,7 +37,7 @@ import {
 } from "./license-view";
 import "./account-license.css";
 
-type LicenseCopy = AccountCopy["accountLicense"];
+type LicenseCopy = AccountBoundaryCopy["accountLicense"];
 
 export type LicenseNoticeKey = keyof Pick<
   LicenseCopy,
@@ -108,8 +108,8 @@ const offerNoteKey = {
  */
 export function AccountLicense(props: AccountLicenseProps) {
   const { locale, timeZone, evaluatedAtMs, status, refund, notice, busy } = props;
-  const copy = getAccountCopy(locale, "accountLicense");
-  const shellCopy = getAccountCopy(locale, "accountShell");
+  const copy = getAccountBoundaryCopy(locale, "accountLicense");
+  const shellCopy = getAccountBoundaryCopy(locale, "accountShell");
   const view = licenseView(status, evaluatedAtMs, refund.kind);
   const [dialog, setDialog] = useState<OpenDialog>(null);
   const [campaignCode, setCampaignCode] = useState("");

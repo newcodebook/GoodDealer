@@ -1,5 +1,6 @@
 export {
   capabilityNamespaces,
+  defaultLocale,
   desktopPresentations,
   isCapabilityNamespace,
   isDesktopPresentation,
@@ -47,35 +48,3 @@ export {
   reconciledPresentationCount,
   type PresentationCopyInventoryEntry,
 } from "./presentation-inventory";
-
-export const defaultLocale = "zh-CN" as const;
-export {
-  accountPresentations,
-  isAccountPresentation,
-  parseAccountPresentation,
-  type AccountPresentation,
-} from "./account-copy-types";
-export { accountCopy, getAccountCopy, type AccountCopy } from "./account-copy";
-export { enUSAccount } from "./locales/account-en-us";
-export { zhCNAccount } from "./locales/account-zh-cn";
-export {
-  accountPresentationCopyInventory,
-  reconciledAccountExactBrandCopyKeyCount,
-  reconciledAccountLocaleKeyCount,
-  reconciledAccountPresentationCount,
-} from "./account-presentation-inventory";
-export {
-  adminPresentations,
-  isAdminPresentation,
-  parseAdminPresentation,
-  type AdminPresentation,
-} from "./admin-copy-types";
-export { adminCopy, getAdminCopy, type AdminCopy } from "./admin-copy";
-export { enUSAdmin } from "./locales/admin-en-us";
-export { zhCNAdmin } from "./locales/admin-zh-cn";
-export {
-  adminPresentationCopyInventory,
-  reconciledAdminExactBrandCopyKeyCount,
-  reconciledAdminLocaleKeyCount,
-  reconciledAdminPresentationCount,
-} from "./admin-presentation-inventory";

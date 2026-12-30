@@ -1,4 +1,4 @@
-import { supportedLocales, type Locale } from "@gooddealer/i18n";
+import { supportedLocales, type Locale } from "@gooddealer/i18n/account-console";
 import { Badge, SegmentedControl } from "@gooddealer/ui";
 import { useEffect, useState } from "react";
 

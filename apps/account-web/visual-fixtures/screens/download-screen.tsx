@@ -1,4 +1,4 @@
-import type { Locale } from "@gooddealer/i18n";
+import type { Locale } from "@gooddealer/i18n/account-console";
 
 import { AccountDownload } from "../../src/features/download/account-download";
 import { FixtureShell } from "./fixture-shell";

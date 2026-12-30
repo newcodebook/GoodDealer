@@ -1,4 +1,4 @@
-import { defaultLocale, getAccountCopy, supportedLocales, type AccountCopy, type Locale } from "@gooddealer/i18n";
+import { defaultLocale, getAccountBoundaryCopy, supportedLocales, type AccountBoundaryCopy, type Locale } from "@gooddealer/i18n/account";
 import { AlertTriangleIcon, Badge, Button, Callout, CheckIcon, ExternalLinkIcon, EyeIcon, EyeOffIcon, Input, MailIcon, RefreshCwIcon, SegmentedControl, ShieldIcon, StatusDot, Stepper } from "@gooddealer/ui";
 import markUrl from "@gooddealer/ui/assets/logo/mark.svg";
 import markFlatUrl from "@gooddealer/ui/assets/logo/mark-flat.svg";
@@ -11,7 +11,7 @@ export type { AccountAccessStep } from "./access-submission";
 
 /** Outcomes Identity reports; each maps to fixed copy so no server text reaches the page. */
 export type AccountAccessNoticeKey = keyof Pick<
-  AccountCopy["accountAccess"],
+  AccountBoundaryCopy["accountAccess"],
   | "invalidCredentials"
   | "invalidFormat"
   | "invalidEmail"
@@ -62,7 +62,7 @@ export interface AccountAccessProps {
  */
 export function AccountAccess(props: AccountAccessProps) {
   const { locale, step, notice, busy, desktopHandoff, onStepChange, onLocaleChange, environmentLabel } = props;
-  const copy = getAccountCopy(locale, "accountAccess");
+  const copy = getAccountBoundaryCopy(locale, "accountAccess");
   const [fields, setFields] = useState<AccessFields>({ email: "", password: "", code: "", newPassword: "" });
   const [showPassword, setShowPassword] = useState(false);
   const { email, password, code, newPassword } = fields;

@@ -27,7 +27,7 @@ const sourceFileExtensions = new Set([
   ".tsx",
 ]);
 const typeScriptExtensions = new Set([".cts", ".mts", ".ts", ".tsx"]);
-const importScannedExtensions = new Set([".cts", ".mts", ".ts", ".tsx", ".astro", ".css"]);
+const importScannedExtensions = new Set([".cts", ".mts", ".ts", ".tsx", ".astro", ".css", ".html"]);
 const removedPackageRoots = Object.freeze([
   ["packages", ["connector", "sdk"].join("-")].join("/"),
   ["packages", ["connector", "test", "kit"].join("-")].join("/"),
@@ -109,6 +109,7 @@ export const repositoryTopology = Object.freeze([
       publicEntrypoint("check-workspace", "scripts/check-workspace.mjs"),
       publicEntrypoint("check-boundaries", "scripts/check-boundaries.mjs"),
       publicEntrypoint("marketing-web-output-policy", "scripts/marketing-web-output-policy.mjs"),
+      publicEntrypoint("web-dist-isolation-policy", "scripts/web-dist-isolation-policy.mjs"),
       publicEntrypoint("generate-marketing-og-images", "scripts/generate-marketing-og-images.mjs"),
       publicEntrypoint("validate-gate-closure", "scripts/validate-gate-closure-attestation.mjs"),
       publicEntrypoint("record-candidate", "scripts/record-candidate.mjs"),
@@ -169,7 +170,10 @@ export const repositoryTopology = Object.freeze([
     ],
     workspaceImports: [
       workspaceImport("@gooddealer/cloud-client", "Account web's typed Cloud client boundary."),
-      workspaceImport("@gooddealer/i18n", "Account Web copy and deterministic presentation formatting."),
+      workspaceImport("@gooddealer/i18n", "Account Web copy and deterministic presentation formatting.", [
+        "./account",
+        "./account-console",
+      ]),
       workspaceImport("@gooddealer/protocol", "Account web's public account wire contracts.", ["./account"]),
       workspaceImport("@gooddealer/ui", "Shared UI root, tokens, and declared static assets.", [
         ".",
@@ -196,7 +200,10 @@ export const repositoryTopology = Object.freeze([
       publicEntrypoint("visual-vite", "vite.visual.config.ts"),
     ],
     workspaceImports: [
-      workspaceImport("@gooddealer/i18n", "Admin Web copy and deterministic presentation formatting."),
+      workspaceImport("@gooddealer/i18n", "Admin Web copy and deterministic presentation formatting.", [
+        "./admin",
+        "./admin-console",
+      ]),
       workspaceImport("@gooddealer/protocol", "Staff-admin DTO and scope contracts only.", ["./admin"]),
       workspaceImport("@gooddealer/ui", "Shared UI root, tokens, and declared static assets.", [
         ".",
@@ -288,7 +295,7 @@ export const repositoryTopology = Object.freeze([
     ],
     workspaceImports: [
       workspaceImport("@gooddealer/client-core", "Host-independent desktop capability contracts."),
-      workspaceImport("@gooddealer/i18n", "Desktop copy and deterministic presentation formatting."),
+      workspaceImport("@gooddealer/i18n", "Desktop copy and deterministic presentation formatting.", ["."]),
       workspaceImport("@gooddealer/ui", "Shared UI root, tokens, and declared static assets.", [
         ".",
         "./assets/*",
@@ -454,7 +461,13 @@ export const repositoryTopology = Object.freeze([
     trustDomain: "presentation-copy",
     manifest: { ecosystem: "pnpm", path: "packages/i18n/package.json", identity: "@gooddealer/i18n" },
     sourceRoots: ["src"],
-    publicEntrypoints: [publicEntrypoint(".", "src/index.ts", true)],
+    publicEntrypoints: [
+      publicEntrypoint(".", "src/index.ts", true),
+      publicEntrypoint("./account", "src/account-boundary-entry.ts", true),
+      publicEntrypoint("./account-console", "src/account-console-entry.ts", true),
+      publicEntrypoint("./admin", "src/admin-boundary-entry.ts", true),
+      publicEntrypoint("./admin-console", "src/admin-console-entry.ts", true),
+    ],
   }),
   topologyUnit({
     id: "protocol",
@@ -1343,7 +1356,60 @@ function typeScriptModuleReferences(source) {
     const token = tokens[index];
     if (token.type !== "identifier") continue;
     if (token.value === "import") {
-      if (tokens[index + 1]?.value === "(") {
+      if (
+        tokens[index + 1]?.value === "."
+        && tokens[index + 2]?.type === "identifier"
+        && tokens[index + 2]?.value === "meta"
+        && tokens[index + 3]?.value === "."
+        && tokens[index + 4]?.type === "identifier"
+        && tokens[index + 4]?.value === "resolve"
+        && tokens[index + 5]?.value === "("
+      ) {
+        let depth = 1;
+        let cursor = index + 6;
+        const args = [];
+        let currentArg = [];
+        let mismatched = false;
+        while (cursor < tokens.length && depth > 0) {
+          const current = tokens[cursor];
+          if (current.value === "(" || current.value === "[" || current.value === "{") {
+            depth += 1;
+            currentArg.push(current);
+          } else if (current.value === ")" || current.value === "]" || current.value === "}") {
+            depth -= 1;
+            if (depth === 0) {
+              if (current.value !== ")") mismatched = true;
+              break;
+            }
+            currentArg.push(current);
+          } else if (current.value === "," && depth === 1) {
+            args.push(currentArg);
+            currentArg = [];
+          } else {
+            currentArg.push(current);
+          }
+          cursor += 1;
+        }
+        if (depth !== 0 || mismatched) {
+          computedDynamicImports.push(token.offset);
+          index = depth === 0 ? cursor : tokens.length;
+          continue;
+        }
+        args.push(currentArg);
+        while (args.length > 0 && args[args.length - 1].length === 0) args.pop();
+        const firstArg = args[0];
+        if (firstArg && firstArg.length === 1 && firstArg[0].type === "string") {
+          references.push({ kind: "import-meta-resolve", specifier: firstArg[0].value, offset: firstArg[0].offset });
+        } else {
+          computedDynamicImports.push(token.offset);
+        }
+        // Fail closed on any non-empty parent base argument (2nd arg or later).
+        const extraArg = args.slice(1).find((part) => part.length > 0);
+        if (extraArg) {
+          computedDynamicImports.push(extraArg[0].offset);
+        }
+        index = cursor;
+      } else if (tokens[index + 1]?.value === "(") {
         if (tokens[index + 2]?.type === "string" && tokens[index + 3]?.value === ")") {
           references.push({ kind: "literal-dynamic", specifier: tokens[index + 2].value, offset: tokens[index + 2].offset });
           index += 3;
@@ -1366,60 +1432,255 @@ function typeScriptModuleReferences(source) {
       references.push({ kind: "require", specifier: tokens[index + 2].value, offset: tokens[index + 2].offset });
     }
   }
-  return { references, computedDynamicImports };
+  return { references, computedDynamicImports, syntaxErrors: [] };
 }
 
 function sourceLineNumber(source, offset) {
   return source.slice(0, offset).split("\n").length;
 }
 
+function preserveLineWhitespace(text) {
+  return text.replace(/[^\r\n]/gu, " ");
+}
+
+function shouldSkipAssetSpecifier(raw) {
+  // Never skip protocol-relative //host/... so moduleSpecifierErrors rejects it fail-closed.
+  return !raw || raw.startsWith("#") || /^(?:data:|https?:|mailto:|tel:)/iu.test(raw);
+}
+
+function attributeValueFromTag(rawAttrs, attributeName) {
+  const pattern = new RegExp(
+    `(?<![A-Za-z0-9_-])${attributeName}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'=<>\`]+))`,
+    "giu",
+  );
+  const values = [];
+  for (const match of rawAttrs.matchAll(pattern)) {
+    const raw = (match[1] ?? match[2] ?? match[3] ?? "").trim();
+    if (shouldSkipAssetSpecifier(raw)) continue;
+    const relativeOffset = (match.index ?? 0) + Math.max(0, match[0].indexOf(raw));
+    values.push({ raw, offset: relativeOffset });
+  }
+  return values;
+}
+
+function htmlAttributeReferences(source, baseOffset, kind) {
+  const references = [];
+  for (const match of source.matchAll(/<(link|script|img|source)\b((?:"[^"]*"|'[^']*'|[^>"'])*)>/giu)) {
+    const tag = match[1].toLowerCase();
+    const attrName = tag === "link" ? "href" : "src";
+    const attrsStart = (match.index ?? 0) + match[0].indexOf(match[2]);
+    for (const value of attributeValueFromTag(match[2], attrName)) {
+      references.push({ kind, specifier: value.raw, offset: baseOffset + attrsStart + value.offset });
+    }
+  }
+  return references;
+}
+
+/**
+ * Scan HTML/Astro markup left-to-right so HTML comments outside <script>/<style> are ignored
+ * while sequences like "<!--" inside JS/CSS bodies are never misinterpreted as HTML comments.
+ */
+function scanMarkupBlocks(source, baseOffset) {
+  const references = [];
+  const computedDynamicImports = [];
+  const attrKind = baseOffset === 0 ? "html-attr" : "astro-attr";
+  const templateChunks = [];
+  let cursor = 0;
+
+  while (cursor < source.length) {
+    const nextComment = source.indexOf("<!--", cursor);
+    const tail = source.slice(cursor);
+    const scriptMatch = /<script\b((?:"[^"]*"|'[^']*'|[^>"'])*)>/iu.exec(tail);
+    const styleMatch = /<style\b((?:"[^"]*"|'[^']*'|[^>"'])*)>/iu.exec(tail);
+    const nextScript = scriptMatch ? cursor + scriptMatch.index : -1;
+    const nextStyle = styleMatch ? cursor + styleMatch.index : -1;
+
+    const candidates = [
+      nextComment >= 0 ? { kind: "comment", index: nextComment } : null,
+      nextScript >= 0 ? { kind: "script", index: nextScript, match: scriptMatch } : null,
+      nextStyle >= 0 ? { kind: "style", index: nextStyle, match: styleMatch } : null,
+    ].filter(Boolean);
+
+    if (candidates.length === 0) {
+      templateChunks.push(source.slice(cursor));
+      break;
+    }
+
+    candidates.sort((left, right) => left.index - right.index);
+    const earliest = candidates[0];
+    templateChunks.push(source.slice(cursor, earliest.index));
+
+    if (earliest.kind === "comment") {
+      const close = source.indexOf("-->", earliest.index + 4);
+      const end = close === -1 ? source.length : close + 3;
+      templateChunks.push(preserveLineWhitespace(source.slice(earliest.index, end)));
+      cursor = end;
+      continue;
+    }
+
+    const openTag = earliest.match[0];
+    const rawAttrs = earliest.match[1];
+    const openEnd = earliest.index + openTag.length;
+    if (earliest.kind === "script") {
+      const attrsStart = earliest.index + openTag.indexOf(rawAttrs);
+      for (const value of attributeValueFromTag(rawAttrs, "src")) {
+        references.push({ kind: attrKind, specifier: value.raw, offset: baseOffset + attrsStart + value.offset });
+      }
+      if (openTag.endsWith("/>")) {
+        templateChunks.push(preserveLineWhitespace(openTag));
+        cursor = openEnd;
+        continue;
+      }
+      const closeMatch = /<\/script\s*>/iu.exec(source.slice(openEnd));
+      const bodyEnd = closeMatch ? openEnd + closeMatch.index : source.length;
+      const blockEnd = closeMatch ? bodyEnd + closeMatch[0].length : source.length;
+      const body = source.slice(openEnd, bodyEnd);
+      const scanned = typeScriptModuleReferences(body);
+      for (const ref of scanned.references) references.push({ ...ref, offset: baseOffset + openEnd + ref.offset });
+      for (const off of scanned.computedDynamicImports) computedDynamicImports.push(baseOffset + openEnd + off);
+      templateChunks.push(preserveLineWhitespace(source.slice(earliest.index, blockEnd)));
+      cursor = blockEnd;
+      continue;
+    }
+
+    if (openTag.endsWith("/>")) {
+      templateChunks.push(preserveLineWhitespace(openTag));
+      cursor = openEnd;
+      continue;
+    }
+    const closeMatch = /<\/style\s*>/iu.exec(source.slice(openEnd));
+    const bodyEnd = closeMatch ? openEnd + closeMatch.index : source.length;
+    const blockEnd = closeMatch ? bodyEnd + closeMatch[0].length : source.length;
+    const body = source.slice(openEnd, bodyEnd);
+    const scanned = cssModuleReferences(body);
+    for (const ref of scanned.references) references.push({ ...ref, offset: baseOffset + openEnd + ref.offset });
+    templateChunks.push(preserveLineWhitespace(source.slice(earliest.index, blockEnd)));
+    cursor = blockEnd;
+  }
+
+  return { references, computedDynamicImports, templateText: templateChunks.join("") };
+}
+
+function scanTemplateExpressions(templateText, baseOffset) {
+  const references = [];
+  const computedDynamicImports = [];
+  let cursor = 0;
+  while (cursor < templateText.length) {
+    if (templateText[cursor] !== "{") {
+      cursor += 1;
+      continue;
+    }
+    const start = cursor + 1;
+    let depth = 1;
+    cursor = start;
+    while (cursor < templateText.length && depth > 0) {
+      const ch = templateText[cursor];
+      const next = templateText[cursor + 1];
+      if (ch === "'" || ch === '"' || ch === "`") {
+        const quote = ch;
+        cursor += 1;
+        while (cursor < templateText.length) {
+          if (templateText[cursor] === "\\") {
+            cursor += 2;
+            continue;
+          }
+          if (templateText[cursor] === quote) {
+            cursor += 1;
+            break;
+          }
+          cursor += 1;
+        }
+        continue;
+      }
+      if (ch === "/" && next === "/") {
+        const newline = templateText.indexOf("\n", cursor + 2);
+        cursor = newline === -1 ? templateText.length : newline + 1;
+        continue;
+      }
+      if (ch === "/" && next === "*") {
+        const close = templateText.indexOf("*/", cursor + 2);
+        cursor = close === -1 ? templateText.length : close + 2;
+        continue;
+      }
+      if (ch === "{") depth += 1;
+      else if (ch === "}") depth -= 1;
+      cursor += 1;
+    }
+    const end = depth === 0 ? cursor - 1 : templateText.length;
+    const expr = templateText.slice(start, end);
+    const scanned = typeScriptModuleReferences(expr);
+    for (const ref of scanned.references) references.push({ ...ref, offset: baseOffset + start + ref.offset });
+    for (const off of scanned.computedDynamicImports) computedDynamicImports.push(baseOffset + start + off);
+  }
+  return { references, computedDynamicImports };
+}
+
 function cssModuleReferences(source) {
-  const withoutComments = source.replace(/\/\*[\s\S]*?\*\//gu, (block) => " ".repeat(block.length));
+  const withoutComments = source.replace(/\/\*[\s\S]*?\*\//gu, preserveLineWhitespace);
   const references = [];
   for (const match of withoutComments.matchAll(/@import\s+(?:url\(\s*)?["']([^"']+)["']\s*\)?/gu)) {
-    references.push({ kind: "css-import", specifier: match[1], offset: match.index ?? 0 });
+    const raw = match[1].trim();
+    if (shouldSkipAssetSpecifier(raw)) continue;
+    references.push({ kind: "css-import", specifier: raw, offset: match.index ?? 0 });
   }
   for (const match of withoutComments.matchAll(/\burl\(\s*(?:"([^"]+)"|'([^']+)'|([^)"'\s]+))\s*\)/giu)) {
     const raw = (match[1] ?? match[2] ?? match[3] ?? "").trim();
-    if (!raw || raw.startsWith("#") || /^(?:data:|https?:)/iu.test(raw)) continue;
+    if (shouldSkipAssetSpecifier(raw)) continue;
     references.push({ kind: "css-url", specifier: raw, offset: match.index ?? 0 });
   }
-  return { references, computedDynamicImports: [] };
+  return { references, computedDynamicImports: [], syntaxErrors: [] };
+}
+
+function htmlModuleReferences(source) {
+  const scanned = scanMarkupBlocks(source, 0);
+  const attrReferences = htmlAttributeReferences(scanned.templateText, 0, "html-attr");
+  return {
+    references: [...attrReferences, ...scanned.references],
+    computedDynamicImports: scanned.computedDynamicImports,
+    syntaxErrors: [],
+  };
 }
 
 function astroModuleReferences(source) {
   const references = [];
   const computedDynamicImports = [];
-  const frontmatter = source.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u);
-  if (frontmatter) {
-    const innerOffset = frontmatter[0].indexOf(frontmatter[1]);
-    const scanned = typeScriptModuleReferences(frontmatter[1]);
-    for (const ref of scanned.references) references.push({ ...ref, offset: ref.offset + innerOffset });
-    for (const off of scanned.computedDynamicImports) computedDynamicImports.push(off + innerOffset);
+  const syntaxErrors = [];
+  let restOffset = 0;
+
+  if (/^---(?:\r?\n|$)/u.test(source)) {
+    const closedFrontmatter = source.match(/^---(?:\r?\n([\s\S]*?)\r?\n|\r?\n)---(?:\r?\n|$)/u);
+    if (!closedFrontmatter) {
+      syntaxErrors.push({ offset: 0, message: "unclosed Astro frontmatter" });
+      return { references, computedDynamicImports, syntaxErrors };
+    }
+    const body = closedFrontmatter[1] ?? "";
+    if (body) {
+      const innerOffset = closedFrontmatter[0].indexOf(body);
+      const scanned = typeScriptModuleReferences(body);
+      for (const ref of scanned.references) references.push({ ...ref, offset: ref.offset + innerOffset });
+      for (const off of scanned.computedDynamicImports) computedDynamicImports.push(off + innerOffset);
+    }
+    restOffset = closedFrontmatter[0].length;
   }
-  for (const match of source.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/giu)) {
-    const bodyStart = (match.index ?? 0) + match[0].indexOf(">") + 1;
-    const scanned = typeScriptModuleReferences(match[1]);
-    for (const ref of scanned.references) references.push({ ...ref, offset: ref.offset + bodyStart });
-    for (const off of scanned.computedDynamicImports) computedDynamicImports.push(off + bodyStart);
-  }
-  for (const match of source.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/giu)) {
-    const bodyStart = (match.index ?? 0) + match[0].indexOf(">") + 1;
-    const scanned = cssModuleReferences(match[1]);
-    for (const ref of scanned.references) references.push({ ...ref, offset: ref.offset + bodyStart });
-  }
-  return { references, computedDynamicImports };
+
+  const markup = scanMarkupBlocks(source.slice(restOffset), restOffset);
+  const attrReferences = htmlAttributeReferences(markup.templateText, restOffset, "astro-attr");
+  const exprScanned = scanTemplateExpressions(markup.templateText, restOffset);
+  references.push(...attrReferences, ...markup.references, ...exprScanned.references);
+  computedDynamicImports.push(...markup.computedDynamicImports, ...exprScanned.computedDynamicImports);
+  return { references, computedDynamicImports, syntaxErrors };
 }
 
 function scannedModuleReferences(file, source) {
   const extension = extname(file);
   if (extension === ".css") return cssModuleReferences(source);
+  if (extension === ".html") return htmlModuleReferences(source);
   if (extension === ".astro") return astroModuleReferences(source);
   return typeScriptModuleReferences(source);
 }
 
 function workspaceSpecifier(specifier, identityMap) {
-  const clean = specifier.split("?", 1)[0];
+  const clean = specifier.split(/[?#]/u, 1)[0];
   const identity = [...identityMap.keys()]
     .sort((left, right) => right.length - left.length)
     .find((candidate) => clean === candidate || clean.startsWith(`${candidate}/`));
@@ -1440,37 +1701,60 @@ function allowedSubpath(subpath, declaredSubpaths) {
   return declaredSubpaths.some((declared) => pathMatchesPattern(subpath, declared));
 }
 
+function isRelativeAssetKind(kind) {
+  return kind === "css-import" || kind === "css-url" || kind === "html-attr" || kind === "astro-attr";
+}
+
 function moduleSpecifierErrors({ root, topology, manifests, file, source, importer, reference, identityMap }) {
   const errors = [];
   const localFile = normalizePath(relative(root, file));
   const line = sourceLineNumber(source, reference.offset);
   const location = `${localFile}:${line}`;
-  if (reference.specifier.includes("*")) {
+  const rawSpecifier = reference.specifier;
+  if (rawSpecifier.includes("*")) {
     errors.push(`${location}: wildcard workspace imports are forbidden`);
     return errors;
   }
-  if (reference.specifier.startsWith(".")) {
-    const target = resolve(dirname(file), reference.specifier);
+  // Check protocol-relative // and backslashes before stripping ?query or #hash.
+  if (rawSpecifier.startsWith("//") || rawSpecifier.includes("\\")) {
+    errors.push(`${location}: protocol-relative or backslash specifier is forbidden: ${rawSpecifier}`);
+    return errors;
+  }
+  const cleanSpecifier = rawSpecifier.split(/[?#]/u, 1)[0];
+  const isRelative = cleanSpecifier.startsWith(".")
+    || (
+      isRelativeAssetKind(reference.kind)
+      && cleanSpecifier.length > 0
+      && !cleanSpecifier.startsWith("/")
+      && !cleanSpecifier.startsWith("@gooddealer/")
+      && !/^[A-Za-z][A-Za-z0-9+.-]*:/u.test(cleanSpecifier)
+    );
+  if (isRelative) {
+    if (rawSpecifier.includes("//") || cleanSpecifier.includes("//")) {
+      errors.push(`${location}: malformed relative specifier is forbidden: ${rawSpecifier}`);
+      return errors;
+    }
+    const target = resolve(dirname(file), cleanSpecifier);
     const targetUnit = unitForPath(topology, root, target);
     if (targetUnit && targetUnit.id !== importer.id) {
       errors.push(`${location}: relative cross-unit deep import is forbidden`);
     }
     return errors;
   }
-  if (!reference.specifier.startsWith("@gooddealer/")) return errors;
-  if (hasUnsafeSubpath(reference.specifier)) {
-    errors.push(`${location}: traversal or malformed workspace specifier is forbidden: ${reference.specifier}`);
+  if (!cleanSpecifier.startsWith("@gooddealer/")) return errors;
+  if (hasUnsafeSubpath(cleanSpecifier) || hasUnsafeSubpath(rawSpecifier)) {
+    errors.push(`${location}: traversal or malformed workspace specifier is forbidden: ${rawSpecifier}`);
     return errors;
   }
 
-  const target = workspaceSpecifier(reference.specifier, identityMap);
+  const target = workspaceSpecifier(cleanSpecifier, identityMap);
   if (!target) {
-    errors.push(`${location}: workspace import targets an undeclared unit: ${reference.specifier}`);
+    errors.push(`${location}: workspace import targets an undeclared unit: ${rawSpecifier}`);
     return errors;
   }
   const targetExports = declaredExportMap(target.unit);
   if (!allowedSubpath(target.subpath, [...targetExports.keys()])) {
-    errors.push(`${location}: deep or undocumented public import is forbidden: ${reference.specifier}`);
+    errors.push(`${location}: deep or undocumented public import is forbidden: ${rawSpecifier}`);
   }
   if (target.unit.id === importer.id) return errors;
 
@@ -1502,11 +1786,13 @@ function typeScriptImportErrors(root, topology, manifests) {
       const source = readFileSync(file, "utf8");
       const scanned = scannedModuleReferences(file, source);
       const localFile = normalizePath(relative(root, file));
+      for (const syntaxError of scanned.syntaxErrors ?? []) {
+        errors.push(`${localFile}:${sourceLineNumber(source, syntaxError.offset)}: ${syntaxError.message}`);
+      }
       for (const offset of scanned.computedDynamicImports) {
         errors.push(`${localFile}:${sourceLineNumber(source, offset)}: computed dynamic imports are forbidden`);
       }
       for (const reference of scanned.references) {
-        const cleanReference = { ...reference, specifier: reference.specifier.split("?", 1)[0] };
         errors.push(
           ...moduleSpecifierErrors({
             root,
@@ -1515,7 +1801,7 @@ function typeScriptImportErrors(root, topology, manifests) {
             file,
             source,
             importer: unit,
-            reference: cleanReference,
+            reference,
             identityMap,
           }),
         );

@@ -1,4 +1,4 @@
-import { getAdminCopy } from "@gooddealer/i18n";
+import { getAdminCopy } from "@gooddealer/i18n/admin-console";
 
 import { productionAdminRouteIds } from "../src/app-shell/admin-route";
 import { AdminAccess } from "../src/features/access/admin-access";
@@ -18,6 +18,7 @@ import {
   mockAnnouncements,
   mockAuditEvents,
   mockCustomers,
+  mockDashboardAttentionMeta,
   mockFlags,
   mockFleetDevices,
   mockIncidents,
@@ -126,6 +127,7 @@ export function designScreens(): readonly DesignScreen[] {
               termMix={mockTermMix(locale)}
               recentTransactions={mockRecentTransactions}
               fleetStates={{ active: 1842, standby: 1903, draining: 59, bootstrapping: 12, waitingExpiry: 302 }}
+              attentionMeta={mockDashboardAttentionMeta}
               onNavigate={(routeId) => navigate(routeId === "boundary" ? "shell" : routeId)}
             />
           </AdminFixtureShell>

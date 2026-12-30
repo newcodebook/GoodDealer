@@ -1,10 +1,11 @@
-import { getAdminCopy, type Locale } from "@gooddealer/i18n";
+import { getAdminCopy, type Locale } from "@gooddealer/i18n/admin-console";
 
 import type { AdminAnnouncementView } from "../src/features/announcements/admin-announcements";
 import type { AdminAuditEventView } from "../src/features/audit/admin-audit";
 import type { AdminFlagView } from "../src/features/config/admin-config";
 import type { AdminCustomerView } from "../src/features/customers/admin-customers";
 import type {
+  AdminDashboardAttentionMeta,
   AdminMrrPoint,
   AdminRecentTransactionRow,
   AdminTermMixRow,
@@ -25,6 +26,16 @@ import type { AdminTicketView } from "../src/features/support/admin-support";
 
 export const mockMrrTotal = 19900;
 export const mockMrrLabel = "$19.9k";
+
+export const mockDashboardAttentionMeta: AdminDashboardAttentionMeta = {
+  webhookQueueCount: 14,
+  webhookIncidentId: "INC-241",
+  pastDueCustomer: "Sana Qureshi",
+  pastDueOrg: "Halcyon Group",
+  switchCustomer: "Sana Qureshi",
+  switchDeviceId: "D-9110",
+  switchEpoch: 53,
+};
 
 const isZh = (locale: Locale) => locale === "zh-CN";
 const rel = (locale: Locale, en: string, zh: string) => (isZh(locale) ? zh : en);

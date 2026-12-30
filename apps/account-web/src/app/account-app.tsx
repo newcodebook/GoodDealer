@@ -1,4 +1,4 @@
-import { getAccountCopy, type Locale } from "@gooddealer/i18n";
+import { getAccountBoundaryCopy, type Locale } from "@gooddealer/i18n/account";
 import { AlertTriangleIcon, Banner, Skeleton, StatusBar, StatusDot } from "@gooddealer/ui";
 import markFlatUrl from "@gooddealer/ui/assets/logo/mark-flat.svg";
 import { useEffect, useSyncExternalStore } from "react";
@@ -26,14 +26,14 @@ export interface AccountAppProps {
  */
 export function AccountApp({ controller, locale, onLocaleChange, environmentLabel, timeZone }: AccountAppProps) {
   const state = useSyncExternalStore(controller.subscribe, controller.getState);
-  const shellCopy = getAccountCopy(locale, "accountShell");
-  const licenseCopy = getAccountCopy(locale, "accountLicense");
+  const shellCopy = getAccountBoundaryCopy(locale, "accountShell");
+  const licenseCopy = getAccountBoundaryCopy(locale, "accountLicense");
   const label = environmentLabel === undefined ? {} : { environmentLabel };
 
   useEffect(() => {
     document.documentElement.lang = locale;
     document.title = state.phase === "access"
-      ? `${getAccountCopy(locale, "accountAccess").context} · GoodDealer`
+      ? `${getAccountBoundaryCopy(locale, "accountAccess").context} · GoodDealer`
       : `${shellCopy.license} · GoodDealer Account`;
   }, [locale, shellCopy.license, state.phase]);
 

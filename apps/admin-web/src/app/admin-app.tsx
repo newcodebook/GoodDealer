@@ -1,4 +1,4 @@
-import { getAdminCopy, type Locale } from "@gooddealer/i18n";
+import { getAdminBoundaryCopy, type Locale } from "@gooddealer/i18n/admin";
 import { ADMIN_PROTOCOL_VERSION } from "@gooddealer/protocol/admin";
 import { StatusBar, StatusDot } from "@gooddealer/ui";
 import markFlatUrl from "@gooddealer/ui/assets/logo/mark-flat.svg";
@@ -26,14 +26,14 @@ export interface AdminAppProps {
  */
 export function AdminApp({ controller, locale, onLocaleChange, environment }: AdminAppProps) {
   const state = useSyncExternalStore(controller.subscribe, controller.getState);
-  const shellCopy = getAdminCopy(locale, "adminShell");
+  const shellCopy = getAdminBoundaryCopy(locale, "adminShell");
   const environmentLabel = shellCopy[adminEnvironmentLabelKey(environment)];
   const environmentTone = environment === "production" ? "success" : environment === "staging" ? "warning" : "neutral";
 
   useEffect(() => {
     document.documentElement.lang = locale;
     document.title = state.phase !== "verified"
-      ? `${getAdminCopy(locale, "adminAccess").context} · GoodDealer`
+      ? `${getAdminBoundaryCopy(locale, "adminAccess").context} · GoodDealer`
       : `${shellCopy.boundary} · GoodDealer Admin`;
   }, [locale, shellCopy.boundary, state.phase]);
 

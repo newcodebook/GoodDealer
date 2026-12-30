@@ -1,5 +1,5 @@
 import "@gooddealer/ui/tokens.css";
-import { getAccountCopy, type Locale } from "@gooddealer/i18n";
+import { getAccountBoundaryCopy, type Locale } from "@gooddealer/i18n/account";
 import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
 
@@ -44,7 +44,7 @@ function Root() {
       locale={locale}
       onLocaleChange={(next) => { rememberAccountLocale(localStorage, next); setLocale(next); }}
       timeZone={timeZone}
-      {...(labelKey === null ? {} : { environmentLabel: getAccountCopy(locale, "accountShell")[labelKey] })}
+      {...(labelKey === null ? {} : { environmentLabel: getAccountBoundaryCopy(locale, "accountShell")[labelKey] })}
     />
   );
 }

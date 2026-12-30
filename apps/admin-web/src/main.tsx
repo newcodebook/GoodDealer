@@ -1,5 +1,5 @@
 import "@gooddealer/ui/tokens.css";
-import type { Locale } from "@gooddealer/i18n";
+import type { Locale } from "@gooddealer/i18n/admin";
 import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
 

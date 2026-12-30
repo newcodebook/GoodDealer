@@ -1,4 +1,4 @@
-import { getAdminCopy, type Locale } from "@gooddealer/i18n";
+import { getAdminBoundaryCopy, type Locale } from "@gooddealer/i18n/admin";
 import { AlertTriangleIcon, Badge, Button, Callout, CheckIcon, KeyValueList, KeyValueRow, MetricStrip, Panel, ShieldCheckIcon } from "@gooddealer/ui";
 
 import type { AdminProbeState } from "../../app/admin-controller";
@@ -19,7 +19,7 @@ export interface AdminBoundaryOverviewProps {
  */
 export function AdminBoundaryOverview(props: AdminBoundaryOverviewProps) {
   const { locale, surface, protocolVersion, environmentLabel, probeState, onRunProbe } = props;
-  const copy = getAdminCopy(locale, "adminAccess");
+  const copy = getAdminBoundaryCopy(locale, "adminAccess");
 
   return (
     <div className="admin-boundary">

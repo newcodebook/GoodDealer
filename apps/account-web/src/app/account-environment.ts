@@ -1,4 +1,4 @@
-import type { AccountCopy } from "@gooddealer/i18n";
+import type { AccountBoundaryCopy } from "@gooddealer/i18n/account";
 
 export const accountWebEnvironments = ["development", "staging", "production"] as const;
 
@@ -17,7 +17,7 @@ export function parseAccountWebEnvironment(value: unknown): AccountWebEnvironmen
 }
 
 /** Production shows no label; the others name themselves so test payments read as test payments. */
-export function environmentLabelKey(environment: AccountWebEnvironment): keyof AccountCopy["accountShell"] | null {
+export function environmentLabelKey(environment: AccountWebEnvironment): keyof AccountBoundaryCopy["accountShell"] | null {
   switch (environment) {
     case "development": return "environmentDevelopment";
     case "staging": return "environmentStaging";

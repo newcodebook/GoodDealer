@@ -1,4 +1,4 @@
-import { getAdminCopy, type Locale } from "@gooddealer/i18n";
+import { getAdminCopy, type Locale } from "@gooddealer/i18n/admin-console";
 import {
   ActivityIcon,
   ArrowRightIcon,
@@ -41,6 +41,16 @@ export interface AdminRecentTransactionRow {
   readonly amount: number;
 }
 
+export interface AdminDashboardAttentionMeta {
+  readonly webhookQueueCount: number;
+  readonly webhookIncidentId: string;
+  readonly pastDueCustomer: string;
+  readonly pastDueOrg: string;
+  readonly switchCustomer: string;
+  readonly switchDeviceId: string;
+  readonly switchEpoch: number;
+}
+
 export interface AdminDashboardProps {
   readonly locale: Locale;
   readonly activeCustomers: number;
@@ -67,6 +77,7 @@ export interface AdminDashboardProps {
     readonly bootstrapping: number;
     readonly waitingExpiry: number;
   };
+  readonly attentionMeta: AdminDashboardAttentionMeta;
   readonly onNavigate: (route: AdminRouteId) => void;
 }
 
@@ -76,7 +87,7 @@ export interface AdminDashboardProps {
  * and a 5-cell seamed fleet health ribbon.
  */
 export function AdminDashboard(props: AdminDashboardProps) {
-  const { locale, mrrSeries, termMix, recentTransactions, fleetStates, onNavigate } = props;
+  const { locale, mrrSeries, termMix, recentTransactions, fleetStates, attentionMeta, onNavigate } = props;
   const copy = getAdminCopy(locale, "adminDashboard");
   const [selectedIdx, setSelectedIdx] = useState(Math.max(0, mrrSeries.length - 1));
 
@@ -117,10 +128,41 @@ export function AdminDashboard(props: AdminDashboardProps) {
   ];
 
   const attentionRows = [
-    { key: "webhook", icon: <ActivityIcon size={14} />, tone: "warning" as const, title: copy.attnWebhookTitle, meta: copy.attnWebhookMeta, cta: copy.attnWebhookCta, route: "infra" as const },
-    { key: "pastdue", icon: <CreditCardIcon size={14} />, tone: "danger" as const, title: copy.attnPastDueTitle, meta: copy.attnPastDueMeta, cta: copy.attnPastDueCta, route: "revenue" as const },
+    {
+      key: "webhook",
+      icon: <ActivityIcon size={14} />,
+      tone: "warning" as const,
+      title: copy.attnWebhookTitle,
+      meta: copy.attnWebhookMeta
+        .replace("{count}", String(attentionMeta.webhookQueueCount))
+        .replace("{incident}", attentionMeta.webhookIncidentId),
+      cta: copy.attnWebhookCta,
+      route: "infra" as const,
+    },
+    {
+      key: "pastdue",
+      icon: <CreditCardIcon size={14} />,
+      tone: "danger" as const,
+      title: copy.attnPastDueTitle,
+      meta: copy.attnPastDueMeta
+        .replace("{customer}", attentionMeta.pastDueCustomer)
+        .replace("{org}", attentionMeta.pastDueOrg),
+      cta: copy.attnPastDueCta,
+      route: "revenue" as const,
+    },
     { key: "tickets", icon: <LifeBuoyIcon size={14} />, tone: "warning" as const, title: copy.attnTicketsTitle, meta: copy.attnTicketsMeta, cta: copy.attnTicketsCta, route: "support" as const },
-    { key: "switch", icon: <CpuIcon size={14} />, tone: "warning" as const, title: copy.attnSwitchTitle, meta: copy.attnSwitchMeta, cta: copy.attnSwitchCta, route: "fleet" as const },
+    {
+      key: "switch",
+      icon: <CpuIcon size={14} />,
+      tone: "warning" as const,
+      title: copy.attnSwitchTitle,
+      meta: copy.attnSwitchMeta
+        .replace("{customer}", attentionMeta.switchCustomer)
+        .replace("{device}", attentionMeta.switchDeviceId)
+        .replace("{epoch}", String(attentionMeta.switchEpoch)),
+      cta: copy.attnSwitchCta,
+      route: "fleet" as const,
+    },
     { key: "refund", icon: <UsersIcon size={14} />, tone: "neutral" as const, title: copy.attnRefundTitle, meta: copy.attnRefundMeta, cta: copy.attnRefundCta, route: "customers" as const },
   ];
 

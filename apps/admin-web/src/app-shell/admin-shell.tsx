@@ -1,4 +1,4 @@
-import { getAdminCopy, supportedLocales, type Locale } from "@gooddealer/i18n";
+import { getAdminBoundaryCopy, supportedLocales, type Locale } from "@gooddealer/i18n/admin";
 import {
   ActivityIcon,
   AppShell,
@@ -122,7 +122,7 @@ export function AdminShell(props: AdminShellProps) {
     status,
     children,
   } = props;
-  const copy = getAdminCopy(locale, "adminShell");
+  const copy = getAdminBoundaryCopy(locale, "adminShell");
   const compact = useCompactRail();
   const phone = usePhoneDrawer();
   const shortcutLabel = typeof navigator !== "undefined" && /Mac|iPhone|iPad/iu.test(navigator.platform || navigator.userAgent)

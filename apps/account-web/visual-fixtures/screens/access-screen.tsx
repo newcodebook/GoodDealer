@@ -1,4 +1,4 @@
-import type { Locale } from "@gooddealer/i18n";
+import type { Locale } from "@gooddealer/i18n/account-console";
 import { useState } from "react";
 
 import { AccountAccess, type AccountAccessNotice, type AccountAccessStep } from "../../src/features/access/account-access";

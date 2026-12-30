@@ -1,4 +1,4 @@
-import { defaultLocale, isLocale, supportedLocales, type Locale } from "@gooddealer/i18n";
+import { defaultLocale, isLocale, supportedLocales, type Locale } from "@gooddealer/i18n/account";
 
 import type { RecoveryStorage } from "../browser-storage";
 

@@ -1,4 +1,4 @@
-import { getAdminCopy, type Locale } from "@gooddealer/i18n";
+import { getAdminCopy, type Locale } from "@gooddealer/i18n/admin-console";
 import { Badge, MetricStrip, Panel, ProgressBar, StatusDot } from "@gooddealer/ui";
 
 import "./admin-infra.css";

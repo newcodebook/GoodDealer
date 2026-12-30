@@ -620,3 +620,121 @@ test("requires a staged Rust dependency as soon as its integration marker exists
     /Cargo workspace dependency edges do not exactly match the catalog/,
   );
 });
+
+test("rejects .html cross-unit assets, workspace deep imports, and protocol-relative URLs", (t) => {
+  const { root, topology } = useFixture(t);
+  writeFile(
+    root,
+    "apps/app/index.html",
+    [
+      "<!doctype html>",
+      "<!-- <link rel='icon' href='../../packages/library/src/ignored.svg'> -->",
+      '<link rel="icon" href="../../packages/library/src/icon.svg" />',
+      '<script type="module" src="../../packages/protocol/src/private.ts"></script>',
+      '<img src="@gooddealer/protocol/private" alt="" />',
+      '<script src="//cdn.example/x.js"></script>',
+      "<script>import('@gooddealer/protocol/jobs');</script>",
+      '<style>@import url("//cdn.example/x.css");</style>',
+    ].join("\n"),
+  );
+  const errors = policyErrorText(root, topology);
+  assert.match(errors, /apps\/app\/index\.html:3: relative cross-unit deep import is forbidden/u);
+  assert.match(errors, /apps\/app\/index\.html:4: relative cross-unit deep import is forbidden/u);
+  assert.match(errors, /apps\/app\/index\.html:5: deep or undocumented public import is forbidden: @gooddealer\/protocol\/private/u);
+  assert.match(errors, /apps\/app\/index\.html:6: protocol-relative or backslash specifier is forbidden: \/\/cdn\.example\/x\.js/u);
+  assert.match(errors, /apps\/app\/index\.html:7: unapproved subpath \.\/jobs for @gooddealer\/protocol/u);
+  assert.match(errors, /apps\/app\/index\.html:8: protocol-relative or backslash specifier is forbidden: \/\/cdn\.example\/x\.css/u);
+  assert.doesNotMatch(errors, /apps\/app\/index\.html:2:/u);
+});
+
+test("rejects .css protocol-relative URLs and strips query/hash only after checking // and \\", (t) => {
+  const { root, topology } = useFixture(t);
+  writeFile(
+    root,
+    "apps/app/src/app.css",
+    [
+      '@import url("//cdn.example/x.css");',
+      '@import "@gooddealer/protocol/jobs?v=1#hash";',
+      '.a { background: url("../../packages/protocol/src/jobs.ts?v=1#hash"); }',
+      '.b { background: url("./safe.svg?ref=//evil#hash"); }',
+      '.c { background: url(".\\\\windows\\\\path.svg"); }',
+    ].join("\n"),
+  );
+  const errors = policyErrorText(root, topology);
+  assert.match(errors, /apps\/app\/src\/app\.css:1: protocol-relative or backslash specifier is forbidden: \/\/cdn\.example\/x\.css/u);
+  assert.match(errors, /apps\/app\/src\/app\.css:2: unapproved subpath \.\/jobs for @gooddealer\/protocol/u);
+  assert.match(errors, /apps\/app\/src\/app\.css:3: relative cross-unit deep import is forbidden/u);
+  assert.match(errors, /apps\/app\/src\/app\.css:4: malformed relative specifier is forbidden: \.\/safe\.svg\?ref=\/\/evil#hash/u);
+  assert.match(errors, /apps\/app\/src\/app\.css:5: protocol-relative or backslash specifier is forbidden/u);
+});
+
+test("rejects unclosed .astro frontmatter, unsafe tags, and template import expressions", (t) => {
+  const unclosedFixture = useFixture(t);
+  writeFile(unclosedFixture.root, "apps/app/src/bad.astro", "---\nconst a = 1;\n<div>hi</div>\n");
+  assert.match(
+    policyErrorText(unclosedFixture.root, unclosedFixture.topology),
+    /apps\/app\/src\/bad\.astro:1: unclosed Astro frontmatter/u,
+  );
+
+  const markupFixture = useFixture(t);
+  writeFile(
+    markupFixture.root,
+    "apps/app/src/page.astro",
+    [
+      "---",
+      "const ok = true;",
+      "---",
+      '<link rel="icon" href="//cdn.example/icon.svg" />',
+      '<script src="../../packages/library/src/x.js"></script>',
+      '<script is:inline>import("@gooddealer/protocol/jobs");</script>',
+      '<div>{import("@gooddealer/protocol/jobs")}</div>',
+      '<!-- <script src="//ignored.example/comment.js"></script> -->',
+    ].join("\n"),
+  );
+  const errors = policyErrorText(markupFixture.root, markupFixture.topology);
+  assert.match(errors, /apps\/app\/src\/page\.astro:4: protocol-relative or backslash specifier is forbidden: \/\/cdn\.example\/icon\.svg/u);
+  assert.match(errors, /apps\/app\/src\/page\.astro:5: relative cross-unit deep import is forbidden/u);
+  assert.match(errors, /apps\/app\/src\/page\.astro:6: unapproved subpath \.\/jobs for @gooddealer\/protocol/u);
+  assert.match(errors, /apps\/app\/src\/page\.astro:7: unapproved subpath \.\/jobs for @gooddealer\/protocol/u);
+  assert.doesNotMatch(errors, /ignored\.example/u);
+});
+
+test("checks import.meta.resolve calls including trailing commas, 2-arg parents, and dynamic args", (t) => {
+  const { root, topology } = useFixture(t);
+  writeFile(
+    root,
+    "apps/app/src/index.ts",
+    [
+      'const a = import.meta.resolve("@gooddealer/protocol/jobs",);',
+      'const b = import.meta.resolve("@gooddealer/protocol/jobs", import.meta.url);',
+      'const c = import.meta.resolve("./safe.js", dynamicParent);',
+      'const d = import.meta.resolve(expr);',
+      "export { a, b, c, d };",
+    ].join("\n"),
+  );
+  const errors = policyErrorText(root, topology);
+  assert.match(errors, /apps\/app\/src\/index\.ts:1: unapproved subpath \.\/jobs for @gooddealer\/protocol/u);
+  assert.match(errors, /apps\/app\/src\/index\.ts:2: unapproved subpath \.\/jobs for @gooddealer\/protocol/u);
+  assert.match(errors, /apps\/app\/src\/index\.ts:2: computed dynamic imports are forbidden/u);
+  assert.match(errors, /apps\/app\/src\/index\.ts:3: computed dynamic imports are forbidden/u);
+  assert.match(errors, /apps\/app\/src\/index\.ts:4: computed dynamic imports are forbidden/u);
+});
+
+test("rejects traversal, backslash, and // workspace specifiers even with query strings", (t) => {
+  const { root, topology } = useFixture(t);
+  writeFile(
+    root,
+    "apps/app/src/index.ts",
+    [
+      'import "@gooddealer/protocol/../protocol/wire";',
+      'import "@gooddealer/protocol\\\\wire";',
+      'import "@gooddealer/protocol/wire?x=//evil#hash";',
+      'import "//cdn.example/x.js?v=1";',
+    ].join("\n"),
+  );
+  const errors = policyErrorText(root, topology);
+  assert.match(errors, /apps\/app\/src\/index\.ts:1: traversal or malformed workspace specifier is forbidden/u);
+  assert.match(errors, /apps\/app\/src\/index\.ts:2: protocol-relative or backslash specifier is forbidden/u);
+  assert.match(errors, /apps\/app\/src\/index\.ts:3: traversal or malformed workspace specifier is forbidden/u);
+  assert.match(errors, /apps\/app\/src\/index\.ts:4: protocol-relative or backslash specifier is forbidden: \/\/cdn\.example\/x\.js\?v=1/u);
+});
