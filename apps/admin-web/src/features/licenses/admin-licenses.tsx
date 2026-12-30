@@ -80,9 +80,8 @@ export function AdminLicenses(props: AdminLicensesProps) {
   const [slotFilter, setSlotFilter] = useState<"all" | CommercialSlotState>("all");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
-  const [selected, setSelected] = useState<AdminLicenseView | null>(
-    () => (initialSelectedId === null ? null : licenses.find((item) => item.id === initialSelectedId) ?? null),
-  );
+  const [selectedId, setSelectedId] = useState<string | null>(initialSelectedId);
+  const selected = selectedId === null ? null : licenses.find((item) => item.id === selectedId) ?? null;
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -168,7 +167,7 @@ export function AdminLicenses(props: AdminLicensesProps) {
     {
       key: "actions",
       align: "right",
-      render: (row) => <Button size="sm" variant="ghost" onClick={(event) => { event.stopPropagation(); setSelected(row); }}>{copy.inspect}</Button>,
+      render: (row) => <Button size="sm" variant="ghost" onClick={(event) => { event.stopPropagation(); setSelectedId(row.id); }}>{copy.inspect}</Button>,
     },
   ];
 
@@ -270,7 +269,7 @@ export function AdminLicenses(props: AdminLicensesProps) {
           rowKey="id"
           density="regular"
           maxHeight="100%"
-          onRowClick={setSelected}
+          onRowClick={(row) => setSelectedId(row.id)}
           emptyText={copy.empty}
           label={copy.distributionTitle}
           hiddenColumnsLabel={(count) => copy.hiddenColumns.replace("{count}", count.toLocaleString(locale))}
@@ -297,11 +296,11 @@ export function AdminLicenses(props: AdminLicensesProps) {
 
       <Dialog
         open={selected !== null}
-        onClose={() => setSelected(null)}
+        onClose={() => setSelectedId(null)}
         closeLabel={copy.close}
         width={480}
         title={selected === null ? undefined : copy.inspectorTitle.replace("{id}", selected.id)}
-        footer={<Button onClick={() => setSelected(null)}>{copy.close}</Button>}
+        footer={<Button onClick={() => setSelectedId(null)}>{copy.close}</Button>}
       >
         {selected === null ? null : (
           <div className="alic-dialog">

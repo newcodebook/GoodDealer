@@ -273,6 +273,64 @@ describe("AccountController Identity steps", () => {
     expect(stored).not.toContain("654321");
     expect(stored).not.toContain("another-secret-456");
   });
+
+  it("ignores concurrent access requests while one is in flight", async () => {
+    let resolveVerify!: (reply: { readonly status: number; readonly body: unknown }) => void;
+    let resendCalls = 0;
+    harness.routes.set("/v1/identity/registration/verify", () => new Promise((resolve) => { resolveVerify = resolve; }));
+    harness.routes.set("/v1/identity/registration/resend", () => {
+      resendCalls += 1;
+      return { status: 200, body: { status: "accepted" } };
+    });
+
+    const verifying = harness.controller.verify("user@example.com", "123456");
+    await harness.controller.resendVerification("user@example.com");
+    expect(resendCalls).toBe(0);
+    expect(harness.controller.getState().accessBusy).toBe(true);
+
+    resolveVerify({ status: 200, body: { status: "verified" } });
+    await verifying;
+    expect(harness.controller.getState()).toMatchObject({ accessStep: "sign_in", accessNotice: { key: "verified", tone: "success" }, accessBusy: false });
+  });
+
+  it("drops stale access request completions after storage supersedes the generation", async () => {
+    let resolveRegister!: (reply: { readonly status: number; readonly body: unknown }) => void;
+    harness.routes.set("/v1/identity/registration", () => new Promise((resolve) => { resolveRegister = resolve; }));
+    harness.session(accountA);
+    harness.status(noneStatus);
+
+    const registering = harness.controller.register("user@example.com", "a long password!");
+    harness.values.set(ACTIVE_ACCOUNT_NAMESPACE_KEY, accountA);
+    harness.controller.handleStorage(ACTIVE_ACCOUNT_NAMESPACE_KEY, accountA);
+    await settle();
+
+    resolveRegister({ status: 200, body: { status: "accepted" } });
+    await registering;
+    await settle();
+
+    expect(harness.controller.getState()).toMatchObject({
+      phase: "account",
+      accessStep: "sign_in",
+      accessNotice: null,
+      accessBusy: false,
+    });
+  });
+
+  it("ignores stale signIn finally updates after storage supersedes the generation", async () => {
+    let resolveSignIn!: (reply: { readonly status: number; readonly body?: unknown }) => void;
+    harness.routes.set("/v1/identity/login", () => new Promise((resolve) => { resolveSignIn = resolve; }));
+    harness.routes.set("/v1/identity/registration", () => new Promise(() => {}));
+
+    const signingIn = harness.controller.signIn("user@example.com", "a long password!");
+    harness.controller.handleStorage(ACTIVE_ACCOUNT_NAMESPACE_KEY, null);
+    const registering = harness.controller.register("new@example.com", "a long password!");
+    expect(harness.controller.getState().accessBusy).toBe(true);
+
+    resolveSignIn({ status: 401 });
+    await signingIn;
+    expect(harness.controller.getState().accessBusy).toBe(true);
+    void registering;
+  });
 });
 
 describe("AccountController sign-out", () => {
@@ -295,6 +353,57 @@ describe("AccountController sign-out", () => {
     harness.routes.set("/v1/identity/logout", () => ({ status: 502 }));
     await harness.controller.signOut();
     expect(harness.controller.getState()).toMatchObject({ phase: "account", signOutUnconfirmed: true, signingOut: false });
+  });
+
+  it("ignores concurrent signOut calls while one is in flight", async () => {
+    const harness = createHarness();
+    harness.session(accountA);
+    harness.status(noneStatus);
+    await harness.controller.start();
+    let resolveLogout!: (reply: { readonly status: number; readonly body: unknown }) => void;
+    let logoutCalls = 0;
+    harness.routes.set("/v1/identity/logout", () => {
+      logoutCalls += 1;
+      return new Promise((resolve) => { resolveLogout = resolve; });
+    });
+
+    const first = harness.controller.signOut();
+    await harness.controller.signOut();
+    expect(logoutCalls).toBe(1);
+    expect(harness.controller.getState().signingOut).toBe(true);
+
+    resolveLogout({ status: 200, body: { status: "signed_out" } });
+    await first;
+    expect(harness.controller.getState()).toMatchObject({ phase: "access", signingOut: false });
+  });
+
+  it("drops late signOut success and failure replies after storage switches accounts", async () => {
+    for (const reply of [{ status: 200, body: { status: "signed_out" } }, { status: 502 }] as const) {
+      const harness = createHarness();
+      harness.session(accountA);
+      harness.status(noneStatus);
+      await harness.controller.start();
+      let resolveLogout!: (value: { readonly status: number; readonly body?: unknown }) => void;
+      harness.routes.set("/v1/identity/logout", () => new Promise((resolve) => { resolveLogout = resolve; }));
+
+      const signingOut = harness.controller.signOut();
+      harness.session(accountB);
+      harness.values.set(ACTIVE_ACCOUNT_NAMESPACE_KEY, accountB);
+      harness.controller.handleStorage(ACTIVE_ACCOUNT_NAMESPACE_KEY, accountB);
+      await settle();
+
+      resolveLogout(reply);
+      await signingOut;
+      await settle();
+
+      expect(harness.controller.getState()).toMatchObject({
+        phase: "account",
+        signOutUnconfirmed: false,
+        signingOut: false,
+        billingStatus: noneStatus,
+      });
+      expect(harness.values.get(ACTIVE_ACCOUNT_NAMESPACE_KEY)).toBe(accountB);
+    }
   });
 });
 

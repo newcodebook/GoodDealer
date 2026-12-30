@@ -51,8 +51,9 @@ export function AccountBilling(props: AccountBillingProps) {
   const copy = getAccountCopy(locale, "accountBilling");
   const licenseCopy = getAccountCopy(locale, "accountLicense");
   const shellCopy = getAccountCopy(locale, "accountShell");
-  const [receipt, setReceipt] = useState<AccountInvoiceView | null>(null);
+  const [receiptInvoiceId, setReceiptInvoiceId] = useState<string | null>(null);
   const [copyStatus, setCopyStatus] = useState<{ readonly id: string; readonly ok: boolean } | null>(null);
+  const receipt = receiptInvoiceId === null ? null : invoices.find((invoice) => invoice.invoiceId === receiptInvoiceId) ?? null;
   const copyTimerRef = useRef<number | null>(null);
   const mountedRef = useRef(true);
   const copySeqRef = useRef(0);
@@ -76,7 +77,7 @@ export function AccountBilling(props: AccountBillingProps) {
   const closeReceipt = () => {
     copySeqRef.current += 1;
     clearCopyTimer();
-    setReceipt(null);
+    setReceiptInvoiceId(null);
     setCopyStatus(null);
   };
 
@@ -118,7 +119,7 @@ export function AccountBilling(props: AccountBillingProps) {
       key: "actions",
       align: "right",
       render: (row) => (
-        <Button size="sm" variant="ghost" icon={<ReceiptIcon size={13} />} onClick={(event) => { event.stopPropagation(); setReceipt(row); }}>
+        <Button size="sm" variant="ghost" icon={<ReceiptIcon size={13} />} onClick={(event) => { event.stopPropagation(); setReceiptInvoiceId(row.invoiceId); }}>
           {copy.viewReceipt}
         </Button>
       ),
@@ -147,7 +148,7 @@ export function AccountBilling(props: AccountBillingProps) {
             rows={invoices}
             rowKey="invoiceId"
             density="regular"
-            onRowClick={setReceipt}
+            onRowClick={(row) => setReceiptInvoiceId(row.invoiceId)}
             emptyText={copy.emptyInvoices}
             label={copy.invoicesTitle}
             hiddenColumnsLabel={(count) => copy.hiddenColumns.replace("{count}", count.toLocaleString(locale))}

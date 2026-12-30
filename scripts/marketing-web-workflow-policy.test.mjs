@@ -27,6 +27,7 @@ const expectedPnpmVersion = typeof rootPackageManager === "string" && rootPackag
 const allowedUsesAllowlist = new Set([checkoutAction, setupNodeAction]);
 
 const REQUIRED_WORKFLOW_PATHS = Object.freeze([
+  "tsconfig.base.json",
   "scripts/check-boundaries.mjs",
   "scripts/check-repository-topology.mjs",
   "scripts/repository-topology-policy.mjs",
@@ -863,7 +864,7 @@ test("parseWorkflowYaml preserves literal # inside block scalars and decodes sin
 });
 
 test("workflow policy rejects closed-world AST, provenance, secret, shell, and path mutations", () => {
-  const newlyAddedPaths = REQUIRED_WORKFLOW_PATHS.slice(0, 9);
+  const newlyAddedPaths = REQUIRED_WORKFLOW_PATHS.slice(0, 10);
   const mutations = [
     ["manual deployment", (s) => s.replace("github.ref == 'refs/heads/main'", "github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'")],
     ["PR deployment", (s) => s.replace("github.event_name == 'push'", "github.event_name == 'pull_request'")],

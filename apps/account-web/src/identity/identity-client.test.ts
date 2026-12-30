@@ -44,4 +44,46 @@ describe("createIdentityClient", () => {
     const client = createIdentityClient(async () => json({ status: "authenticated", namespace: "short" }));
     await expect(client.readSession()).resolves.toEqual({ kind: "invalid" });
   });
+
+  it("sends accept: application/json on session reads and accepts mixed-case JSON media types with parameters", async () => {
+    const calls: { path: string; init: RequestInit }[] = [];
+    const namespace = "A".repeat(43);
+    const client = createIdentityClient(async (path, init) => {
+      calls.push({ path, init });
+      if (path === "/v1/identity/session") {
+        return new Response(JSON.stringify({ status: "authenticated", namespace }), {
+          status: 200,
+          headers: { "content-type": "Application/JSON; charset=utf-8" },
+        });
+      }
+      return new Response(JSON.stringify({ status: "authenticated" }), {
+        status: 200,
+        headers: { "content-type": "Application/JSON; charset=utf-8" },
+      });
+    });
+    await expect(client.readSession()).resolves.toEqual({ kind: "authenticated", namespace });
+    await expect(client.signIn("user@example.com", "pw")).resolves.toEqual({ ok: true, status: "authenticated" });
+    expect(calls[0]).toEqual({
+      path: "/v1/identity/session",
+      init: { credentials: "same-origin", redirect: "error", headers: { accept: "application/json" } },
+    });
+    expect(calls[1]?.init.headers).toEqual({ accept: "application/json", "content-type": "application/json" });
+  });
+
+  it("fails closed on redirected, non-JSON, missing content-type, and malformed JSON replies", async () => {
+    const redirected = () => {
+      const response = json({ status: "authenticated" });
+      Object.defineProperty(response, "redirected", { value: true });
+      return response;
+    };
+    const html = () => new Response("<html>ok</html>", { status: 200, headers: { "content-type": "text/html" } });
+    const missingType = () => new Response(JSON.stringify({ status: "authenticated" }), { status: 200 });
+    const malformedJson = () => new Response("{not-json", { status: 200, headers: { "content-type": "application/json" } });
+
+    for (const makeResponse of [redirected, html, missingType, malformedJson]) {
+      const client = createIdentityClient(async () => makeResponse());
+      await expect(client.readSession()).resolves.toEqual({ kind: "invalid" });
+      await expect(client.signIn("user@example.com", "pw")).rejects.toThrow(TypeError);
+    }
+  });
 });

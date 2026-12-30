@@ -15,6 +15,7 @@ on:
       - package.json
       - pnpm-lock.yaml
       - pnpm-workspace.yaml
+      - tsconfig.base.json
       - .node-version
       - .github/workflows/marketing-web.yml
       - scripts/brand-adherence-policy.mjs
@@ -43,6 +44,7 @@ on:
       - package.json
       - pnpm-lock.yaml
       - pnpm-workspace.yaml
+      - tsconfig.base.json
       - .node-version
       - .github/workflows/marketing-web.yml
       - scripts/brand-adherence-policy.mjs

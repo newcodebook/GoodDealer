@@ -100,10 +100,9 @@ export function AdminCustomers(props: AdminCustomersProps) {
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "refund" | "past_due" | "churned">(initialStatusFilter);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
-  const [selected, setSelected] = useState<AdminCustomerView | null>(
-    () => (initialSelectedId === null ? null : customers.find((item) => item.id === initialSelectedId) ?? null),
-  );
+  const [selectedId, setSelectedId] = useState<string | null>(initialSelectedId);
   const [purpose, setPurpose] = useState<AdminCustomerPurpose>("support_case");
+  const selected = selectedId === null ? null : customers.find((item) => item.id === selectedId) ?? null;
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -250,7 +249,7 @@ export function AdminCustomers(props: AdminCustomersProps) {
           rowKey="id"
           density="regular"
           maxHeight="100%"
-          onRowClick={setSelected}
+          onRowClick={(row) => setSelectedId(row.id)}
           emptyText={copy.empty}
           label={copy.colCustomer}
           hiddenColumnsLabel={(count) => copy.hiddenColumns.replace("{count}", count.toLocaleString(locale))}
@@ -279,14 +278,14 @@ export function AdminCustomers(props: AdminCustomersProps) {
         open={selected !== null}
         placement="right"
         width={500}
-        onClose={() => setSelected(null)}
+        onClose={() => setSelectedId(null)}
         closeLabel={copy.close}
         title={selected === null ? undefined : copy.inspectorTitle.replace("{id}", selected.id)}
         footer={selected === null ? undefined : (
           <>
-            <Button onClick={() => setSelected(null)}>{copy.close}</Button>
+            <Button onClick={() => setSelectedId(null)}>{copy.close}</Button>
             {onInspectSlot === undefined ? null : (
-              <Button variant="primary" onClick={() => { onInspectSlot(selected.id); setSelected(null); }}>
+              <Button variant="primary" onClick={() => { onInspectSlot(selected.id); setSelectedId(null); }}>
                 {copy.viewProviderRecord}
               </Button>
             )}

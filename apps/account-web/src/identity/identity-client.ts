@@ -32,6 +32,10 @@ export interface IdentityClient {
  * authentication fact: every accepted reply must parse to exactly the expected `status`, otherwise
  * the call throws and the caller fails closed.
  */
+function isJsonResponse(response: Response): boolean {
+  return (response.headers.get("content-type") ?? "").split(";", 1)[0]?.trim().toLowerCase() === "application/json";
+}
+
 export function createIdentityClient(fetcher: IdentityFetch): IdentityClient {
   async function post<const Status extends string>(
     path: string,
@@ -42,10 +46,16 @@ export function createIdentityClient(fetcher: IdentityFetch): IdentityClient {
       method: "POST",
       credentials: "same-origin",
       redirect: "error",
-      headers: { "content-type": "application/json" },
+      headers: { accept: "application/json", "content-type": "application/json" },
       body: JSON.stringify(body),
     });
+    if (response.redirected) {
+      throw new TypeError(`Identity response for ${path} was redirected`);
+    }
     if (!response.ok) return { ok: false, httpStatus: response.status };
+    if (!isJsonResponse(response)) {
+      throw new TypeError(`Identity response for ${path} is not JSON`);
+    }
     if (await readIdentityStatus(response, [accepted]) !== accepted) {
       throw new TypeError(`Identity response for ${path} is invalid`);
     }
@@ -54,8 +64,14 @@ export function createIdentityClient(fetcher: IdentityFetch): IdentityClient {
 
   return {
     async readSession() {
-      const response = await fetcher("/v1/identity/session", { credentials: "same-origin", redirect: "error" });
+      const response = await fetcher("/v1/identity/session", {
+        credentials: "same-origin",
+        redirect: "error",
+        headers: { accept: "application/json" },
+      });
+      if (response.redirected) return { kind: "invalid" };
       if (!response.ok) return { kind: "unauthenticated", httpStatus: response.status };
+      if (!isJsonResponse(response)) return { kind: "invalid" };
       let value: unknown;
       try { value = await response.json() as unknown; } catch { return { kind: "invalid" }; }
       const session = parseAuthenticatedIdentitySession(value);

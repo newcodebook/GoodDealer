@@ -92,10 +92,11 @@ export function AdminRevenue(props: AdminRevenueProps) {
 
   const [typeFilter, setTypeFilter] = useState<"all" | AdminTransactionView["type"]>("all");
   const [statusFilter, setStatusFilter] = useState<"all" | AdminTransactionView["status"]>("all");
-  const [refundTarget, setRefundTarget] = useState<AdminTransactionView | null>(
-    () => (initialRefundId === null ? null : transactions.find((item) => item.id === initialRefundId) ?? null),
-  );
+  const [refundTargetId, setRefundTargetId] = useState<string | null>(initialRefundId);
   const [ack, setAck] = useState(false);
+  const refundTarget = refundTargetId === null
+    ? null
+    : transactions.find((item) => item.id === refundTargetId && item.type === "charge" && item.status === "succeeded" && item.refundEligible) ?? null;
 
   const filtered = useMemo(() => {
     return transactions.filter((row) => {
@@ -106,7 +107,7 @@ export function AdminRevenue(props: AdminRevenueProps) {
   }, [statusFilter, transactions, typeFilter]);
 
   const closeRefund = () => {
-    setRefundTarget(null);
+    setRefundTargetId(null);
     setAck(false);
   };
 
@@ -154,7 +155,7 @@ export function AdminRevenue(props: AdminRevenueProps) {
             size="sm"
             variant="ghost"
             disabled={onRefund === undefined}
-            onClick={(event) => { event.stopPropagation(); setRefundTarget(row); }}
+            onClick={(event) => { event.stopPropagation(); setRefundTargetId(row.id); setAck(false); }}
           >
             {copy.actionRefund}
           </Button>

@@ -80,11 +80,10 @@ export function AdminFleet(props: AdminFleetProps) {
   const [healthFilter, setHealthFilter] = useState<"all" | AdminFleetDeviceView["health"]>(initialHealthFilter);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
-  const [target, setTarget] = useState<AdminFleetDeviceView | null>(
-    () => (initialRevokeId === null ? null : devices.find((item) => item.id === initialRevokeId) ?? null),
-  );
+  const [targetId, setTargetId] = useState<string | null>(initialRevokeId);
   const [purpose, setPurpose] = useState<AdminFleetRevokePurpose>("security_incident");
   const [ack, setAck] = useState(false);
+  const target = targetId === null ? null : devices.find((item) => item.id === targetId && item.state !== "removed") ?? null;
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -106,7 +105,7 @@ export function AdminFleet(props: AdminFleetProps) {
   const pagedRows = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
   const closeDialog = () => {
-    setTarget(null);
+    setTargetId(null);
     setAck(false);
   };
 
@@ -176,7 +175,7 @@ export function AdminFleet(props: AdminFleetProps) {
             size="sm"
             variant="ghost"
             disabled={onForceRevoke === undefined}
-            onClick={(event) => { event.stopPropagation(); setTarget(row); }}
+            onClick={(event) => { event.stopPropagation(); setTargetId(row.id); setAck(false); }}
           >
             {copy.forceRevoke}
           </Button>

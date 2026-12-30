@@ -55,9 +55,8 @@ export function AdminAudit(props: AdminAuditProps) {
   const [query, setQuery] = useState("");
   const [kindFilter, setKindFilter] = useState<"all" | AdminAuditKind>("all");
   const [sensitiveOnly, setSensitiveOnly] = useState(false);
-  const [selected, setSelected] = useState<AdminAuditEventView | null>(
-    () => (initialEventId === null ? null : events.find((item) => item.id === initialEventId) ?? null),
-  );
+  const [selectedId, setSelectedId] = useState<string | null>(initialEventId);
+  const selected = selectedId === null ? null : events.find((item) => item.id === selectedId) ?? null;
 
   const counts = useMemo(() => ({
     staff: events.filter((item) => item.kind === "staff").length,
@@ -174,7 +173,7 @@ export function AdminAudit(props: AdminAuditProps) {
           rowKey="id"
           density="regular"
           maxHeight="100%"
-          onRowClick={setSelected}
+          onRowClick={(row) => setSelectedId(row.id)}
           emptyText={copy.empty}
           label={copy.colAction}
           hiddenColumnsLabel={(count) => copy.hiddenColumns.replace("{count}", count.toLocaleString(locale))}
@@ -187,10 +186,10 @@ export function AdminAudit(props: AdminAuditProps) {
         open={selected !== null}
         placement="right"
         width={520}
-        onClose={() => setSelected(null)}
+        onClose={() => setSelectedId(null)}
         closeLabel={copy.close}
         title={selected === null ? undefined : copy.inspectorTitle.replace("{id}", selected.id)}
-        footer={<Button onClick={() => setSelected(null)}>{copy.close}</Button>}
+        footer={<Button onClick={() => setSelectedId(null)}>{copy.close}</Button>}
       >
         {selected === null ? null : (
           <div className="aaud-sheet">

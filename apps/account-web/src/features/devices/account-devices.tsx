@@ -52,8 +52,11 @@ export function AccountDevices(props: AccountDevicesProps) {
   const { locale, timeZone, devices, deviceLimit, busy, notice = null } = props;
   const copy = getAccountCopy(locale, "accountDevices");
   const shellCopy = getAccountCopy(locale, "accountShell");
-  const [removing, setRemoving] = useState<AccountDeviceView | null>(null);
+  const [removingDeviceId, setRemovingDeviceId] = useState<string | null>(null);
   const [acknowledged, setAcknowledged] = useState(false);
+  const removing = removingDeviceId === null
+    ? null
+    : devices.find((device) => device.deviceId === removingDeviceId && device.state !== "active") ?? null;
   const active = devices.find((device) => device.state === "active") ?? null;
   const full = devices.length >= deviceLimit;
   const date = (value: string) => formatDate(locale, Date.parse(value), { year: "numeric", month: "2-digit", day: "2-digit", timeZone });
@@ -61,7 +64,7 @@ export function AccountDevices(props: AccountDevicesProps) {
   const count = (template: string) => template
     .replace("{count}", devices.length.toLocaleString(locale))
     .replace("{limit}", deviceLimit.toLocaleString(locale));
-  const close = () => { setRemoving(null); setAcknowledged(false); };
+  const close = () => { setRemovingDeviceId(null); setAcknowledged(false); };
 
   return (
     <div className="devices">
@@ -118,7 +121,7 @@ export function AccountDevices(props: AccountDevicesProps) {
                         variant="secondary"
                         disabled={busy}
                         aria-label={`${copy.remove} ${device.displayName}`}
-                        onClick={() => setRemoving(device)}
+                        onClick={() => { setRemovingDeviceId(device.deviceId); setAcknowledged(false); }}
                       >
                         {copy.remove}
                       </Button>

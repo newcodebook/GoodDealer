@@ -175,7 +175,15 @@ export class AccountController {
     this.#context = null;
     this.#busyOwner = null;
     this.#stopRefundRecovery();
-    this.#update({ billingStatus: null, refund: { kind: "none" }, billingBusy: false, licenseNotice: null });
+    this.#update({
+      billingStatus: null,
+      refund: { kind: "none" },
+      billingBusy: false,
+      licenseNotice: null,
+      accessBusy: false,
+      signingOut: false,
+      signOutUnconfirmed: false,
+    });
     if (key === null || newValue === null) {
       this.#update({ phase: "access", accessStep: "sign_in", accessNotice: null, refreshing: false });
       return;
@@ -190,7 +198,7 @@ export class AccountController {
   async signIn(email: string, password: string): Promise<void> {
     if (this.#state.accessBusy) return;
     this.#invalidateBillingContext();
-    const generation = this.#generation;
+    let generation = this.#generation;
     this.#update({ accessBusy: true, accessNotice: null });
     try {
       const outcome = await this.#identity.signIn(email, password);
@@ -199,15 +207,18 @@ export class AccountController {
         this.#accessNotice(rejectionKey(outcome, "invalidCredentials"), "error");
         return;
       }
-      await this.#initialize(true);
+      const initPromise = this.#initialize(true, true);
+      generation = this.#generation;
+      await initPromise;
     } catch {
       if (generation === this.#generation) this.#accessNotice("serviceUnavailable", "error");
     } finally {
-      this.#update({ accessBusy: false });
+      if (generation === this.#generation) this.#update({ accessBusy: false });
     }
   }
 
   async register(email: string, password: string): Promise<void> {
+    if (this.#state.accessBusy) return;
     this.#invalidateBillingContext();
     await this.#accessRequest(() => this.#identity.register(email, password), "invalidFormat", () => {
       this.#update({ accessStep: "verify", accessNotice: { key: "verificationSent", tone: "info" } });
@@ -215,6 +226,7 @@ export class AccountController {
   }
 
   async verify(email: string, code: string): Promise<void> {
+    if (this.#state.accessBusy) return;
     this.#invalidateBillingContext();
     await this.#accessRequest(() => this.#identity.verify(email, code), "codeRejected", () => {
       this.#update({ accessStep: "sign_in", accessNotice: { key: "verified", tone: "success" } });
@@ -222,18 +234,21 @@ export class AccountController {
   }
 
   async resendVerification(email: string): Promise<void> {
+    if (this.#state.accessBusy) return;
     await this.#accessRequest(() => this.#identity.resendVerification(email), "invalidEmail", () => {
       this.#accessNotice("verificationResent", "info");
     });
   }
 
   async requestPasswordReset(email: string): Promise<void> {
+    if (this.#state.accessBusy) return;
     await this.#accessRequest(() => this.#identity.requestPasswordReset(email), "invalidEmail", () => {
       this.#update({ accessStep: "reset", accessNotice: { key: "resetSent", tone: "info" } });
     });
   }
 
   async completePasswordReset(email: string, code: string, password: string): Promise<void> {
+    if (this.#state.accessBusy) return;
     await this.#accessRequest(() => this.#identity.completePasswordReset(email, code, password), "codeRejected", () => {
       this.#update({ accessStep: "sign_in", accessNotice: { key: "resetCompleted", tone: "success" } });
     });
@@ -241,17 +256,23 @@ export class AccountController {
 
   /** Signing out claims completion only after the server confirms the session is revoked. */
   async signOut(): Promise<void> {
+    if (this.#state.signingOut) return;
     this.#invalidateBillingContext();
+    let generation = this.#generation;
     this.#update({ signingOut: true, signOutUnconfirmed: false });
     try {
       const outcome = await this.#identity.signOut();
+      if (generation !== this.#generation) return;
       if (!outcome.ok) throw new TypeError("Identity logout was refused");
       this.#update({ phase: "access", accessStep: "sign_in", accessNotice: { key: "signedOut", tone: "success" } });
     } catch {
+      if (generation !== this.#generation) return;
       this.#update({ signOutUnconfirmed: true });
-      await this.#initialize();
+      const initPromise = this.#initialize(false, true);
+      generation = this.#generation;
+      await initPromise;
     } finally {
-      this.#update({ signingOut: false });
+      if (generation === this.#generation) this.#update({ signingOut: false });
     }
   }
 
@@ -378,12 +399,16 @@ export class AccountController {
     return this.#submitRefund((context) => context.refundRecovery.retryRefund());
   }
 
-  async #initialize(signedInHere = false): Promise<void> {
+  async #initialize(signedInHere = false, keepBusy = false): Promise<void> {
     this.#generation = supersedeGeneration(this.#generation);
     const generation = this.#generation;
     this.#stopRefundRecovery();
     this.#context = null;
-    this.#update({ refund: { kind: "none" }, refreshing: true });
+    this.#update({
+      refund: { kind: "none" },
+      refreshing: true,
+      ...(keepBusy ? {} : { accessBusy: false, signingOut: false }),
+    });
     let session;
     try {
       session = await this.#identity.readSession();
@@ -580,15 +605,17 @@ export class AccountController {
     rejectedKey: AccountAccessNotice["key"],
     onAccepted: () => void,
   ): Promise<void> {
+    const generation = this.#generation;
     this.#update({ accessBusy: true, accessNotice: null });
     try {
       const outcome = await send();
+      if (generation !== this.#generation) return;
       if (outcome.ok) onAccepted();
       else this.#accessNotice(rejectionKey(outcome, rejectedKey), "error");
     } catch {
-      this.#accessNotice("serviceUnavailable", "error");
+      if (generation === this.#generation) this.#accessNotice("serviceUnavailable", "error");
     } finally {
-      this.#update({ accessBusy: false });
+      if (generation === this.#generation) this.#update({ accessBusy: false });
     }
   }
 
@@ -599,7 +626,15 @@ export class AccountController {
     this.#busyOwner = null;
     this.#stopRefundRecovery();
     this.#fence.clear();
-    this.#update({ billingStatus: null, refund: { kind: "none" }, billingBusy: false, licenseNotice: null, signOutUnconfirmed: false });
+    this.#update({
+      billingStatus: null,
+      refund: { kind: "none" },
+      billingBusy: false,
+      licenseNotice: null,
+      accessBusy: false,
+      signingOut: false,
+      signOutUnconfirmed: false,
+    });
   }
 
   /** A 401 from billing means the session is gone: return to sign-in instead of acting on stale state. */

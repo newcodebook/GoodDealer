@@ -31,6 +31,10 @@ export class HttpFailure extends Error {
  * Cookie-authenticated billing transport. It reaches only the fixed same-origin Cloud routes, so the
  * account comes from the server session and no request can name another account or origin.
  */
+function isJsonResponse(response: Response): boolean {
+  return (response.headers.get("content-type") ?? "").split(";", 1)[0]?.trim().toLowerCase() === "application/json";
+}
+
 export function createSameOriginBillingTransport(fetcher: (path: string, init: RequestInit) => Promise<Response>): CloudTransport {
   return {
     async send(operationId, payload): Promise<unknown> {
@@ -40,13 +44,30 @@ export function createSameOriginBillingTransport(fetcher: (path: string, init: R
         method: route.method,
         credentials: "same-origin",
         redirect: "error",
-        ...(route.method === "POST" ? { headers: { "content-type": "application/json" }, body: JSON.stringify(payload) } : {}),
+        headers: route.method === "POST"
+          ? { accept: "application/json", "content-type": "application/json" }
+          : { accept: "application/json" },
+        ...(route.method === "POST" ? { body: JSON.stringify(payload) } : {}),
       });
-      const value = response.headers.get("content-type")?.startsWith("application/json") === true
-        ? await response.json() as unknown
-        : null;
-      if (!response.ok) throw new HttpFailure(response.status, value);
-      return value;
+      if (response.redirected) {
+        throw new TypeError(`Billing response for ${route.path} was redirected`);
+      }
+      const hasJson = isJsonResponse(response);
+      if (!response.ok) {
+        let errorPayload: unknown = null;
+        if (hasJson) {
+          try { errorPayload = await response.json() as unknown; } catch { errorPayload = null; }
+        }
+        throw new HttpFailure(response.status, errorPayload);
+      }
+      if (!hasJson) {
+        throw new TypeError(`Billing response for ${route.path} is not JSON`);
+      }
+      try {
+        return await response.json() as unknown;
+      } catch {
+        throw new TypeError(`Billing response for ${route.path} contains invalid JSON`);
+      }
     },
   };
 }
