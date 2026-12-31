@@ -1,15 +1,18 @@
 import { z } from "zod";
 
+import { canonicalMoneyViewSchema, lifecycleStatusSchema } from "../portfolio/view-models";
+
+/** Most conflicts one read carries, and most tags one asset holds; both match the Host. */
+const conflictLimit = 1_000;
+const conflictTagLimit = 128;
 const identifierSchema = z.string().min(1).max(128).regex(/^[A-Za-z0-9][A-Za-z0-9._:-]*$/u);
+const unsafeDisplayCharacter = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/u;
 const safeDisplayTextSchema = z
   .string()
   .trim()
   .min(1)
   .max(512)
-  .refine(
-    (value) => !/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/u.test(value),
-    "display text contains control characters",
-  );
+  .refine((value) => !unsafeDisplayCharacter.test(value), "display text contains control characters");
 const revisionSchema = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 const positiveSafeIntegerSchema = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 const valueHashSchema = z.string().regex(/^[0-9a-f]{64}$/u);
@@ -52,93 +55,148 @@ const availableResolutionSchema = z
     }
   });
 
+/** What a decision binds to: the same facts in the Host read and in the view built from it. */
+const conflictDecisionShape = {
+  candidateId: identifierSchema,
+  entityDisplay: safeDisplayTextSchema,
+  group: conflictGroupSchema,
+  risk: conflictRiskSchema,
+  comparisonServerRevision: revisionSchema,
+  currentValueHash: valueHashSchema,
+  status: conflictStatusSchema,
+  resolutionAdmission: z.discriminatedUnion("state", [
+    unavailableResolutionSchema,
+    availableResolutionSchema,
+  ]),
+};
+const conflictDecisionSchema = z.object({ ...conflictDecisionShape, candidateKind: conflictCandidateKindSchema });
+type ConflictDecision = z.infer<typeof conflictDecisionSchema>;
+
+function checkConflictDecision(item: ConflictDecision, context: z.RefinementCtx): void {
+  const admission = item.resolutionAdmission;
+  if (admission.state === "available") {
+    if (item.status !== "pending") {
+      context.addIssue({ code: "custom", path: ["resolutionAdmission"], message: "only pending conflicts can be resolved" });
+    }
+    if (item.candidateKind === "delete_conflict" &&
+        (admission.choices.length !== 1 || admission.choices[0] !== "accept_remote")) {
+      context.addIssue({ code: "custom", path: ["resolutionAdmission", "choices"], message: "delete conflicts allow accept_remote only" });
+    }
+    if (
+      admission.candidateId !== item.candidateId ||
+      admission.expectedRevision !== item.comparisonServerRevision ||
+      admission.expectedCandidateVersion < 1 ||
+      admission.expectedCurrentValueHash !== item.currentValueHash
+    ) {
+      context.addIssue({ code: "custom", path: ["resolutionAdmission"], message: "resolution admission must bind the compared value" });
+    }
+  }
+}
+
+/** The Host clips and cleans value text; like the Host, this counts Unicode scalar values. */
+const conflictTextSchema = (maximum: number) => z.string().refine(
+  (value) => Array.from(value).length <= maximum && !unsafeDisplayCharacter.test(value),
+  "conflict text is unsafe or too long",
+);
+const conflictNoteSchema = conflictTextSchema(512).nullable();
+const conflictPortfolioIdSchema = conflictTextSchema(160).nullable();
+const conflictTagsSchema = z.array(conflictTextSchema(64)).max(conflictTagLimit).readonly();
+const conflictMoneySchema = canonicalMoneyViewSchema.nullable();
+const fieldConflictShape = { ...conflictDecisionShape, candidateKind: z.literal("field_conflict") };
+
+/** Each field admits only the values it can store; the Renderer adds labels and formats. */
+export const conflictReadItemSchema = z
+  .discriminatedUnion("fieldPath", [
+    z.object({ ...fieldConflictShape, fieldPath: z.literal("note"), localValue: conflictNoteSchema, remoteValue: conflictNoteSchema }).strict(),
+    z.object({ ...fieldConflictShape, fieldPath: z.literal("portfolioId"), localValue: conflictPortfolioIdSchema, remoteValue: conflictPortfolioIdSchema }).strict(),
+    z.object({ ...fieldConflictShape, fieldPath: z.literal("tags"), localValue: conflictTagsSchema, remoteValue: conflictTagsSchema }).strict(),
+    z.object({ ...fieldConflictShape, fieldPath: z.literal("targetPrice"), localValue: conflictMoneySchema, remoteValue: conflictMoneySchema }).strict(),
+    z.object({
+      ...conflictDecisionShape,
+      candidateKind: z.literal("delete_conflict"),
+      fieldPath: z.literal("lifecycleStatus"),
+      localValue: lifecycleStatusSchema,
+      remoteValue: z.object({ deletedAt: canonicalUtcTimestampSchema.nullable() }).strict(),
+    }).strict(),
+  ])
+  .superRefine(checkConflictDecision);
+
 export const conflictItemSchema = z
   .object({
-    candidateId: identifierSchema,
+    ...conflictDecisionShape,
     candidateKind: conflictCandidateKindSchema.default("field_conflict"),
-    entityDisplay: safeDisplayTextSchema,
     fieldDisplay: safeDisplayTextSchema,
-    group: conflictGroupSchema,
-    risk: conflictRiskSchema,
     note: safeDisplayTextSchema,
     baseValue: safeDisplayTextSchema,
     localValue: safeDisplayTextSchema,
     remoteValue: safeDisplayTextSchema,
-    comparisonServerRevision: revisionSchema,
-    currentValueHash: valueHashSchema,
-    status: conflictStatusSchema,
-    resolutionAdmission: z.discriminatedUnion("state", [
-      unavailableResolutionSchema,
-      availableResolutionSchema,
-    ]),
   })
   .strict()
-  .superRefine((item, context) => {
-    const admission = item.resolutionAdmission;
-    if (admission.state === "available") {
-      if (item.status !== "pending") {
-        context.addIssue({ code: "custom", path: ["resolutionAdmission"], message: "only pending conflicts can be resolved" });
-      }
-      if (item.candidateKind === "delete_conflict" &&
-          (admission.choices.length !== 1 || admission.choices[0] !== "accept_remote")) {
-        context.addIssue({ code: "custom", path: ["resolutionAdmission", "choices"], message: "delete conflicts allow accept_remote only" });
-      }
-      if (
-        admission.candidateId !== item.candidateId ||
-        admission.expectedRevision !== item.comparisonServerRevision ||
-        admission.expectedCandidateVersion < 1 ||
-        admission.expectedCurrentValueHash !== item.currentValueHash
-      ) {
-        context.addIssue({ code: "custom", path: ["resolutionAdmission"], message: "resolution admission must bind the compared value" });
-      }
+  .superRefine(checkConflictDecision);
+
+const conflictCenterShape = {
+  kind: z.literal("conflict_center"),
+  readGeneration: revisionSchema,
+  candidateSetVersion: revisionSchema,
+  freshness: z
+    .object({
+      source: conflictQuerySourceSchema,
+      serverRevision: revisionSchema,
+      observedAt: canonicalUtcTimestampSchema,
+    })
+    .strict(),
+};
+const conflictCenterDecisionSchema = z.object({ ...conflictCenterShape, conflicts: z.array(conflictDecisionSchema).readonly() });
+
+function checkConflictCenter(view: z.infer<typeof conflictCenterDecisionSchema>, context: z.RefinementCtx): void {
+  const ids = view.conflicts.map(({ candidateId }) => candidateId);
+  if (new Set(ids).size !== ids.length) {
+    context.addIssue({ code: "custom", path: ["conflicts"], message: "conflict candidate ids must be unique" });
+  }
+  if (
+    view.candidateSetVersion === 0 &&
+    view.conflicts.some((item) =>
+      item.status === "pending" && item.resolutionAdmission.state === "available"
+    )
+  ) {
+    context.addIssue({
+      code: "custom",
+      path: ["candidateSetVersion"],
+      message: "an actionable conflict set requires a positive version",
+    });
+  }
+  view.conflicts.forEach((item, index) => {
+    if (item.comparisonServerRevision > view.freshness.serverRevision) {
+      context.addIssue({ code: "custom", path: ["conflicts", index, "comparisonServerRevision"], message: "comparison cannot be from a future revision" });
+    }
+    if (item.status === "pending" && item.comparisonServerRevision !== view.freshness.serverRevision) {
+      context.addIssue({ code: "custom", path: ["conflicts", index, "status"], message: "a stale comparison requires renewed review" });
+    }
+    if (view.freshness.source !== "active_local" && item.resolutionAdmission.state === "available") {
+      context.addIssue({ code: "custom", path: ["conflicts", index, "resolutionAdmission"], message: "non-Active projections cannot grant resolution authority" });
     }
   });
+}
 
+/** The Host's conflict read: typed field values, without labels or formatted text. */
+export const conflictCenterReadSchema = z
+  .object({
+    schemaVersion: z.literal(2),
+    ...conflictCenterShape,
+    conflicts: z.array(conflictReadItemSchema).max(conflictLimit),
+  })
+  .strict()
+  .superRefine(checkConflictCenter);
+
+/** The conflict center as shown: one localized label and formatted text per value. */
 export const conflictCenterViewModelSchema = z
   .object({
     schemaVersion: z.literal(1),
-    kind: z.literal("conflict_center"),
-    readGeneration: revisionSchema,
-    candidateSetVersion: revisionSchema,
-    freshness: z
-      .object({
-        source: conflictQuerySourceSchema,
-        serverRevision: revisionSchema,
-        observedAt: canonicalUtcTimestampSchema,
-      })
-      .strict(),
-    conflicts: z.array(conflictItemSchema).max(1_000),
+    ...conflictCenterShape,
+    conflicts: z.array(conflictItemSchema).max(conflictLimit),
   })
   .strict()
-  .superRefine((view, context) => {
-    const ids = view.conflicts.map(({ candidateId }) => candidateId);
-    if (new Set(ids).size !== ids.length) {
-      context.addIssue({ code: "custom", path: ["conflicts"], message: "conflict candidate ids must be unique" });
-    }
-    if (
-      view.candidateSetVersion === 0 &&
-      view.conflicts.some((item) =>
-        item.status === "pending" && item.resolutionAdmission.state === "available"
-      )
-    ) {
-      context.addIssue({
-        code: "custom",
-        path: ["candidateSetVersion"],
-        message: "an actionable conflict set requires a positive version",
-      });
-    }
-    view.conflicts.forEach((item, index) => {
-      if (item.comparisonServerRevision > view.freshness.serverRevision) {
-        context.addIssue({ code: "custom", path: ["conflicts", index, "comparisonServerRevision"], message: "comparison cannot be from a future revision" });
-      }
-      if (item.status === "pending" && item.comparisonServerRevision !== view.freshness.serverRevision) {
-        context.addIssue({ code: "custom", path: ["conflicts", index, "status"], message: "a stale comparison requires renewed review" });
-      }
-      if (view.freshness.source !== "active_local" && item.resolutionAdmission.state === "available") {
-        context.addIssue({ code: "custom", path: ["conflicts", index, "resolutionAdmission"], message: "non-Active projections cannot grant resolution authority" });
-      }
-    });
-  });
+  .superRefine(checkConflictCenter);
 
 export const conflictResolutionIntentSchema = z
   .object({
@@ -166,6 +224,8 @@ export type ConflictRisk = z.infer<typeof conflictRiskSchema>;
 export type ConflictGroup = z.infer<typeof conflictGroupSchema>;
 export type ConflictStatus = z.infer<typeof conflictStatusSchema>;
 export type ConflictResolutionChoice = z.infer<typeof conflictResolutionChoiceSchema>;
+export type ConflictReadItem = z.infer<typeof conflictReadItemSchema>;
+export type ConflictCenterRead = z.infer<typeof conflictCenterReadSchema>;
 export type ConflictItem = z.infer<typeof conflictItemSchema>;
 export type ConflictCenterViewModel = z.infer<typeof conflictCenterViewModelSchema>;
 export type ConflictResolutionIntent = z.infer<typeof conflictResolutionIntentSchema>;
@@ -176,11 +236,17 @@ export interface ConflictQueryBoundary {
 }
 
 export interface ConflictQueryPort {
-  getConflictCenter(): Promise<ConflictCenterViewModel>;
+  getConflictCenter(): Promise<ConflictCenterRead>;
 }
 
 export interface ConflictResolvePort {
   resolveConflict(intent: ConflictResolutionIntent): Promise<ConflictResolutionReceipt>;
+}
+
+export function parseConflictCenterRead(input: unknown): ConflictCenterRead {
+  const parsed = conflictCenterReadSchema.safeParse(copyConflictWire(input));
+  if (!parsed.success) throw new TypeError("invalid conflict center projection");
+  return parsed.data;
 }
 
 export function parseConflictCenterViewModel(input: unknown): ConflictCenterViewModel {
@@ -195,9 +261,15 @@ export function parseConflictResolutionReceipt(input: unknown): ConflictResoluti
   return parsed.data;
 }
 
+/**
+ * Copied values allowed per read. A conflict has at most 32 besides its tags, so every read within
+ * the schema's own limits fits and only an oversized one is refused before validation.
+ */
+const conflictNodeLimit = (conflictLimit + 1) * (32 + 2 * conflictTagLimit);
+
 function copyConflictWire(input: unknown, depth = 0, budget = { nodes: 0 }): unknown {
   budget.nodes += 1;
-  if (depth > 8 || budget.nodes > 12_000) throw new TypeError("invalid conflict center projection");
+  if (depth > 8 || budget.nodes > conflictNodeLimit) throw new TypeError("invalid conflict center projection");
   if (input === null || typeof input !== "object") return input;
   if (Object.getPrototypeOf(input) !== Object.prototype && !Array.isArray(input)) {
     throw new TypeError("invalid conflict center projection");
@@ -231,13 +303,14 @@ export class ValidatingConflictQueryPort implements ConflictQueryPort {
     this.#boundary = boundary;
   }
 
-  async getConflictCenter(): Promise<ConflictCenterViewModel> {
-    return parseConflictCenterViewModel(await this.#boundary.getConflictCenter());
+  async getConflictCenter(): Promise<ConflictCenterRead> {
+    return parseConflictCenterRead(await this.#boundary.getConflictCenter());
   }
 }
 
+/** Binds a decision to the Host read it was made on, never to the text shown for it. */
 export function createConflictResolutionIntent(
-  view: ConflictCenterViewModel,
+  view: ConflictCenterRead,
   candidateId: string,
   choice: ConflictResolutionChoice,
 ): ConflictResolutionIntent | null {

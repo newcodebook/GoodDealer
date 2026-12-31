@@ -13,7 +13,7 @@ import { OperationHistory } from "../features/operations/operation-history";
 import { RenewalDesk, type RenewalListView } from "../features/registration";
 import { ConnectionsHub } from "../features/connections";
 import { DeviceDirectoryPanel, SettingsPanel } from "../features/settings";
-import { ConflictCenter } from "../features/sync/conflict-center";
+import { ConflictCenter, presentConflictCenter } from "../features/sync/conflict-center";
 import { createAppRoute, type AppRoute, type AppRouteId, type DefaultAppRouteId } from "./app-route";
 import type { DesktopPresentation } from "./desktop-presentation";
 import { DesktopRouter } from "./desktop-router";
@@ -1520,6 +1520,7 @@ function ConflictsRoute({ locale, ports, publication, writable, onPublication, o
 }) {
   const shellCopy = getPresentationCopy(locale, "shell");
   const [resolvingId, setResolvingId] = useState<string | null>(null);
+  const view = useMemo(() => presentConflictCenter(locale, publication.conflicts), [locale, publication.conflicts]);
   const resolve = (candidateId: string, choice: ConflictResolutionChoice) => {
     if (resolvingId !== null) return;
     setResolvingId(candidateId);
@@ -1533,7 +1534,7 @@ function ConflictsRoute({ locale, ports, publication, writable, onPublication, o
   return (
     <ConflictCenter
       locale={locale}
-      view={publication.conflicts}
+      view={view}
       resolvingId={resolvingId}
       onRefresh={onRefresh}
       onOpenAsset={onOpenAsset}

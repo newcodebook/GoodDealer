@@ -2431,6 +2431,13 @@ mod tests {
         assert_eq!(plan.steps[2].platform, "porkbun");
         assert_eq!(plan.steps[2].mode, "automatic");
         assert_eq!(plan.steps[3].step_kind, "dns_zone_reconcile_and_succeed");
+        // The totals describe the domain, not the step: a reader counts the provision step only.
+        let record_counts: Vec<_> = plan
+            .steps
+            .iter()
+            .map(|step| (step.migrated_record_count, step.unmigrated_record_count))
+            .collect();
+        assert_eq!(record_counts, [(1, 1), (1, 1), (0, 0), (1, 1)]);
     }
 
     #[test]

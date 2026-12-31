@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
-import type { AssetLibraryViewModel, ConflictCenterViewModel, SyncSnapshotViewModel } from "@gooddealer/client-core";
+import type { AssetLibraryViewModel, ConflictCenterRead, SyncSnapshotViewModel } from "@gooddealer/client-core";
 
 import { adjudicateDesktopPresentation } from "./desktop-presentation";
 import type { AuthoritativeWorkspacePublication, AuthoritativeWorkspacePorts } from "./workspace-publication";
@@ -21,8 +21,8 @@ const portfolio: AssetLibraryViewModel = {
   listingCount: 0,
   window: { startIndex: 0, size: 25, rows: [] },
 };
-const conflicts: ConflictCenterViewModel = {
-  schemaVersion: 1,
+const conflicts: ConflictCenterRead = {
+  schemaVersion: 2,
   kind: "conflict_center",
   readGeneration: 4,
   candidateSetVersion: 8,

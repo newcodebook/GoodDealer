@@ -40,6 +40,9 @@ Pull 响应从 `unknown` 解析并验证租户绑定、实体种类、字段、�
 冲突中心通过独立 `sync.conflicts` 路由提供一个严格投影。Active 只可对单个候选提交一个绑定
 candidate version、server revision、current-value hash 的显式选择；商业只读/Standby 仅查看，
 resolution admission 为 unavailable；locked、retryable、security、recovery surface 无路由。
+投影只携带字段标识（`note`、`portfolioId`、`tags`、`targetPrice`、`lifecycleStatus`）和按字段解码的类型化
+本地/远端值，不携带存储 JSON 或显示文案；未知字段或形状不符的值失败关闭。字段名、金额、日期与空值由
+Renderer 按界面语言呈现。候选不记录编辑基线，界面据实显示“未记录”。
 Resolution receipt 只证明本地事务提交（或幂等重放）并按需要排队 Outbox，不是 Cloud ACK。
 首次 resolve 必须满足 Host 当前 `readGeneration == expectedReadGeneration`，成功 receipt 严格为
 `expected + 1`；只有请求、候选证据和选择完全一致且没有中间 generation 变化时才允许重放。

@@ -11,8 +11,8 @@ import { SwitchDnsModal } from "./switch-dns-modal";
 const PLAN_ID = "11111111-1111-4111-8111-111111111111";
 const STEP_1 = "22222222-2222-4222-8222-222222222222";
 const STEP_2 = "33333333-3333-4333-8333-333333333333";
-const ITEM_1 = "44444444-4444-4444-8444-444444444444";
-const ITEM_2 = "55555555-5555-4555-8555-555555555555";
+const STEP_3 = "88888888-8888-4888-8888-888888888888";
+const STEP_4 = "99999999-9999-4999-8999-999999999999";
 const OP_ID = "66666666-6666-4666-8666-666666666666";
 const CONN_CF = "77777777-7777-4777-8777-777777777777";
 const HASH = "e".repeat(64);
@@ -39,6 +39,89 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
 });
+
+type PlanStep = Awaited<ReturnType<WorkflowsPort["previewPlan"]>>["steps"][number];
+
+/**
+ * The four steps `resolve_dns_switch_intent` plans for one domain whose observed records can be
+ * imported. It repeats the domain's record totals and warning on every step but the nameserver one.
+ */
+function planSteps(cloudflareOfficialAbsent: boolean): PlanStep[] {
+  const cloudflareStep = {
+    entityId: "aie.cc",
+    connectionId: CONN_CF,
+    credentialGeneration: 1,
+    platform: "cloudflare",
+    mode: "automatic",
+    blockedReason: null,
+    manualInstructionSummary: null,
+    migratedRecordCount: 12,
+    unmigratedRecordCount: 2,
+    sourceObservationMissing: false,
+    unmigratedRecordWarning: "2 source record(s) (MX) will not be migrated automatically",
+  } as const;
+  const nameservers = {
+    oldNameservers: ["ns1.old.com"],
+    newNameservers: ["ada.ns.cloudflare.com", "bob.ns.cloudflare.com"],
+  };
+  return [
+    {
+      ...cloudflareStep,
+      ...nameservers,
+      stepId: STEP_1,
+      itemId: STEP_1,
+      dependsOnStepId: null,
+      ordinal: 0,
+      capability: "cloudflare:dns:write",
+      actionKind: "dns_zone_provision",
+      stepKind: "dns_zone_provision",
+    },
+    {
+      ...cloudflareStep,
+      stepId: STEP_2,
+      itemId: STEP_2,
+      dependsOnStepId: STEP_1,
+      ordinal: 1,
+      capability: "cloudflare:dns:write",
+      actionKind: "dns_record_import",
+      stepKind: "dns_record_import",
+      oldNameservers: [],
+      newNameservers: [],
+    },
+    {
+      ...nameservers,
+      stepId: STEP_3,
+      itemId: STEP_3,
+      dependsOnStepId: STEP_2,
+      ordinal: 2,
+      entityId: "aie.cc",
+      connectionId: CONN_CF,
+      credentialGeneration: cloudflareOfficialAbsent ? null : 1,
+      platform: cloudflareOfficialAbsent ? "cloudflare" : "porkbun",
+      capability: cloudflareOfficialAbsent ? "cloudflare:registrar:observe" : "porkbun:registrar:write",
+      actionKind: cloudflareOfficialAbsent ? null : "registrar_nameserver_update",
+      stepKind: cloudflareOfficialAbsent ? "manual_task" : "registrar_nameserver_update",
+      mode: cloudflareOfficialAbsent ? "manual_fallback" : "automatic",
+      blockedReason: cloudflareOfficialAbsent ? "official_api_absent" : null,
+      manualInstructionSummary: cloudflareOfficialAbsent ? "Update NS in Cloudflare Registrar dashboard" : null,
+      migratedRecordCount: 0,
+      unmigratedRecordCount: 0,
+      sourceObservationMissing: false,
+      unmigratedRecordWarning: null,
+    },
+    {
+      ...cloudflareStep,
+      ...nameservers,
+      stepId: STEP_4,
+      itemId: STEP_4,
+      dependsOnStepId: STEP_3,
+      ordinal: 3,
+      capability: "cloudflare:dns:observe",
+      actionKind: null,
+      stepKind: "dns_zone_reconcile_and_succeed",
+    },
+  ];
+}
 
 function makeWorkflows(cloudflareOfficialAbsent = false): WorkflowsPort {
   return {
@@ -68,54 +151,7 @@ function makeWorkflows(cloudflareOfficialAbsent = false): WorkflowsPort {
       title: "Switch DNS to Cloudflare (aie.cc)",
       expiresAt: NOW,
       requiredCapabilities: ["cloudflare:dns:write"],
-      steps: [
-        {
-          stepId: STEP_1,
-          itemId: ITEM_1,
-          dependsOnStepId: null,
-          ordinal: 0,
-          entityId: "aie.cc",
-          connectionId: CONN_CF,
-          credentialGeneration: 1,
-          platform: "cloudflare" as const,
-          capability: "cloudflare:dns:write",
-          actionKind: "dns_zone_provision" as const,
-          stepKind: "dns_zone_provision" as const,
-          mode: "automatic" as const,
-          blockedReason: null,
-          manualInstructionSummary: null,
-          oldNameservers: ["ns1.old.com"],
-          newNameservers: ["ada.ns.cloudflare.com", "bob.ns.cloudflare.com"],
-          migratedRecordCount: 3,
-          unmigratedRecordCount: 1,
-          sourceObservationMissing: false,
-          unmigratedRecordWarning: "1 SOA record skipped",
-        },
-        {
-          stepId: STEP_2,
-          itemId: ITEM_2,
-          dependsOnStepId: STEP_1,
-          ordinal: 1,
-          entityId: "aie.cc",
-          connectionId: null,
-          credentialGeneration: null,
-          platform: (cloudflareOfficialAbsent ? "cloudflare" : "porkbun") as "cloudflare" | "porkbun",
-          capability: "cloudflare:registrar:observe",
-          actionKind: cloudflareOfficialAbsent ? null : ("registrar_nameserver_update" as const),
-          stepKind: cloudflareOfficialAbsent ? ("manual_task" as const) : ("registrar_nameserver_update" as const),
-          mode: cloudflareOfficialAbsent ? ("manual_fallback" as const) : ("automatic" as const),
-          blockedReason: cloudflareOfficialAbsent ? "official_api_absent" : null,
-          manualInstructionSummary: cloudflareOfficialAbsent
-            ? "Update NS in Cloudflare Registrar dashboard"
-            : null,
-          oldNameservers: ["ns1.old.com"],
-          newNameservers: ["ada.ns.cloudflare.com", "bob.ns.cloudflare.com"],
-          migratedRecordCount: 0,
-          unmigratedRecordCount: 0,
-          sourceObservationMissing: false,
-          unmigratedRecordWarning: null,
-        },
-      ],
+      steps: planSteps(cloudflareOfficialAbsent),
     })),
     approvePlan: vi.fn(async () => ({
       planId: PLAN_ID,
@@ -158,8 +194,7 @@ describe("SwitchDnsModal", () => {
     await settle();
 
     expect(document.body.textContent).toContain("ada.ns.cloudflare.com");
-    expect(document.body.textContent).toContain("3 records will be migrated");
-    expect(document.body.textContent).toContain("1 SOA record skipped");
+    expect(document.body.textContent).toContain("12 records will be migrated");
     expect(document.body.textContent).toContain("Cloudflare Registrar has no official nameserver-update API");
 
     const approveBtn = [...document.body.querySelectorAll<HTMLButtonElement>("button")].find((btn) =>
@@ -187,5 +222,53 @@ describe("SwitchDnsModal", () => {
     });
     expect(onApproved).toHaveBeenCalledWith(PLAN_ID);
     expect(onClose).toHaveBeenCalled();
+  });
+
+  const preview = async (locale: "en-US" | "zh-CN", workflows: WorkflowsPort, button: string) => {
+    await act(async () => {
+      root.render(
+        <SwitchDnsModal locale={locale} domain="aie.cc" workflows={workflows} onClose={vi.fn()} onApproved={vi.fn()} />,
+      );
+    });
+    await settle();
+    const previewBtn = [...document.body.querySelectorAll<HTMLButtonElement>("button")].find((btn) =>
+      btn.textContent?.includes(button),
+    )!;
+    await act(async () => previewBtn.click());
+    await settle();
+    return document.body.textContent ?? "";
+  };
+  const stepTitles = () =>
+    [...document.body.querySelectorAll(".switch-dns-step-title")].map((title) => title.textContent);
+
+  it("counts a domain's records and warning once although the Host repeats them on three steps", async () => {
+    const text = await preview("en-US", makeWorkflows(), "Preview switch plan");
+
+    expect(text).toContain("12 records will be migrated · 2 records skipped");
+    expect(text).not.toContain("36 records");
+    expect(text.split("2 source record(s) (MX)")).toHaveLength(2);
+  });
+
+  it("names every step and manual reason in English and Simplified Chinese", async () => {
+    const english = await preview("en-US", makeWorkflows(), "Preview switch plan");
+    expect(stepTitles()).toEqual([
+      "1. Cloudflare · Create the target zone",
+      "2. Cloudflare · Import DNS records",
+      "3. Porkbun · Update nameservers at the registrar",
+      "4. Cloudflare · Confirm delegation and finish the switch",
+    ]);
+
+    act(() => root.unmount());
+    root = createRoot(container);
+    const chinese = await preview("zh-CN", makeWorkflows(true), "生成迁移方案");
+    expect(stepTitles()).toEqual([
+      "1. Cloudflare · 创建目标 Zone",
+      "2. Cloudflare · 导入 DNS 记录",
+      "3. Cloudflare · 手动更新 Nameserver",
+      "4. Cloudflare · 确认委派并完成切换",
+    ]);
+    expect(chinese).toContain("注册商没有修改 Nameserver 的官方 API");
+
+    for (const text of [english, chinese]) expect(text).not.toMatch(/[a-z]+_[a-z]+/u);
   });
 });

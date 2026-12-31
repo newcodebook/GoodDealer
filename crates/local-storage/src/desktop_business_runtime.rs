@@ -13,10 +13,13 @@ use sha2::{Digest, Sha256};
 use crate::{
     AssetLibraryReadSnapshot, BusinessDatabase, BusinessDatabaseError, DatabaseRecoveryProof,
     DomainAssetMutationReceipt, DomainAssetWrite, DomainDetailReadSnapshot, DurableSyncSnapshot,
-    SyncConflictCandidate, SyncResolutionReceipt,
+    Money, SyncConflictCandidate, SyncResolutionReceipt,
 };
 
 const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
+
+/// Longest text a conflict value carries to the Renderer, in Unicode scalar values.
+const MAX_CONFLICT_TEXT: usize = 512;
 
 /// Redacted authority values needed to commit a local business mutation.
 ///
@@ -267,17 +270,97 @@ pub struct DesktopConflict {
     pub(crate) candidate_id: String,
     pub(crate) candidate_kind: &'static str,
     pub(crate) entity_display: String,
-    pub(crate) field_display: String,
-    pub(crate) local_value: String,
-    pub(crate) remote_value: String,
+    #[serde(flatten)]
+    pub(crate) field: DesktopConflictField,
     pub(crate) current_value_hash: String,
     pub(crate) comparison_server_revision: u64,
     pub(crate) status: String,
     pub(crate) group: &'static str,
     pub(crate) risk: &'static str,
-    pub(crate) note: &'static str,
-    pub(crate) base_value: &'static str,
     pub(crate) resolution_admission: serde_json::Value,
+}
+
+/// The conflicting field with both of its decoded values. The Renderer owns every label, language
+/// and format, so this carries neither display copy nor stored JSON. No base value is sent because
+/// a conflict candidate does not record one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(
+    tag = "fieldPath",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub(crate) enum DesktopConflictField {
+    Note {
+        local_value: Option<String>,
+        remote_value: Option<String>,
+    },
+    PortfolioId {
+        local_value: Option<String>,
+        remote_value: Option<String>,
+    },
+    Tags {
+        local_value: Vec<String>,
+        remote_value: Vec<String>,
+    },
+    TargetPrice {
+        local_value: Option<Money>,
+        remote_value: Option<Money>,
+    },
+    /// The remote side deleted the asset while this device still held unsynced edits to it.
+    LifecycleStatus {
+        local_value: String,
+        remote_value: DesktopConflictDeletion,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct DesktopConflictDeletion {
+    pub(crate) deleted_at: Option<String>,
+}
+
+impl DesktopConflictField {
+    /// Decodes both stored values as the type their field records. An unknown field or a value of
+    /// another shape is a corrupt row and is rejected, never forwarded as text.
+    fn decode(
+        field_path: &str,
+        local_json: &str,
+        remote_json: &str,
+    ) -> Result<Self, BusinessDatabaseError> {
+        fn value<T: serde::de::DeserializeOwned>(json: &str) -> Result<T, BusinessDatabaseError> {
+            serde_json::from_str(json).map_err(|_| BusinessDatabaseError::StorageRejected)
+        }
+        let text = |json: &str| {
+            value::<Option<String>>(json).map(|text| text.as_deref().map(conflict_text))
+        };
+        let tags = |json: &str| {
+            value::<Vec<String>>(json)
+                .map(|tags| tags.iter().map(|tag| conflict_text(tag)).collect())
+        };
+        Ok(match field_path {
+            "note" => Self::Note {
+                local_value: text(local_json)?,
+                remote_value: text(remote_json)?,
+            },
+            "portfolioId" => Self::PortfolioId {
+                local_value: text(local_json)?,
+                remote_value: text(remote_json)?,
+            },
+            "tags" => Self::Tags {
+                local_value: tags(local_json)?,
+                remote_value: tags(remote_json)?,
+            },
+            "targetPrice" => Self::TargetPrice {
+                local_value: value(local_json)?,
+                remote_value: value(remote_json)?,
+            },
+            "lifecycleStatus" => Self::LifecycleStatus {
+                local_value: value(local_json)?,
+                remote_value: value(remote_json)?,
+            },
+            _ => return Err(BusinessDatabaseError::StorageRejected),
+        })
+    }
 }
 
 /// Non-backup business aggregate owned by the local Host.
@@ -839,9 +922,9 @@ impl DesktopBusinessRuntime {
         let conflicts = candidates
             .into_iter()
             .map(|candidate| conflict_projection(candidate, server_revision))
-            .collect();
+            .collect::<Result<Vec<_>, _>>()?;
         Ok(DesktopConflictCenterView {
-            schema_version: 1,
+            schema_version: 2,
             candidate_set_version: server_revision,
             kind: "conflict_center",
             read_generation: self.read_generation,
@@ -979,7 +1062,10 @@ impl DesktopBusinessRuntime {
     }
 }
 
-fn conflict_projection(candidate: SyncConflictCandidate, current_revision: u64) -> DesktopConflict {
+fn conflict_projection(
+    candidate: SyncConflictCandidate,
+    current_revision: u64,
+) -> Result<DesktopConflict, BusinessDatabaseError> {
     let SyncConflictCandidate {
         conflict_id,
         entity_id,
@@ -992,7 +1078,8 @@ fn conflict_projection(candidate: SyncConflictCandidate, current_revision: u64) 
         candidate_version,
         status: candidate_status,
     } = candidate;
-    let candidate_kind = if field_path == "lifecycleStatus" {
+    let field = DesktopConflictField::decode(&field_path, &local_value_json, &remote_value_json)?;
+    let candidate_kind = if matches!(field, DesktopConflictField::LifecycleStatus { .. }) {
         "delete_conflict"
     } else {
         "field_conflict"
@@ -1026,17 +1113,14 @@ fn conflict_projection(candidate: SyncConflictCandidate, current_revision: u64) 
             "choices": choices,
         })
     };
-    DesktopConflict {
+    Ok(DesktopConflict {
         candidate_id: safe_text(&conflict_id),
         candidate_kind,
         entity_display: safe_text(&entity_id),
-        field_display: safe_text(&field_path),
-        local_value: safe_text(&local_value_json),
-        remote_value: safe_text(&remote_value_json),
         current_value_hash: safe_text(&local_value_hash),
         comparison_server_revision: remote_server_revision,
         status,
-        group: if field_path == "targetPrice" {
+        group: if matches!(field, DesktopConflictField::TargetPrice { .. }) {
             "price"
         } else {
             "sales_status"
@@ -1046,10 +1130,9 @@ fn conflict_projection(candidate: SyncConflictCandidate, current_revision: u64) 
         } else {
             "normal"
         },
-        note: "Manual review required",
-        base_value: "Persisted comparison",
+        field,
         resolution_admission,
-    }
+    })
 }
 
 fn now_timestamp() -> String {
@@ -1082,20 +1165,41 @@ fn format_timestamp_seconds(seconds: i64) -> String {
     )
 }
 
+/// Whether text may reach the Renderer with this character: no control and no bidirectional override.
+fn is_displayable(character: char) -> bool {
+    !character.is_control()
+        && !matches!(
+            character,
+            '\u{061c}'
+                | '\u{200e}'
+                | '\u{200f}'
+                | '\u{202a}'..='\u{202e}'
+                | '\u{2066}'..='\u{2069}'
+        )
+}
+
+/// A stored value's text for review: line breaks and tabs read as spaces, and a value cut to
+/// `MAX_CONFLICT_TEXT` ends in an ellipsis so it is never mistaken for the whole value.
+fn conflict_text(value: &str) -> String {
+    let mut readable = value
+        .chars()
+        .map(|character| match character {
+            '\n' | '\t' => ' ',
+            other => other,
+        })
+        .filter(|character| is_displayable(*character));
+    let mut text: String = readable.by_ref().take(MAX_CONFLICT_TEXT).collect();
+    if readable.next().is_some() {
+        text.pop();
+        text.push('…');
+    }
+    text
+}
+
 fn safe_text(value: &str) -> String {
     let filtered = value
         .chars()
-        .filter(|character| {
-            !character.is_control()
-                && !matches!(
-                    *character,
-                    '\u{061c}'
-                        | '\u{200e}'
-                        | '\u{200f}'
-                        | '\u{202a}'..='\u{202e}'
-                        | '\u{2066}'..='\u{2069}'
-                )
-        })
+        .filter(|character| is_displayable(*character))
         .take(512)
         .collect::<String>();
     if filtered.is_empty() {
@@ -1275,22 +1379,146 @@ mod tests {
             conflict_id: "id\u{202e}".into(),
             entity_id: "entity".into(),
             field_path: "note".into(),
-            local_value_json: "<script>\u{0000}".into(),
-            remote_value_json: "remote".into(),
+            local_value_json: serde_json::json!("<script>\u{0000}\u{202e}\nnext").to_string(),
+            remote_value_json: serde_json::json!(" ").to_string(),
             local_value_hash: "hash".into(),
             remote_value_hash: "remote-hash".into(),
             remote_server_revision: 1,
             candidate_version: 1,
             status: "open".into(),
         };
-        let projection = conflict_projection(candidate, 2);
+        let projection = conflict_projection(candidate, 2).expect("projection");
         assert_eq!(projection.candidate_id, "id");
-        assert_eq!(projection.local_value, "<script>");
+        assert_eq!(
+            projection.field,
+            DesktopConflictField::Note {
+                local_value: Some("<script> next".into()),
+                remote_value: Some(" ".into()),
+            }
+        );
         assert_eq!(
             projection.resolution_admission,
             serde_json::json!({"state":"unavailable"})
         );
         assert_eq!(projection.status, "review_stale");
+    }
+
+    fn field_candidate(field_path: &str, local: &str, remote: &str) -> SyncConflictCandidate {
+        SyncConflictCandidate {
+            conflict_id: "candidate".into(),
+            entity_id: "example.com".into(),
+            field_path: field_path.into(),
+            local_value_json: local.into(),
+            remote_value_json: remote.into(),
+            local_value_hash: "a".repeat(64),
+            remote_value_hash: "b".repeat(64),
+            remote_server_revision: 1,
+            candidate_version: 1,
+            status: "open".into(),
+        }
+    }
+
+    #[test]
+    fn conflict_projection_sends_typed_field_values_without_display_copy() {
+        for (field_path, local, remote, kind, group) in [
+            (
+                "note",
+                r#""mine""#,
+                "null",
+                "field_conflict",
+                "sales_status",
+            ),
+            (
+                "portfolioId",
+                "null",
+                r#""core""#,
+                "field_conflict",
+                "sales_status",
+            ),
+            (
+                "tags",
+                r#"["brandable","short"]"#,
+                "[]",
+                "field_conflict",
+                "sales_status",
+            ),
+            (
+                "targetPrice",
+                r#"{"currency":"USD","amount":"4500"}"#,
+                "null",
+                "field_conflict",
+                "price",
+            ),
+            (
+                "lifecycleStatus",
+                r#""active""#,
+                r#"{"deletedAt":"2026-12-01T08:00:00Z"}"#,
+                "delete_conflict",
+                "sales_status",
+            ),
+        ] {
+            let projection = conflict_projection(field_candidate(field_path, local, remote), 1)
+                .expect("projection");
+            let wire = serde_json::to_value(&projection).expect("serialize");
+            assert_eq!(wire["fieldPath"], field_path);
+            assert_eq!(
+                wire["localValue"],
+                serde_json::from_str::<serde_json::Value>(local).unwrap()
+            );
+            assert_eq!(
+                wire["remoteValue"],
+                serde_json::from_str::<serde_json::Value>(remote).unwrap()
+            );
+            assert_eq!(wire["candidateKind"], kind);
+            assert_eq!(wire["group"], group);
+            let mut keys: Vec<_> = wire
+                .as_object()
+                .unwrap()
+                .keys()
+                .map(String::as_str)
+                .collect();
+            keys.sort_unstable();
+            assert_eq!(
+                keys,
+                [
+                    "candidateId",
+                    "candidateKind",
+                    "comparisonServerRevision",
+                    "currentValueHash",
+                    "entityDisplay",
+                    "fieldPath",
+                    "group",
+                    "localValue",
+                    "remoteValue",
+                    "resolutionAdmission",
+                    "risk",
+                    "status",
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn conflict_projection_rejects_unknown_fields_and_mismatched_values() {
+        for (field_path, local, remote) in [
+            ("workspaceSecret", r#""a""#, r#""b""#),
+            ("note", "[]", "null"),
+            ("note", "not json", "null"),
+            ("tags", "null", "[]"),
+            ("targetPrice", r#"{"currency":"USD"}"#, "null"),
+            (
+                "targetPrice",
+                "null",
+                r#"{"currency":"USD","amount":"1","token":"canary"}"#,
+            ),
+            ("lifecycleStatus", r#""active""#, r#""deleted""#),
+        ] {
+            assert_eq!(
+                conflict_projection(field_candidate(field_path, local, remote), 1),
+                Err(BusinessDatabaseError::StorageRejected),
+                "{field_path}: {local} / {remote}"
+            );
+        }
     }
 
     #[test]
@@ -1299,17 +1527,23 @@ mod tests {
             conflict_id: "candidate".into(),
             entity_id: "entity".into(),
             field_path: "note".into(),
-            local_value_json: "x".repeat(2_048),
-            remote_value_json: "credential-token-canary".into(),
+            local_value_json: serde_json::json!("😀".repeat(2_048)).to_string(),
+            remote_value_json: serde_json::json!("x".repeat(512)).to_string(),
             local_value_hash: "a".repeat(64),
             remote_value_hash: "b".repeat(64),
             remote_server_revision: 1,
             candidate_version: 1,
             status: "open".into(),
         };
-        let projection = conflict_projection(candidate, 1);
+        let projection = conflict_projection(candidate, 1).expect("projection");
         let json = serde_json::to_string(&projection).expect("serialize");
-        assert_eq!(projection.local_value.len(), 512);
+        assert_eq!(
+            projection.field,
+            DesktopConflictField::Note {
+                local_value: Some(format!("{}…", "😀".repeat(511))),
+                remote_value: Some("x".repeat(512)),
+            }
+        );
         assert!(!json.contains("workspaceId"));
         assert!(!json.contains("deviceId"));
         assert!(!json.contains("leaseEpoch"));

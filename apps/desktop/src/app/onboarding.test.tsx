@@ -65,7 +65,7 @@ function publication(readGeneration: number, totalRows = 0): AuthoritativeWorksp
   return {
     status: status(readGeneration),
     portfolio: portfolio(readGeneration, totalRows),
-    conflicts: { schemaVersion: 1, kind: "conflict_center", readGeneration, candidateSetVersion: 0, freshness: { source: "active_local", serverRevision: 8, observedAt: "2026-11-06T00:00:00Z" }, conflicts: [] },
+    conflicts: { schemaVersion: 2, kind: "conflict_center", readGeneration, candidateSetVersion: 0, freshness: { source: "active_local", serverRevision: 8, observedAt: "2026-11-06T00:00:00Z" }, conflicts: [] },
     sync: sync(readGeneration),
   };
 }

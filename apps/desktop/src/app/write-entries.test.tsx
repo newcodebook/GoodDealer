@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   dnsProviderCapabilityDescriptors,
   marketplaceCapabilityDescriptors,
-  parseConflictCenterViewModel,
+  parseConflictCenterRead,
   parseBatchOperationsRead,
   parseDnsHealthRead,
   parseDomainDetailViewModel,
@@ -45,12 +45,12 @@ const portfolio: AssetLibraryViewModel = {
     targetPrice: { currency: "USD", amount: "4500" }, expiresOn: "2027-09-01", expiring: false, assetVersion: 2, registeredOn: null, listing: null,
   }] },
 };
-const conflicts = parseConflictCenterViewModel({
-  schemaVersion: 1, kind: "conflict_center", readGeneration: generation, candidateSetVersion: 8,
+const conflicts = parseConflictCenterRead({
+  schemaVersion: 2, kind: "conflict_center", readGeneration: generation, candidateSetVersion: 8,
   freshness: { source: "active_local", serverRevision: 8, observedAt: "2026-09-20T00:00:00Z" },
   conflicts: [{
-    candidateId: "c1", candidateKind: "field_conflict", entityDisplay: "vault.io", fieldDisplay: "BIN", group: "price", risk: "normal",
-    note: "remote edit", baseValue: "4,000.00", localValue: "4,500.00", remoteValue: "4,200.00",
+    candidateId: "c1", candidateKind: "field_conflict", entityDisplay: "vault.io", fieldPath: "targetPrice", group: "price", risk: "normal",
+    localValue: { currency: "USD", amount: "4500" }, remoteValue: { currency: "USD", amount: "4200" },
     comparisonServerRevision: 8, currentValueHash: hash, status: "pending",
     resolutionAdmission: { state: "available", candidateId: "c1", expectedRevision: 8, expectedCandidateVersion: 1, expectedCurrentValueHash: hash, choices: ["keep_local", "accept_remote"] },
   }],

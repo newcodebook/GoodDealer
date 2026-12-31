@@ -5,9 +5,10 @@ import {
   type DnsProviderCapabilityDescriptor,
   type ImplementedProviderPlatform,
   type WorkflowPlanPreview,
+  type WorkflowPlanPreviewStep,
   type WorkflowsPort,
 } from "@gooddealer/client-core";
-import { getPresentationCopy, type Locale } from "@gooddealer/i18n";
+import { getPresentationCopy, type DesktopCopy, type Locale } from "@gooddealer/i18n";
 import { Badge, Banner, Button, Checkbox, Dialog, Input, RefreshCwIcon, Select } from "@gooddealer/ui";
 import { useEffect, useState } from "react";
 
@@ -23,6 +24,30 @@ export interface SwitchDnsModalProps {
 
 function fill(template: string, values: Readonly<Record<string, string | number>>): string {
   return template.replace(/\{(\w+)\}/gu, (match, key: string) => String(values[key] ?? match));
+}
+
+type DomainDetailCopy = DesktopCopy["domainDetail"];
+
+/** Names the five step kinds a DNS switch plan is built from; the Host plans no other kind here. */
+function stepName(stepKind: WorkflowPlanPreviewStep["stepKind"], copy: DomainDetailCopy): string {
+  switch (stepKind) {
+    case "dns_zone_provision": return copy.switchDnsStepZoneProvision;
+    case "dns_record_import": return copy.switchDnsStepRecordImport;
+    case "registrar_nameserver_update": return copy.switchDnsStepNameserverUpdate;
+    case "manual_task": return copy.switchDnsStepManualTask;
+    case "dns_zone_reconcile_and_succeed": return copy.switchDnsStepReconcile;
+    default: return copy.switchDnsStepOther;
+  }
+}
+
+/** Explains the codes that turn the nameserver step manual; any other reason is already Host text. */
+function blockedReasonText(reason: string, copy: DomainDetailCopy): string {
+  switch (reason) {
+    case "official_api_absent": return copy.switchDnsReasonOfficialApiAbsent;
+    case "missing_registrar_write_scope": return copy.switchDnsReasonMissingWriteScope;
+    case "external_registrar": return copy.switchDnsReasonExternalRegistrar;
+    default: return reason;
+  }
 }
 
 /**
@@ -126,12 +151,15 @@ export function SwitchDnsModal({
     preview !== null && preview.steps.every((step) => step.mode === "blocked");
   const oldNs = preview?.steps.find((step) => step.oldNameservers.length > 0)?.oldNameservers ?? [];
   const newNs = preview?.steps.find((step) => step.newNameservers.length > 0)?.newNameservers ?? [];
-  const totalMigrated = preview?.steps.reduce((sum, step) => sum + step.migratedRecordCount, 0) ?? 0;
-  const totalUnmigrated = preview?.steps.reduce((sum, step) => sum + step.unmigratedRecordCount, 0) ?? 0;
-  const sourceMissing = preview?.steps.some((step) => step.sourceObservationMissing) ?? false;
-  const unmigratedWarnings = preview?.steps.flatMap((step) =>
+  // The Host repeats a domain's record totals and warning on its provision, import and reconcile
+  // steps. Every domain has exactly one provision step, so only that step is counted.
+  const provisionSteps = preview?.steps.filter((step) => step.stepKind === "dns_zone_provision") ?? [];
+  const totalMigrated = provisionSteps.reduce((sum, step) => sum + step.migratedRecordCount, 0);
+  const totalUnmigrated = provisionSteps.reduce((sum, step) => sum + step.unmigratedRecordCount, 0);
+  const sourceMissing = provisionSteps.some((step) => step.sourceObservationMissing);
+  const unmigratedWarnings = provisionSteps.flatMap((step) =>
     step.unmigratedRecordWarning ? [step.unmigratedRecordWarning] : [],
-  ) ?? [];
+  );
   const hasCloudflareManualNs =
     preview?.steps.some(
       (step) => step.platform === "cloudflare" && step.blockedReason === "official_api_absent",
@@ -266,7 +294,7 @@ export function SwitchDnsModal({
                 <div key={step.stepId} className="switch-dns-step">
                   <div className="switch-dns-step-head">
                     <span className="switch-dns-step-title">
-                      {step.ordinal + 1}. {launchPlatformNames[step.platform]} · {step.stepKind}
+                      {step.ordinal + 1}. {launchPlatformNames[step.platform]} · {stepName(step.stepKind, copy)}
                     </span>
                     <Badge
                       tone={
@@ -289,7 +317,7 @@ export function SwitchDnsModal({
                     <span className="gd-t-meta">{step.manualInstructionSummary}</span>
                   ) : null}
                   {step.blockedReason ? (
-                    <span className="gd-t-meta">{step.blockedReason}</span>
+                    <span className="gd-t-meta">{blockedReasonText(step.blockedReason, copy)}</span>
                   ) : null}
                 </div>
               ))}
