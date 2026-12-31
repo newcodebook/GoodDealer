@@ -1,20 +1,107 @@
-.admin-access { position: relative; display: flex; flex-direction: column; min-height: 100%; background: var(--gd-ink); }
-.admin-access::before { content: ""; position: absolute; inset: 0; background: radial-gradient(circle, color-mix(in oklab, var(--gd-line-hover) 52%, transparent) 1px, transparent 1.4px) 0 0 / 20px 20px; mask-image: radial-gradient(ellipse 68% 64% at 50% 48%, rgb(0 0 0 / 0.42), transparent 80%); pointer-events: none; }
-.admin-access-topbar { position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-4) var(--space-6); }
-.admin-access-context { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-.admin-access-stage { position: relative; display: flex; flex: 1; align-items: center; justify-content: center; padding: var(--space-4) var(--space-6) var(--space-12); }
-.admin-access-card { display: flex; flex-direction: column; width: 100%; max-width: 448px; gap: var(--space-4); padding: 28px; border: 1px solid var(--gd-line-strong); border-radius: var(--radius-lg); background: var(--surface-panel-elevated); box-shadow: var(--rim-top-strong), var(--shadow-panel); }
-.admin-access-head { display: flex; flex-direction: column; gap: 8px; }
-.admin-access-head img { margin-bottom: var(--space-2); }
-.admin-access-head p { margin: 0; }
-.admin-access-title { margin: 0; color: var(--text-1); font-size: var(--text-xl); font-weight: var(--weight-semibold); letter-spacing: -0.015em; }
-:lang(zh) .admin-access-title { letter-spacing: 0; line-height: 1.32; }
-.admin-access-notice:empty { margin-top: calc(-1 * var(--space-4)); }
-.admin-access-foot { display: flex; flex-direction: column; gap: 8px; padding-top: var(--space-3); border-top: 1px solid var(--gd-line); }
-.admin-access-audit { display: flex; align-items: flex-start; gap: 8px; color: var(--text-2); font-size: var(--text-xs); line-height: 1.5; }
-.admin-access-audit svg { flex: none; margin-top: 2px; color: var(--gd-gold); }
+.admin-access {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  background: var(--gd-ink);
+}
+.admin-access::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle, color-mix(in oklab, var(--gd-line-hover) 52%, transparent) 1px, transparent 1.4px)
+    0 0 / 20px 20px;
+  mask-image: radial-gradient(ellipse 68% 64% at 50% 48%, rgb(0 0 0 / 0.42), transparent 80%);
+  pointer-events: none;
+}
+.admin-access-topbar {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-6);
+}
+.admin-access-context {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.admin-access-stage {
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4) var(--space-6) var(--space-12);
+}
+.admin-access-card {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 448px;
+  gap: var(--space-4);
+  padding: 28px;
+  border: 1px solid var(--gd-line-strong);
+  border-radius: var(--radius-lg);
+  background: var(--surface-panel-elevated);
+  box-shadow: var(--rim-top-strong), var(--shadow-panel);
+}
+.admin-access-head {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.admin-access-head img {
+  margin-bottom: var(--space-2);
+}
+.admin-access-head p {
+  margin: 0;
+}
+.admin-access-title {
+  margin: 0;
+  color: var(--text-1);
+  font-size: var(--text-xl);
+  font-weight: var(--weight-semibold);
+  letter-spacing: -0.015em;
+}
+:lang(zh) .admin-access-title {
+  letter-spacing: 0;
+  line-height: 1.32;
+}
+.admin-access-notice:empty {
+  margin-top: calc(-1 * var(--space-4));
+}
+.admin-access-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--gd-line);
+}
+.admin-access-audit {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--text-2);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
+.admin-access-audit svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--gd-gold);
+}
 @media (max-width: 520px) {
-  .admin-access-topbar { padding: var(--space-3) var(--space-4); }
-  .admin-access-stage { padding: var(--space-3) var(--space-4) var(--space-8); }
-  .admin-access-card { padding: 22px 18px; }
+  .admin-access-topbar {
+    padding: var(--space-3) var(--space-4);
+  }
+  .admin-access-stage {
+    padding: var(--space-3) var(--space-4) var(--space-8);
+  }
+  .admin-access-card {
+    padding: 22px 18px;
+  }
 }

@@ -31,7 +31,9 @@
 .gd-iconbtn--outline {
   border-color: var(--gd-line-strong);
   background: var(--gd-panel-raised);
-  box-shadow: var(--rim-top), 0 1px 1px rgb(0 0 0 / 0.28);
+  box-shadow:
+    var(--rim-top),
+    0 1px 1px rgb(0 0 0 / 0.28);
 }
 .gd-iconbtn--sm {
   width: var(--control-sm);

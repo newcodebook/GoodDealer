@@ -88,7 +88,9 @@
   background: transparent;
   color: var(--gd-text-muted);
   cursor: pointer;
-  transition: color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
+  transition:
+    color var(--dur-fast) var(--ease-out),
+    background var(--dur-fast) var(--ease-out);
 }
 .gd-input-action button:hover {
   background: var(--gd-panel-raised);

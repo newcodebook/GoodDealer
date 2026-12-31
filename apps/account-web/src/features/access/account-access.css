@@ -1,44 +1,222 @@
-.access { display: flex; min-height: 100%; background: var(--gd-ink); }
-.access-brand { position: relative; display: flex; overflow: hidden; flex: none; flex-direction: column; width: 420px; padding: 44px 44px 40px; border-right: 1px solid var(--gd-line); background: var(--gd-chrome); }
-.access-brand::before { content: ""; position: absolute; inset: 0; background: radial-gradient(circle, color-mix(in oklab, var(--gd-line-hover) 58%, transparent) 1px, transparent 1.4px) 0 0 / 20px 20px; mask-image: radial-gradient(ellipse 84% 78% at 50% 44%, rgb(0 0 0 / 0.45), transparent 82%); pointer-events: none; }
+.access {
+  display: flex;
+  min-height: 100%;
+  background: var(--gd-ink);
+}
+.access-brand {
+  position: relative;
+  display: flex;
+  overflow: hidden;
+  flex: none;
+  flex-direction: column;
+  width: 420px;
+  padding: 44px 44px 40px;
+  border-right: 1px solid var(--gd-line);
+  background: var(--gd-chrome);
+}
+.access-brand::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle, color-mix(in oklab, var(--gd-line-hover) 58%, transparent) 1px, transparent 1.4px)
+    0 0 / 20px 20px;
+  mask-image: radial-gradient(ellipse 84% 78% at 50% 44%, rgb(0 0 0 / 0.45), transparent 82%);
+  pointer-events: none;
+}
 /* The one brand-expressive moment of the account gate: a faint gold halo behind the full-gradient mark. */
-.access-brand-glow { position: absolute; top: 44%; left: 50%; width: 460px; height: 460px; border-radius: 50%; background: radial-gradient(circle, color-mix(in oklab, var(--gd-gold) 14%, transparent), transparent 68%); pointer-events: none; transform: translate(-50%, -50%); }
-.access-brand-mark { position: relative; display: flex; flex-direction: column; align-items: center; margin: auto 0; gap: 26px; text-align: center; }
-.access-tagline { color: var(--text-2); font-size: 15px; letter-spacing: 0.05em; }
-.access-brand-foot { position: relative; display: flex; flex-direction: column; gap: 12px; }
-.access-rule { height: 1px; background: var(--gd-line); }
-.access-trust { display: flex; align-items: flex-start; gap: 10px; color: var(--text-2); font-size: var(--text-xs); line-height: 1.55; text-wrap: balance; }
-.access-trust svg { flex: none; margin-top: 2px; color: var(--gd-gold); }
-.access-quota { display: flex; align-items: center; gap: var(--space-2); color: var(--text-3); font-size: var(--text-2xs); line-height: 1.5; text-wrap: balance; }
-.access-panel { display: flex; flex: 1; flex-direction: column; min-width: 0; }
-.access-topline { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-4) var(--space-6); }
-.access-context-group { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
-.access-context { color: var(--text-3); }
-.access-stage { display: flex; flex: 1; flex-direction: column; justify-content: center; align-items: center; padding: var(--space-4) var(--space-6) var(--space-10); gap: var(--space-5); }
-.access-form { display: flex; flex-direction: column; width: 100%; max-width: 440px; padding: 28px; border: 1px solid var(--gd-line); border-radius: var(--radius-lg); background: var(--surface-panel-elevated); box-shadow: var(--rim-top), var(--shadow-panel); gap: var(--space-4); }
-.access-form header { margin-bottom: var(--space-1); }
-.access-form header p { margin: 6px 0 0; }
-.access-stepper { margin-bottom: var(--space-4); }
-.access-compact-mark { display: none; margin-bottom: var(--space-4); }
-.access-title { margin: 0; color: var(--text-1); font-size: var(--text-2xl); font-weight: var(--weight-semibold); letter-spacing: -0.02em; line-height: 1.18; }
-:lang(zh) .access-title { letter-spacing: 0; line-height: 1.3; }
+.access-brand-glow {
+  position: absolute;
+  top: 44%;
+  left: 50%;
+  width: 460px;
+  height: 460px;
+  border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in oklab, var(--gd-gold) 14%, transparent), transparent 68%);
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+.access-brand-mark {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: auto 0;
+  gap: 26px;
+  text-align: center;
+}
+.access-tagline {
+  color: var(--text-2);
+  font-size: 15px;
+  letter-spacing: 0.05em;
+}
+.access-brand-foot {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.access-rule {
+  height: 1px;
+  background: var(--gd-line);
+}
+.access-trust {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  color: var(--text-2);
+  font-size: var(--text-xs);
+  line-height: 1.55;
+  text-wrap: balance;
+}
+.access-trust svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--gd-gold);
+}
+.access-quota {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-3);
+  font-size: var(--text-2xs);
+  line-height: 1.5;
+  text-wrap: balance;
+}
+.access-panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.access-topline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-6);
+}
+.access-context-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.access-context {
+  color: var(--text-3);
+}
+.access-stage {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  padding: var(--space-4) var(--space-6) var(--space-10);
+  gap: var(--space-5);
+}
+.access-form {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 440px;
+  padding: 28px;
+  border: 1px solid var(--gd-line);
+  border-radius: var(--radius-lg);
+  background: var(--surface-panel-elevated);
+  box-shadow: var(--rim-top), var(--shadow-panel);
+  gap: var(--space-4);
+}
+.access-form header {
+  margin-bottom: var(--space-1);
+}
+.access-form header p {
+  margin: 6px 0 0;
+}
+.access-stepper {
+  margin-bottom: var(--space-4);
+}
+.access-compact-mark {
+  display: none;
+  margin-bottom: var(--space-4);
+}
+.access-title {
+  margin: 0;
+  color: var(--text-1);
+  font-size: var(--text-2xl);
+  font-weight: var(--weight-semibold);
+  letter-spacing: -0.02em;
+  line-height: 1.18;
+}
+:lang(zh) .access-title {
+  letter-spacing: 0;
+  line-height: 1.3;
+}
 /* The empty live region stays in the accessibility tree; a negative margin cancels its flex gap so it
    adds no visible row. Keep the offset equal to the .access-form gap. */
-.access-notice-region:empty { margin-top: calc(-1 * var(--space-4)); }
-.access-otp .gd-input--mono { letter-spacing: 0.22em; }
-.access-progress { display: flex; align-items: center; gap: var(--space-2); padding: 12px 14px; border: 1px solid var(--gd-line-strong); border-radius: var(--radius-md); background: var(--gd-ink); color: var(--text-2); font-size: var(--text-sm); }
-.access-progress svg:first-child { color: var(--gd-blue); }
-.access-progress .gd-spin-icon { margin-left: auto; }
-.access-links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2); padding-top: var(--space-1); }
-.access-mobile-foot { display: none; flex-direction: column; width: 100%; max-width: 440px; gap: 10px; padding-top: var(--space-4); border-top: 1px solid var(--gd-line); }
+.access-notice-region:empty {
+  margin-top: calc(-1 * var(--space-4));
+}
+.access-otp .gd-input--mono {
+  letter-spacing: 0.22em;
+}
+.access-progress {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 12px 14px;
+  border: 1px solid var(--gd-line-strong);
+  border-radius: var(--radius-md);
+  background: var(--gd-ink);
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+.access-progress svg:first-child {
+  color: var(--gd-blue);
+}
+.access-progress .gd-spin-icon {
+  margin-left: auto;
+}
+.access-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-top: var(--space-1);
+}
+.access-mobile-foot {
+  display: none;
+  flex-direction: column;
+  width: 100%;
+  max-width: 440px;
+  gap: 10px;
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--gd-line);
+}
 /* Phones and narrow windows drop the side column while retaining trust facts beneath the form. */
 @media (max-width: 900px) {
-  .access-brand { display: none; }
-  .access-compact-mark { display: block; }
-  .access-mobile-foot { display: flex; }
-  .access-topline { padding: var(--space-3) var(--space-4); }
-  .access-stage { justify-content: flex-start; padding: var(--space-3) var(--space-4) var(--space-8); }
+  .access-brand {
+    display: none;
+  }
+  .access-compact-mark {
+    display: block;
+  }
+  .access-mobile-foot {
+    display: flex;
+  }
+  .access-topline {
+    padding: var(--space-3) var(--space-4);
+  }
+  .access-stage {
+    justify-content: flex-start;
+    padding: var(--space-3) var(--space-4) var(--space-8);
+  }
 }
 @media (max-width: 520px) {
-  .access-form { padding: var(--space-2) 0 var(--space-4); border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+  .access-form {
+    padding: var(--space-2) 0 var(--space-4);
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
 }

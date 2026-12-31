@@ -27,7 +27,7 @@ const glyphDocument = JSON.parse(readFileSync(resolve(root, "scripts/marketing-o
 
 const parseHex = (hex) => [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
 function token(name) {
-  const value = tokens.match(new RegExp(`${name}:(#[0-9A-Fa-f]{6})\\b`, "u"))?.[1];
+  const value = tokens.match(new RegExp(`${name}:\\s*(#[0-9A-Fa-f]{6})\\b`, "u"))?.[1];
   if (!value) throw new Error(`Token ${name} is missing from colors.css`);
   return parseHex(value);
 }

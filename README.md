@@ -106,6 +106,15 @@ Run the root check after dependencies and disk space are available:
 pnpm check
 ```
 
+Prettier formats every style sheet, and the root check fails on one that is not formatted. After editing
+CSS, run:
+
+```sh
+pnpm format
+```
+
+[`.prettierignore`](.prettierignore) names what is covered; other file types keep their hand-written layout.
+
 PostgreSQL integration tests use the repository-root `.env.local` contract described in
 [local development environment](docs/LOCAL_ENVIRONMENT.md):
 

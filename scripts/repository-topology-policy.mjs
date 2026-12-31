@@ -135,7 +135,7 @@ export const repositoryTopology = Object.freeze([
       ),
       publicEntrypoint("collect-release-identity", "scripts/collect-release-identity.mjs"),
     ],
-    externalDependencies: ["@types/node", "ajv", "esbuild", "typescript", "vitest"],
+    externalDependencies: ["@types/node", "ajv", "esbuild", "prettier", "typescript", "vitest"],
   }),
   topologyUnit({
     id: "release-engineering",

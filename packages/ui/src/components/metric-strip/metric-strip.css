@@ -1,12 +1,128 @@
-.gd-metricstrip{display:flex;flex:none;height:72px;border-bottom:1px solid var(--gd-line);background:color-mix(in oklab,var(--gd-chrome) 38%,var(--gd-panel));box-shadow:inset 0 1px 0 color-mix(in oklab,var(--gd-text) 4%,transparent)}.gd-metricstrip-cell{display:flex;overflow:hidden;flex:1;flex-direction:column;justify-content:center;min-width:0;padding:0 16px;border:0;border-right:1px solid var(--gd-line);background:transparent;color:inherit;text-align:left;gap:3px}.gd-metricstrip-cell:last-child{border-right:none}.gd-metricstrip-cell--button{cursor:pointer;font-family:var(--font-sans);transition:background var(--dur-fast),box-shadow var(--dur-fast)}.gd-metricstrip-cell--button:hover{background:var(--gd-panel-raised);box-shadow:inset 0 -2px 0 var(--gd-blue)}.gd-metricstrip-cell--button:focus-visible{outline:2px solid transparent;outline-offset:-2px;box-shadow:inset var(--focus-ring)}.gd-metricstrip-cell>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.gd-metricstrip-meta{min-height:14px}.gd-metricstrip-cell:not(:has(>.gd-metricstrip-meta)){gap:5px}.gd-metricstrip-cell--button:hover>.gd-metricstrip-meta{color:var(--text-1)}.gd-metricstrip-value--sans{font-family:var(--font-sans)}.gd-metricstrip-value:has(>.gd-badge){display:flex;align-items:center;height:1.2em}.gd-metricstrip-value--body{color:var(--text-1)}.gd-metricstrip-value--gold{color:var(--gd-gold)}.gd-metricstrip-value--danger{color:var(--gd-danger)}.gd-metricstrip-value--warning{color:var(--gd-warning)}.gd-metricstrip-value--blue{color:var(--gd-blue)}.gd-metricstrip-value--success{color:var(--gd-success)}.gd-metricstrip-value--muted{color:var(--text-3)}
+.gd-metricstrip {
+  display: flex;
+  flex: none;
+  height: 72px;
+  border-bottom: 1px solid var(--gd-line);
+  background: color-mix(in oklab, var(--gd-chrome) 38%, var(--gd-panel));
+  box-shadow: inset 0 1px 0 color-mix(in oklab, var(--gd-text) 4%, transparent);
+}
+.gd-metricstrip-cell {
+  display: flex;
+  overflow: hidden;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  padding: 0 16px;
+  border: 0;
+  border-right: 1px solid var(--gd-line);
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  gap: 3px;
+}
+.gd-metricstrip-cell:last-child {
+  border-right: none;
+}
+.gd-metricstrip-cell--button {
+  cursor: pointer;
+  font-family: var(--font-sans);
+  transition:
+    background var(--dur-fast),
+    box-shadow var(--dur-fast);
+}
+.gd-metricstrip-cell--button:hover {
+  background: var(--gd-panel-raised);
+  box-shadow: inset 0 -2px 0 var(--gd-blue);
+}
+.gd-metricstrip-cell--button:focus-visible {
+  outline: 2px solid transparent;
+  outline-offset: -2px;
+  box-shadow: inset var(--focus-ring);
+}
+.gd-metricstrip-cell > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gd-metricstrip-meta {
+  min-height: 14px;
+}
+.gd-metricstrip-cell:not(:has(> .gd-metricstrip-meta)) {
+  gap: 5px;
+}
+.gd-metricstrip-cell--button:hover > .gd-metricstrip-meta {
+  color: var(--text-1);
+}
+.gd-metricstrip-value--sans {
+  font-family: var(--font-sans);
+}
+.gd-metricstrip-value:has(> .gd-badge) {
+  display: flex;
+  align-items: center;
+  height: 1.2em;
+}
+.gd-metricstrip-value--body {
+  color: var(--text-1);
+}
+.gd-metricstrip-value--gold {
+  color: var(--gd-gold);
+}
+.gd-metricstrip-value--danger {
+  color: var(--gd-danger);
+}
+.gd-metricstrip-value--warning {
+  color: var(--gd-warning);
+}
+.gd-metricstrip-value--blue {
+  color: var(--gd-blue);
+}
+.gd-metricstrip-value--success {
+  color: var(--gd-success);
+}
+.gd-metricstrip-value--muted {
+  color: var(--text-3);
+}
 
 /* Wrapping strip: cells own the 72px height and draw their dividers as outer shadows that the strip
    clips at its right and bottom edges, so a wrapped row never shows a doubled or dangling rule. */
-.gd-metricstrip--wrap{flex-wrap:wrap;height:auto;overflow:hidden}
-.gd-metricstrip--wrap>.gd-metricstrip-cell{flex:1 1 152px;min-height:72px;padding-block:10px;border-right:0;box-shadow:1px 0 0 var(--gd-line),0 1px 0 var(--gd-line)}
-.gd-metricstrip--wrap>.gd-metricstrip-cell>.gd-t-label{overflow:visible;text-overflow:clip;white-space:normal;line-height:1.35}
-.gd-metricstrip--wrap>.gd-metricstrip-cell>.gd-metricstrip-meta{overflow:visible;text-overflow:clip;white-space:normal;line-height:1.35;text-wrap:pretty;overflow-wrap:break-word}
-.gd-metricstrip--wrap>.gd-metricstrip-cell--button:hover{box-shadow:inset 0 -2px 0 var(--gd-blue),1px 0 0 var(--gd-line),0 1px 0 var(--gd-line)}
-@media (max-width:780px){
-  .gd-metricstrip--wrap{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.gd-metricstrip--wrap {
+  flex-wrap: wrap;
+  height: auto;
+  overflow: hidden;
+}
+.gd-metricstrip--wrap > .gd-metricstrip-cell {
+  flex: 1 1 152px;
+  min-height: 72px;
+  padding-block: 10px;
+  border-right: 0;
+  box-shadow:
+    1px 0 0 var(--gd-line),
+    0 1px 0 var(--gd-line);
+}
+.gd-metricstrip--wrap > .gd-metricstrip-cell > .gd-t-label {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  line-height: 1.35;
+}
+.gd-metricstrip--wrap > .gd-metricstrip-cell > .gd-metricstrip-meta {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  line-height: 1.35;
+  text-wrap: pretty;
+  overflow-wrap: break-word;
+}
+.gd-metricstrip--wrap > .gd-metricstrip-cell--button:hover {
+  box-shadow:
+    inset 0 -2px 0 var(--gd-blue),
+    1px 0 0 var(--gd-line),
+    0 1px 0 var(--gd-line);
+}
+@media (max-width: 780px) {
+  .gd-metricstrip--wrap {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }

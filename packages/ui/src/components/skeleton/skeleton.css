@@ -31,11 +31,17 @@
 }
 
 @keyframes gd-skeleton-shimmer {
-  from { background-position: -100vw 0; }
-  to { background-position: 100vw 0; }
+  from {
+    background-position: -100vw 0;
+  }
+  to {
+    background-position: 100vw 0;
+  }
 }
 @keyframes gd-skeleton-in {
-  from { opacity: 0; }
+  from {
+    opacity: 0;
+  }
 }
 
 /* Forced colors drop background fills, which would leave nothing to see while loading. */

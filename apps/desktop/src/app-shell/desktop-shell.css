@@ -1,10 +1,36 @@
-.gd-desktop-shell { position: relative; display: flex; flex: 1; min-width: 0; min-height: 0; height: 100%; }
-.gd-desktop-shell > .gd-window { flex: 1; min-width: 760px; }
-.gd-desktop-shell .gd-appshell { width: 100%; }
+.gd-desktop-shell {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+}
+.gd-desktop-shell > .gd-window {
+  flex: 1;
+  min-width: 760px;
+}
+.gd-desktop-shell .gd-appshell {
+  width: 100%;
+}
 
-.gd-desktop-shell-title { margin: 0; color: var(--text-1); font-size: var(--text-md); font-weight: var(--weight-semibold); line-height: 1.2; white-space: nowrap; }
-.gd-desktop-shell-crumb { color: var(--text-3); font-size: var(--text-xs); white-space: nowrap; }
-.gd-desktop-shell-crumb-sep { color: var(--text-3); font-size: var(--text-xs); }
+.gd-desktop-shell-title {
+  margin: 0;
+  color: var(--text-1);
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.gd-desktop-shell-crumb {
+  color: var(--text-3);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+.gd-desktop-shell-crumb-sep {
+  color: var(--text-3);
+  font-size: var(--text-xs);
+}
 .gd-desktop-shell-crumb--clickable {
   padding: 2px 6px;
   border: none;
@@ -13,10 +39,18 @@
   font: inherit;
   font-size: var(--text-xs);
   cursor: pointer;
-  transition: color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out);
+  transition:
+    color var(--dur-fast) var(--ease-out),
+    background var(--dur-fast) var(--ease-out);
 }
-.gd-desktop-shell-crumb--clickable:hover { color: var(--text-1); background: var(--gd-panel-raised); }
-.gd-desktop-shell-crumb--clickable:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.gd-desktop-shell-crumb--clickable:hover {
+  color: var(--text-1);
+  background: var(--gd-panel-raised);
+}
+.gd-desktop-shell-crumb--clickable:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
 
 .gd-desktop-shell-command {
   display: flex;
@@ -34,22 +68,61 @@
   cursor: text;
   transition: border-color var(--dur-fast) var(--ease-out);
 }
-.gd-desktop-shell-command:hover { border-color: var(--gd-line-hover); }
-.gd-desktop-shell-command > span:not(.gd-kbd-group) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.gd-desktop-shell-command--compact { width: auto; gap: 6px; padding: 0 8px; }
-.gd-desktop-shell-command--compact > span:not(.gd-kbd-group) { display: none; }
-.gd-desktop-shell-command .gd-kbd-group { margin-left: auto; }
-.gd-desktop-shell-command .gd-kbd { background: transparent; box-shadow: none; color: var(--text-3); }
+.gd-desktop-shell-command:hover {
+  border-color: var(--gd-line-hover);
+}
+.gd-desktop-shell-command > span:not(.gd-kbd-group) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gd-desktop-shell-command--compact {
+  width: auto;
+  gap: 6px;
+  padding: 0 8px;
+}
+.gd-desktop-shell-command--compact > span:not(.gd-kbd-group) {
+  display: none;
+}
+.gd-desktop-shell-command .gd-kbd-group {
+  margin-left: auto;
+}
+.gd-desktop-shell-command .gd-kbd {
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-3);
+}
 
-.gd-desktop-shell-faint { color: var(--text-3); }
-.gd-desktop-shell-pending { color: var(--gd-blue); }
-.gd-desktop-shell-active { color: var(--gd-gold); }
-.gd-desktop-shell-device { display: inline-flex; align-items: center; gap: 6px; }
+.gd-desktop-shell-faint {
+  color: var(--text-3);
+}
+.gd-desktop-shell-pending {
+  color: var(--gd-blue);
+}
+.gd-desktop-shell-active {
+  color: var(--gd-gold);
+}
+.gd-desktop-shell-device {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
 
 /* Space reserved under the macOS traffic lights (tauri.macos.conf.json trafficLightPosition). The
    framed design host draws stand-in lights; a real overlay window leaves the inset empty. */
-.gd-desktop-shell-traffic { display: inline-flex; flex: none; align-items: center; width: 64px; gap: var(--space-2); }
-.gd-desktop-shell-traffic i { width: 12px; height: 12px; border-radius: 50%; background: var(--gd-line-strong); }
+.gd-desktop-shell-traffic {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  width: 64px;
+  gap: var(--space-2);
+}
+.gd-desktop-shell-traffic i {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--gd-line-strong);
+}
 
 .gd-desktop-shell-telemetry-btn {
   display: inline-flex;
@@ -63,10 +136,18 @@
   color: inherit;
   font: inherit;
   cursor: pointer;
-  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+  transition:
+    background var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
 }
-.gd-desktop-shell-telemetry-btn:hover { background: var(--gd-panel-raised); color: var(--text-1); }
-.gd-desktop-shell-telemetry-btn:focus-visible { outline: none; box-shadow: var(--focus-ring-inset); }
+.gd-desktop-shell-telemetry-btn:hover {
+  background: var(--gd-panel-raised);
+  color: var(--text-1);
+}
+.gd-desktop-shell-telemetry-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-inset);
+}
 
 .gd-desktop-shell-telemetry-popover {
   position: absolute;
@@ -110,15 +191,44 @@
   font: inherit;
   font-size: var(--text-xs);
   cursor: pointer;
-  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+  transition:
+    background var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
 }
-.gd-desktop-shell-telemetry-shortcuts:hover { background: var(--gd-panel-hover); color: var(--text-1); }
-.gd-desktop-shell-telemetry-shortcuts:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.gd-desktop-shell-telemetry-shortcuts:hover {
+  background: var(--gd-panel-hover);
+  color: var(--text-1);
+}
+.gd-desktop-shell-telemetry-shortcuts:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
 
-.gd-desktop-shell-shortcuts { columns: 2; column-gap: var(--space-8); }
-.gd-desktop-shell-shortcuts section { margin-bottom: var(--space-5); break-inside: avoid; }
-.gd-desktop-shell-shortcuts dl { margin: var(--space-1) 0 0; }
-.gd-desktop-shell-shortcuts dl > div { display: flex; align-items: center; justify-content: space-between; min-height: 32px; gap: var(--space-3); border-bottom: 1px solid var(--gd-line); }
-.gd-desktop-shell-shortcuts dl > div:last-child { border-bottom: none; }
-.gd-desktop-shell-shortcuts :is(dt, dd) { margin: 0; }
-.gd-desktop-shell-shortcuts dt { color: var(--text-1); }
+.gd-desktop-shell-shortcuts {
+  columns: 2;
+  column-gap: var(--space-8);
+}
+.gd-desktop-shell-shortcuts section {
+  margin-bottom: var(--space-5);
+  break-inside: avoid;
+}
+.gd-desktop-shell-shortcuts dl {
+  margin: var(--space-1) 0 0;
+}
+.gd-desktop-shell-shortcuts dl > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 32px;
+  gap: var(--space-3);
+  border-bottom: 1px solid var(--gd-line);
+}
+.gd-desktop-shell-shortcuts dl > div:last-child {
+  border-bottom: none;
+}
+.gd-desktop-shell-shortcuts :is(dt, dd) {
+  margin: 0;
+}
+.gd-desktop-shell-shortcuts dt {
+  color: var(--text-1);
+}

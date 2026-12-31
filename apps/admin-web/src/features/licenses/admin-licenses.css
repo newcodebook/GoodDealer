@@ -1,28 +1,131 @@
-.alic { display: flex; flex: 1; flex-direction: column; min-height: 0; container-type: inline-size; }
-.alic-dist-band { display: flex; flex: none; flex-direction: column; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--gd-line); background: var(--gd-panel); }
-.alic-dist-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
-.alic-dist-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.alic-dist-cell { display: flex; flex-direction: column; gap: 3px; padding: 2px 16px 2px 0; margin-right: 16px; border-right: 1px solid var(--gd-line); }
-.alic-dist-cell:last-child { margin-right: 0; padding-right: 0; border-right: 0; }
-.alic-dist-count { color: var(--text-1); font-family: var(--font-mono); font-size: 16px; font-variant-numeric: tabular-nums; }
-.alic-dist-count small { color: var(--text-3); font-family: var(--font-sans); font-size: var(--text-2xs); }
-.alic-table-wrap { display: flex; flex: 1; min-height: 260px; }
-.alic-stack { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.alic-schedule { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 1px; }
-.alic-schedule-note { color: var(--text-3); font-family: var(--font-sans); font-size: 10px; }
-.alic-term { display: inline-flex; align-items: center; gap: 6px; color: var(--text-1); font-size: 12px; }
-.alic-dot { width: 6px; height: 6px; flex: none; border-radius: 2px; }
-.alic-dot--monthly { background: var(--gd-gold); }
-.alic-dot--annual { background: var(--gd-blue); }
-.alic-dot--ten_year { background: var(--gd-viz-drawdown); }
-.alic-mono { font-family: var(--font-mono); font-size: var(--text-2xs); font-variant-numeric: tabular-nums; font-variant-ligatures: none; }
-.alic-strong { color: var(--text-1); }
-.alic-muted { color: var(--text-2); }
-.alic-faint { color: var(--text-3); }
-.alic-gold { color: var(--gd-gold); }
-.alic-warn { color: var(--gd-warning); }
-.alic-dialog { display: flex; flex-direction: column; gap: 12px; }
+.alic {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  container-type: inline-size;
+}
+.alic-dist-band {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--gd-line);
+  background: var(--gd-panel);
+}
+.alic-dist-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.alic-dist-cols {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.alic-dist-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 2px 16px 2px 0;
+  margin-right: 16px;
+  border-right: 1px solid var(--gd-line);
+}
+.alic-dist-cell:last-child {
+  margin-right: 0;
+  padding-right: 0;
+  border-right: 0;
+}
+.alic-dist-count {
+  color: var(--text-1);
+  font-family: var(--font-mono);
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.alic-dist-count small {
+  color: var(--text-3);
+  font-family: var(--font-sans);
+  font-size: var(--text-2xs);
+}
+.alic-table-wrap {
+  display: flex;
+  flex: 1;
+  min-height: 260px;
+}
+.alic-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.alic-schedule {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+}
+.alic-schedule-note {
+  color: var(--text-3);
+  font-family: var(--font-sans);
+  font-size: 10px;
+}
+.alic-term {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-1);
+  font-size: 12px;
+}
+.alic-dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 2px;
+}
+.alic-dot--monthly {
+  background: var(--gd-gold);
+}
+.alic-dot--annual {
+  background: var(--gd-blue);
+}
+.alic-dot--ten_year {
+  background: var(--gd-viz-drawdown);
+}
+.alic-mono {
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  font-variant-numeric: tabular-nums;
+  font-variant-ligatures: none;
+}
+.alic-strong {
+  color: var(--text-1);
+}
+.alic-muted {
+  color: var(--text-2);
+}
+.alic-faint {
+  color: var(--text-3);
+}
+.alic-gold {
+  color: var(--gd-gold);
+}
+.alic-warn {
+  color: var(--gd-warning);
+}
+.alic-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
 @container (max-width: 680px) {
-  .alic-dist-cols { grid-template-columns: minmax(0, 1fr); gap: 10px; }
-  .alic-dist-cell { margin-right: 0; padding-right: 0; border-right: 0; }
+  .alic-dist-cols {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .alic-dist-cell {
+    margin-right: 0;
+    padding-right: 0;
+    border-right: 0;
+  }
 }

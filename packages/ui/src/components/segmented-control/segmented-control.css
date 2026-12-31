@@ -1,1 +1,56 @@
-.gd-segmented{display:inline-flex;padding:2px;border:1px solid var(--gd-line-strong);border-radius:6px;background:var(--gd-ink);box-shadow:var(--shadow-inset-control);gap:2px}.gd-segmented-item{display:inline-flex;align-items:center;justify-content:center;gap:5px;height:26px;padding:0 12px;border:1px solid transparent;border-radius:4px;background:transparent;color:var(--text-2);cursor:pointer;font-family:var(--font-sans);font-size:12px;font-weight:400;white-space:nowrap;transition:background var(--dur-fast),border-color var(--dur-fast),color var(--dur-fast)}.gd-segmented-item:hover:not(:disabled):not(.gd-segmented-item--active){background:color-mix(in oklab,var(--gd-panel-raised) 50%,transparent);color:var(--text-1)}.gd-segmented-item--active{border-color:var(--gd-line-hover);background:var(--gd-panel-raised);box-shadow:var(--rim-top),0 1px 2px rgb(0 0 0 / 0.42);color:var(--text-1);font-weight:500}.gd-segmented-item:focus-visible{outline:2px solid transparent;box-shadow:var(--focus-ring)}.gd-segmented-item:disabled{opacity:.45;cursor:default}@media (pointer:coarse){.gd-segmented-item{min-height:36px}}
+.gd-segmented {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--gd-line-strong);
+  border-radius: 6px;
+  background: var(--gd-ink);
+  box-shadow: var(--shadow-inset-control);
+  gap: 2px;
+}
+.gd-segmented-item {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 400;
+  white-space: nowrap;
+  transition:
+    background var(--dur-fast),
+    border-color var(--dur-fast),
+    color var(--dur-fast);
+}
+.gd-segmented-item:hover:not(:disabled):not(.gd-segmented-item--active) {
+  background: color-mix(in oklab, var(--gd-panel-raised) 50%, transparent);
+  color: var(--text-1);
+}
+.gd-segmented-item--active {
+  border-color: var(--gd-line-hover);
+  background: var(--gd-panel-raised);
+  box-shadow:
+    var(--rim-top),
+    0 1px 2px rgb(0 0 0 / 0.42);
+  color: var(--text-1);
+  font-weight: 500;
+}
+.gd-segmented-item:focus-visible {
+  outline: 2px solid transparent;
+  box-shadow: var(--focus-ring);
+}
+.gd-segmented-item:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+@media (pointer: coarse) {
+  .gd-segmented-item {
+    min-height: 36px;
+  }
+}

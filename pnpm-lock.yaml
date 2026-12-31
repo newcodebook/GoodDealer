@@ -180,6 +180,9 @@ importers:
       esbuild:
         specifier: 0.28.2
         version: 0.28.2
+      prettier:
+        specifier: 3.10.3
+        version: 3.10.3
       typescript:
         specifier: 7.1.2
         version: 7.1.2

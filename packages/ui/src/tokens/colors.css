@@ -3,109 +3,113 @@
    forward — brand/ remains the read-only design reference, see packages/ui/README.md).
    Production additions beyond the brand token set live inline (control borders, semantic
    statuses, --focus-ring-inset) and in the sections at the bottom of this file. */
-:root{
-/* Ink (70%) — stage */
---gd-ink:#0A0B0F;
---gd-panel:#10131A;
---gd-panel-raised:#14171F;
---gd-line:#1E2230;
---gd-line-strong:#2A3040;
---gd-control-border:#5E677E; /* WCAG 1.4.11 (>=3:1) boundary for interactive controls on dark surfaces */
---gd-control-border-hover:#747E96; /* brighter hover border for interactive controls (>=4.1:1 on raised panels) */
---gd-chrome:#0D0F15; /* @kind color */ /* titlebar / toolbar / status bar — between ink and panel */
-/* Sand gold (20%) — the protagonist; ≤20% of any screen */
---gd-gold-highlight:#F2D488;
---gd-gold:#D4A437; /* the ONLY gold for UI text/icons/strokes */
---gd-gold-deep:#8A671D; /* decoration only, never text */
---gd-gold-gradient:linear-gradient(105deg,#F2D488 0%,#D4A437 46%,#8A671D 100%); /* @kind color */
---gd-gold-tint:rgba(212,164,55,0.10);
-/* Tech blue (10%) — system language, always matte */
---gd-blue:#4D8DFF;
---gd-blue-pressed:#2F62D8;
---gd-blue-tint:rgba(77,141,255,0.12);
-/* Text */
---gd-text:#EAE8E1;
---gd-text-muted:#9CA2B2;
---gd-text-faint:#80879B; /* raised from #7C8396 so tertiary text clears WCAG AA (4.65:1) on --gd-panel-hover */
-/* Semantic status extensions (not in brand/tokens; added for operation results — see readme "Intentional additions") */
---gd-success:#5CAE7D;
---gd-success-tint:rgba(92,174,125,0.12);
---gd-danger:#E5735F;
---gd-danger-tint:rgba(229,115,95,0.12);
---gd-warning:#E08A48;
---gd-warning-tint:rgba(224,138,72,0.12);
-/* Data visualization (concept C · Ascent) */
---gd-viz-input:#4D8DFF; /* invested / in progress */
---gd-viz-gain:#D4A437; /* appreciated / result */
---gd-viz-drawdown:#6E7482;/* drawdown / neutral */
-/* Semantic aliases */
---surface-app:var(--gd-ink);
---surface-card:var(--gd-panel);
---surface-raised:var(--gd-panel-raised);
---surface-chrome:var(--gd-chrome); /* native window chrome */
---surface-region:var(--gd-panel); /* framed content region (seamed, not floated) */
---surface-overlay:rgba(10,11,15,0.72); /* modal scrim; blur allowed on shell only */
---border-default:var(--gd-line);
---border-strong:var(--gd-line-strong);
---text-body:var(--gd-text);
---text-muted:var(--gd-text-muted);
---text-faint:var(--gd-text-faint);
-/* Information hierarchy — 4 explicit text levels (see guidelines/hierarchy). Components reference these, never ad-hoc grays. */
---text-1:var(--gd-text); /* primary: values, titles, active rows */
---text-2:var(--gd-text-muted); /* secondary: labels, meta, inactive nav */
---text-3:var(--gd-text-faint); /* tertiary: timestamps, ids, hints, placeholders */
---emphasis-value:var(--gd-gold); /* semantic emphasis — money / ownership */
---emphasis-system:var(--gd-blue); /* semantic emphasis — interactive / sync */
---text-value:var(--gd-gold); /* prices, valuations */
---text-link:var(--gd-blue);
---accent-system:var(--gd-blue);
---accent-system-pressed:var(--gd-blue-pressed);
---accent-brand:var(--gd-gold);
---sync:var(--gd-blue);
---lease-active:var(--gd-gold); /* executing device: solid dot */
---lease-standby:var(--gd-blue); /* standby device: hollow dot */
---focus-ring:0 0 0 2px rgba(77,141,255,0.88);
---focus-ring-inset:inset 0 0 0 2px rgba(77,141,255,0.88);
-/* Intentional addition (packages/ui production layer only — not in brand/tokens/colors.css):
+:root {
+  /* Ink (70%) — stage */
+  --gd-ink: #0a0b0f;
+  --gd-panel: #10131a;
+  --gd-panel-raised: #14171f;
+  --gd-line: #1e2230;
+  --gd-line-strong: #2a3040;
+  --gd-control-border: #5e677e; /* WCAG 1.4.11 (>=3:1) boundary for interactive controls on dark surfaces */
+  --gd-control-border-hover: #747e96; /* brighter hover border for interactive controls (>=4.1:1 on raised panels) */
+  --gd-chrome: #0d0f15; /* @kind color */ /* titlebar / toolbar / status bar — between ink and panel */
+  /* Sand gold (20%) — the protagonist; ≤20% of any screen */
+  --gd-gold-highlight: #f2d488;
+  --gd-gold: #d4a437; /* the ONLY gold for UI text/icons/strokes */
+  --gd-gold-deep: #8a671d; /* decoration only, never text */
+  --gd-gold-gradient: linear-gradient(105deg, #f2d488 0%, #d4a437 46%, #8a671d 100%); /* @kind color */
+  --gd-gold-tint: rgba(212, 164, 55, 0.1);
+  /* Tech blue (10%) — system language, always matte */
+  --gd-blue: #4d8dff;
+  --gd-blue-pressed: #2f62d8;
+  --gd-blue-tint: rgba(77, 141, 255, 0.12);
+  /* Text */
+  --gd-text: #eae8e1;
+  --gd-text-muted: #9ca2b2;
+  --gd-text-faint: #80879b; /* raised from #7C8396 so tertiary text clears WCAG AA (4.65:1) on --gd-panel-hover */
+  /* Semantic status extensions (not in brand/tokens; added for operation results — see readme "Intentional additions") */
+  --gd-success: #5cae7d;
+  --gd-success-tint: rgba(92, 174, 125, 0.12);
+  --gd-danger: #e5735f;
+  --gd-danger-tint: rgba(229, 115, 95, 0.12);
+  --gd-warning: #e08a48;
+  --gd-warning-tint: rgba(224, 138, 72, 0.12);
+  /* Data visualization (concept C · Ascent) */
+  --gd-viz-input: #4d8dff; /* invested / in progress */
+  --gd-viz-gain: #d4a437; /* appreciated / result */
+  --gd-viz-drawdown: #6e7482; /* drawdown / neutral */
+  /* Semantic aliases */
+  --surface-app: var(--gd-ink);
+  --surface-card: var(--gd-panel);
+  --surface-raised: var(--gd-panel-raised);
+  --surface-chrome: var(--gd-chrome); /* native window chrome */
+  --surface-region: var(--gd-panel); /* framed content region (seamed, not floated) */
+  --surface-overlay: rgba(10, 11, 15, 0.72); /* modal scrim; blur allowed on shell only */
+  --border-default: var(--gd-line);
+  --border-strong: var(--gd-line-strong);
+  --text-body: var(--gd-text);
+  --text-muted: var(--gd-text-muted);
+  --text-faint: var(--gd-text-faint);
+  /* Information hierarchy — 4 explicit text levels (see guidelines/hierarchy). Components reference these, never ad-hoc grays. */
+  --text-1: var(--gd-text); /* primary: values, titles, active rows */
+  --text-2: var(--gd-text-muted); /* secondary: labels, meta, inactive nav */
+  --text-3: var(--gd-text-faint); /* tertiary: timestamps, ids, hints, placeholders */
+  --emphasis-value: var(--gd-gold); /* semantic emphasis — money / ownership */
+  --emphasis-system: var(--gd-blue); /* semantic emphasis — interactive / sync */
+  --text-value: var(--gd-gold); /* prices, valuations */
+  --text-link: var(--gd-blue);
+  --accent-system: var(--gd-blue);
+  --accent-system-pressed: var(--gd-blue-pressed);
+  --accent-brand: var(--gd-gold);
+  --sync: var(--gd-blue);
+  --lease-active: var(--gd-gold); /* executing device: solid dot */
+  --lease-standby: var(--gd-blue); /* standby device: hollow dot */
+  --focus-ring: 0 0 0 2px rgba(77, 141, 255, 0.88);
+  --focus-ring-inset: inset 0 0 0 2px rgba(77, 141, 255, 0.88);
+  /* Intentional addition (packages/ui production layer only — not in brand/tokens/colors.css):
    content color drawn on top of a solid saturated accent fill (primary/danger button label,
    checked checkbox tick, checked switch knob). brand/components used a raw #fff literal for
    this in every reference component; naming it keeps component code token-only. Kept distinct
    from --gd-text (#EAE8E1, warm off-white for body copy on dark surfaces) on purpose — this is
    the near-white that reads correctly against a saturated fill, not against --gd-ink. */
---gd-on-accent:#ffffff;
-/* Intentional additions (packages/ui production layer only — not in brand/tokens/colors.css):
+  --gd-on-accent: #ffffff;
+  /* Intentional additions (packages/ui production layer only — not in brand/tokens/colors.css):
    hover/active shades for controls whose reference (brand/components) expressed these states
    as one-off hex literals. Naming them keeps components token-only without collapsing distinct
    reference values into a single lightened/darkened color-mix() formula (that formula produced
    the wrong RGB for near-black surfaces — see review finding C1). Checkbox hover borders now
    use --gd-control-border-hover for WCAG 1.4.11 (>=3:1) contrast, so the earlier
    --gd-check-hover-border token was removed. */
---gd-blue-hover:#6098FF; /* primary button hover — literal match to brand/components/buttons/Button.jsx .gd-btn--primary:hover */
---gd-blue-fill:#2B62D6; /* WCAG AA (>=4.5:1) solid fill behind --gd-on-accent white button labels */
---gd-blue-fill-hover:#366EE0;
---gd-panel-hover:#1A1E28; /* secondary button hover background — literal match to Button.jsx .gd-btn--secondary:hover */
---gd-line-hover:#343B4E; /* secondary button hover border + select hover border — literal match to Button.jsx and inputs/Select.jsx */
-/* Danger hover/active are NOT literal reference matches: brand/components/buttons/Button.jsx
+  --gd-blue-hover: #6098ff; /* primary button hover — literal match to brand/components/buttons/Button.jsx .gd-btn--primary:hover */
+  --gd-blue-fill: #2b62d6; /* WCAG AA (>=4.5:1) solid fill behind --gd-on-accent white button labels */
+  --gd-blue-fill-hover: #366ee0;
+  --gd-panel-hover: #1a1e28; /* secondary button hover background — literal match to Button.jsx .gd-btn--secondary:hover */
+  --gd-line-hover: #343b4e; /* secondary button hover border + select hover border — literal match to Button.jsx and inputs/Select.jsx */
+  /* Danger hover/active are NOT literal reference matches: brand/components/buttons/Button.jsx
    computed its hover (#D65A45) and active (#B04533) off its own literal #C9503C base, which
    packages/ui already rejected in favor of the canonical --gd-danger (#E5735F) — see README
    "Token-only styling". Re-deriving off #C9503C would reintroduce the color this package
    normalized away. Instead these hold hue/saturation while stepping fill lightness down for
    WCAG AA (>=4.5:1) white-on-danger button contrast: */
---gd-danger-fill:#C2412D;
---gd-danger-fill-hover:#AE3725;
---gd-danger-hover:#DF523A;
---gd-danger-active:#962C1C;
-/* Brand motion metallic highlight/rim stops (mirrored from brand/guidelines/brand-motion.html
+  --gd-danger-fill: #c2412d;
+  --gd-danger-fill-hover: #ae3725;
+  --gd-danger-hover: #df523a;
+  --gd-danger-active: #962c1c;
+  /* Brand motion metallic highlight/rim stops (mirrored from brand/guidelines/brand-motion.html
    & brand/assets/graphics/seal.svg so SVG components in @gooddealer/ui stay token-only). */
---gd-gold-rim:#7A5A18;
---gd-gold-gleam:#F7E4A8;
---gd-gold-flash:#FFF7E0;
---gd-gold-sheen:#FFFDF5;
-/* Surface-craft tokens shared by Account Web, Admin Web, and elevated overlays. */
---gd-link-hover:#7AAAFF;
---rim-top:inset 0 1px 0 color-mix(in oklab,var(--gd-text) 7%,transparent);
---rim-top-strong:inset 0 1px 0 color-mix(in oklab,var(--gd-text) 11%,transparent);
---rim-gold:inset 0 1px 0 color-mix(in oklab,var(--gd-gold-highlight) 32%,transparent);
---surface-panel-elevated:linear-gradient(180deg,color-mix(in oklab,var(--gd-panel-raised) 52%,var(--gd-panel)) 0%,var(--gd-panel) 100%);
---shadow-inset-control:inset 0 1px 2px rgb(0 0 0 / 0.36);
+  --gd-gold-rim: #7a5a18;
+  --gd-gold-gleam: #f7e4a8;
+  --gd-gold-flash: #fff7e0;
+  --gd-gold-sheen: #fffdf5;
+  /* Surface-craft tokens shared by Account Web, Admin Web, and elevated overlays. */
+  --gd-link-hover: #7aaaff;
+  --rim-top: inset 0 1px 0 color-mix(in oklab, var(--gd-text) 7%, transparent);
+  --rim-top-strong: inset 0 1px 0 color-mix(in oklab, var(--gd-text) 11%, transparent);
+  --rim-gold: inset 0 1px 0 color-mix(in oklab, var(--gd-gold-highlight) 32%, transparent);
+  --surface-panel-elevated: linear-gradient(
+    180deg,
+    color-mix(in oklab, var(--gd-panel-raised) 52%, var(--gd-panel)) 0%,
+    var(--gd-panel) 100%
+  );
+  --shadow-inset-control: inset 0 1px 2px rgb(0 0 0 / 0.36);
 }

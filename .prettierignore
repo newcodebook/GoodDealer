@@ -1,0 +1,8 @@
+# Prettier formats style sheets only. TypeScript, Astro and Markdown files keep their hand-written layout;
+# to cover another file type, add its extension here and format every file of that type in the same change.
+*
+!*/
+!*.css
+
+# The reference copy of the design kit, partly written by a generator.
+/brand/

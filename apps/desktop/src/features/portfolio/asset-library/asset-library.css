@@ -1,23 +1,95 @@
-.asset-library { display: flex; flex: 1; flex-direction: column; min-height: 0; height: 100%; }
-.asset-library .gd-toolbar .gd-field:first-child { min-width: 190px; width: 220px; max-width: 100%; }
-.asset-library .gd-toolbar { flex-wrap: wrap; min-height: var(--toolbar-h); height: auto; padding-block: var(--space-1); row-gap: var(--space-1); }
-.asset-library-body { position: relative; display: flex; flex: 1; min-height: 0; }
-.asset-library-body > .gd-table-shell { flex: 1; min-height: 0; border: none; border-radius: 0; }
-.asset-library-body .gd-table-scroll { padding-bottom: var(--space-3); }
-.asset-library-body--batch .gd-table-scroll { padding-bottom: 72px; }
-.asset-library-platforms { display: block; overflow: hidden; max-width: 220px; text-overflow: ellipsis; }
-.asset-library-expiring { color: var(--gd-warning); }
-.asset-library-gold { color: var(--gd-gold); }
-.asset-library-faint { color: var(--text-3); }
-.asset-library-mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
-.asset-library-readonly { margin: 0; padding: 6px var(--space-4); border-bottom: 1px solid var(--gd-line); background: var(--gd-panel); }
+.asset-library {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+}
+.asset-library .gd-toolbar .gd-field:first-child {
+  min-width: 190px;
+  width: 220px;
+  max-width: 100%;
+}
+.asset-library .gd-toolbar {
+  flex-wrap: wrap;
+  min-height: var(--toolbar-h);
+  height: auto;
+  padding-block: var(--space-1);
+  row-gap: var(--space-1);
+}
+.asset-library-body {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.asset-library-body > .gd-table-shell {
+  flex: 1;
+  min-height: 0;
+  border: none;
+  border-radius: 0;
+}
+.asset-library-body .gd-table-scroll {
+  padding-bottom: var(--space-3);
+}
+.asset-library-body--batch .gd-table-scroll {
+  padding-bottom: 72px;
+}
+.asset-library-platforms {
+  display: block;
+  overflow: hidden;
+  max-width: 220px;
+  text-overflow: ellipsis;
+}
+.asset-library-expiring {
+  color: var(--gd-warning);
+}
+.asset-library-gold {
+  color: var(--gd-gold);
+}
+.asset-library-faint {
+  color: var(--text-3);
+}
+.asset-library-mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.asset-library-readonly {
+  margin: 0;
+  padding: 6px var(--space-4);
+  border-bottom: 1px solid var(--gd-line);
+  background: var(--gd-panel);
+}
 /* Full-width flex host centres the content-sized BatchBar (brand LAYOUT ROBUSTNESS rule); it floats
    above the pagination footer instead of covering it. */
-.asset-library-batch { position: absolute; z-index: 5; right: 0; bottom: 14px; left: 0; display: flex; justify-content: center; pointer-events: none; }
-.asset-library-body:has(.gd-table-foot) .asset-library-batch { bottom: 56px; }
-.asset-library-batch > * { pointer-events: auto; }
-.asset-library-edit { display: flex; flex-direction: column; gap: 10px; }
-.asset-library-edit-diff { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: var(--text-sm); }
+.asset-library-batch {
+  position: absolute;
+  z-index: 5;
+  right: 0;
+  bottom: 14px;
+  left: 0;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+.asset-library-body:has(.gd-table-foot) .asset-library-batch {
+  bottom: 56px;
+}
+.asset-library-batch > * {
+  pointer-events: auto;
+}
+.asset-library-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.asset-library-edit-diff {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--text-sm);
+}
 
 .asset-library-inspector {
   flex: 0 0 320px;
@@ -45,8 +117,19 @@
   justify-content: space-between;
   gap: var(--space-2);
 }
-.asset-library-inspector-keys { margin: 0; padding: 0; list-style: none; }
-.asset-library-inspector-keys li { display: flex; align-items: center; justify-content: space-between; min-height: 26px; color: var(--text-3); font-size: var(--text-xs); }
+.asset-library-inspector-keys {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.asset-library-inspector-keys li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 26px;
+  color: var(--text-3);
+  font-size: var(--text-xs);
+}
 .asset-library-inspector-foot {
   margin-top: auto;
   padding-top: var(--space-2);
@@ -56,7 +139,9 @@
   gap: var(--space-2);
 }
 @container gd-workspace (max-width: 860px) {
-  .asset-library-body { flex-direction: column; }
+  .asset-library-body {
+    flex-direction: column;
+  }
   .asset-library-inspector {
     flex: 0 0 auto;
     width: 100%;

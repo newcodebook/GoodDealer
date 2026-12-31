@@ -1,29 +1,146 @@
-.billing { display: flex; flex-direction: column; min-height: 0; container-type: inline-size; }
-.billing-live { position: absolute; clip-path: inset(50%); overflow: hidden; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; white-space: nowrap; }
-.billing-body { display: flex; flex-direction: column; gap: 16px; width: 100%; max-width: 1200px; padding: 18px; }
-.billing-custody-grid { display: grid; grid-template-columns: minmax(0, 42%) minmax(0, 58%); }
-.billing-provider { display: flex; align-items: center; gap: 14px; padding: 16px; border-right: 1px solid var(--gd-line); }
+.billing {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  container-type: inline-size;
+}
+.billing-live {
+  position: absolute;
+  clip-path: inset(50%);
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  white-space: nowrap;
+}
+.billing-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+  max-width: 1200px;
+  padding: 18px;
+}
+.billing-custody-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 42%) minmax(0, 58%);
+}
+.billing-provider {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px;
+  border-right: 1px solid var(--gd-line);
+}
 /* A provider glyph, not a card: the page never depicts a card number or brand it does not hold. It is
    custody (system language), not value, so it stays neutral instead of gold. */
-.billing-provider-glyph { display: flex; flex: none; align-items: center; justify-content: center; width: 48px; height: 48px; border: 1px solid var(--gd-line-strong); border-radius: var(--radius-md); background: var(--gd-panel-raised); box-shadow: var(--rim-top); color: var(--text-2); }
-.billing-provider-copy { display: flex; flex: 1; flex-direction: column; gap: 3px; min-width: 0; }
-.billing-provider-title { color: var(--text-3); font-size: var(--text-2xs); font-weight: var(--weight-medium); letter-spacing: var(--tracking-caps); text-transform: uppercase; }
-:lang(zh) .billing-provider-title { letter-spacing: 0.04em; text-transform: none; }
-.billing-provider-name { color: var(--text-1); font-size: 14px; font-weight: var(--weight-medium); }
-.billing-provider-detail { color: var(--text-3); font-size: var(--text-xs); line-height: 1.5; }
-.billing-custody-list { padding: 4px 16px; }
-.billing-mono { color: var(--text-2); font-family: var(--font-mono); font-size: 12px; font-variant-numeric: tabular-nums; font-variant-ligatures: none; }
-.billing-strong { color: var(--text-1); }
-.billing-foot { color: var(--text-3); font-family: var(--font-mono); font-size: var(--text-2xs); font-variant-ligatures: none; }
-.billing-receipt { display: flex; flex-direction: column; gap: 12px; }
-.billing-receipt-head { display: flex; align-items: center; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--gd-line); }
-.billing-receipt-brand { display: flex; flex: 1; flex-direction: column; color: var(--text-1); font-size: 13px; font-weight: var(--weight-semibold); }
-.billing-receipt-sub { color: var(--text-3); font-size: var(--text-2xs); font-weight: var(--weight-regular); }
-.billing-receipt-total { display: flex; align-items: center; justify-content: space-between; padding-top: 12px; border-top: 1px solid var(--gd-line); color: var(--text-2); font-size: 13px; }
+.billing-provider-glyph {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border: 1px solid var(--gd-line-strong);
+  border-radius: var(--radius-md);
+  background: var(--gd-panel-raised);
+  box-shadow: var(--rim-top);
+  color: var(--text-2);
+}
+.billing-provider-copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.billing-provider-title {
+  color: var(--text-3);
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-medium);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+}
+:lang(zh) .billing-provider-title {
+  letter-spacing: 0.04em;
+  text-transform: none;
+}
+.billing-provider-name {
+  color: var(--text-1);
+  font-size: 14px;
+  font-weight: var(--weight-medium);
+}
+.billing-provider-detail {
+  color: var(--text-3);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
+.billing-custody-list {
+  padding: 4px 16px;
+}
+.billing-mono {
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  font-variant-ligatures: none;
+}
+.billing-strong {
+  color: var(--text-1);
+}
+.billing-foot {
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  font-variant-ligatures: none;
+}
+.billing-receipt {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.billing-receipt-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--gd-line);
+}
+.billing-receipt-brand {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  color: var(--text-1);
+  font-size: 13px;
+  font-weight: var(--weight-semibold);
+}
+.billing-receipt-sub {
+  color: var(--text-3);
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-regular);
+}
+.billing-receipt-total {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 12px;
+  border-top: 1px solid var(--gd-line);
+  color: var(--text-2);
+  font-size: 13px;
+}
 @container (max-width: 780px) {
-  .billing-custody-grid { grid-template-columns: minmax(0, 1fr); }
-  .billing-provider { border-right: 0; border-bottom: 1px solid var(--gd-line); }
+  .billing-custody-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .billing-provider {
+    border-right: 0;
+    border-bottom: 1px solid var(--gd-line);
+  }
 }
 @container (max-width: 560px) {
-  .billing-body { padding: 12px; }
+  .billing-body {
+    padding: 12px;
+  }
 }
