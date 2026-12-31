@@ -184,8 +184,7 @@ impl DomainScan {
             return Err(AdapterError::ProtocolRejected);
         }
         for item in items {
-            let domain =
-                canonical_alidns_domain(&item.domain_name, item.puny_code.as_deref())?;
+            let domain = canonical_alidns_domain(&item.domain_name, item.puny_code.as_deref())?;
             if !self.seen_domains.insert(domain.clone()) {
                 return Err(AdapterError::ProtocolRejected);
             }
@@ -204,7 +203,8 @@ impl DomainScan {
     }
 
     pub(super) fn into_domains(mut self) -> Vec<AlidnsDomainInfo> {
-        self.domains.sort_unstable_by(|a, b| a.domain.cmp(&b.domain));
+        self.domains
+            .sort_unstable_by(|a, b| a.domain.cmp(&b.domain));
         self.domains
     }
 }
@@ -246,10 +246,7 @@ impl RecordScan {
             return Err(AdapterError::ProtocolRejected);
         }
         self.total = Some(reply.total_count);
-        let items = reply
-            .domain_records
-            .map(|r| r.record)
-            .unwrap_or_default();
+        let items = reply.domain_records.map(|r| r.record).unwrap_or_default();
         if items.len() > reply.page_size
             || self.seen_count.saturating_add(items.len()) > reply.total_count
         {
@@ -289,8 +286,8 @@ impl RecordScan {
             {
                 return Err(AdapterError::ProtocolRejected);
             }
-            let owner_name_ascii =
-                project_relative_rr(&row.rr, &self.zone).map_err(|_| AdapterError::ProtocolRejected)?;
+            let owner_name_ascii = project_relative_rr(&row.rr, &self.zone)
+                .map_err(|_| AdapterError::ProtocolRejected)?;
             self.records.push(DnsRecordScanItem {
                 record_key: record_id,
                 record_type: rtype,
@@ -354,7 +351,8 @@ pub(super) fn parse_add_domain(
 pub(super) fn parse_delete_domain(body: &[u8], expected_domain: &str) -> Result<(), AdapterError> {
     let reply: DeleteDomainReply =
         serde_json::from_slice(body).map_err(|_| AdapterError::ProtocolRejected)?;
-    let domain = canonical_domain(&reply.domain_name).map_err(|_| AdapterError::ProtocolRejected)?;
+    let domain =
+        canonical_domain(&reply.domain_name).map_err(|_| AdapterError::ProtocolRejected)?;
     if domain != expected_domain {
         return Err(AdapterError::ProtocolRejected);
     }
@@ -381,7 +379,10 @@ fn project_relative_rr(rr: &str, zone: &str) -> Result<String, AdapterError> {
 
 /// Normalizes either an apex indicator (`""` / `"@"`), single relative label, wildcard label,
 /// or FQDN within `zone` into `(full_owner_ascii, rr)` for `Alidns`.
-pub(super) fn normalize_alidns_rr(owner: &str, zone: &str) -> Result<(String, String), AdapterError> {
+pub(super) fn normalize_alidns_rr(
+    owner: &str,
+    zone: &str,
+) -> Result<(String, String), AdapterError> {
     let trimmed = owner.trim().trim_end_matches('.').to_ascii_lowercase();
     if trimmed.is_empty() || trimmed == "@" || trimmed == zone {
         return Ok((zone.to_owned(), "@".to_owned()));
@@ -394,7 +395,9 @@ pub(super) fn normalize_alidns_rr(owner: &str, zone: &str) -> Result<(String, St
     } else if !trimmed.contains('.') {
         // Single relative host label (e.g. "www", "_spaceship").
         trimmed.as_str()
-    } else if let Some(rest) = trimmed.strip_prefix("*.") && !rest.contains('.') {
+    } else if let Some(rest) = trimmed.strip_prefix("*.")
+        && !rest.contains('.')
+    {
         // Single-label relative wildcard (e.g. "*.shop").
         trimmed.as_str()
     } else {
@@ -424,7 +427,12 @@ pub(super) fn build_zone_scan_item(
         hasher.update([0]);
     }
     let digest = lower_hex(&hasher.finalize());
-    let token = format!("ali-dns:{}:{}:{}", info.domain_id, records.len(), &digest[..16]);
+    let token = format!(
+        "ali-dns:{}:{}:{}",
+        info.domain_id,
+        records.len(),
+        &digest[..16]
+    );
     DnsZoneScanItem {
         domain: info.domain.clone(),
         zone_status: info.zone_status.to_owned(),
@@ -492,10 +500,7 @@ const fn zone_status_for(in_black_hole: bool, nameservers: &[String]) -> &'stati
 
 fn validate_id(raw: &str) -> Result<String, AdapterError> {
     let trimmed = raw.trim();
-    if trimmed.is_empty()
-        || trimmed.len() > 128
-        || !trimmed.bytes().all(|b| b.is_ascii_graphic())
-    {
+    if trimmed.is_empty() || trimmed.len() > 128 || !trimmed.bytes().all(|b| b.is_ascii_graphic()) {
         return Err(AdapterError::ProtocolRejected);
     }
     Ok(trimmed.to_owned())

@@ -568,7 +568,14 @@ impl DnsZoneInventoryAdapter for AliyunAdapter {
             let mut zones = Vec::with_capacity(domains.len());
             for info in domains {
                 let records = self
-                    .fetch_alidns_records(&cred, &info.domain, None, None, &mut requests_used, guard)
+                    .fetch_alidns_records(
+                        &cred,
+                        &info.domain,
+                        None,
+                        None,
+                        &mut requests_used,
+                        guard,
+                    )
                     .await?;
                 zones.push(build_zone_scan_item(&info, records));
             }

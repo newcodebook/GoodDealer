@@ -25,7 +25,6 @@ use super::porkbun::PorkbunAdapter;
 use super::registry::AdapterRegistry;
 use super::sedo::SedoAdapter;
 use super::spaceship::SpaceshipAdapter;
-use super::twenty_two_cn::TwentyTwoCnAdapter;
 use super::traits::{
     AdapterContext, AdapterError, AdapterGuard, DnsImportRecord, DnsRecordReadAdapter,
     DnsVerificationTxtAdapter, DnsZoneInventoryAdapter, DnsZoneProvisionAdapter,
@@ -33,6 +32,7 @@ use super::traits::{
     MarketplaceOwnershipChallengeAdapter, RegistrarInventoryAdapter, RegistrarNameserverAdapter,
     VerificationTxtSpec,
 };
+use super::twenty_two_cn::TwentyTwoCnAdapter;
 use crate::credentials::ProviderSecret;
 
 #[derive(Clone)]
@@ -970,7 +970,11 @@ async fn adapter_registry_routes_all_capabilities_cleanly() {
         CloudflareDohProbe::production().unwrap(),
     );
 
-    assert!(registry.registrar_nameserver(ProviderPlatform::Cloudflare).is_none());
+    assert!(
+        registry
+            .registrar_nameserver(ProviderPlatform::Cloudflare)
+            .is_none()
+    );
     for p in [
         ProviderPlatform::Spaceship,
         ProviderPlatform::Porkbun,
@@ -986,13 +990,41 @@ async fn adapter_registry_routes_all_capabilities_cleanly() {
         assert!(registry.dns_zone_inventory(p).is_some(), "{p:?}");
         assert!(registry.dns_zone_provision(p).is_some(), "{p:?}");
     }
-    assert!(registry.dns_zone_inventory(ProviderPlatform::Ename).is_some());
-    assert!(registry.dns_zone_provision(ProviderPlatform::Ename).is_none());
-    assert!(registry.dns_zone_inventory(ProviderPlatform::Namecheap).is_none());
-    assert!(registry.dns_zone_inventory(ProviderPlatform::TwentyTwoCn).is_none());
-    assert!(registry.dns_zone_provision(ProviderPlatform::Porkbun).is_none());
-    assert!(registry.dns_zone_provision(ProviderPlatform::Namecheap).is_none());
-    assert!(registry.dns_zone_provision(ProviderPlatform::TwentyTwoCn).is_none());
+    assert!(
+        registry
+            .dns_zone_inventory(ProviderPlatform::Ename)
+            .is_some()
+    );
+    assert!(
+        registry
+            .dns_zone_provision(ProviderPlatform::Ename)
+            .is_none()
+    );
+    assert!(
+        registry
+            .dns_zone_inventory(ProviderPlatform::Namecheap)
+            .is_none()
+    );
+    assert!(
+        registry
+            .dns_zone_inventory(ProviderPlatform::TwentyTwoCn)
+            .is_none()
+    );
+    assert!(
+        registry
+            .dns_zone_provision(ProviderPlatform::Porkbun)
+            .is_none()
+    );
+    assert!(
+        registry
+            .dns_zone_provision(ProviderPlatform::Namecheap)
+            .is_none()
+    );
+    assert!(
+        registry
+            .dns_zone_provision(ProviderPlatform::TwentyTwoCn)
+            .is_none()
+    );
     for p in [
         ProviderPlatform::Cloudflare,
         ProviderPlatform::Porkbun,
@@ -1006,7 +1038,11 @@ async fn adapter_registry_routes_all_capabilities_cleanly() {
         assert!(registry.dns_record_read(p).is_some(), "{p:?}");
         assert!(registry.dns_verification_txt(p).is_some(), "{p:?}");
     }
-    assert!(registry.marketplace_inventory(ProviderPlatform::Namecheap).is_none());
+    assert!(
+        registry
+            .marketplace_inventory(ProviderPlatform::Namecheap)
+            .is_none()
+    );
     for p in [
         ProviderPlatform::Afternic,
         ProviderPlatform::Spaceship,
@@ -1018,7 +1054,11 @@ async fn adapter_registry_routes_all_capabilities_cleanly() {
         assert!(registry.marketplace_inventory(p).is_some(), "{p:?}");
         assert!(registry.marketplace_write(p).is_some(), "{p:?}");
     }
-    assert!(registry.marketplace_challenge(ProviderPlatform::Spaceship).is_some());
+    assert!(
+        registry
+            .marketplace_challenge(ProviderPlatform::Spaceship)
+            .is_some()
+    );
 }
 
 #[tokio::test]
@@ -1102,11 +1142,17 @@ async fn aliyun_alidns_zone_provision_import_txt_observe_and_delete() {
             .unwrap_err(),
         AdapterError::InputRejected
     );
-    let zones = adapter.scan_zones(ctx(&adm_obs), &secret, guard).await.unwrap();
+    let zones = adapter
+        .scan_zones(ctx(&adm_obs), &secret, guard)
+        .await
+        .unwrap();
     assert_eq!(zones.len(), 1);
     assert_eq!(zones[0].external_zone_id.as_deref(), Some("aie.cc"));
 
-    let adm_prov = admit(ProviderPlatform::Aliyun, ProviderExecution::DnsZoneProvision);
+    let adm_prov = admit(
+        ProviderPlatform::Aliyun,
+        ProviderExecution::DnsZoneProvision,
+    );
     let ensured = adapter
         .ensure_zone(ctx(&adm_prov), &secret, "new.cc", guard)
         .await
@@ -1315,7 +1361,11 @@ async fn spaceship_dns_record_read_and_verification_txt_lifecycle() {
 
     let captured = server.await.unwrap();
     assert_eq!(captured.len(), 5);
-    assert!(captured[1].first_line.starts_with("PUT /api/v1/dns/records/biteyou.com "));
+    assert!(
+        captured[1]
+            .first_line
+            .starts_with("PUT /api/v1/dns/records/biteyou.com ")
+    );
     let body_json: serde_json::Value = serde_json::from_str(&captured[1].body).unwrap();
     assert_eq!(body_json["force"], false);
     assert_eq!(body_json["items"][0]["name"], "_spaceship");
@@ -1505,12 +1555,21 @@ async fn namecheap_registrar_ns_and_dns_txt_end_to_end() {
     let mut g = ok_guard();
     let guard: &mut AdapterGuard<'_> = &mut g;
 
-    let adm_reg = admit(ProviderPlatform::Namecheap, ProviderExecution::RegistrarObserve);
+    let adm_reg = admit(
+        ProviderPlatform::Namecheap,
+        ProviderExecution::RegistrarObserve,
+    );
     assert_eq!(
-        adapter.scan_registrations(ctx(&adm_reg), &wrong_secret, guard).await.unwrap_err(),
+        adapter
+            .scan_registrations(ctx(&adm_reg), &wrong_secret, guard)
+            .await
+            .unwrap_err(),
         AdapterError::InputRejected
     );
-    let domains = adapter.scan_registrations(ctx(&adm_reg), &secret, guard).await.unwrap();
+    let domains = adapter
+        .scan_registrations(ctx(&adm_reg), &secret, guard)
+        .await
+        .unwrap();
     assert_eq!(domains.len(), 2);
     assert_eq!(domains[0].domain, "alpha.com");
     assert_eq!(domains[1].domain, "shop.co.uk");
@@ -1520,7 +1579,10 @@ async fn namecheap_registrar_ns_and_dns_txt_end_to_end() {
         ProviderExecution::RegistrarNameserverRead,
     );
     assert_eq!(
-        adapter.read_nameservers(ctx(&adm_ns_r), &secret, "shop.co.uk", guard).await.unwrap(),
+        adapter
+            .read_nameservers(ctx(&adm_ns_r), &secret, "shop.co.uk", guard)
+            .await
+            .unwrap(),
         vec!["dns1.registrar-servers.com", "dns2.registrar-servers.com"]
     );
     let adm_ns_w = admit(
@@ -1549,7 +1611,14 @@ async fn namecheap_registrar_ns_and_dns_txt_end_to_end() {
         .unwrap();
     assert_eq!(recs.len(), 3);
     let txts = adapter
-        .read_verification_txt(ctx(&adm_dns_observe), &secret, "shop.co.uk", "_existing.shop.co.uk", None, guard)
+        .read_verification_txt(
+            ctx(&adm_dns_observe),
+            &secret,
+            "shop.co.uk",
+            "_existing.shop.co.uk",
+            None,
+            guard,
+        )
         .await
         .unwrap();
     assert_eq!(txts[0].txt_value, "tok-same");
@@ -1584,7 +1653,14 @@ async fn namecheap_registrar_ns_and_dns_txt_end_to_end() {
     for _ in 0..3 {
         assert_eq!(
             adapter
-                .create_verification_txt(ctx(&adm_txt), &secret, "shop.co.uk", &new_spec, None, guard)
+                .create_verification_txt(
+                    ctx(&adm_txt),
+                    &secret,
+                    "shop.co.uk",
+                    &new_spec,
+                    None,
+                    guard
+                )
                 .await
                 .unwrap_err(),
             AdapterError::ProviderRejected
@@ -1710,38 +1786,81 @@ async fn ename_private_protocol_end_to_end_signing_protection_and_cny_marketplac
     ])
     .await;
 
-    let adapter = EnameAdapter::with_test_origins(
-        &manage_origin,
-        manage_root,
-        &auction_origin,
-        auction_root,
-    )
-    .unwrap();
+    let adapter =
+        EnameAdapter::with_test_origins(&manage_origin, manage_root, &auction_origin, auction_root)
+            .unwrap();
     let secret = ProviderSecret::Ename {
         manage_cookie: Zeroizing::new("EncryptSaltVar=salt_test_1; sid=manage_tok".to_owned()),
         auction_cookie: Zeroizing::new("secure_key=sec_test_1; sid=auction_tok".to_owned()),
     };
     let digest = "e".repeat(64);
-    let adm_reg_r = ProviderAdmission::for_test(ProviderPlatform::Ename, ProviderExecution::RegistrarObserve, None);
-    let adm_reg_ns_read = ProviderAdmission::for_test(ProviderPlatform::Ename, ProviderExecution::RegistrarNameserverRead, None);
-    let adm_reg_ns_write = ProviderAdmission::for_test(ProviderPlatform::Ename, ProviderExecution::RegistrarNameserverWrite, None);
-    let adm_zone_read = ProviderAdmission::for_test(ProviderPlatform::Ename, ProviderExecution::DnsObserve, None);
-    let adm_txt_write = ProviderAdmission::for_test(ProviderPlatform::Ename, ProviderExecution::DnsVerificationTxtWrite, None);
-    let adm_mkt_r = ProviderAdmission::for_test(ProviderPlatform::Ename, ProviderExecution::MarketplaceObserve, None);
-    let adm_mkt_p = ProviderAdmission::for_test(ProviderPlatform::Ename, ProviderExecution::MarketplacePriceWrite, None);
-    let adm_mkt_d = ProviderAdmission::for_test(ProviderPlatform::Ename, ProviderExecution::MarketplaceListingDelist, None);
+    let adm_reg_r = ProviderAdmission::for_test(
+        ProviderPlatform::Ename,
+        ProviderExecution::RegistrarObserve,
+        None,
+    );
+    let adm_reg_ns_read = ProviderAdmission::for_test(
+        ProviderPlatform::Ename,
+        ProviderExecution::RegistrarNameserverRead,
+        None,
+    );
+    let adm_reg_ns_write = ProviderAdmission::for_test(
+        ProviderPlatform::Ename,
+        ProviderExecution::RegistrarNameserverWrite,
+        None,
+    );
+    let adm_zone_read =
+        ProviderAdmission::for_test(ProviderPlatform::Ename, ProviderExecution::DnsObserve, None);
+    let adm_txt_write = ProviderAdmission::for_test(
+        ProviderPlatform::Ename,
+        ProviderExecution::DnsVerificationTxtWrite,
+        None,
+    );
+    let adm_mkt_r = ProviderAdmission::for_test(
+        ProviderPlatform::Ename,
+        ProviderExecution::MarketplaceObserve,
+        None,
+    );
+    let adm_mkt_p = ProviderAdmission::for_test(
+        ProviderPlatform::Ename,
+        ProviderExecution::MarketplacePriceWrite,
+        None,
+    );
+    let adm_mkt_d = ProviderAdmission::for_test(
+        ProviderPlatform::Ename,
+        ProviderExecution::MarketplaceListingDelist,
+        None,
+    );
 
     let mut noop = || Ok(());
     let guard: &mut AdapterGuard<'_> = &mut noop;
 
-    let regs = adapter.scan_registrations(make_test_ctx(&adm_reg_r, "ename-conn-1", &digest), &secret, guard).await.unwrap();
+    let regs = adapter
+        .scan_registrations(
+            make_test_ctx(&adm_reg_r, "ename-conn-1", &digest),
+            &secret,
+            guard,
+        )
+        .await
+        .unwrap();
     assert_eq!(regs.len(), 2);
     assert_eq!(regs[0].domain, "a.com");
     assert_eq!(regs[1].domain, "b.com");
     assert_eq!(regs[1].registrar_lock, Some(true));
-    assert_eq!(regs[1].authoritative_nameservers, vec!["ns1.ename.net", "ns2.ename.net"]);
+    assert_eq!(
+        regs[1].authoritative_nameservers,
+        vec!["ns1.ename.net", "ns2.ename.net"]
+    );
 
-    let ns = adapter.read_nameservers(make_test_ctx(&adm_reg_ns_read, "ename-conn-1", &digest), &secret, "b.com", guard).await.unwrap();
+    let ns = adapter
+        .read_nameservers(
+            make_test_ctx(&adm_reg_ns_read, "ename-conn-1", &digest),
+            &secret,
+            "b.com",
+            guard,
+        )
+        .await
+        .unwrap();
     assert_eq!(ns, vec!["ns1.ename.net", "ns2.ename.net"]);
     let ns_receipt = adapter
         .update_nameservers(
@@ -1755,30 +1874,82 @@ async fn ename_private_protocol_end_to_end_signing_protection_and_cny_marketplac
         .unwrap();
     assert!(ns_receipt.reconcile_required);
 
-    let zones = adapter.scan_zones(make_test_ctx(&adm_zone_read, "ename-conn-1", &digest), &secret, guard).await.unwrap();
+    let zones = adapter
+        .scan_zones(
+            make_test_ctx(&adm_zone_read, "ename-conn-1", &digest),
+            &secret,
+            guard,
+        )
+        .await
+        .unwrap();
     assert_eq!(zones.len(), 1);
     assert_eq!(zones[0].external_zone_id.as_deref(), Some("42"));
 
     assert_eq!(
-        adapter.read_zone_records(make_test_ctx(&adm_zone_read, "ename-conn-1", &digest), &secret, "b.com", None, guard).await.unwrap_err(),
+        adapter
+            .read_zone_records(
+                make_test_ctx(&adm_zone_read, "ename-conn-1", &digest),
+                &secret,
+                "b.com",
+                None,
+                guard
+            )
+            .await
+            .unwrap_err(),
         AdapterError::Forbidden
     );
     let dup = VerificationTxtSpec {
         owner_name_ascii: "_verify.b.com".to_owned(),
         txt_value: "tok-ok".to_owned(),
     };
-    adapter.create_verification_txt(make_test_ctx(&adm_txt_write, "ename-conn-1", &digest), &secret, "b.com", &dup, None, guard).await.unwrap();
+    adapter
+        .create_verification_txt(
+            make_test_ctx(&adm_txt_write, "ename-conn-1", &digest),
+            &secret,
+            "b.com",
+            &dup,
+            None,
+            guard,
+        )
+        .await
+        .unwrap();
     let new_txt = VerificationTxtSpec {
         owner_name_ascii: "_verify.b.com".to_owned(),
         txt_value: "tok-new".to_owned(),
     };
-    adapter.create_verification_txt(make_test_ctx(&adm_txt_write, "ename-conn-1", &digest), &secret, "b.com", &new_txt, None, guard).await.unwrap();
+    adapter
+        .create_verification_txt(
+            make_test_ctx(&adm_txt_write, "ename-conn-1", &digest),
+            &secret,
+            "b.com",
+            &new_txt,
+            None,
+            guard,
+        )
+        .await
+        .unwrap();
     assert_eq!(
-        adapter.read_zone_records(make_test_ctx(&adm_zone_read, "ename-conn-1", &digest), &secret, "b.com", None, guard).await.unwrap_err(),
+        adapter
+            .read_zone_records(
+                make_test_ctx(&adm_zone_read, "ename-conn-1", &digest),
+                &secret,
+                "b.com",
+                None,
+                guard
+            )
+            .await
+            .unwrap_err(),
         AdapterError::AuthenticationRequired
     );
 
-    let listings = adapter.scan_listings(make_test_ctx(&adm_mkt_r, "ename-conn-1", &digest), &secret, guard).await.unwrap();
+    let listings = adapter
+        .scan_listings(
+            make_test_ctx(&adm_mkt_r, "ename-conn-1", &digest),
+            &secret,
+            guard,
+        )
+        .await
+        .unwrap();
     assert_eq!(listings.len(), 1);
     assert_eq!(listings[0].asking_price_currency.as_deref(), Some("CNY"));
     assert_eq!(listings[0].asking_price_amount.as_deref(), Some("50000.00"));
@@ -1797,14 +1968,25 @@ async fn ename_private_protocol_end_to_end_signing_protection_and_cny_marketplac
         extensions: None,
     };
     let repriced = adapter
-        .reprice_listing(make_test_ctx(&adm_mkt_p, "ename-conn-1", &digest), &secret, "b.com", &cny_terms, guard)
+        .reprice_listing(
+            make_test_ctx(&adm_mkt_p, "ename-conn-1", &digest),
+            &secret,
+            "b.com",
+            &cny_terms,
+            guard,
+        )
         .await
         .unwrap();
     assert_eq!(repriced.currency.as_deref(), Some("CNY"));
     assert_eq!(repriced.amount.as_deref(), Some("60000.00"));
 
     let delisted = adapter
-        .delist_listing(make_test_ctx(&adm_mkt_d, "ename-conn-1", &digest), &secret, "b.com", guard)
+        .delist_listing(
+            make_test_ctx(&adm_mkt_d, "ename-conn-1", &digest),
+            &secret,
+            "b.com",
+            guard,
+        )
         .await
         .unwrap();
     assert_eq!(delisted.listing_status, "unlisted");
@@ -1812,7 +1994,13 @@ async fn ename_private_protocol_end_to_end_signing_protection_and_cny_marketplac
 
     assert_eq!(
         adapter
-            .create_listing(make_test_ctx(&adm_mkt_p, "ename-conn-1", &digest), &secret, "b.com", &cny_terms, guard)
+            .create_listing(
+                make_test_ctx(&adm_mkt_p, "ename-conn-1", &digest),
+                &secret,
+                "b.com",
+                &cny_terms,
+                guard
+            )
             .await
             .unwrap_err(),
         AdapterError::OfficialApiAbsent
@@ -1897,23 +2085,62 @@ async fn twenty_two_cn_private_protocol_end_to_end_sso_security_code_and_cny_rep
         session_cookie: Zeroizing::new("ASP.NET_SessionId=sess_22_canary; auth=1".to_owned()),
     };
     let digest = "2".repeat(64);
-    let adm_reg_r = ProviderAdmission::for_test(ProviderPlatform::TwentyTwoCn, ProviderExecution::RegistrarObserve, None);
-    let adm_reg_ns_read = ProviderAdmission::for_test(ProviderPlatform::TwentyTwoCn, ProviderExecution::RegistrarNameserverRead, None);
-    let adm_reg_ns_write = ProviderAdmission::for_test(ProviderPlatform::TwentyTwoCn, ProviderExecution::RegistrarNameserverWrite, None);
-    let adm_txt_write = ProviderAdmission::for_test(ProviderPlatform::TwentyTwoCn, ProviderExecution::DnsVerificationTxtWrite, None);
-    let adm_mkt_r = ProviderAdmission::for_test(ProviderPlatform::TwentyTwoCn, ProviderExecution::MarketplaceObserve, None);
-    let adm_mkt_p = ProviderAdmission::for_test(ProviderPlatform::TwentyTwoCn, ProviderExecution::MarketplacePriceWrite, None);
+    let adm_reg_r = ProviderAdmission::for_test(
+        ProviderPlatform::TwentyTwoCn,
+        ProviderExecution::RegistrarObserve,
+        None,
+    );
+    let adm_reg_ns_read = ProviderAdmission::for_test(
+        ProviderPlatform::TwentyTwoCn,
+        ProviderExecution::RegistrarNameserverRead,
+        None,
+    );
+    let adm_reg_ns_write = ProviderAdmission::for_test(
+        ProviderPlatform::TwentyTwoCn,
+        ProviderExecution::RegistrarNameserverWrite,
+        None,
+    );
+    let adm_txt_write = ProviderAdmission::for_test(
+        ProviderPlatform::TwentyTwoCn,
+        ProviderExecution::DnsVerificationTxtWrite,
+        None,
+    );
+    let adm_mkt_r = ProviderAdmission::for_test(
+        ProviderPlatform::TwentyTwoCn,
+        ProviderExecution::MarketplaceObserve,
+        None,
+    );
+    let adm_mkt_p = ProviderAdmission::for_test(
+        ProviderPlatform::TwentyTwoCn,
+        ProviderExecution::MarketplacePriceWrite,
+        None,
+    );
 
     let mut noop = || Ok(());
     let guard: &mut AdapterGuard<'_> = &mut noop;
 
-    let regs = adapter.scan_registrations(make_test_ctx(&adm_reg_r, "cn22-conn-1", &digest), &secret, guard).await.unwrap();
+    let regs = adapter
+        .scan_registrations(
+            make_test_ctx(&adm_reg_r, "cn22-conn-1", &digest),
+            &secret,
+            guard,
+        )
+        .await
+        .unwrap();
     assert_eq!(regs.len(), 1);
     assert_eq!(regs[0].domain, "demo.cn");
     assert_eq!(regs[0].auto_renew, Some(true));
     assert_eq!(regs[0].registrar_lock, Some(true));
 
-    let ns = adapter.read_nameservers(make_test_ctx(&adm_reg_ns_read, "cn22-conn-1", &digest), &secret, "demo.cn", guard).await.unwrap();
+    let ns = adapter
+        .read_nameservers(
+            make_test_ctx(&adm_reg_ns_read, "cn22-conn-1", &digest),
+            &secret,
+            "demo.cn",
+            guard,
+        )
+        .await
+        .unwrap();
     assert_eq!(ns, vec!["ns1.22.cn", "ns2.22.cn"]);
 
     assert_eq!(
@@ -1935,18 +2162,35 @@ async fn twenty_two_cn_private_protocol_end_to_end_sso_security_code_and_cny_rep
         txt_value: "verify-22".to_owned(),
     };
     adapter
-        .create_verification_txt(make_test_ctx(&adm_txt_write, "cn22-conn-1", &digest), &secret, "demo.cn", &spec, None, guard)
+        .create_verification_txt(
+            make_test_ctx(&adm_txt_write, "cn22-conn-1", &digest),
+            &secret,
+            "demo.cn",
+            &spec,
+            None,
+            guard,
+        )
         .await
         .unwrap();
 
-    let listings = adapter.scan_listings(make_test_ctx(&adm_mkt_r, "cn22-conn-1", &digest), &secret, guard).await.unwrap();
+    let listings = adapter
+        .scan_listings(
+            make_test_ctx(&adm_mkt_r, "cn22-conn-1", &digest),
+            &secret,
+            guard,
+        )
+        .await
+        .unwrap();
     assert_eq!(listings.len(), 2);
     assert_eq!(listings[0].domain, "audit.cn");
     assert_eq!(listings[0].listing_status, "pending_review");
     assert_eq!(listings[0].asking_price_amount.as_deref(), Some("8800.00"));
     assert_eq!(listings[1].domain, "demo.cn");
     assert_eq!(listings[1].asking_price_currency.as_deref(), Some("CNY"));
-    assert_eq!(listings[1].asking_price_amount.as_deref(), Some("150000.00"));
+    assert_eq!(
+        listings[1].asking_price_amount.as_deref(),
+        Some("150000.00")
+    );
 
     let cny_terms = MarketplaceListingTermsSpec {
         currency: "CNY".to_owned(),
@@ -1962,7 +2206,13 @@ async fn twenty_two_cn_private_protocol_end_to_end_sso_security_code_and_cny_rep
         extensions: None,
     };
     let receipt = adapter
-        .reprice_listing(make_test_ctx(&adm_mkt_p, "cn22-conn-1", &digest), &secret, "demo.cn", &cny_terms, guard)
+        .reprice_listing(
+            make_test_ctx(&adm_mkt_p, "cn22-conn-1", &digest),
+            &secret,
+            "demo.cn",
+            &cny_terms,
+            guard,
+        )
         .await
         .unwrap();
     assert_eq!(receipt.currency.as_deref(), Some("CNY"));
@@ -1970,20 +2220,38 @@ async fn twenty_two_cn_private_protocol_end_to_end_sso_security_code_and_cny_rep
 
     assert_eq!(
         adapter
-            .create_listing(make_test_ctx(&adm_mkt_p, "cn22-conn-1", &digest), &secret, "demo.cn", &cny_terms, guard)
+            .create_listing(
+                make_test_ctx(&adm_mkt_p, "cn22-conn-1", &digest),
+                &secret,
+                "demo.cn",
+                &cny_terms,
+                guard
+            )
             .await
             .unwrap_err(),
         AdapterError::OfficialApiAbsent
     );
     assert_eq!(
         adapter
-            .delist_listing(make_test_ctx(&adm_mkt_p, "cn22-conn-1", &digest), &secret, "demo.cn", guard)
+            .delist_listing(
+                make_test_ctx(&adm_mkt_p, "cn22-conn-1", &digest),
+                &secret,
+                "demo.cn",
+                guard
+            )
             .await
             .unwrap_err(),
         AdapterError::OfficialApiAbsent
     );
     assert_eq!(
-        adapter.scan_registrations(make_test_ctx(&adm_reg_r, "cn22-conn-1", &digest), &secret, guard).await.unwrap_err(),
+        adapter
+            .scan_registrations(
+                make_test_ctx(&adm_reg_r, "cn22-conn-1", &digest),
+                &secret,
+                guard
+            )
+            .await
+            .unwrap_err(),
         AdapterError::AuthenticationRequired
     );
 

@@ -96,10 +96,12 @@ pub(super) fn capture(
         time::{Duration, Instant},
     };
     let output_bound = match purpose {
-        Purpose::Ename => u64::try_from(crate::credentials::MAX_COOKIE_BYTES * 2 + 4)
-            .expect("fixed cookie bound"),
-        Purpose::TwentyTwoCn => u64::try_from(crate::credentials::MAX_COOKIE_BYTES + 3)
-            .expect("fixed cookie bound"),
+        Purpose::Ename => {
+            u64::try_from(crate::credentials::MAX_COOKIE_BYTES * 2 + 4).expect("fixed cookie bound")
+        }
+        Purpose::TwentyTwoCn => {
+            u64::try_from(crate::credentials::MAX_COOKIE_BYTES + 3).expect("fixed cookie bound")
+        }
         Purpose::GoDaddy => u64::try_from(crate::credentials::MAX_GODADDY_PAT_BYTES + 2)
             .expect("fixed credential bound"),
         _ => 1027,

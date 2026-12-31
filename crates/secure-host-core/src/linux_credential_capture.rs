@@ -595,7 +595,8 @@ mod tests {
                 .and_then(|child| child.downcast::<gtk::Entry>().ok())
                 .expect("namecheap client IPv4 entry");
             assert!(gtk::prelude::EntryExt::is_visible(&third));
-            key.expect("namecheap username entry").set_text("nc_canary_user");
+            key.expect("namecheap username entry")
+                .set_text("nc_canary_user");
             secret.set_text("native_canary_key_1234");
             third.set_text(if matches!(case, NativeCase::Invalid) {
                 "0.0.0.0"

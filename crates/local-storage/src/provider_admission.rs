@@ -21,13 +21,13 @@ use crate::active_workspace::{
         ENAME_REGISTRAR_OBSERVE, ENAME_REGISTRAR_WRITE, GODADDY_DNS_OBSERVE, GODADDY_DNS_WRITE,
         GODADDY_REGISTRAR_OBSERVE, GODADDY_REGISTRAR_WRITE, NAMECHEAP_DNS_OBSERVE,
         NAMECHEAP_DNS_WRITE, NAMECHEAP_REGISTRAR_OBSERVE, NAMECHEAP_REGISTRAR_WRITE,
-        PORKBUN_DNS_OBSERVE, PORKBUN_DNS_WRITE, PORKBUN_REGISTRAR_OBSERVE,
-        PORKBUN_REGISTRAR_WRITE, SEDO_MARKETPLACE_OBSERVE, SEDO_MARKETPLACE_WRITE,
-        SPACESHIP_DNS_OBSERVE, SPACESHIP_DNS_WRITE, SPACESHIP_MARKETPLACE_CREATE,
-        SPACESHIP_MARKETPLACE_OBSERVE, SPACESHIP_MARKETPLACE_WRITE, SPACESHIP_REGISTRAR_OBSERVE,
-        SPACESHIP_REGISTRAR_WRITE, TWENTY_TWO_CN_DNS_OBSERVE, TWENTY_TWO_CN_DNS_WRITE,
-        TWENTY_TWO_CN_MARKETPLACE_OBSERVE, TWENTY_TWO_CN_MARKETPLACE_WRITE,
-        TWENTY_TWO_CN_REGISTRAR_OBSERVE, TWENTY_TWO_CN_REGISTRAR_WRITE,
+        PORKBUN_DNS_OBSERVE, PORKBUN_DNS_WRITE, PORKBUN_REGISTRAR_OBSERVE, PORKBUN_REGISTRAR_WRITE,
+        SEDO_MARKETPLACE_OBSERVE, SEDO_MARKETPLACE_WRITE, SPACESHIP_DNS_OBSERVE,
+        SPACESHIP_DNS_WRITE, SPACESHIP_MARKETPLACE_CREATE, SPACESHIP_MARKETPLACE_OBSERVE,
+        SPACESHIP_MARKETPLACE_WRITE, SPACESHIP_REGISTRAR_OBSERVE, SPACESHIP_REGISTRAR_WRITE,
+        TWENTY_TWO_CN_DNS_OBSERVE, TWENTY_TWO_CN_DNS_WRITE, TWENTY_TWO_CN_MARKETPLACE_OBSERVE,
+        TWENTY_TWO_CN_MARKETPLACE_WRITE, TWENTY_TWO_CN_REGISTRAR_OBSERVE,
+        TWENTY_TWO_CN_REGISTRAR_WRITE,
     },
     launch_platforms::LAUNCH_PLATFORMS,
 };
@@ -257,9 +257,10 @@ impl ProviderExecution {
                 ProviderPlatform::TwentyTwoCn,
                 Self::RegistrarObserve | Self::RegistrarNameserverRead,
             ) => &[TWENTY_TWO_CN_REGISTRAR_OBSERVE],
-            (ProviderPlatform::TwentyTwoCn, Self::RegistrarNameserverWrite) => {
-                &[TWENTY_TWO_CN_REGISTRAR_OBSERVE, TWENTY_TWO_CN_REGISTRAR_WRITE]
-            }
+            (ProviderPlatform::TwentyTwoCn, Self::RegistrarNameserverWrite) => &[
+                TWENTY_TWO_CN_REGISTRAR_OBSERVE,
+                TWENTY_TWO_CN_REGISTRAR_WRITE,
+            ],
             (ProviderPlatform::TwentyTwoCn, Self::DnsObserve) => &[TWENTY_TWO_CN_DNS_OBSERVE],
             (ProviderPlatform::TwentyTwoCn, Self::DnsVerificationTxtWrite) => {
                 &[TWENTY_TWO_CN_DNS_OBSERVE, TWENTY_TWO_CN_DNS_WRITE]
@@ -413,9 +414,10 @@ impl ProviderExecution {
                 ProviderPlatform::TwentyTwoCn,
                 Self::RegistrarObserve | Self::RegistrarNameserverRead,
             ) => &[TWENTY_TWO_CN_REGISTRAR_OBSERVE],
-            (ProviderPlatform::TwentyTwoCn, Self::RegistrarNameserverWrite) => {
-                &[TWENTY_TWO_CN_REGISTRAR_OBSERVE, TWENTY_TWO_CN_REGISTRAR_WRITE]
-            }
+            (ProviderPlatform::TwentyTwoCn, Self::RegistrarNameserverWrite) => &[
+                TWENTY_TWO_CN_REGISTRAR_OBSERVE,
+                TWENTY_TWO_CN_REGISTRAR_WRITE,
+            ],
             (ProviderPlatform::TwentyTwoCn, Self::DnsObserve) => &[TWENTY_TWO_CN_DNS_OBSERVE],
             (ProviderPlatform::TwentyTwoCn, Self::DnsVerificationTxtWrite) => {
                 &[TWENTY_TWO_CN_DNS_OBSERVE, TWENTY_TWO_CN_DNS_WRITE]

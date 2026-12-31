@@ -13,8 +13,8 @@ pub(crate) mod porkbun;
 pub(crate) mod registry;
 pub(crate) mod sedo;
 pub(crate) mod spaceship;
-pub(crate) mod twenty_two_cn;
 pub mod traits;
+pub(crate) mod twenty_two_cn;
 
 #[cfg(test)]
 mod tests;

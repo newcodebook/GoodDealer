@@ -2605,7 +2605,10 @@ mod tests {
         assert_eq!(switch_plan.steps[1].step_kind, "dns_record_import");
         assert_eq!(switch_plan.steps[2].platform, "porkbun");
         assert_eq!(switch_plan.steps[2].mode, "automatic");
-        assert_eq!(switch_plan.steps[3].step_kind, "dns_zone_reconcile_and_succeed");
+        assert_eq!(
+            switch_plan.steps[3].step_kind,
+            "dns_zone_reconcile_and_succeed"
+        );
 
         for (domain, expected_dns) in [
             ("ali-zone.cc", "aliyun"),
@@ -2679,7 +2682,10 @@ mod tests {
                 "aliyun",
                 "Aliyun Main",
                 vec!["dns".to_owned()],
-                vec!["aliyun:dns:observe".to_owned(), "aliyun:dns:write".to_owned()],
+                vec![
+                    "aliyun:dns:observe".to_owned(),
+                    "aliyun:dns:write".to_owned(),
+                ],
                 "6".repeat(64),
             ),
             (
@@ -2805,7 +2811,10 @@ mod tests {
         assert_eq!(publish_plan.steps.len(), 2);
         assert_eq!(publish_plan.steps[1].platform, "namecheap");
         assert_eq!(publish_plan.steps[1].capability, "namecheap:dns:write");
-        assert_eq!(publish_plan.steps[1].step_kind, "dns_verification_txt_publish");
+        assert_eq!(
+            publish_plan.steps[1].step_kind,
+            "dns_verification_txt_publish"
+        );
         assert_eq!(publish_plan.steps[1].mode, "automatic");
     }
 
@@ -2869,7 +2878,10 @@ mod tests {
                 "spaceship",
                 "Spaceship",
                 to_strings(&["marketplace"]),
-                to_strings(&["spaceship:marketplace:observe", "spaceship:marketplace:write"]),
+                to_strings(&[
+                    "spaceship:marketplace:observe",
+                    "spaceship:marketplace:write",
+                ]),
                 "4".repeat(64),
             ),
         ] {
@@ -2891,7 +2903,13 @@ mod tests {
             .unwrap();
         }
         for (cid, domain, ns, reg_name, mkt_price) in [
-            (ename_conn, "ename-demo.com", "ns1.ename.net", "ename", "50000.00"),
+            (
+                ename_conn,
+                "ename-demo.com",
+                "ns1.ename.net",
+                "ename",
+                "50000.00",
+            ),
             (cn22_conn, "22cn-demo.com", "ns1.22.cn", "22cn", "150000.00"),
         ] {
             db.record_provider_role_scan_guarded(
@@ -2977,67 +2995,85 @@ mod tests {
         let ename_desc = marketplace_descriptor_for("ename").unwrap();
         let cn22_desc = marketplace_descriptor_for("22cn").unwrap();
 
-        assert!(validate_marketplace_terms_against_descriptors(
-            &cny_terms,
-            &[ename_desc, cn22_desc],
-            MarketplaceActionKind::RepriceListing
-        )
-        .is_ok());
+        assert!(
+            validate_marketplace_terms_against_descriptors(
+                &cny_terms,
+                &[ename_desc, cn22_desc],
+                MarketplaceActionKind::RepriceListing
+            )
+            .is_ok()
+        );
 
         let mut usd_terms = cny_terms.clone();
         usd_terms.currency = "USD".to_owned();
-        assert!(validate_marketplace_terms_against_descriptors(
-            &usd_terms,
-            &[ename_desc],
-            MarketplaceActionKind::RepriceListing
-        )
-        .is_err());
-        assert!(validate_marketplace_terms_against_descriptors(
-            &usd_terms,
-            &[cn22_desc],
-            MarketplaceActionKind::RepriceListing
-        )
-        .is_err());
+        assert!(
+            validate_marketplace_terms_against_descriptors(
+                &usd_terms,
+                &[ename_desc],
+                MarketplaceActionKind::RepriceListing
+            )
+            .is_err()
+        );
+        assert!(
+            validate_marketplace_terms_against_descriptors(
+                &usd_terms,
+                &[cn22_desc],
+                MarketplaceActionKind::RepriceListing
+            )
+            .is_err()
+        );
 
         let mut frac_terms = cny_terms.clone();
         frac_terms.buy_now_cents = Some(8_800_050);
-        assert!(validate_marketplace_terms_against_descriptors(
-            &frac_terms,
-            &[ename_desc],
-            MarketplaceActionKind::RepriceListing
-        )
-        .is_err());
-        assert!(validate_marketplace_terms_against_descriptors(
-            &frac_terms,
-            &[cn22_desc],
-            MarketplaceActionKind::RepriceListing
-        )
-        .is_err());
+        assert!(
+            validate_marketplace_terms_against_descriptors(
+                &frac_terms,
+                &[ename_desc],
+                MarketplaceActionKind::RepriceListing
+            )
+            .is_err()
+        );
+        assert!(
+            validate_marketplace_terms_against_descriptors(
+                &frac_terms,
+                &[cn22_desc],
+                MarketplaceActionKind::RepriceListing
+            )
+            .is_err()
+        );
 
-        assert!(validate_marketplace_terms_against_descriptors(
-            &cny_terms,
-            &[ename_desc],
-            MarketplaceActionKind::DelistListing
-        )
-        .is_ok());
-        assert!(validate_marketplace_terms_against_descriptors(
-            &cny_terms,
-            &[cn22_desc],
-            MarketplaceActionKind::DelistListing
-        )
-        .is_err());
-        assert!(validate_marketplace_terms_against_descriptors(
-            &cny_terms,
-            &[ename_desc],
-            MarketplaceActionKind::CreateListing
-        )
-        .is_err());
-        assert!(validate_marketplace_terms_against_descriptors(
-            &cny_terms,
-            &[cn22_desc],
-            MarketplaceActionKind::CreateListing
-        )
-        .is_err());
+        assert!(
+            validate_marketplace_terms_against_descriptors(
+                &cny_terms,
+                &[ename_desc],
+                MarketplaceActionKind::DelistListing
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_marketplace_terms_against_descriptors(
+                &cny_terms,
+                &[cn22_desc],
+                MarketplaceActionKind::DelistListing
+            )
+            .is_err()
+        );
+        assert!(
+            validate_marketplace_terms_against_descriptors(
+                &cny_terms,
+                &[ename_desc],
+                MarketplaceActionKind::CreateListing
+            )
+            .is_err()
+        );
+        assert!(
+            validate_marketplace_terms_against_descriptors(
+                &cny_terms,
+                &[cn22_desc],
+                MarketplaceActionKind::CreateListing
+            )
+            .is_err()
+        );
 
         for (domain, expected_plat, expected_cap) in [
             ("ename-demo.com", "ename", "ename:dns:write"),
@@ -3086,7 +3122,10 @@ mod tests {
             assert_eq!(publish_plan.steps.len(), 2);
             assert_eq!(publish_plan.steps[1].platform, expected_plat);
             assert_eq!(publish_plan.steps[1].capability, expected_cap);
-            assert_eq!(publish_plan.steps[1].step_kind, "dns_verification_txt_publish");
+            assert_eq!(
+                publish_plan.steps[1].step_kind,
+                "dns_verification_txt_publish"
+            );
         }
     }
 }

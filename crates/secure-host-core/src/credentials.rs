@@ -1565,8 +1565,8 @@ mod tests {
             let platform = secret.platform();
             let encoded = secret.encode_portable_bytes().expect("encode portable");
             assert!(encoded.len() <= MAX_CAPTURE_BYTES);
-            let decoded = ProviderSecret::decode_portable_bytes(platform, &encoded)
-                .expect("decode portable");
+            let decoded =
+                ProviderSecret::decode_portable_bytes(platform, &encoded).expect("decode portable");
             assert_eq!(decoded, secret);
         }
 
@@ -1679,7 +1679,10 @@ mod tests {
         );
         purge_provider_credential_guarded(&p1, &mut ok).unwrap();
         purge_provider_credential_guarded(&p2, &mut ok).unwrap();
-        assert_eq!(load_provider_credential_guarded(&p2, &mut ok).unwrap(), None);
+        assert_eq!(
+            load_provider_credential_guarded(&p2, &mut ok).unwrap(),
+            None
+        );
     }
 
     #[test]
@@ -1705,7 +1708,14 @@ mod tests {
 
         // CRLF, NUL, missing '=', empty, and over-4096 cookies fail closed.
         let over = format!("k={}", "a".repeat(MAX_COOKIE_BYTES));
-        for bad in ["", "   ", "noequals", "a=1\r\nX-Inject: 1", "a=1\0b=2", over.as_str()] {
+        for bad in [
+            "",
+            "   ",
+            "noequals",
+            "a=1\r\nX-Inject: 1",
+            "a=1\0b=2",
+            over.as_str(),
+        ] {
             assert_eq!(
                 ProviderSecret::TwentyTwoCn {
                     session_cookie: Zeroizing::new(bad.to_owned()),
@@ -1724,7 +1734,9 @@ mod tests {
         .validated()
         .unwrap();
         assert_eq!(
-            ename_rotated.derive_account_fingerprint("ename-conn").unwrap(),
+            ename_rotated
+                .derive_account_fingerprint("ename-conn")
+                .unwrap(),
             ename_fp
         );
 
@@ -1735,7 +1747,9 @@ mod tests {
         .validated()
         .unwrap();
         assert_eq!(
-            cn22_rotated.derive_account_fingerprint("cn22-conn").unwrap(),
+            cn22_rotated
+                .derive_account_fingerprint("cn22-conn")
+                .unwrap(),
             cn22_fp
         );
 
@@ -1761,7 +1775,12 @@ mod tests {
         );
 
         let mut ok = || Ok(());
-        let p1 = plan(ProviderPlatform::Ename, "ename-conn", 1, Some(ename_fp.clone()));
+        let p1 = plan(
+            ProviderPlatform::Ename,
+            "ename-conn",
+            1,
+            Some(ename_fp.clone()),
+        );
         let p2 = plan(ProviderPlatform::Ename, "ename-conn", 2, Some(ename_fp));
         publish_provider_credential_guarded(&p1, &ename, &mut ok).unwrap();
         rotate_provider_credential_guarded(&p1, &p2, &ename_rotated, &mut ok).unwrap();
@@ -1772,7 +1791,12 @@ mod tests {
         purge_provider_credential_guarded(&p1, &mut ok).unwrap();
         purge_provider_credential_guarded(&p2, &mut ok).unwrap();
 
-        let q1 = plan(ProviderPlatform::TwentyTwoCn, "cn22-conn", 1, Some(cn22_fp.clone()));
+        let q1 = plan(
+            ProviderPlatform::TwentyTwoCn,
+            "cn22-conn",
+            1,
+            Some(cn22_fp.clone()),
+        );
         let q2 = plan(ProviderPlatform::TwentyTwoCn, "cn22-conn", 2, Some(cn22_fp));
         publish_provider_credential_guarded(&q1, &cn22, &mut ok).unwrap();
         rotate_provider_credential_guarded(&q1, &q2, &cn22_rotated, &mut ok).unwrap();

@@ -626,7 +626,11 @@ mod tests {
         assert!(m2_bytes.starts_with(b"GDBK2-"));
         let frames = [b"legacy v2 projection".as_slice()];
         let v2_artifact = seal_v2(&m2, MANIFEST, &frames).unwrap();
-        let opened = open(&RecoveryMaterial::parse(&m2_bytes[..]).unwrap(), &v2_artifact).unwrap();
+        let opened = open(
+            &RecoveryMaterial::parse(&m2_bytes[..]).unwrap(),
+            &v2_artifact,
+        )
+        .unwrap();
         assert_eq!(opened.manifest, MANIFEST);
         assert!(opened.vault().is_none());
         assert!(opened.frames().eq(frames));
@@ -654,11 +658,7 @@ mod tests {
         let with_vault = seal_v3(&material, MANIFEST, &frames, Some(vault_plain)).unwrap();
         let repeat = seal_v3(&material, MANIFEST, &frames, Some(vault_plain)).unwrap();
         assert_ne!(with_vault, repeat);
-        assert!(
-            !with_vault
-                .windows(frames[0].len())
-                .any(|w| w == frames[0])
-        );
+        assert!(!with_vault.windows(frames[0].len()).any(|w| w == frames[0]));
         assert!(
             !with_vault
                 .windows(b"SUPER-SECRET-API-KEY".len())
@@ -679,11 +679,25 @@ mod tests {
         let first = vec![1; FRAME_LEN];
         let second = vec![2; FRAME_LEN];
         let vault_plain = b"vault-plaintext-canary";
-        let mut artifact = seal_v3(&material, MANIFEST, &[&first, &second], Some(vault_plain)).unwrap();
+        let mut artifact =
+            seal_v3(&material, MANIFEST, &[&first, &second], Some(vault_plain)).unwrap();
 
-        for index in [0, 8, 10, 18, 22, 54, HEADER_LEN_V3, artifact.len() - 1, artifact.len() - TAG_LEN - 1] {
+        for index in [
+            0,
+            8,
+            10,
+            18,
+            22,
+            54,
+            HEADER_LEN_V3,
+            artifact.len() - 1,
+            artifact.len() - TAG_LEN - 1,
+        ] {
             artifact[index] ^= 1;
-            assert!(open(&material, &artifact).is_err(), "index {index} must fail");
+            assert!(
+                open(&material, &artifact).is_err(),
+                "index {index} must fail"
+            );
             artifact[index] ^= 1;
         }
         assert!(open(&material, &artifact[..artifact.len() - 1]).is_err());

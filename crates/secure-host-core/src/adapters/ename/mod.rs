@@ -35,9 +35,9 @@ use crate::credentials::ProviderSecret;
 use signing::{current_unix_seconds, encode_pairs, sign_auction_headers, sign_manage_params};
 use wire::{
     AUCTION_PAGE_SIZE, DOMAIN_PAGE_SIZE, MAX_BODY_BYTES, MAX_PAGES, OnsaleEntry,
-    parse_cloud_zone_page, parse_domain_list_page, parse_domain_records, parse_edit_dns_nameservers,
-    parse_onsale_page, parse_update_buynow_meta, relative_owner, sorted_pairs,
-    unwrap_auction_envelope, unwrap_manage_envelope,
+    parse_cloud_zone_page, parse_domain_list_page, parse_domain_records,
+    parse_edit_dns_nameservers, parse_onsale_page, parse_update_buynow_meta, relative_owner,
+    sorted_pairs, unwrap_auction_envelope, unwrap_manage_envelope,
 };
 
 const MANAGE_ORIGIN: &str = "https://www.ename.net";
@@ -264,8 +264,7 @@ impl EnameAdapter {
         guard()?;
         let ts = current_unix_seconds();
         let (time_str, sign) = sign_auction_headers(sign_params, creds.auction_cookie, &ts);
-        let body_text =
-            serde_json::to_string(payload).map_err(|_| AdapterError::InputRejected)?;
+        let body_text = serde_json::to_string(payload).map_err(|_| AdapterError::InputRejected)?;
         let request = self
             .auction
             .inner()
@@ -329,7 +328,9 @@ impl EnameAdapter {
     ) -> Result<Option<OnsaleEntry>, AdapterError> {
         let target = canonical_domain(domain)?;
         let entries = self.scan_onsale_entries(creds, guard).await?;
-        Ok(entries.into_iter().find(|entry| entry.scan.domain == target))
+        Ok(entries
+            .into_iter()
+            .find(|entry| entry.scan.domain == target))
     }
 
     async fn fetch_domain_records(
@@ -685,7 +686,8 @@ impl MarketplaceListingWriteAdapter for EnameAdapter {
                 ProviderPlatform::Ename,
                 ProviderExecution::MarketplaceListingWrite,
             )?;
-            self.reprice_listing_inner(secret, domain, terms, guard).await
+            self.reprice_listing_inner(secret, domain, terms, guard)
+                .await
         })
     }
 
@@ -702,7 +704,8 @@ impl MarketplaceListingWriteAdapter for EnameAdapter {
                 ProviderPlatform::Ename,
                 ProviderExecution::MarketplacePriceWrite,
             )?;
-            self.reprice_listing_inner(secret, domain, terms, guard).await
+            self.reprice_listing_inner(secret, domain, terms, guard)
+                .await
         })
     }
 

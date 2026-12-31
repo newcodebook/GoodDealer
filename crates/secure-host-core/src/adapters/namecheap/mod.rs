@@ -6,7 +6,9 @@
 
 mod xml_wire;
 
-use gooddealer_local_storage::{DnsRecordScanItem, ProviderExecution, ProviderPlatform, RegistrarScanItem};
+use gooddealer_local_storage::{
+    DnsRecordScanItem, ProviderExecution, ProviderPlatform, RegistrarScanItem,
+};
 use reqwest::{Method, header};
 use zeroize::Zeroizing;
 
@@ -24,8 +26,8 @@ use crate::credentials::ProviderSecret;
 use xml_wire::{
     DOMAIN_PAGE_SIZE, DomainListScan, HostsSnapshot, MAX_DOMAIN_PAGES, MAX_XML_BYTES,
     encode_form_body, normalize_namecheap_relative_owner, parse_dns_nameservers,
-    parse_hosts_result, parse_set_custom_result, parse_set_hosts_result,
-    plan_set_hosts_append_txt, project_host_records, split_namecheap_sld_tld,
+    parse_hosts_result, parse_set_custom_result, parse_set_hosts_result, plan_set_hosts_append_txt,
+    project_host_records, split_namecheap_sld_tld,
 };
 
 const NAMECHEAP_ORIGIN: &str = "https://api.namecheap.com";
@@ -61,9 +63,9 @@ fn is_xml_content_type(headers: &header::HeaderMap) -> bool {
         return false;
     }
     let mut parts = ct.split(';').map(str::trim);
-    let media_ok = parts
-        .next()
-        .is_some_and(|m| m.eq_ignore_ascii_case("text/xml") || m.eq_ignore_ascii_case("application/xml"));
+    let media_ok = parts.next().is_some_and(|m| {
+        m.eq_ignore_ascii_case("text/xml") || m.eq_ignore_ascii_case("application/xml")
+    });
     media_ok
         && parts
             .next()
@@ -164,7 +166,10 @@ impl RegistrarInventoryAdapter for NamecheapAdapter {
         guard: &'a mut AdapterGuard<'a>,
     ) -> BoxFuture<'a, Result<Vec<RegistrarScanItem>, AdapterError>> {
         Box::pin(async move {
-            ctx.admit(ProviderPlatform::Namecheap, ProviderExecution::RegistrarObserve)?;
+            ctx.admit(
+                ProviderPlatform::Namecheap,
+                ProviderExecution::RegistrarObserve,
+            )?;
             let creds = extract_namecheap_secret(secret)?;
             guard()?;
 

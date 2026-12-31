@@ -263,7 +263,10 @@ impl OfflineDataset {
         let Some(row) = rows.next().map_err(database_error)? else {
             return Ok(Vec::new());
         };
-        let payload: Zeroizing<Vec<u8>> = row.get::<_, Vec<u8>>(0).map(Zeroizing::new).map_err(database_error)?;
+        let payload: Zeroizing<Vec<u8>> = row
+            .get::<_, Vec<u8>>(0)
+            .map(Zeroizing::new)
+            .map_err(database_error)?;
         vault_port::decode_vault_bytes(&payload)
     }
 }
@@ -403,7 +406,8 @@ fn an_exported_workspace_can_be_read_after_removing_the_source_database_and_key(
             projection_digest: *projection.source_proof_digest(),
         };
         let material = RecoveryMaterial::generate().unwrap();
-        let artifact = codec::seal_v3(&material, manifest, &projection.data_frames(), None).unwrap();
+        let artifact =
+            codec::seal_v3(&material, manifest, &projection.data_frames(), None).unwrap();
         assert_eq!(
             selected.publish(&artifact, || Ok(())),
             Ok(native_file::Publication::Durable)

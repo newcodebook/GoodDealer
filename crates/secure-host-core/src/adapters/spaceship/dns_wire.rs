@@ -179,9 +179,7 @@ impl SpaceshipDnsItemWire {
         if canonical_value.len() > MAX_VALUE_BYTES {
             return Err(invalid);
         }
-        let ttl_seconds = self.ttl.map(|ttl| {
-            i64::from(ttl)
-        });
+        let ttl_seconds = self.ttl.map(|ttl| i64::from(ttl));
         let record_key = priority.map_or_else(
             || format!("{rtype}:{owner_name_ascii}:{canonical_value}"),
             |p| format!("{rtype}:{owner_name_ascii}:{p}:{canonical_value}"),
@@ -215,7 +213,9 @@ pub(super) fn normalize_spaceship_relative_owner(
         prefix
     } else if !trimmed.contains('.') {
         trimmed.as_str()
-    } else if let Some(rest) = trimmed.strip_prefix("*.") && !rest.contains('.') {
+    } else if let Some(rest) = trimmed.strip_prefix("*.")
+        && !rest.contains('.')
+    {
         trimmed.as_str()
     } else {
         return Err(AdapterError::InputRejected);
@@ -323,7 +323,9 @@ mod tests {
         // Reject inconsistent page length and missing value fields.
         let mut bad_len = DnsRecordScan::new("biteyou.com".to_owned());
         assert_eq!(
-            bad_len.accept(br#"{"total":2,"items":[{"type":"A","name":"@","address":"1.1.1.1","ttl":300}]}"#),
+            bad_len.accept(
+                br#"{"total":2,"items":[{"type":"A","name":"@","address":"1.1.1.1","ttl":300}]}"#
+            ),
             Err(AdapterError::ProtocolRejected)
         );
         let mut missing_val = DnsRecordScan::new("biteyou.com".to_owned());
