@@ -103,7 +103,7 @@ describe("Manual task inbox", () => {
       connectionId: null,
       taskKind: "nameserver_switch",
       status: "open",
-      instructionSummary: "Update registrar nameservers to Cloudflare",
+      instructionSummary: "Domain aie.cc uses an external registrar; point its nameservers to the cloudflare nameservers provisioned in Step 1, then recheck.",
       targetNameservers: ["alice.ns.cloudflare.com", "bob.ns.cloudflare.com"],
       verificationRecord: { name: "_verify", value: "token-123" },
       createdAt: "2026-12-12T00:00:00Z",

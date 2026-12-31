@@ -1,4 +1,4 @@
-import { launchPlatformNames, type OpenManualTaskRecord, type WorkflowPlanPreviewStep } from "@gooddealer/client-core";
+import { launchPlatformNames, type OpenManualTaskRecord, type WorkflowIntentKind, type WorkflowPlanPreviewStep } from "@gooddealer/client-core";
 import { formatNumber, getPresentationCopy, type DesktopCopy, type Locale } from "@gooddealer/i18n";
 
 type BatchCopy = DesktopCopy["batchOperation"];
@@ -7,13 +7,9 @@ function fill(template: string, values: Readonly<Record<string, string>>): strin
   return template.replace(/\{(\w+)\}/gu, (match, key: string) => values[key] ?? match);
 }
 
-/**
- * Names a workflow plan by what it does and how many domains it covers. The Host stores an internal
- * title because the plan hash covers it; it is shown only for an operation this version cannot name.
- */
-export function workflowPlanTitle(locale: Locale, plan: { readonly operationKind: string; readonly domainCount: number; readonly title: string }): string {
+function intentLabels(locale: Locale): Readonly<Record<WorkflowIntentKind, string>> {
   const copy = getPresentationCopy(locale, "batchOperation");
-  const intents: Readonly<Record<string, string>> = {
+  return {
     publish_listings: copy.workflowIntentPublish,
     reprice_listings: copy.workflowIntentReprice,
     update_listing_terms: copy.workflowIntentUpdateTerms,
@@ -21,6 +17,19 @@ export function workflowPlanTitle(locale: Locale, plan: { readonly operationKind
     reactivate_ownership_review: copy.workflowIntentReactivateReview,
     switch_dns_provider: copy.workflowIntentSwitchDns,
   };
+}
+
+export function workflowIntentLabel(locale: Locale, intentKind: WorkflowIntentKind): string {
+  return intentLabels(locale)[intentKind];
+}
+
+/**
+ * Names a workflow plan by what it does and how many domains it covers. The Host stores an internal
+ * title because the plan hash covers it; it is shown only for an operation this version cannot name.
+ */
+export function workflowPlanTitle(locale: Locale, plan: { readonly operationKind: string; readonly domainCount: number; readonly title: string }): string {
+  const copy = getPresentationCopy(locale, "batchOperation");
+  const intents: Readonly<Record<string, string>> = intentLabels(locale);
   const intent = Object.hasOwn(intents, plan.operationKind) ? intents[plan.operationKind] : undefined;
   if (intent === undefined) return plan.title;
   return fill(plan.domainCount === 1 ? copy.workflowPlanTitleOne : copy.workflowPlanTitleMany, { intent, count: formatNumber(locale, plan.domainCount) });
@@ -52,16 +61,17 @@ type ManualStep = Pick<WorkflowPlanPreviewStep, "entityId" | "platform" | "mode"
 
 const subject = (step: Pick<ManualStep, "entityId" | "platform">) => ({ domain: step.entityId, platform: launchPlatformNames[step.platform] });
 
-/**
- * Why a planned step does not run by itself. The planner blocks a step only when no connection can
- * make its change; a manual reason this version does not know stays as sent.
- */
+/** The planner blocks a step when no connection can make its change, and names the capability it looked for. */
+const missingConnection = /^missing (?:active connection or )?[a-z0-9]+(?::[a-z_]+)+(?: scope)?$/u;
+
+/** Why a planned step does not run by itself. A reason this version does not know is never shown as sent. */
 export function workflowBlockedReason(locale: Locale, step: ManualStep): string | null {
   if (step.blockedReason === null) return null;
   const copy = getPresentationCopy(locale, "batchOperation");
-  if (step.mode === "blocked") return fill(copy.blockedReasonNoConnection, subject(step));
-  const known = manualReason(copy, step.blockedReason);
-  return known === null ? step.blockedReason : fill(known.why, subject(step));
+  const text = step.mode === "blocked" && missingConnection.test(step.blockedReason)
+    ? copy.blockedReasonNoConnection
+    : manualReason(copy, step.blockedReason)?.why ?? copy.blockedReasonUnknown;
+  return fill(text, subject(step));
 }
 
 /** What the person does for a manual step; the Host's own sentence covers a reason not known here. */

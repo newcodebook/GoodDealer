@@ -27,7 +27,7 @@ export interface BatchListProps {
   readonly jobs: readonly BatchJobSummary[];
   readonly onOpen?: (id: string) => void;
   readonly onCreateFromLibrary?: () => void;
-  /** "unavailable" until an operation capability is qualified; the list then explains why. */
+  /** "unavailable" hides the library shortcut only; the workflow workbench creates batches itself. */
   readonly creationAvailability?: "available" | "unavailable";
   /** ISO date the "completed today" count is measured from; defaults to today. */
   readonly today?: string;
@@ -182,7 +182,6 @@ export function BatchList({ locale, jobs, onOpen, onCreateFromLibrary, creationA
         )}
         right={onCreateFromLibrary === undefined || creationAvailability === "unavailable" ? null : <Button size="sm" variant="primary" onClick={onCreateFromLibrary}>{copy.createFromLibrary}</Button>}
       />
-      {creationAvailability === "unavailable" ? <p className="batch-list-notice gd-t-meta">{copy.creationUnavailable}</p> : null}
       <div className="batch-list-body">
         <Table<BatchJobSummary>
           {...shellTableLabels(locale)}

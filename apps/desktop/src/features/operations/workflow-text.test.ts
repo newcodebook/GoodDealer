@@ -48,11 +48,18 @@ describe("workflow text", () => {
     }
   });
 
-  it("says nothing for an automatic step and keeps an unknown reason and its instruction as sent", () => {
+  it("says nothing for an automatic step and never shows an unknown reason as sent", () => {
     const automatic: Step = { ...manual(null), mode: "automatic", manualInstructionSummary: null };
     expect(workflowBlockedReason("en-US", automatic)).toBeNull();
     expect(workflowStepInstruction("en-US", automatic)).toBeNull();
-    expect(workflowBlockedReason("en-US", manual("added_by_a_newer_host"))).toBe("added_by_a_newer_host");
+    for (const locale of locales) {
+      for (const mode of ["manual_fallback", "blocked"] as const) {
+        const text = workflowBlockedReason(locale, { ...manual("added_by_a_newer_host"), mode });
+        expectReadable(text, locale);
+        // An unknown reason must not claim that a connection is missing.
+        expect(text).not.toContain("Porkbun");
+      }
+    }
     expect(workflowStepInstruction("en-US", manual("added_by_a_newer_host"))).toBe(HOST_SENTENCE);
   });
 

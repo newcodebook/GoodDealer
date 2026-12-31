@@ -21,7 +21,7 @@ export const presentationCopyInventory = {
   batchOperation: { source: "BatchPreview.jsx", typedBoundary: "BatchOperationViewModel", localeKeyCount: 545, exactBrandCopyKeys: 95 },
   conflictCenter: { source: "ConflictCenter.jsx", typedBoundary: "ConflictCenterViewModel", localeKeyCount: 51, exactBrandCopyKeys: 19 },
   manualTaskInbox: { source: "TaskInbox.jsx", typedBoundary: "ManualTaskInboxViewModel", localeKeyCount: 51, exactBrandCopyKeys: 19 },
-  settings: { source: "SettingsPanel.jsx", typedBoundary: "ComposedSettingsViewModel", localeKeyCount: 504, exactBrandCopyKeys: 60 },
+  settings: { source: "SettingsPanel.jsx", typedBoundary: "ComposedSettingsViewModel", localeKeyCount: 504, exactBrandCopyKeys: 55 },
   operationHistory: { source: "HistoryLog.jsx", typedBoundary: "OperationHistoryViewModel", localeKeyCount: 73, exactBrandCopyKeys: 41 },
   salesDesk: { source: "SalesDesk.jsx", typedBoundary: "SalesDeskViewModel", localeKeyCount: 86, exactBrandCopyKeys: 58 },
   activation: { source: "Onboarding.jsx", typedBoundary: "ActivationWizardViewModel", localeKeyCount: 73, exactBrandCopyKeys: 41 },
@@ -33,5 +33,5 @@ export const presentationCopyInventory = {
 
 export const reconciledPresentationCount = 13 as const;
 export const reconciledLocaleKeyCount = 1917 as const;
-export const reconciledExactBrandCopyKeyCount = 503 as const;
+export const reconciledExactBrandCopyKeyCount = 498 as const;
 export const reconciledExactEnUSBrandCopyKeyCount = 8 as const;

@@ -91,7 +91,7 @@ describe("Batch operations presentation", () => {
     expect(batchDetailMode("approved")).toBe("plan");
   });
 
-  it("renders a Host projection with creation unavailable and no invented labels or detail affordance", () => {
+  it("renders a Host projection without a creation notice, invented labels or a detail affordance", () => {
     const view = projectBatchOperationList([{
       schemaVersion: 1, kind: "batch_operations", readGeneration: 1,
       freshness: { source: "active_local", readOnlyReason: null, serverRevision: 1, lastReplicationActivityAt: null, lastSuccessfulProviderObservationAt: null, canEdit: true },
@@ -107,7 +107,9 @@ describe("Batch operations presentation", () => {
       <BatchList locale="zh-CN" jobs={view.items} creationAvailability={view.creationAvailability} today="2026-08-20" onCreateFromLibrary={() => undefined} />,
     );
 
-    expect(html).toContain("暂不能创建这些类型的批量任务");
+    // The workbench above this list creates these batches, so the list must not deny it.
+    expect(html).not.toContain("batch-list-notice");
+    expect(html).not.toContain("暂不能创建");
     expect(html).not.toContain("去域名管理新建");
     expect(html).toContain("Nameserver change");
     const openable = renderToStaticMarkup(<BatchList locale="zh-CN" jobs={view.items} today="2026-08-20" onOpen={() => undefined} />);

@@ -516,4 +516,67 @@ describe("WorkflowWorkbench", () => {
       },
     });
   });
+
+  it("previews a translated title and never shows a raw Host title or blocked reason", async () => {
+    const step = {
+      dependsOnStepId: null, connectionId: null, credentialGeneration: null, platform: "afternic" as const,
+      capability: "afternic:marketplace:write", actionKind: null, stepKind: "marketplace_listing_reprice" as const,
+      mode: "blocked" as const, manualInstructionSummary: null, oldNameservers: [], newNameservers: [],
+      migratedRecordCount: 0, unmigratedRecordCount: 0, sourceObservationMissing: false, unmigratedRecordTypes: [], unmigratedRecordWarning: null,
+    };
+    const workflows: WorkflowsPort = {
+      readCapabilities: vi.fn(async () => ({
+        schemaVersion: 2 as const,
+        marketplaces: [...marketplaceCapabilityDescriptors],
+        dnsProviders: [],
+        registrarNameservers: [],
+      })),
+      previewPlan: vi.fn(async () => ({
+        planId: PLAN_ID,
+        operationKind: "reprice_listings",
+        intentKind: "reprice_listings" as const,
+        primaryPlatform: "afternic" as const,
+        workflowRiskLevel: "low" as const,
+        riskLevel: "standard" as const,
+        planHash: HASH,
+        title: "reprice_listings (2 items)",
+        expiresAt: NOW,
+        requiredCapabilities: [],
+        steps: [
+          { ...step, stepId: STEP_ID, itemId: ITEM_ID, ordinal: 0, entityId: "biteyou.com", blockedReason: "missing active connection or afternic:marketplace:write scope" },
+          { ...step, stepId: OP_ID, itemId: CONN_ID, ordinal: 1, entityId: "aie.cc", blockedReason: "quota_exhausted_v9" },
+        ],
+      })),
+      approvePlan: vi.fn(),
+      readStatus: vi.fn(async () => ({ schemaVersion: 2 as const, plans: [], openManualTasks: [], readGeneration: 8 })),
+      cancelPlan: vi.fn(),
+      recheckManualTask: vi.fn(),
+    };
+
+    await act(async () => {
+      root.render(
+        <WorkflowWorkbench
+          locale="zh-CN"
+          writable
+          workflows={workflows}
+          prefill={{ intentKind: "reprice_listings", domainsText: "biteyou.com\naie.cc", platform: "afternic", priceInput: "2000", seq: 1 }}
+          onChanged={vi.fn()}
+        />,
+      );
+    });
+    await settle();
+    await act(async () => {
+      [...container.querySelectorAll<HTMLButtonElement>("button")].find((btn) => btn.textContent?.includes("预览执行计划"))!.click();
+    });
+    await settle();
+
+    const text = container.querySelector(".wf-workbench-preview")?.textContent ?? "";
+    expect(text).toContain("多平台联动改价 · 2 个域名");
+    expect(text).toContain("2 个步骤");
+    expect(text).not.toContain("reprice_listings");
+    expect(text).toContain("没有可用的 Afternic 连接具备此变更所需的权限");
+    expect(text).not.toContain("afternic:marketplace:write");
+    expect(text).toContain("此步骤无法自动执行，当前版本无法识别具体原因");
+    expect(text).not.toContain("quota_exhausted_v9");
+  });
 });

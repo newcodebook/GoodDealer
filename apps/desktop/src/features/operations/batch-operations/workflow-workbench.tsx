@@ -29,7 +29,7 @@ import {
 } from "@gooddealer/ui";
 import { useEffect, useState } from "react";
 
-import { skippedRecordsText, workflowBlockedReason, workflowDomainCount, workflowPlanTitle } from "../workflow-text";
+import { skippedRecordsText, workflowBlockedReason, workflowDomainCount, workflowIntentLabel, workflowPlanTitle } from "../workflow-text";
 import type { ListingActionPrefill } from "./listing-action-prefill";
 import { WorkflowProgressDrawer } from "./workflow-progress-drawer";
 import { workflowStepKindLabel } from "../workflow-labels";
@@ -53,6 +53,16 @@ const intentActionMap: Readonly<Partial<Record<WorkflowIntentKind, MarketplaceAc
   update_listing_terms: "update_terms",
   delist_listings: "delist_listing",
 };
+
+/** Intents in the order the form offers them. */
+const intentKinds: readonly WorkflowIntentKind[] = [
+  "publish_listings",
+  "reprice_listings",
+  "update_listing_terms",
+  "delist_listings",
+  "reactivate_ownership_review",
+  "switch_dns_provider",
+];
 
 function parseCentsInput(raw: string): number | null {
   const trimmed = raw.trim().replace(/,/gu, "");
@@ -410,14 +420,7 @@ export function WorkflowWorkbench({
     }
   };
 
-  const intentOptions: readonly { readonly value: WorkflowIntentKind; readonly label: string }[] = [
-    { value: "publish_listings", label: copy.workflowIntentPublish },
-    { value: "reprice_listings", label: copy.workflowIntentReprice },
-    { value: "update_listing_terms", label: copy.workflowIntentUpdateTerms },
-    { value: "delist_listings", label: copy.workflowIntentDelist },
-    { value: "reactivate_ownership_review", label: copy.workflowIntentReactivateReview },
-    { value: "switch_dns_provider", label: copy.workflowIntentSwitchDns },
-  ];
+  const intentOptions = intentKinds.map((value) => ({ value, label: workflowIntentLabel(locale, value) }));
 
   const allBlocked = preview !== null && preview.steps.every((step) => step.mode === "blocked");
 
@@ -430,7 +433,7 @@ export function WorkflowWorkbench({
             <Select
               label={copy.workflowIntentLabel}
               value={intentKind}
-              options={[...intentOptions]}
+              options={intentOptions}
               onChange={(event) => {
                 setIntentKind(event.currentTarget.value as WorkflowIntentKind);
                 setPreview(null);
