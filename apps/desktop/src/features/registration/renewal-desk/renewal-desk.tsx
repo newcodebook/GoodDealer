@@ -6,7 +6,11 @@ import {
   BatchBar,
   Button,
   ChevronLeftIcon,
+  ClockIcon,
   Dialog,
+  DomainName,
+  EmptyState,
+  IconButton,
   MetricStrip,
   Money,
   Pagination,
@@ -100,7 +104,7 @@ export function RenewalDesk({
   const autoUnrecorded = dueCount - autoCovered - autoOff;
   // Unrecorded or unquoted values render as a dash so they never read as a zero or a definite fact.
   const dash = <span className="renewal-faint">—</span>;
-  const unavailable = { value: copy.notAvailable, tone: "muted" as const };
+  const unavailable = { value: copy.notAvailable, tone: "muted" as const, mono: false };
   const termOptions = renewalTerms.map((years) => ({ value: String(years), label: `${years} ${copy.yearsUnit}` }));
   const parseTerm = (value: string): RenewalTermYears | null => { const years = Number(value); return isRenewalTerm(years) ? years : null; };
 
@@ -108,15 +112,16 @@ export function RenewalDesk({
     {
       key: "domain",
       label: copy.domain,
+      pinned: true,
       render: (item) => onOpenAsset === undefined
-        ? <span className={`renewal-mono${item.status === "planned" ? " renewal-faint" : ""}`}>{item.domain}</span>
+        ? <span className={`renewal-mono${item.status === "planned" ? " renewal-faint" : ""}`}><DomainName domain={item.domain} /></span>
         : (
           <button
             type="button"
             className={`renewal-mono gd-inline-link${item.status === "planned" ? " renewal-faint" : ""}`}
             onClick={(event) => { event.stopPropagation(); onOpenAsset(item.domain); }}
           >
-            {item.domain}
+            <DomainName domain={item.domain} />
           </button>
         ),
     },
@@ -195,7 +200,7 @@ export function RenewalDesk({
         label={copy.title}
         left={(
           <>
-            {onBack === undefined ? null : <Button size="sm" variant="ghost" icon={<ChevronLeftIcon size={15} />} onClick={onBack}>{libraryCopy.title}</Button>}
+            {onBack === undefined ? null : <IconButton size="sm" variant="outline" label={libraryCopy.title} onClick={onBack}><ChevronLeftIcon size={14} /></IconButton>}
             <span className="gd-t-body-2 renewal-nowrap">{copy.scopeHint}</span>
           </>
         )}
@@ -216,7 +221,7 @@ export function RenewalDesk({
           rowKey="id"
           columns={columns}
           rows={view.items}
-          emptyText={copy.empty}
+          emptyText={<EmptyState compact icon={<ClockIcon size={18} />} title={copy.empty} description={copy.emptyHint} />}
           selectable={canEdit && onSelectionChange !== undefined}
           selected={selectedIds}
           {...(onSelectionChange === undefined ? {} : {
@@ -313,7 +318,7 @@ export function RenewalDesk({
           <div className="renewal-dialog">
             <span className="gd-t-label">{fill(copy.confirmProgress, { index: formatNumber(locale, quoteIndex), total: formatNumber(locale, quotes.length) })}</span>
             <div className="renewal-ledger">
-              <div><span>{copy.domain}</span><span className="renewal-mono">{pendingQuote.domain}</span></div>
+              <div><span>{copy.domain}</span><span className="renewal-mono"><DomainName domain={pendingQuote.domain} /></span></div>
               <div><span>{copy.registrar}</span><span>{pendingQuote.registrar}</span></div>
               <div><span>{copy.renewalYears}</span><span className="renewal-mono">{pendingQuote.termYears} {copy.yearsUnit}</span></div>
               <div><span>{copy.quoteValidUntil}</span><span className="renewal-mono renewal-muted">{pendingQuote.validUntilLabel}</span></div>

@@ -18,7 +18,9 @@ import {
   MetricStrip,
   RefreshCwIcon,
   StatusDot,
+  Tabs,
   Tag,
+  Toolbar,
 } from "@gooddealer/ui";
 import { useCallback, useEffect, useState } from "react";
 
@@ -344,27 +346,30 @@ export function ConnectionsHub({
           {
             label: copy.laneStatusLabel,
             value: statusData ? laneLabel(copy, statusData.laneState) : copy.statusLoading,
+            mono: false,
+            tone: laneReady ? "success" : "muted",
           },
         ]}
       />
 
-      <div className="conn-hub-bar">
-        <div className="conn-hub-filters" role="tablist" aria-label={copy.platformsTitle}>
-          {categories.map((cat) => (
-            <button
-              key={cat.id}
-              type="button"
-              role="tab"
-              aria-selected={filter === cat.id}
-              className={`conn-hub-filter${filter === cat.id ? " conn-hub-filter--active" : ""}`}
-              onClick={() => setFilter(cat.id)}
-            >
-              {cat.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="conn-hub-bar-actions">
+      <Toolbar
+        region
+        label={copy.platformsTitle}
+        left={(
+          <Tabs
+            active={filter}
+            onChange={(key) => {
+              const next = categories.find((category) => category.id === key);
+              if (next !== undefined) setFilter(next.id);
+            }}
+            items={categories.map((category) => ({
+              key: category.id,
+              label: category.label,
+              count: launchPlatformCatalog.filter((entry) => category.id === "all" || entry.productRoles.includes(category.id)).length,
+            }))}
+          />
+        )}
+        right={<>
           {writable && activeConnections.length > 0 ? (
             <Button
               type="button"
@@ -381,8 +386,8 @@ export function ConnectionsHub({
               {copy.rerunOnboarding}
             </Button>
           ) : null}
-        </div>
-      </div>
+        </>}
+      />
 
       {!writable ? <Banner tone="neutral" title={copy.connectionReadOnlyNotice} /> : null}
       {errorBanner ? <Banner tone="warning" title={errorBanner} /> : null}
@@ -422,7 +427,6 @@ export function ConnectionsHub({
                     <Button
                       type="button"
                       size="sm"
-                      variant={hasActive ? "secondary" : "primary"}
                       disabled={busyKey !== null || !laneReady}
                       aria-label={fill(copy.platformsAddAccountAria, { platform: entry.displayName })}
                       onClick={() => openConnectModal(entry.platform)}
@@ -462,6 +466,7 @@ export function ConnectionsHub({
                               <Button
                                 type="button"
                                 size="sm"
+                                variant="ghost"
                                 disabled={!laneReady || busyKey !== null}
                                 onClick={() => void handleRefreshOne(account.connectionId)}
                               >
@@ -471,6 +476,7 @@ export function ConnectionsHub({
                               <Button
                                 type="button"
                                 size="sm"
+                                variant="ghost"
                                 disabled={!laneReady || busyKey !== null}
                                 onClick={() => openRotateModal(account)}
                               >
@@ -479,20 +485,21 @@ export function ConnectionsHub({
                               <Button
                                 type="button"
                                 size="sm"
+                                variant="danger-quiet"
                                 disabled={busyKey !== null}
                                 onClick={() => {
                                   setPurgeSecret(true);
                                   setRevokeTarget(account);
                                 }}
                               >
-                                {copy.disconnectConfirmAction}
+                                {copy.disconnectAction}
                               </Button>
                             </div>
                           ) : null}
                         </div>
 
                         <div className="platform-account-meta">
-                          <span>{copy.providerCapabilitiesLabel}:</span>
+                          {account.grantedCapabilities.length === 0 ? null : <span>{copy.providerCapabilitiesLabel}</span>}
                           {account.grantedCapabilities.map((cap) => (
                             <Tag key={cap}>{cap}</Tag>
                           ))}

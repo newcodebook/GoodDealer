@@ -11,6 +11,7 @@ import { getPresentationCopy, type Locale } from "@gooddealer/i18n";
 import { Badge, Banner, Button, Checkbox, Dialog, Input, RefreshCwIcon, Select } from "@gooddealer/ui";
 import { useEffect, useState } from "react";
 
+import { workflowStepKindLabel } from "../../operations/workflow-labels";
 import "./switch-dns-modal.css";
 
 export interface SwitchDnsModalProps {
@@ -266,7 +267,7 @@ export function SwitchDnsModal({
                 <div key={step.stepId} className="switch-dns-step">
                   <div className="switch-dns-step-head">
                     <span className="switch-dns-step-title">
-                      {step.ordinal + 1}. {launchPlatformNames[step.platform]} · {step.stepKind}
+                      {step.ordinal + 1}. {launchPlatformNames[step.platform]} · {workflowStepKindLabel(locale, step.stepKind)}
                     </span>
                     <Badge
                       tone={

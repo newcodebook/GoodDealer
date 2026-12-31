@@ -21,6 +21,10 @@
 .gd-t-metric{font:var(--weight-medium) var(--text-2xl)/1.1 var(--font-mono);font-variant-numeric:tabular-nums;font-variant-ligatures:none;color:var(--text-1);margin:0}
 .gd-t-metric-sm{font:var(--weight-medium) var(--text-lg)/1.2 var(--font-mono);font-variant-numeric:tabular-nums;font-variant-ligatures:none;color:var(--text-1);margin:0}
 .gd-t-code{font:var(--weight-regular) var(--text-xs)/1.4 var(--font-mono);font-variant-ligatures:none;color:var(--text-2);margin:0}
+/* Headings break evenly and running copy avoids a lone last character — common in Chinese, where any
+   glyph may start a line. Both are progressive: a WebView without support wraps as before. */
+:is(.gd-t-display,.gd-t-title,.gd-t-section,.gd-t-panel){text-wrap:balance}
+p:is(.gd-t-body,.gd-t-body-2,.gd-t-meta){text-wrap:pretty}
 /* emphasis text helpers — one hue, one meaning */
 .gd-em-value{color:var(--emphasis-value)}
 .gd-em-system{color:var(--emphasis-system)}

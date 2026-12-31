@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act } from "react";
+import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -199,5 +199,52 @@ describe("DesktopShell", () => {
       await act(async () => root.unmount());
       container.remove();
     }
+  });
+});
+
+describe("Desktop shortcuts overview", () => {
+  async function mount(children: ReactNode = null) {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    const onNavigate = vi.fn();
+    await act(async () => {
+      root.render(
+        <DesktopShell
+          locale="en-US"
+          title="Domains"
+          navigation={[{ id: "assets", items: [{ id: "assets", label: "Domains", icon: null, shortcut: ["G", "D"] }, { id: "tasks", label: "Manual tasks", icon: null }] }]}
+          activeNavigationId="assets"
+          onNavigate={onNavigate}
+          status={status()}
+          windowFrame={{ platform: "windows", framed: false }}
+          pageShortcuts={[{ keys: "I", label: "Toggle quick view" }]}
+        >
+          {children}
+        </DesktopShell>,
+      );
+    });
+    const press = async (target: EventTarget, key: string) => {
+      await act(async () => { target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); });
+    };
+    return { container, press, unmount: async () => { await act(async () => { root.unmount(); }); container.remove(); } };
+  }
+
+  it("lists this page's keys and only the destinations that have one", async () => {
+    const shell = await mount();
+    expect(document.querySelector('[role="dialog"], dialog[open]')).toBeNull();
+    await shell.press(document.body, "?");
+    const dialog = document.querySelector('[role="dialog"], dialog[open]');
+    expect(dialog?.textContent).toContain("Toggle quick view");
+    expect(dialog?.textContent).toContain("Domains");
+    expect(dialog?.textContent).not.toContain("Manual tasks");
+    await shell.unmount();
+  });
+
+  it("leaves a question mark typed into a field alone", async () => {
+    const shell = await mount(<input aria-label="Search" />);
+    await shell.press(shell.container.querySelector('input[aria-label="Search"]')!, "?");
+    expect(document.querySelector('[role="dialog"], dialog[open]')).toBeNull();
+    await shell.unmount();
   });
 });

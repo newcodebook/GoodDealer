@@ -69,6 +69,18 @@ Lucide glyphs wrapped with the brand size and stroke; add a named wrapper in
 `src/components/icon/icon.tsx` rather than importing `lucide-react` from an application. Those primitives can
 support future product flows but do not supply their data or permissions.
 
+Data surfaces share these conventions, so a new screen does not restate them:
+
+- A `Table` whose first column names the row marks it `pinned`: it becomes the row header and stays in
+  view when the table scrolls sideways. Rows with `onRowClick` answer to Up, Down, Home, End and Enter.
+- `DomainName` sets every domain; `CellStack` sets a cell's second line.
+- `EmptyState` explains why a page has nothing to show and offers the way forward. Its `role` is set
+  only when the state replaces content the person was waiting for.
+- `TableSkeleton` takes the real table's columns, so nothing moves when the rows arrive.
+- `KpiStat` and `MetricStrip` set numbers in the mono face; pass `mono={false}` for a value in words.
+- A `Dialog` starts in its first text field, or on its first control when it asks for no text;
+  `initialFocusRef` overrides both.
+
 ## Verification
 
 ```sh

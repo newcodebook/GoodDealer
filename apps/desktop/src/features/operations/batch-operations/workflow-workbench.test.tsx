@@ -130,7 +130,7 @@ describe("WorkflowWorkbench", () => {
     await settle();
 
     const previewBtn = [...container.querySelectorAll<HTMLButtonElement>("button")].find((btn) =>
-      btn.textContent?.includes("Preview workflow DAG"),
+      btn.textContent?.includes("Preview plan"),
     )!;
     await act(async () => {
       previewBtn.click();
@@ -286,7 +286,7 @@ describe("WorkflowWorkbench", () => {
     await settle();
 
     const previewBtn = [...container.querySelectorAll<HTMLButtonElement>("button")].find((btn) =>
-      btn.textContent?.includes("智能生成执行图"),
+      btn.textContent?.includes("预览执行计划"),
     )!;
     await act(async () => {
       previewBtn.click();
@@ -430,7 +430,7 @@ describe("WorkflowWorkbench", () => {
     ).toBe(false);
 
     const previewBtn = [...container.querySelectorAll<HTMLButtonElement>("button")].find((btn) =>
-      btn.textContent?.includes("智能生成执行图"),
+      btn.textContent?.includes("预览执行计划"),
     )!;
     await act(async () => {
       previewBtn.click();

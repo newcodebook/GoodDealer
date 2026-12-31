@@ -1,15 +1,16 @@
 import { historyEntryLimit, launchPlatformNames, localHistoryDay, parseAssetLibraryQuery, projectManualTaskInbox, type ImplementedProviderPlatform, type ManualTasksRead, type OpenManualTaskRecord, projectBatchOperationList, projectOperationHistory, type HistoryRead, projectDnsHealthViewModel, projectRenewalDeskViewModel, projectSalesDeskViewModel, type RenewalsRead, type AssetLibraryRow, type AssetLibraryViewModel, type SettingsStorageIntegrity, type StorageRepairKind, type CanonicalDomainName, type ConflictResolutionChoice, type DomainDetailViewModel, type ListingRowActionView, type ListingView } from "@gooddealer/client-core";
 import { defaultLocale, formatDate, getCapabilityCopy, getPresentationCopy, supportedLocales, type Locale } from "@gooddealer/i18n";
-import { AlertTriangleIcon, Banner, Button, CoinsIcon, GlobeIcon, HistoryIcon, InboxIcon, KeyRoundIcon, ListChecksIcon, Panel, ReceiptIcon, RefreshCwIcon, SettingsIcon, ShieldIcon, Skeleton, type ToastItem } from "@gooddealer/ui";
+import { AlertTriangleIcon, Banner, Button, EmptyState, CoinsIcon, GlobeIcon, HistoryIcon, InboxIcon, KeyRoundIcon, ListChecksIcon, Panel, ReceiptIcon, RefreshCwIcon, SettingsIcon, ShieldIcon, Skeleton, type ToastItem } from "@gooddealer/ui";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import { DesktopShell, type DesktopShellStatus, type ShellNavigationSection, type ShellWindowFrame } from "../app-shell";
-import { AssetLibrary, DomainDetail, ListingRepriceDialog, SwitchDnsModal, type AssetLibraryPresentation, type DomainDetailPresentation, type DomainDetailSections, type DomainHistoryEntry, type RepriceScope } from "../features/portfolio";
+import { DesktopShell, type DesktopShellStatus, type ShellNavigationItem, type ShellNavigationSection, type ShellWindowFrame } from "../app-shell";
+import { AssetLibrary, assetLibraryShortcuts, DomainDetail, ListingRepriceDialog, SwitchDnsModal, type AssetLibraryPresentation, type DomainDetailPresentation, type DomainDetailSections, type DomainHistoryEntry, type RepriceScope } from "../features/portfolio";
 import { DnsVerification } from "../features/dns";
 import { SalesDesk } from "../features/marketplace";
 import { BatchList, listingActionPrefill, WorkflowProgressDrawer, WorkflowWorkbench, type ListingActionPrefill } from "../features/operations/batch-operations";
 import { ManualTaskInbox } from "../features/operations/manual-tasks";
 import { OperationHistory } from "../features/operations/operation-history";
+import { manualTaskCapabilityLabel } from "../features/operations/workflow-labels";
 import { RenewalDesk, type RenewalListView } from "../features/registration";
 import { ConnectionsHub } from "../features/connections";
 import { DeviceDirectoryPanel, SettingsPanel } from "../features/settings";
@@ -58,16 +59,22 @@ export interface WorkspaceViewProps {
 }
 
 const windowSize = 25;
-const routeChordByRouteId: Readonly<Partial<Record<AppRouteId, string>>> = {
-  "portfolio.list": "g d",
-  "sales.desk": "g s",
-  platforms: "g p",
-  "dns.health": "g n",
-  "operations.batch": "g b",
-  "sync.conflicts": "g c",
-  "operations.manualTasks": "g m",
-  "operations.history": "g h",
+/** Every chord starts with "G"; the map holds the second key. */
+const routeChordKey: Readonly<Partial<Record<AppRouteId, string>>> = {
+  "portfolio.list": "D",
+  "sales.desk": "S",
+  platforms: "P",
+  "dns.health": "N",
+  "operations.batch": "B",
+  "sync.conflicts": "C",
+  "operations.manualTasks": "M",
+  "operations.history": "H",
 };
+
+function routeShortcut(id: string): { readonly shortcut?: readonly string[] } {
+  const key = routeChordKey[id as AppRouteId];
+  return key === undefined ? {} : { shortcut: ["G", key] };
+}
 
 /**
  * Production workspace: the shell, rail, and the routes whose Host reads exist. Write affordances
@@ -186,9 +193,10 @@ export function WorkspaceView({ locale, presentation, ports, windowFrame, onPubl
       ...(has("operations.manualTasks") ? [{ id: "operations.manualTasks", label: shellCopy.manualTasks, icon: <InboxIcon /> }] : []),
       ...(has("operations.history") ? [{ id: "operations.history", label: shellCopy.history, icon: <HistoryIcon /> }] : []),
     ];
+    const withShortcuts = (items: readonly ShellNavigationItem[]) => items.map((item) => ({ ...item, ...routeShortcut(item.id) }));
     return [
-      ...(assets.length === 0 ? [] : [{ id: "assets", label: shellCopy.assets, items: assets }]),
-      ...(execution.length === 0 ? [] : [{ id: "execution", label: shellCopy.execution, items: execution }]),
+      ...(assets.length === 0 ? [] : [{ id: "assets", label: shellCopy.assets, items: withShortcuts(assets) }]),
+      ...(execution.length === 0 ? [] : [{ id: "execution", label: shellCopy.execution, items: withShortcuts(execution) }]),
       ...(has("settings") ? [{ id: "preferences", placement: "end" as const, items: [{ id: "settings", label: shellCopy.settings, icon: <SettingsIcon /> }] }] : []),
     ];
   }, [surface.availableRouteIds, pendingConflicts, shellCopy]);
@@ -221,14 +229,13 @@ export function WorkspaceView({ locale, presentation, ports, windowFrame, onPubl
       ];
       const navCommands = navigation.flatMap((section) =>
         section.items.flatMap((item) => {
-          const hint = routeChordByRouteId[item.id as AppRouteId];
           return [
             {
               id: item.id,
               label: item.label,
               icon: item.icon,
               group: section.label ?? shellCopy.commandGroupNavigation,
-              ...(hint === undefined ? {} : { meta: hint }),
+              ...(item.shortcut === undefined ? {} : { shortcut: item.shortcut }),
             },
             ...(item.id === "portfolio.list" && surface.availableRouteIds.includes("renewals.desk")
               ? [{ id: "renewals.desk", label: getAppRouteLabel(locale, "renewals.desk"), icon: <ReceiptIcon />, group: section.label ?? shellCopy.commandGroupNavigation }]
@@ -296,9 +303,9 @@ export function WorkspaceView({ locale, presentation, ports, windowFrame, onPubl
   };
   const shortcuts = useMemo(() => {
     const map: Record<string, () => void> = {};
-    for (const [routeId, chord] of Object.entries(routeChordByRouteId)) {
-      if (chord !== undefined && surface.availableRouteIds.includes(routeId as AppRouteId)) {
-        map[chord.replace(" ", "+")] = () => navigateTo(routeId);
+    for (const [routeId, key] of Object.entries(routeChordKey)) {
+      if (key !== undefined && surface.availableRouteIds.includes(routeId as AppRouteId)) {
+        map[`g+${key.toLowerCase()}`] = () => navigateTo(routeId);
       }
     }
     return map;
@@ -370,6 +377,7 @@ export function WorkspaceView({ locale, presentation, ports, windowFrame, onPubl
       onCommandQueryChange={setCommandQuery}
       onCommand={handleCommand}
       shortcuts={shortcuts}
+      {...(route.id === "portfolio.list" ? { pageShortcuts: assetLibraryShortcuts(locale) } : {})}
       toasts={toasts}
       onDismissToast={dismissToast}
       status={status}
@@ -630,18 +638,22 @@ function SettingsRoute({ locale, ports, revisionBase, writable, onRepaired, onLo
 
   if (state.kind === "loading") {
     return (
-      <div className="settings-loading" role="status" aria-busy="true">
-        <Skeleton lines={4} />
-        <span className="gd-t-meta">{copy.loading}</span>
+      <div className="settings-loading" role="status" aria-busy="true" aria-label={copy.loading}>
+        <Panel title={copy.generalPreferencesTitle}><Skeleton lines={2} /></Panel>
+        <Panel title={copy.loading}><Skeleton lines={4} /></Panel>
       </div>
     );
   }
   const repairStoredRows = ports.settings.repairStoredRows;
   if (state.kind === "failed") {
     return (
-      <Banner tone="danger" title={copy.loadFailed}>
-        <Button size="sm" onClick={() => setAttempt((current) => current + 1)}>{copy.retryRead}</Button>
-      </Banner>
+      <EmptyState
+        role="alert"
+        tone="danger"
+        icon={<AlertTriangleIcon size={18} />}
+        title={copy.loadFailed}
+        actions={<Button size="sm" onClick={() => setAttempt((current) => current + 1)}>{copy.retryRead}</Button>}
+      />
     );
   }
   return (
@@ -778,7 +790,7 @@ function ManualTasksRoute({ locale, ports, readGeneration, revision, writable, o
     if (state.kind !== "ready") return null;
     try {
       return projectManualTaskInbox(state.value, {
-        reason: (platform, capability) => (platform === null ? copy.manualReasonUnbound : copy.manualReason.replace("{platform}", platform)).replace("{capability}", capability),
+        reason: (platform, capability) => (platform === null ? copy.manualReasonUnbound : copy.manualReason.replace("{platform}", platform)).replace("{capability}", manualTaskCapabilityLabel(locale, capability)),
         completionCondition: copy.completionByObservation,
         noPlatform: copy.noPlatform,
         noAccount: "—",
@@ -786,7 +798,7 @@ function ManualTasksRoute({ locale, ports, readGeneration, revision, writable, o
     } catch {
       return null;
     }
-  }, [state, copy, selected]);
+  }, [state, copy, locale, selected]);
 
   if (view !== null) {
     return (

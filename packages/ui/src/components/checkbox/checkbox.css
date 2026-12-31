@@ -4,8 +4,11 @@
    token was removed once unused); the tick/dash stroke color moves to an inline style on the
    <path> using --gd-on-accent (see button.css for why that token exists). */
 .gd-check {
+  position: relative;
   display: inline-flex;
   align-items: center;
+  /* Centres the control on its row: a baseline would hang the box from the text line and lift it. */
+  vertical-align: middle;
   gap: 8px;
   cursor: pointer;
   font-size: var(--text-sm);

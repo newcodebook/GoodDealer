@@ -1,10 +1,12 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { trapDialogKey } from "../dialog/dialog";
 import { SearchIcon } from "../icon/icon";
+import { Kbd } from "../kbd/kbd";
 import "./command-menu.css";
 
-export interface CommandMenuItem { key: string; label: ReactNode; textValue: string; icon?: ReactNode; meta?: ReactNode; group?: string; disabled?: boolean }
-export interface CommandMenuProps { open: boolean; onClose?: () => void; items: readonly CommandMenuItem[]; onSelect?: (item: CommandMenuItem) => void; query?: string; onQueryChange?: (query: string) => void; placeholder?: string; emptyText?: ReactNode; escapeLabel?: string; groupLabels?: Readonly<Record<string, ReactNode>>; filter?: (item: CommandMenuItem, query: string) => boolean; label?: string }
+export interface CommandMenuItem { key: string; label: ReactNode; textValue: string; icon?: ReactNode; meta?: ReactNode; /** Keys that run the command without the menu. */ shortcut?: readonly string[]; group?: string; disabled?: boolean }
+export interface CommandMenuHint { keys: string | readonly string[]; label: string }
+export interface CommandMenuProps { open: boolean; onClose?: () => void; items: readonly CommandMenuItem[]; onSelect?: (item: CommandMenuItem) => void; query?: string; onQueryChange?: (query: string) => void; placeholder?: string; emptyText?: ReactNode; escapeLabel?: string; groupLabels?: Readonly<Record<string, ReactNode>>; filter?: (item: CommandMenuItem, query: string) => boolean; label?: string; /** Key legend under the results. */ hints?: readonly CommandMenuHint[] }
 
 function nextEnabledIndex(items: readonly CommandMenuItem[], current: number, step: 1 | -1): number {
   for (let index = current + step; index >= 0 && index < items.length; index += step) {
@@ -13,7 +15,7 @@ function nextEnabledIndex(items: readonly CommandMenuItem[], current: number, st
   return current;
 }
 
-export function CommandMenu({ open, onClose, items, onSelect, query, onQueryChange, placeholder = "Search or enter a command…", emptyText = "No matching commands", escapeLabel = "ESC", groupLabels, filter = (item, text) => item.textValue.toLowerCase().includes(text.toLowerCase()), label = "Command menu" }: CommandMenuProps) {
+export function CommandMenu({ open, onClose, items, onSelect, query, onQueryChange, placeholder = "Search or enter a command…", emptyText = "No matching commands", escapeLabel = "ESC", groupLabels, filter = (item, text) => item.textValue.toLowerCase().includes(text.toLowerCase()), label = "Command menu", hints = [] }: CommandMenuProps) {
   const [internalQuery, setInternalQuery] = useState(""); const [selected, setSelected] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null); const commandRef = useRef<HTMLDivElement>(null); const restoreFocusRef = useRef<HTMLElement | null>(null);
   const listboxId = useId();
@@ -84,7 +86,8 @@ export function CommandMenu({ open, onClose, items, onSelect, query, onQueryChan
             }}
             placeholder={placeholder}
           />
-          <kbd>{escapeLabel}</kbd>
+          {/* The legend below already explains how to close. */}
+          {hints.length > 0 ? null : <Kbd keys={escapeLabel} />}
         </div>
         <div className="gd-command-results" id={listboxId} role="listbox" aria-label={label}>
           {orderedItems.length === 0 ? <div className="gd-command-empty">{emptyText}</div> : null}
@@ -110,13 +113,18 @@ export function CommandMenu({ open, onClose, items, onSelect, query, onQueryChan
                     {item.icon ? <span className="gd-command-icon">{item.icon}</span> : null}
                     <span className="gd-command-label">{item.label}</span>
                     {item.meta ? <span className="gd-command-meta">{item.meta}</span> : null}
-                    {index === selected ? <kbd>↵</kbd> : null}
+                    {item.shortcut ? <Kbd keys={item.shortcut} /> : null}
                   </button>
                 );
               })}
             </div>
           ))}
         </div>
+        {hints.length === 0 ? null : (
+          <div className="gd-command-hints">
+            {hints.map((hint) => <span key={hint.label}><Kbd keys={hint.keys} />{hint.label}</span>)}
+          </div>
+        )}
       </div>
     </div>
   );

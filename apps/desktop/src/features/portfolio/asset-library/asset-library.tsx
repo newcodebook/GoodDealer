@@ -3,10 +3,16 @@ import { formatNumber, getPresentationCopy, type Locale } from "@gooddealer/i18n
 import {
   BatchBar,
   Button,
+  DatabaseIcon,
   Dialog,
+  DomainName,
   EditableCell,
+  EmptyState,
+  EyeIcon,
+  GlobeIcon,
   IconButton,
   Input,
+  Kbd,
   KeyValueList,
   KeyValueRow,
   MetricStrip,
@@ -17,7 +23,7 @@ import {
   Select,
   Skeleton,
   Table,
-  Tag,
+  TableSkeleton,
   Toolbar,
   XIcon,
   type TableColumn,
@@ -26,6 +32,7 @@ import { shellPaginationLabels, shellTableLabels } from "../../../app-shell";
 import { useEffect, useRef, useState, type Key } from "react";
 
 import { AssetStatusBadge, formatAssetAmount, formatAssetMoney } from "../asset-presentation";
+import { AssetTags } from "../asset-tags";
 import { AddDomainDialog, type AddDomainOutcome } from "./add-domain-dialog";
 
 import {
@@ -39,6 +46,7 @@ import {
   type AssetSortKey,
   type AssetStatusFilter,
 } from "./asset-library-contract";
+import { assetLibraryShortcuts } from "./asset-library-shortcuts";
 import "./asset-library.css";
 
 export interface AssetLibraryProps {
@@ -154,6 +162,19 @@ export function AssetLibrary({
   const onOpenAssetRef = useRef(onOpenAsset);
   onOpenAssetRef.current = onOpenAsset;
 
+  // Stepping keeps the inspected row in view. Once a person has moved into the rows, keyboard focus
+  // follows it too, so Tab and Enter continue from the row the inspector describes.
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const inspectedRowId = inspectedRow?.id ?? null;
+  useEffect(() => {
+    if (inspectedRowId === null) return;
+    const row = bodyRef.current?.querySelector<HTMLTableRowElement>('tr[data-active="true"]');
+    if (!row) return;
+    const focused = document.activeElement;
+    if (focused instanceof HTMLTableRowElement && focused !== row && row.parentElement === focused.parentElement) row.focus();
+    else if (typeof row.scrollIntoView === "function") row.scrollIntoView({ block: "nearest" });
+  }, [inspectedRowId]);
+
   const toggleInspector = () => {
     setInspectorOpen((open) => {
       if (!open && inspectedIdRef.current === null && rowsRef.current[0] !== undefined) {
@@ -236,16 +257,12 @@ export function AssetLibrary({
 
   const sortableProp = onSortChange === undefined ? {} : { sortable: true as const };
   const columns: TableColumn<AssetLibraryRow>[] = [
-    { key: "domain", label: copy.domain, ...sortableProp, priority: "essential", render: (row) => <span className="asset-library-domain">{row.domain}</span> },
+    { key: "domain", label: copy.domain, ...sortableProp, priority: "essential", pinned: true, render: (row) => <DomainName domain={row.domain} /> },
     {
       key: "tags",
       label: copy.tags,
       priority: "supplementary",
-      render: (row) => (
-        <span className="asset-library-tags">
-          {row.tags.map((tag) => <Tag key={tag} {...(tag.startsWith("portfolio") ? { color: "var(--gd-blue)" } : {})}>{tag}</Tag>)}
-        </span>
-      ),
+      render: (row) => <AssetTags tags={row.tags} max={2} />,
     },
     { key: "registrar", label: copy.registrar, muted: true, priority: "secondary", render: (row) => row.registrar ?? "—" },
     ...(showListing ? [
@@ -258,8 +275,8 @@ export function AssetLibrary({
       priority: "secondary",
       // The Host's merged listing (ADR-0034) is the same one the sales desk shows.
       render: (row) => {
-        const platforms = rowListing(row, listingSummaries).platforms;
-        return platforms.length === 0 ? "—" : platforms.join(" · ");
+        const platforms = rowListing(row, listingSummaries).platforms.join(" · ");
+        return platforms === "" ? "—" : <span className="asset-library-platforms" title={platforms}>{platforms}</span>;
       },
     },
     { key: "status", label: copy.status, priority: "essential", render: (row) => <AssetStatusBadge locale={locale} status={assetRowStatus(row, rowListing(row, listingSummaries))} /> },
@@ -310,7 +327,18 @@ export function AssetLibrary({
   ];
 
   const searching = query.trim() !== "";
-  const ribbon = data === null ? null : (
+  const filtered = searching || (filters !== undefined && (filters.registrar !== "" || filters.status !== "all"));
+  const clearFilters = () => {
+    onQueryChange?.("");
+    onFiltersChange?.({ registrar: "", status: "all" });
+  };
+  const loadingValue = <Skeleton width={72} height={16} />;
+  const ribbon = data === null ? presentation.state !== "loading" ? null : (
+    <MetricStrip
+      metrics={[copy.domainTotal, copy.portfolioValue, copy.expiringSoon, copy.activeListings, copy.pendingConflicts]
+        .map((label) => ({ key: label, label, value: loadingValue, meta: <Skeleton width={96} height={8} /> }))}
+    />
+  ) : (
     <MetricStrip
       label={copy.title}
       metrics={[
@@ -366,11 +394,7 @@ export function AssetLibrary({
   const pageValue = pagePrices.every((price) => price.currency === currency) ? sumAmounts(pagePrices.map((price) => price.amount)) : null;
   const selectedCount = selectedIds.length;
 
-  const stateMessage = presentation.state === "loading"
-    ? copy.loading
-    : presentation.state === "unavailable" || presentation.state === "error" || presentation.state === "invalid-window"
-      ? copy.unavailable
-      : null;
+  const unavailable = presentation.state === "unavailable" || presentation.state === "error" || presentation.state === "invalid-window";
 
   return (
     <section className="asset-library" aria-label={copy.title} data-state={presentation.state} aria-busy={presentation.state === "loading" || undefined}>
@@ -395,7 +419,7 @@ export function AssetLibrary({
                 <Select
                   size="sm"
                   aria-label={copy.registrar}
-                  options={[{ value: "", label: copy.all }, ...filters.registrarOptions.map((option) => ({ value: option, label: option }))]}
+                  options={[{ value: "", label: copy.allRegistrars }, ...filters.registrarOptions.map((option) => ({ value: option, label: option }))]}
                   value={filters.registrar}
                   onChange={(event) => onFiltersChange?.({ registrar: event.currentTarget.value, status: filters.status })}
                 />
@@ -423,7 +447,7 @@ export function AssetLibrary({
             {canInspect ? (
               <Button
                 size="sm"
-                {...(inspectorOpen ? { variant: "primary" as const } : {})}
+                icon={<EyeIcon size={13} />}
                 aria-pressed={inspectorOpen}
                 onClick={toggleInspector}
               >
@@ -433,43 +457,40 @@ export function AssetLibrary({
             {onAddDomain === undefined ? null : (
               <Button size="sm" disabled={data !== null && !canEdit} onClick={() => setAdding(true)}>{copy.addDomain}</Button>
             )}
-            {onCreatePlan === undefined ? null : (
-              <Button size="sm" variant="primary" disabled={!canEdit || selectedCount === 0} onClick={() => onCreatePlan(selectedIds)}>
-                {copy.createBatchPlan}{selectedCount > 0 ? ` · ${selectedCount}` : ""}
-              </Button>
-            )}
             {onSwitchDns === undefined ? null : (
               <Button size="sm" disabled={!canEdit || selectedCount === 0} onClick={() => onSwitchDns(selectedIds)}>
                 {copy.batchSwitchDns}{selectedCount > 0 ? ` · ${selectedCount}` : ""}
+              </Button>
+            )}
+            {onCreatePlan === undefined ? null : (
+              // The selection bar carries the primary action where it is offered; a view has only one.
+              <Button size="sm" variant={onBatchAction === undefined ? "primary" : "secondary"} disabled={!canEdit || selectedCount === 0} onClick={() => onCreatePlan(selectedIds)}>
+                {copy.createBatchPlan}{selectedCount > 0 ? ` · ${selectedCount}` : ""}
               </Button>
             )}
           </>
         )}
       />
       {!canEdit && data !== null ? <p className="asset-library-readonly gd-t-meta">{copy.readOnlyNotice}</p> : null}
-      <div className={selectedIds.length > 0 && canEdit && (onBatchAction !== undefined || onCreatePlan !== undefined || onSwitchDns !== undefined) ? "asset-library-body asset-library-body--batch" : "asset-library-body"}>
+      <div ref={bodyRef} className={selectedIds.length > 0 && canEdit && (onBatchAction !== undefined || onCreatePlan !== undefined || onSwitchDns !== undefined) ? "asset-library-body asset-library-body--batch" : "asset-library-body"}>
         {presentation.state === "loading" ? (
-          <div className="asset-library-skeleton" role="status" aria-busy="true">
-            <Skeleton lines={4} />
-            <span className="gd-t-meta">{copy.loading}</span>
-          </div>
-        ) : stateMessage !== null ? (
-          <p className="asset-library-state gd-t-body-2" role="status">{stateMessage}</p>
+          <TableSkeleton label={copy.loading} rows={14} columns={columns.filter((column) => column.priority !== "supplementary")} />
+        ) : unavailable ? (
+          <EmptyState role="status" tone="danger" icon={<DatabaseIcon size={18} />} title={copy.unavailable} description={copy.unavailableDescription} />
         ) : presentation.state === "empty" ? (
-          <div className="asset-library-empty">
-            <p className="gd-t-section">{copy.emptyTitle}</p>
-            <p className="gd-t-body-2">{copy.emptyDescription}</p>
-            {onAddDomain !== undefined || onOpenPlatforms !== undefined ? (
-              <div className="asset-library-empty-actions">
-                {onAddDomain !== undefined && (data === null || canEdit) ? (
-                  <Button size="sm" variant="primary" onClick={() => setAdding(true)}>{copy.addDomain}</Button>
-                ) : null}
-                {onOpenPlatforms !== undefined ? (
-                  <Button size="sm" onClick={onOpenPlatforms}>{copy.connectPlatforms}</Button>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
+          <EmptyState
+            icon={<GlobeIcon size={18} />}
+            title={copy.emptyTitle}
+            description={copy.emptyDescription}
+            {...(onAddDomain === undefined && onOpenPlatforms === undefined ? {} : {
+              actions: (
+                <>
+                  {onAddDomain === undefined ? null : <Button variant="primary" onClick={() => setAdding(true)}>{copy.addDomain}</Button>}
+                  {onOpenPlatforms === undefined ? null : <Button onClick={onOpenPlatforms}>{copy.connectPlatforms}</Button>}
+                </>
+              ),
+            })}
+          />
         ) : (
           <Table<AssetLibraryRow>
             {...shellTableLabels(locale)}
@@ -498,7 +519,18 @@ export function AssetLibrary({
               ...(showInspector && onOpenAsset !== undefined ? { onRowDoubleClick: (row: AssetLibraryRow) => onOpenAsset(row.id) } : {}),
             })}
             maxHeight="100%"
-            emptyText={copy.noMatches}
+            bpSupplementary={1000}
+            emptyText={(
+              <EmptyState
+                compact
+                icon={<SearchIcon size={16} />}
+                title={copy.noMatches}
+                {...(filtered && onQueryChange !== undefined ? {
+                  description: copy.noMatchesDescription,
+                  actions: <Button size="sm" onClick={clearFilters}>{copy.clearFilters}</Button>,
+                } : {})}
+              />
+            )}
             {...(data === null ? {} : {
               footer: (
                 <Pagination
@@ -529,7 +561,7 @@ export function AssetLibrary({
             ) : (
               <>
                 <div className="asset-library-inspector-identity">
-                  <strong className="asset-library-domain">{inspectedRow.domain}</strong>
+                  <DomainName domain={inspectedRow.domain} size="lg" />
                   <AssetStatusBadge locale={locale} status={assetRowStatus(inspectedRow, rowListing(inspectedRow, listingSummaries))} />
                 </div>
                 <KeyValueList>
@@ -550,19 +582,15 @@ export function AssetLibrary({
                   <KeyValueRow label={copy.expiry} value={inspectedRow.expiresOn ?? "—"} mono />
                   <KeyValueRow
                     label={copy.tags}
-                    value={inspectedRow.tags.length === 0 ? "—" : (
-                      <span className="asset-library-tags">
-                        {inspectedRow.tags.map((tag) => (
-                          <Tag key={tag} {...(tag.startsWith("portfolio") ? { color: "var(--gd-blue)" } : {})}>{tag}</Tag>
-                        ))}
-                      </span>
-                    )}
+                    value={inspectedRow.tags.length === 0 ? "—" : <AssetTags tags={inspectedRow.tags} />}
                   />
                 </KeyValueList>
                 <div className="asset-library-inspector-foot">
-                  <p className="gd-t-meta">{copy.inspectorShortcutHint}</p>
+                  <ul className="asset-library-inspector-keys">
+                    {assetLibraryShortcuts(locale).map((item) => <li key={item.label}>{item.label}<Kbd keys={item.keys} /></li>)}
+                  </ul>
                   {onOpenAsset === undefined ? null : (
-                    <Button size="sm" variant="primary" onClick={() => onOpenAsset(inspectedRow.id)}>
+                    <Button block onClick={() => onOpenAsset(inspectedRow.id)}>
                       {copy.inspectorOpenDetail}
                     </Button>
                   )}
@@ -617,7 +645,7 @@ export function AssetLibrary({
         {pendingEdit === null ? null : (
           <div className="asset-library-edit">
             <div className="asset-library-edit-diff">
-              <span className="asset-library-domain">{pendingEdit.row.domain}</span>
+              <DomainName domain={pendingEdit.row.domain} />
               <span className="asset-library-faint">{copy.bin}</span>
               <span className="asset-library-faint asset-library-mono">
                 {pendingEdit.row.targetPrice === null ? "—" : money(pendingEdit.row.targetPrice.amount, pendingEdit.row.targetPrice.currency)}

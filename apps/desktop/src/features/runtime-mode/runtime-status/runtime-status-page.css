@@ -4,7 +4,7 @@
 .runtime-status-card { display: flex; flex-direction: column; align-items: center; width: 100%; max-width: 440px; margin: auto; gap: var(--space-3); text-align: center; }
 .runtime-status-card--wide { max-width: 680px; }
 .runtime-status-card--wide .gd-panel { width: 100%; text-align: left; }
-.runtime-status-card p { margin: 0; line-height: 1.6; }
+.runtime-status-card p { margin: 0; line-height: 1.6; text-wrap: balance; }
 .runtime-status-title { display: inline-flex; align-items: center; gap: var(--space-2); margin: var(--space-2) 0 0; color: var(--text-1); font-size: var(--text-lg); font-weight: var(--weight-semibold); }
 .runtime-status-title svg { color: var(--gd-blue); }
 .runtime-status-icon { display: inline-flex; align-items: center; justify-content: center; width: 52px; height: 52px; border: 1px solid var(--gd-line-strong); border-radius: 50%; background: var(--gd-panel); }

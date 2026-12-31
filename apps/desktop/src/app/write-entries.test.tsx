@@ -193,7 +193,7 @@ describe("write entries follow the presentation gate", () => {
     for (let index = 0; index < 3; index += 1) await act(async () => { await Promise.resolve(); });
     expect(workspacePorts.workflows.readCapabilities).toHaveBeenCalled();
     expect(container.querySelector(".wf-workbench textarea") !== null).toBe(true);
-    const previewBtn = [...container.querySelectorAll("button")].find((b) => b.textContent?.includes("Preview workflow DAG"));
+    const previewBtn = [...container.querySelectorAll("button")].find((b) => b.textContent?.includes("Preview plan"));
     expect(previewBtn?.disabled).toBe(!writable);
     expect(workspacePorts.workflows.previewPlan).not.toHaveBeenCalled();
     expect(workspacePorts.workflows.approvePlan).not.toHaveBeenCalled();

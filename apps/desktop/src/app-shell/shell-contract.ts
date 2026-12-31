@@ -9,6 +9,8 @@ export interface ShellNavigationItem {
   readonly icon: ReactNode;
   readonly count?: number;
   readonly tone?: ShellNavigationTone;
+  /** The chord that opens this destination, one entry per press ("G", "D"). */
+  readonly shortcut?: readonly string[];
 }
 
 export interface ShellNavigationSection {
@@ -47,8 +49,15 @@ export interface ShellCommand {
   readonly label: string;
   readonly textValue?: string;
   readonly meta?: string;
+  readonly shortcut?: readonly string[];
   readonly group?: string;
   readonly icon?: ReactNode;
+}
+
+/** One line of the shortcut overview. */
+export interface ShellShortcut {
+  readonly keys: string | readonly string[];
+  readonly label: string;
 }
 
 export type ShellWindowPlatform = "macos" | "windows" | "linux";

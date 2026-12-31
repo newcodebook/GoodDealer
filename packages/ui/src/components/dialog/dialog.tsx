@@ -7,6 +7,9 @@ export interface DialogProps { open: boolean; onClose?: (() => void) | undefined
 
 const focusableSelector = 'button:not([disabled]),[href],input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
+/** A dialog that asks for text starts in its field; the close button is only the fallback. */
+const firstFieldSelector = '.gd-dialog-body :is(input:not([type="checkbox"],[type="radio"],[type="file"]),textarea):not([disabled],[readonly])';
+
 export function trapDialogKey(event: KeyboardEvent, dialog: HTMLElement, onClose?: () => void) {
   if (event.key === "Escape") { event.preventDefault(); onClose?.(); return; }
   if (event.key !== "Tab") return;
@@ -28,7 +31,7 @@ export function Dialog({ open, onClose, title, children, footer, width = 440, pl
   useEffect(() => {
     if (!open) return;
     restoreFocusRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const dialog = dialogRef.current; const target = initialFocusRef?.current ?? dialog?.querySelector<HTMLElement>(focusableSelector) ?? dialog;
+    const dialog = dialogRef.current; const target = initialFocusRef?.current ?? dialog?.querySelector<HTMLElement>(firstFieldSelector) ?? dialog?.querySelector<HTMLElement>(focusableSelector) ?? dialog;
     target?.focus();
     const onKeyDown = (event: KeyboardEvent) => { if (dialog) trapDialogKey(event, dialog, onCloseRef.current); };
     document.addEventListener("keydown", onKeyDown);

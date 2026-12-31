@@ -6,25 +6,56 @@
 }
 
 .gd-skeleton {
+  --gd-skeleton-tone: var(--gd-panel-hover);
+  --gd-skeleton-highlight: color-mix(in oklab, var(--gd-text) 7%, var(--gd-panel-hover));
   display: block;
   width: 100%;
   height: 14px;
   border-radius: var(--radius-sm);
-  background: linear-gradient(
-    90deg,
-    var(--gd-panel-raised) 0%,
-    var(--gd-line) 50%,
-    var(--gd-panel-raised) 100%
-  );
-  background-size: 200% 100%;
-  animation: gd-skeleton-shimmer 1.6s ease-in-out infinite;
+  background-color: var(--gd-skeleton-tone);
+}
+
+/* Every bar paints its slice of one viewport-wide sweep, so a table of them moves as one surface. */
+@media (prefers-reduced-motion: no-preference) {
+  .gd-skeleton {
+    background-image: linear-gradient(110deg, transparent 35%, var(--gd-skeleton-highlight) 50%, transparent 65%);
+    background-attachment: fixed;
+    background-repeat: no-repeat;
+    background-size: 100vw 100vh;
+    animation: gd-skeleton-shimmer 1.8s linear infinite;
+  }
+  /* A read that settles at once never flashes its placeholder. */
+  .gd-table-skeleton {
+    animation: gd-skeleton-in var(--dur-base) var(--ease-out) var(--dur-fast) both;
+  }
 }
 
 @keyframes gd-skeleton-shimmer {
-  0% { background-position: 100% 0; }
-  100% { background-position: -100% 0; }
+  from { background-position: -100vw 0; }
+  to { background-position: 100vw 0; }
+}
+@keyframes gd-skeleton-in {
+  from { opacity: 0; }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .gd-skeleton { animation: none; }
+/* Forced colors drop background fills, which would leave nothing to see while loading. */
+@media (forced-colors: active) {
+  .gd-skeleton {
+    --gd-skeleton-tone: GrayText;
+    --gd-skeleton-highlight: GrayText;
+    forced-color-adjust: none;
+  }
+}
+
+.gd-table-skeleton {
+  overflow: hidden;
+  flex: 1;
+  min-height: 0;
+  background: var(--gd-panel);
+}
+.gd-table-skeleton .gd-skeleton {
+  height: 10px;
+}
+.gd-table-skeleton .gd-cell--num .gd-skeleton {
+  margin-left: auto;
 }

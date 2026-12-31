@@ -3,6 +3,8 @@ import {
   AppShell,
   CommandMenu,
   IconButton,
+  Kbd,
+  KeyboardIcon,
   KeyValueList,
   KeyValueRow,
   NavigationRail,
@@ -20,7 +22,8 @@ import {
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { NativeWindow } from "./native-window";
-import type { DesktopShellStatus, ShellCommand, ShellDevice, ShellNavigationSection, ShellWindowFrame } from "./shell-contract";
+import type { DesktopShellStatus, ShellCommand, ShellDevice, ShellNavigationSection, ShellShortcut, ShellWindowFrame } from "./shell-contract";
+import { ShortcutsDialog } from "./shortcuts-dialog";
 import "./desktop-shell.css";
 
 export interface DesktopShellProps {
@@ -38,6 +41,8 @@ export interface DesktopShellProps {
   readonly onCommandQueryChange?: (query: string) => void;
   readonly onCommand?: (id: string) => void;
   readonly shortcuts?: Readonly<Record<string, () => void>>;
+  /** Keys the current page handles itself, listed in the shortcut overview. */
+  readonly pageShortcuts?: readonly ShellShortcut[];
   readonly toasts?: readonly ToastItem[];
   readonly onDismissToast?: (id: string) => void;
   readonly onRefresh?: () => void;
@@ -82,6 +87,9 @@ function isEditableElement(target: EventTarget | null): boolean {
   return target.closest('[contenteditable="true"]') !== null;
 }
 
+/** The shell's own command; it opens a window-level layer, so the host never sees it. */
+const shortcutsCommandKey = "shell:shortcuts";
+
 /** Native desktop shell: title bar, rail, command toolbar, and the terminal-style status ledger. */
 export function DesktopShell({
   locale,
@@ -98,6 +106,7 @@ export function DesktopShell({
   onCommandQueryChange,
   onCommand,
   shortcuts,
+  pageShortcuts = [],
   toasts = [],
   onDismissToast,
   onRefresh,
@@ -109,6 +118,7 @@ export function DesktopShell({
   const [rootRef, width] = useElementWidth<HTMLDivElement>();
   const [commandOpen, setCommandOpen] = useState(false);
   const [telemetryOpen, setTelemetryOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const telemetryPopoverRef = useRef<HTMLDivElement>(null);
   const telemetryTriggerRef = useRef<HTMLButtonElement>(null);
   const pendingChordRef = useRef<{ readonly key: string; readonly expiresAt: number } | null>(null);
@@ -134,6 +144,7 @@ export function DesktopShell({
         event.preventDefault();
         pendingChordRef.current = null;
         setTelemetryOpen(false);
+        setShortcutsOpen(false);
         setCommandOpen((open) => {
           if (open) onCommandQueryChangeRef.current?.("");
           return !open;
@@ -166,6 +177,13 @@ export function DesktopShell({
             return;
           }
         }
+      }
+
+      if (event.key === "?") {
+        event.preventDefault();
+        setTelemetryOpen(false);
+        setShortcutsOpen(true);
+        return;
       }
 
       if (event.key === "/") {
@@ -218,6 +236,7 @@ export function DesktopShell({
       icon: item.icon,
       ...(item.count === undefined ? {} : { count: item.count }),
       ...(item.tone === undefined ? {} : { tone: item.tone }),
+      ...(item.shortcut === undefined ? {} : { shortcut: item.shortcut }),
     })),
   }));
 
@@ -226,9 +245,20 @@ export function DesktopShell({
     label: command.label,
     textValue: command.textValue ?? command.label,
     ...(command.meta === undefined ? {} : { meta: command.meta }),
+    ...(command.shortcut === undefined ? {} : { shortcut: command.shortcut }),
     ...(command.icon === undefined ? {} : { icon: command.icon }),
     ...(command.group === undefined ? {} : { group: command.group }),
   }));
+  if (commandItems.length > 0) {
+    commandItems.push({
+      key: shortcutsCommandKey,
+      label: copy.shortcutsTitle,
+      textValue: copy.shortcutsTitle,
+      icon: <KeyboardIcon />,
+      shortcut: ["?"],
+      group: copy.commandGroupActions,
+    });
+  }
 
   return (
     <div ref={rootRef} className="gd-desktop-shell">
@@ -287,7 +317,7 @@ export function DesktopShell({
                   >
                     <SearchIcon size={13} />
                     <span>{copy.searchPlaceholder}</span>
-                    <kbd>{shortcut}</kbd>
+                    <Kbd keys={shortcut} />
                   </button>
                   {onRefresh === undefined ? null : (
                     <IconButton size="sm" label={copy.refreshProvider} disabled={refreshing} aria-busy={refreshing || undefined} onClick={onRefresh}>
@@ -309,8 +339,17 @@ export function DesktopShell({
               placeholder={copy.commandSearchHint}
               emptyText={copy.noMatchingCommands}
               label={copy.commandMenuLabel}
+              hints={[
+                { keys: ["↑", "↓"], label: copy.commandHintMove },
+                { keys: "↵", label: copy.commandHintOpen },
+                { keys: "Esc", label: copy.commandHintClose },
+              ]}
               onSelect={(item) => {
                 closeCommandMenu();
+                if (item.key === shortcutsCommandKey) {
+                  setShortcutsOpen(true);
+                  return;
+                }
                 onCommand?.(item.key);
               }}
             />
@@ -325,8 +364,17 @@ export function DesktopShell({
           locale={locale}
           status={status}
           onClose={() => setTelemetryOpen(false)}
+          onShowShortcuts={() => { setTelemetryOpen(false); setShortcutsOpen(true); }}
         />
       ) : null}
+      <ShortcutsDialog
+        locale={locale}
+        open={shortcutsOpen}
+        onClose={() => setShortcutsOpen(false)}
+        commandKey={shortcut}
+        navigation={navigation}
+        pageShortcuts={pageShortcuts}
+      />
       <ToastRegion
         items={toasts}
         label={copy.toastRegionLabel}
@@ -410,11 +458,13 @@ function TelemetryPopover({
   locale,
   status,
   onClose,
+  onShowShortcuts,
 }: {
   readonly ref: RefObject<HTMLDivElement | null>;
   readonly locale: Locale;
   readonly status: DesktopShellStatus;
   readonly onClose: () => void;
+  readonly onShowShortcuts: () => void;
 }) {
   const copy = getPresentationCopy(locale, "shell");
   const { sync } = status;
@@ -456,7 +506,10 @@ function TelemetryPopover({
           />
         )}
       </KeyValueList>
-      <p className="gd-desktop-shell-telemetry-hint">{copy.shortcutHint}</p>
+      <button type="button" className="gd-desktop-shell-telemetry-shortcuts" onClick={onShowShortcuts}>
+        {copy.shortcutsTitle}
+        <Kbd keys="?" />
+      </button>
     </div>
   );
 }

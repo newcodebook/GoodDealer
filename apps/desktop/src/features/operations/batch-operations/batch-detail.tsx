@@ -6,7 +6,10 @@ import {
   Button,
   Checkbox,
   ChevronLeftIcon,
-  ChevronRightIcon,
+  DomainName,
+  EmptyState,
+  SearchIcon,
+  IconButton,
   DiffValue,
   Dialog,
   KpiStat,
@@ -81,9 +84,9 @@ export function BatchDetail({
 
   const header = (
     <header className="batch-detail-head">
-      <Button size="sm" variant="ghost" icon={<ChevronLeftIcon size={15} />} onClick={onBack}>{copy.title}</Button>
-      <span className="batch-detail-title">{batch.title}</span>
-      <span className="batch-faint">{fill(copy.targetSummary, { count: number(summary.targetDomainCount) })}</span>
+      <IconButton variant="outline" label={copy.backToBatches} onClick={onBack}><ChevronLeftIcon size={15} /></IconButton>
+      <h2 className="batch-detail-title gd-t-section">{batch.title}</h2>
+      <span className="gd-t-body-2">{fill(copy.targetSummary, { count: number(summary.targetDomainCount) })}</span>
       <span className="batch-detail-badges">
         {highRiskCount > 0 ? <Badge tone="danger" mono={false}>{copy.highRisk}</Badge> : null}
         <BatchPhaseBadge locale={locale} phase={batch.phase} />
@@ -91,14 +94,17 @@ export function BatchDetail({
     </header>
   );
 
+  // A count of zero is the good outcome, so only a count that needs someone takes its warning colour.
+  const alertTone = (value: number, tone: "warning" | "danger") => (value > 0 ? tone : "muted");
+
   const resultKpis = (counts: BatchExecutionProgress["counts"]) => (
     <div className="batch-kpis">
-      <KpiStat label={copy.success} value={counts.succeeded} />
-      <KpiStat label={copy.waitingConfirmation} value={counts.waitingRemote} meta={copy.remoteAccepted} />
-      <KpiStat label={copy.retryable} value={counts.retryable} tone="danger" />
-      <KpiStat label={copy.unknownResult} value={counts.outcomeUnknown} tone="warning" meta={copy.confirmOnly} />
-      <KpiStat label={copy.manualHandling} value={counts.manual} />
-      <KpiStat label={copy.finalFailure} value={counts.failedFinal} />
+      <KpiStat label={copy.success} value={counts.succeeded} tone={counts.succeeded > 0 ? "success" : "muted"} />
+      <KpiStat label={copy.waitingConfirmation} value={counts.waitingRemote} tone={counts.waitingRemote > 0 ? "body" : "muted"} meta={copy.remoteAccepted} />
+      <KpiStat label={copy.retryable} value={counts.retryable} tone={alertTone(counts.retryable, "danger")} />
+      <KpiStat label={copy.unknownResult} value={counts.outcomeUnknown} tone={alertTone(counts.outcomeUnknown, "warning")} meta={copy.confirmOnly} />
+      <KpiStat label={copy.manualHandling} value={counts.manual} tone={alertTone(counts.manual, "warning")} />
+      <KpiStat label={copy.finalFailure} value={counts.failedFinal} tone={alertTone(counts.failedFinal, "danger")} />
     </div>
   );
 
@@ -108,10 +114,10 @@ export function BatchDetail({
         <div className="batch-kpis">
           <KpiStat label={copy.targetDomains} value={summary.targetDomainCount} meta={fill(copy.platformSummary, { platforms: number(summary.platformCount), requests: number(summary.requestOrFileCount) })} />
           <KpiStat label={copy.automatic} value={summary.automaticCount} />
-          <KpiStat label={copy.manual} value={summary.manualCount} tone="warning" />
-          <KpiStat label={copy.highRisk} value={highRiskCount} tone="danger" meta={copy.nameserverChange} />
-          <KpiStat label={copy.conflict} value={summary.conflictCount} tone="danger" meta={copy.remoteFieldChanged} />
-          <KpiStat label={copy.estimatedDuration} value={summary.estimatedDurationLabel} />
+          <KpiStat label={copy.manual} value={summary.manualCount} tone={alertTone(summary.manualCount, "warning")} />
+          <KpiStat label={copy.highRisk} value={highRiskCount} tone={alertTone(highRiskCount, "danger")} meta={copy.nameserverChange} />
+          <KpiStat label={copy.conflict} value={summary.conflictCount} tone={alertTone(summary.conflictCount, "danger")} meta={copy.remoteFieldChanged} />
+          <KpiStat label={copy.estimatedDuration} value={summary.estimatedDurationLabel} mono={false} />
         </div>
       </Panel>
       <Panel flush title={copy.groups}>
@@ -122,7 +128,6 @@ export function BatchDetail({
               <span className="batch-group-account">{group.account}</span>
               <span className="batch-group-action">{group.actionLabel}</span>
               <span className="batch-mono batch-group-count">{number(group.itemCount)}</span>
-              <ChevronRightIcon size={13} className="batch-faint" />
             </li>
           ))}
         </ul>
@@ -143,9 +148,9 @@ export function BatchDetail({
           density="compact"
           rowKey="id"
           rows={visibleItems}
-          emptyText={copy.noItems}
+          emptyText={<EmptyState compact icon={<SearchIcon size={18} />} title={copy.noItems} />}
           columns={[
-            { key: "domain", label: copy.domain, render: (item) => <span className="batch-mono">{item.domain}</span> },
+            { key: "domain", label: copy.domain, pinned: true, render: (item) => <span className="batch-mono batch-title"><DomainName domain={item.domain} /></span> },
             { key: "fieldLabel", label: copy.field, muted: true, width: 110 },
             { key: "diff", label: copy.beforeAfter, render: (item) => <DiffValue oldValue={item.oldValue ?? "—"} newValue={item.newValue ?? "—"} /> },
             { key: "sourceLabel", label: copy.source, muted: true, priority: "supplementary" },
@@ -199,7 +204,7 @@ export function BatchDetail({
   );
 
   const runBody = (
-    <Panel title={copy.executing} actions={<Badge tone="sync">RUNNING</Badge>}>
+    <Panel title={copy.executing} actions={<span className="batch-mono batch-progress-value--live">{progress?.percent ?? 0}%</span>}>
       <div className="batch-detail-stack">
         <ProgressBar segments={[{ value: progress?.percent ?? 0, tone: "sync" }]} height={8} label={copy.progress} />
         {progress === undefined ? null : resultKpis(progress.counts)}
@@ -212,7 +217,7 @@ export function BatchDetail({
   const total = Math.max(1, batch.itemWindow.totalItems);
   const hasFailures = counts.retryable > 0 || counts.outcomeUnknown > 0;
   const resultBody = batch.phase === "rolled_back" || batch.phase === "cancelled" ? (
-    <Panel title={batch.phase === "rolled_back" ? copy.rolledBackTitle : copy.cancelled} actions={<BatchPhaseBadge locale={locale} phase={batch.phase} />}>
+    <Panel title={batch.phase === "rolled_back" ? copy.rolledBackTitle : copy.cancelled} >
       <div className="batch-detail-stack">
         <p className="batch-note">{batch.phase === "rolled_back" ? copy.rolledBackBody : copy.cancelledBody}</p>
         <div className="batch-actions">
@@ -224,7 +229,7 @@ export function BatchDetail({
     </Panel>
   ) : (
     <>
-      <Panel title={copy.completedTitle} actions={<Badge tone={hasFailures ? "warning" : "success"} mono={false}>{hasFailures ? copy.partiallyFailed : copy.completed}</Badge>}>
+      <Panel title={copy.completedTitle} {...(hasFailures && batch.phase !== "partially_failed" ? { actions: <Badge tone="warning" mono={false}>{copy.partiallyFailed}</Badge> } : {})}>
         <div className="batch-detail-stack">
           <ProgressBar
             height={8}
@@ -304,7 +309,7 @@ export function BatchDetail({
               </div>
               <span className="batch-risk-box-body">{copy.highRiskConsequence}</span>
               <div className="batch-risk-box-domains">
-                {highRiskItems.map((item) => <span key={item.id}>{item.domain}</span>)}
+                {highRiskItems.map((item) => <DomainName key={item.id} domain={item.domain} />)}
               </div>
               <div className="batch-risk-box-ack">
                 <Checkbox

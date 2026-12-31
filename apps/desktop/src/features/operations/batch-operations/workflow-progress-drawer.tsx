@@ -6,9 +6,11 @@ import {
   type WorkflowsPort,
 } from "@gooddealer/client-core";
 import { getPresentationCopy, type Locale } from "@gooddealer/i18n";
-import { Badge, Banner, Button, Panel, RefreshCwIcon, Tag } from "@gooddealer/ui";
+import { Badge, Banner, Button, DomainName, EmptyState, IconButton, ListChecksIcon, Panel, RefreshCwIcon, Tag } from "@gooddealer/ui";
 import { useCallback, useEffect, useState } from "react";
 
+import { manualTaskKindLabel, workflowReconcileReasonLabel, workflowStepKindLabel, workflowStepStatusLabel } from "../workflow-labels";
+import { batchPhaseLabel } from "./batch-phase-badge";
 import "./workflow-progress-drawer.css";
 
 export interface WorkflowProgressDrawerProps {
@@ -128,16 +130,14 @@ export function WorkflowProgressDrawer({
     <Panel
       title={copy.workflowDrawerTitle}
       actions={
-        <Button type="button" size="sm" variant="ghost" onClick={() => void loadStatus()}>
-          <RefreshCwIcon size={12} />
-        </Button>
+        <IconButton size="sm" label={copy.retryRead} onClick={() => void loadStatus()}><RefreshCwIcon size={13} /></IconButton>
       }
     >
       <div className="wf-drawer">
         {notice ? <Banner tone={notice.tone} title={notice.text} /> : null}
 
         {plans.length === 0 ? (
-          <p className="gd-t-meta">{copy.workflowDrawerEmpty}</p>
+          <EmptyState compact icon={<ListChecksIcon size={18} />} title={copy.workflowDrawerEmpty} description={copy.workflowDrawerEmptyHint} />
         ) : (
           plans.map((plan) => (
             <article
@@ -156,8 +156,8 @@ export function WorkflowProgressDrawer({
                       ? copy.workflowRiskHigh
                       : copy.workflowRiskStandard}
                   </Badge>
-                  <Badge tone={stepTone(plan.operationPhase ?? plan.planPhase)} mono>
-                    {plan.operationPhase ?? plan.planPhase}
+                  <Badge tone={stepTone(plan.operationPhase ?? plan.planPhase)} mono={false}>
+                    {batchPhaseLabel(locale, plan.operationPhase ?? (plan.planPhase === "executing" ? "running" : plan.planPhase))}
                   </Badge>
                 </div>
 
@@ -178,16 +178,16 @@ export function WorkflowProgressDrawer({
                   <div key={step.stepId} className="wf-drawer-step">
                     <div className="wf-drawer-step-main">
                       <span className="wf-drawer-mono">#{step.ordinal + 1}</span>
-                      <span className="wf-drawer-mono">{step.entityId}</span>
+                      <span className="wf-drawer-mono"><DomainName domain={step.entityId} /></span>
                       <Tag>{launchPlatformNames[step.platform]}</Tag>
-                      <span>{step.stepKind}</span>
+                      <span>{workflowStepKindLabel(locale, step.stepKind)}</span>
                       {step.dependsOnStepId ? (
                         <Tag>{copy.workflowDependsOn}</Tag>
                       ) : null}
                     </div>
-                    <Badge tone={stepTone(step.effectiveStatus)} mono>
-                      {step.effectiveStatus}
-                      {step.reconcileReason ? ` · ${step.reconcileReason}` : ""}
+                    <Badge tone={stepTone(step.effectiveStatus)} mono={false}>
+                      {workflowStepStatusLabel(locale, step.effectiveStatus)}
+                      {step.reconcileReason ? ` · ${workflowReconcileReasonLabel(locale, step.reconcileReason)}` : ""}
                     </Badge>
                   </div>
                 ))}
@@ -203,7 +203,7 @@ export function WorkflowProgressDrawer({
               <div key={task.taskId} className="wf-drawer-manual-card">
                 <div className="wf-drawer-manual-row">
                   <span className="wf-drawer-mono">
-                    {task.entityId} · {launchPlatformNames[task.platform]} ({task.taskKind})
+                    <DomainName domain={task.entityId} /> · {launchPlatformNames[task.platform]} · {manualTaskKindLabel(locale, task.taskKind)}
                   </span>
                   {writable ? (
                     <Button

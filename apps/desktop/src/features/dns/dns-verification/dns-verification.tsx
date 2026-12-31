@@ -10,8 +10,11 @@ import {
   AlertTriangleIcon,
   Badge,
   Button,
+  CellStack,
   Checkbox,
   Dialog,
+  DomainName,
+  EmptyState,
   Input,
   MetricStrip,
   Pagination,
@@ -216,13 +219,21 @@ export function DnsVerification({ locale, view, query: hostQuery, queryError, on
     );
   };
 
+  const zoneFacts = (row: DnsVerificationRowViewModel) => row.zoneNameservers.length === 0 && row.dnssecStatus === null ? null : (
+    <span className="dns-zone-facts">
+      {row.zoneNameservers.length === 0 ? null : <span className="dns-zone-ns" title={row.zoneNameservers.join(" · ")}>{copy.zoneNameservers} <span className="gd-t-code">{row.zoneNameservers.join(" · ")}</span></span>}
+      {row.dnssecStatus === null ? null : <span>{copy.dnssec} {dnssecLabel[row.dnssecStatus]}</span>}
+    </span>
+  );
+
   const columns: TableColumn<DnsVerificationRowViewModel>[] = [
     {
       key: "domain",
       label: copy.domain,
+      pinned: true,
       render: (row) => onOpenAsset === undefined
-        ? <span className="dns-mono dns-strong">{row.domain}</span>
-        : <button type="button" className="dns-mono dns-strong gd-inline-link" onClick={() => onOpenAsset(row.domainAssetId)}>{row.domain}</button>,
+        ? <span className="dns-mono dns-strong"><DomainName domain={row.domain} /></span>
+        : <button type="button" className="dns-mono dns-strong gd-inline-link" onClick={() => onOpenAsset(row.domainAssetId)}><DomainName domain={row.domain} /></button>,
     },
     { key: "ownershipStatus", label: copy.ownership, width: 108, render: ownershipBadge },
     {
@@ -232,18 +243,12 @@ export function DnsVerification({ locale, view, query: hostQuery, queryError, on
       // The column is registrar delegation, as in the brand kit. The Zone's own nameservers and
       // DNSSEC are observed DNS-platform facts, so they sit below it instead of standing in for it.
       render: (row) => (
-        <span className="dns-ns">
+        <CellStack detail={zoneFacts(row)}>
           <span className={`dns-mono${row.delegationStatus === "healthy" || row.delegationStatus === "unknown" ? " dns-muted" : " dns-danger"}`}>
             {row.delegationStatus === "healthy" || row.delegationStatus === "unknown" ? null : <AlertTriangleIcon size={12} />}
             {row.delegatedNameservers[0] ?? copy.unknownNameserver}
           </span>
-          {row.zoneNameservers.length === 0 && row.dnssecStatus === null ? null : (
-            <span className="dns-zone-facts">
-              {row.zoneNameservers.length === 0 ? null : <>{copy.zoneNameservers} <span className="dns-mono">{row.zoneNameservers.join(" · ")}</span></>}
-              {row.dnssecStatus === null ? null : <span>{copy.dnssec} {dnssecLabel[row.dnssecStatus]}</span>}
-            </span>
-          )}
-        </span>
+        </CellStack>
       ),
     },
     { key: "recordHealth", label: copy.records, width: 96, render: recordBadge },
@@ -266,7 +271,7 @@ export function DnsVerification({ locale, view, query: hostQuery, queryError, on
   ];
 
   const filters: readonly { readonly value: OwnershipFilter; readonly label: string }[] = [
-    { value: "all", label: copy.all },
+    { value: "all", label: copy.allOwnership },
     { value: "verified", label: copy.verified },
     { value: "pending", label: copy.pending },
     { value: "failed", label: copy.invalid },
@@ -342,13 +347,14 @@ export function DnsVerification({ locale, view, query: hostQuery, queryError, on
           bpSupplementary={1200}
           maxHeight="100%"
           emptyText={view.rows.length === 0 && query.trim() === "" ? (
-            onOpenPlatforms === undefined ? copy.noRows : (
-              <div className="dns-empty-state">
-                <span>{copy.noRows}</span>
-                <Button size="sm" variant="primary" onClick={onOpenPlatforms}>{copy.connectPlatformAction}</Button>
-              </div>
-            )
-          ) : copy.searchEmpty}
+            <EmptyState
+              compact
+              icon={<ShieldIcon size={18} />}
+              title={copy.noRows}
+              description={copy.noRowsHint}
+              actions={onOpenPlatforms === undefined ? null : <Button size="sm" onClick={onOpenPlatforms}>{copy.connectPlatformAction}</Button>}
+            />
+          ) : <EmptyState compact icon={<SearchIcon size={18} />} title={copy.searchEmpty} />}
           {...(page === undefined ? {} : {
             footer: (
               <Pagination

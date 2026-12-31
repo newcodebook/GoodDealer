@@ -3,7 +3,7 @@
 .renewal-body > .gd-table-shell { flex: 1; min-height: 0; border: none; border-radius: 0; }
 .renewal-body .gd-table-scroll { padding-bottom: var(--space-3); }
 .renewal-body--batch .gd-table-scroll { padding-bottom: 72px; }
-.renewal-readonly { margin: 0; padding: 6px var(--space-3); border-bottom: 1px solid var(--gd-line); background: var(--gd-panel); }
+.renewal-readonly { margin: 0; padding: 6px var(--space-4); border-bottom: 1px solid var(--gd-line); background: var(--gd-panel); }
 .renewal-nowrap { white-space: nowrap; }
 .renewal-mono { font-family: var(--font-mono); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 .renewal-muted { color: var(--text-2); }

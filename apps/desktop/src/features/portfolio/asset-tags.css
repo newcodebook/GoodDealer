@@ -1,0 +1,3 @@
+.asset-tags { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+.asset-tags--line { flex-wrap: nowrap; vertical-align: middle; }
+.asset-tags-rest { color: var(--text-3); font-family: var(--font-mono); font-size: var(--text-2xs); }

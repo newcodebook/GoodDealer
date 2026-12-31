@@ -58,7 +58,7 @@ describe("Batch operations presentation", () => {
     expect(plan).toContain("将提交");
     expect(plan).toContain("项高风险");
     expect(running).not.toContain("确认并开始执行");
-    expect(running).toContain("RUNNING");
+    expect(running).toContain("执行中");
   });
 
   it("offers retry only when the Host admits it for a partial failure", () => {

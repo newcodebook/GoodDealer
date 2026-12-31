@@ -1,21 +1,14 @@
-import { Button } from "@gooddealer/ui";
-import { isValidElement, type ReactElement, type ReactNode } from "react";
+// @vitest-environment happy-dom
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 import { HostRouteStatus } from "./host-route-status";
 
-const copy = { loading: "Loading reads", loadFailed: "Read failed", retryRead: "Retry read" };
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-/** Finds the first element of `type` in a rendered element tree without a DOM. */
-function find(node: ReactNode, type: unknown): ReactElement<{ readonly onClick?: () => void }> | null {
-  if (!isValidElement<{ readonly children?: ReactNode }>(node)) {
-    if (Array.isArray(node)) for (const child of node) { const found = find(child, type); if (found !== null) return found; }
-    return null;
-  }
-  if (node.type === type) return node as ReactElement<{ readonly onClick?: () => void }>;
-  return find(node.props.children, type);
-}
+const copy = { loading: "Loading reads", loadFailed: "Read failed", retryRead: "Retry read" };
 
 describe("Host route status", () => {
   it("shows loading without a retry control", () => {
@@ -25,14 +18,22 @@ describe("Host route status", () => {
     expect(html).not.toContain("Retry read");
   });
 
-  it("offers a retry on failure that restarts the read exactly once per press", () => {
+  it.each([
+    ["alone", undefined],
+    ["above stale rows", "Last rows"],
+  ])("offers a retry on failure %s that restarts the read exactly once per press", async (_, staleNote) => {
     const onRetry = vi.fn();
-    const element = HostRouteStatus({ state: { kind: "failed" }, copy, onRetry });
-    expect(renderToStaticMarkup(element)).toContain("Read failed");
-    const button = find(element, Button);
-    expect(button?.props.onClick).toBeTypeOf("function");
-    button!.props.onClick!();
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(<HostRouteStatus state={{ kind: "failed" }} copy={copy} onRetry={onRetry} {...(staleNote === undefined ? {} : { staleNote })} />);
+    });
+    expect(container.textContent).toContain("Read failed");
+    const button = container.querySelector("button");
+    expect(button?.textContent).toBe("Retry read");
+    await act(async () => { button!.click(); });
     expect(onRetry).toHaveBeenCalledTimes(1);
+    await act(async () => { root.unmount(); });
   });
 
   it("says the rows under a failure are stale only when the route keeps them", () => {

@@ -1,4 +1,4 @@
-import type { ManualTaskInboxViewModel, OpenManualTaskRecord } from "@gooddealer/client-core";
+import { launchPlatformNames, type ManualTaskInboxViewModel, type OpenManualTaskRecord } from "@gooddealer/client-core";
 import { formatNumber, getPresentationCopy, type Locale } from "@gooddealer/i18n";
 import {
   Badge,
@@ -6,6 +6,8 @@ import {
   Checkbox,
   CheckIcon,
   Dialog,
+  DomainName,
+  EmptyState,
   ExternalLinkIcon,
   FileTextIcon,
   InboxIcon,
@@ -16,6 +18,7 @@ import {
 import { Fragment, useState } from "react";
 
 import { relativeTime } from "../relative-time";
+import { manualTaskKindLabel } from "../workflow-labels";
 
 import "./manual-task-inbox.css";
 
@@ -98,7 +101,7 @@ export function ManualTaskInbox({
             {openWorkflowTasks.map((task) => (
               <div key={task.taskId} className="tasks-item">
                 <span className="tasks-item-title">
-                  {task.entityId} · {task.platform} ({task.taskKind})
+                  <DomainName domain={task.entityId} /> · {launchPlatformNames[task.platform]} · {manualTaskKindLabel(locale, task.taskKind)}
                 </span>
                 <p className="gd-t-body-2">{task.instructionSummary}</p>
                 {task.verificationRecord ? (
@@ -129,10 +132,16 @@ export function ManualTaskInbox({
           </div>
         </Panel>
       ) : null}
-      <div className="tasks-content">
+      {view.tasks.length === 0 ? (
+        // Open workflow steps are manual work too, so "nothing to do" would contradict the panel above.
+        openWorkflowTasks.length > 0 ? null : (
+          <div className="tasks-content">
+            <EmptyState icon={<InboxIcon size={18} />} title={copy.emptyDetailTitle} description={copy.emptyDetailHint} />
+          </div>
+        )
+      ) : <div className="tasks-content">
         <aside className="tasks-list">
           <span className="gd-t-section">{copy.manualTasks} <span className="tasks-count">· {formatNumber(locale, open)} {copy.pending}</span></span>
-          {view.tasks.length === 0 ? <p className="gd-t-meta">{copy.empty}</p> : null}
           {view.tasks.map((task) => (
             <button
               key={task.id}
@@ -147,13 +156,7 @@ export function ManualTaskInbox({
           ))}
           <span className="gd-t-meta">{copy.duplicatePrevention}</span>
         </aside>
-        {selected === null ? (
-          <div className="tasks-detail-empty">
-            <InboxIcon size={24} className="tasks-empty-icon" />
-            <p className="gd-t-section">{copy.emptyDetailTitle}</p>
-            <p className="gd-t-meta">{copy.emptyDetailHint}</p>
-          </div>
-        ) : (
+        {selected === null ? null : (
           <div className="tasks-detail">
             {view.source === "standby_cloud" ? <p className="tasks-readonly gd-t-meta">{copy.readOnlyNotice}</p>
               : readOnly ? <p className="tasks-readonly gd-t-meta">{copy.actionsUnavailable}</p> : null}
@@ -169,7 +172,7 @@ export function ManualTaskInbox({
                         : selected.affectedDomains.map((domain, index) => (
                           <Fragment key={domain}>
                             {index > 0 ? " · " : null}
-                            <button type="button" className="gd-inline-link" onClick={() => onOpenAsset(domain)}>{domain}</button>
+                            <button type="button" className="gd-inline-link" onClick={() => onOpenAsset(domain)}><DomainName domain={domain} /></button>
                           </Fragment>
                         ))}
                     {selected.affectedDomainCount > selected.affectedDomains.length ? ` +${formatNumber(locale, selected.affectedDomainCount - selected.affectedDomains.length)}` : ""}
@@ -204,7 +207,7 @@ export function ManualTaskInbox({
             </Panel>
           </div>
         )}
-      </div>
+      </div>}
       <Dialog
         open={riskTask !== null}
         onClose={() => setRiskTask(null)}

@@ -112,10 +112,12 @@ describe("Manual task inbox", () => {
     const activeHtml = renderToStaticMarkup(
       <ManualTaskInbox locale="zh-CN" view={projected} openWorkflowTasks={workflowTasks} onRecheckWorkflowTask={onRecheck} />,
     );
-    expect(activeHtml).toContain("aie.cc · spaceship (nameserver_switch)");
+    expect(activeHtml).toContain("修改 Nameserver");
     expect(activeHtml).toContain("alice.ns.cloudflare.com, bob.ns.cloudflare.com");
     expect(activeHtml).toContain("_verify = token-123");
-    expect(activeHtml).toContain("重新检查");
+    expect(activeHtml).toContain("在线验证并推进");
+    expect(activeHtml).not.toContain("nameserver_switch");
+    expect(activeHtml).not.toContain("当前没有待处理的人工任务");
 
     const standbyHtml = renderToStaticMarkup(
       <ManualTaskInbox locale="zh-CN" view={view("awaiting_user", true)} openWorkflowTasks={workflowTasks} onRecheckWorkflowTask={onRecheck} />,

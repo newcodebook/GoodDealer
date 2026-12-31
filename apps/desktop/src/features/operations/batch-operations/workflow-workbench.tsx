@@ -31,6 +31,7 @@ import { useEffect, useState } from "react";
 
 import type { ListingActionPrefill } from "./listing-action-prefill";
 import { WorkflowProgressDrawer } from "./workflow-progress-drawer";
+import { workflowStepKindLabel } from "../workflow-labels";
 import "./workflow-workbench.css";
 
 export interface WorkflowWorkbenchProps {
@@ -668,7 +669,7 @@ export function WorkflowWorkbench({
                     <div className="wf-workbench-step-head">
                       <span>
                         #{step.ordinal + 1} · {step.entityId} · {launchPlatformNames[step.platform]} ·{" "}
-                        {step.stepKind}
+                        {workflowStepKindLabel(locale, step.stepKind)}
                       </span>
                       <Badge
                         tone={

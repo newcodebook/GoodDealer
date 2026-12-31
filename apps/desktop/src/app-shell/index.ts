@@ -8,6 +8,7 @@ export type {
   ShellNavigationItem,
   ShellNavigationSection,
   ShellNavigationTone,
+  ShellShortcut,
   ShellWindowFrame,
   ShellWindowPlatform,
 } from "./shell-contract";

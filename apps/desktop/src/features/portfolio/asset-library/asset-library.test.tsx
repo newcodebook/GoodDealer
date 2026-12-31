@@ -300,3 +300,40 @@ describe("Asset Library Quick Inspector", () => {
     expect(zeroMatchHtml).not.toContain("还没有域名资产");
   });
 });
+
+describe("Asset Library keyboard and filters", () => {
+  async function mount(props: Partial<AssetLibraryProps> & Pick<AssetLibraryProps, "presentation">) {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(<AssetLibrary locale="en-US" query="" selectedIds={[]} onSelectionChange={() => undefined} onTargetPriceCommit={() => undefined} onCreatePlan={() => undefined} {...props} />);
+    });
+    return { container, unmount: async () => { await act(async () => { root.unmount(); }); container.remove(); } };
+  }
+
+  it("moves between rows with the arrow, Home and End keys and stops at the ends", async () => {
+    const view = await mount({ presentation: { state: "ready", data: library(null, [row("a.com"), row("b.com"), row("c.com")]) }, onOpenAsset: vi.fn() });
+    const rows = [...view.container.querySelectorAll<HTMLTableRowElement>("tbody tr")];
+    const press = async (key: string) => {
+      await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); });
+      return rows.indexOf(document.activeElement as HTMLTableRowElement);
+    };
+    rows[0]!.focus();
+    expect(await press("ArrowDown")).toBe(1);
+    expect(await press("End")).toBe(2);
+    expect(await press("ArrowDown")).toBe(2);
+    expect(await press("Home")).toBe(0);
+    expect(await press("ArrowUp")).toBe(0);
+    await view.unmount();
+  });
+
+  it("offers a way back from a search with no result", async () => {
+    const onQueryChange = vi.fn();
+    const view = await mount({ presentation: { state: "ready", data: library(null, []) }, query: "nothing", onQueryChange });
+    const clear = [...view.container.querySelectorAll("button")].find((button) => button.textContent === "Clear filters")!;
+    await act(async () => { clear.click(); });
+    expect(onQueryChange).toHaveBeenCalledWith("");
+    await view.unmount();
+  });
+});

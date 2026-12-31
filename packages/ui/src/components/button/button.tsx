@@ -2,12 +2,13 @@ import type { ButtonHTMLAttributes, ReactNode } from "react";
 
 import "./button.css";
 
-export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "gold";
+export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "danger-quiet" | "gold";
 export type ButtonSize = "sm" | "md" | "lg";
 
 /**
  * Generic button with restrained visual variants. The gold variant is outline-only and is not
- * intended as the default call to action.
+ * intended as the default call to action. `danger-quiet` opens a destructive flow (delete, revoke,
+ * roll back) from a page; the filled `danger` belongs to the confirmation that carries it out.
  */
 export interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "className"> {
   /** @default "secondary" */

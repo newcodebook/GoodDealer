@@ -2,8 +2,11 @@ import { formatNumber, getPresentationCopy, type Locale } from "@gooddealer/i18n
 import {
   Badge,
   Button,
+  CellStack,
   ChevronRightIcon,
+  EmptyState,
   Input,
+  ListChecksIcon,
   MetricStrip,
   ProgressBar,
   SearchIcon,
@@ -81,34 +84,27 @@ export function BatchList({ locale, jobs, onOpen, onCreateFromLibrary, creationA
       key: "title",
       label: copy.batch,
       priority: "essential",
+      pinned: true,
       render: (job) => (
-        <span className="batch-two-line">
-          <span className="batch-two-line-primary">{job.title}</span>
-          {job.ruleLabel === null ? null : <span className="batch-two-line-secondary">{job.ruleLabel}</span>}
-        </span>
+        <CellStack detail={job.ruleLabel}><span className="batch-title" title={job.title}>{job.title}</span></CellStack>
       ),
     },
-    { key: "targetCount", label: copy.target, numeric: true, width: 72, render: (job) => <span className="batch-mono">{formatNumber(locale, job.targetCount)}</span> },
+    { key: "targetCount", label: copy.target, numeric: true, width: 68, render: (job) => <span className="batch-mono">{formatNumber(locale, job.targetCount)}</span> },
     {
       key: "platform",
       label: copy.platformAccount,
-      width: 124,
+      width: 142,
       priority: "secondary",
       render: (job) => (
-        job.platform === null ? dash : (
-          <span className="batch-two-line">
-            <span>{job.platform}</span>
-            {job.account === null ? null : <span className="batch-two-line-secondary">{job.account}</span>}
-          </span>
-        )
+        job.platform === null ? dash : <CellStack detail={job.account}>{job.platform}</CellStack>
       ),
     },
-    { key: "createdLabel", label: copy.created, width: 84, muted: true, priority: "supplementary" },
-    { key: "phase", label: copy.status, width: 116, render: (job) => <BatchPhaseBadge locale={locale} phase={job.phase} /> },
+    { key: "createdLabel", label: copy.created, width: 112, muted: true, priority: "supplementary" },
+    { key: "phase", label: copy.status, width: 106, render: (job) => <BatchPhaseBadge locale={locale} phase={job.phase} /> },
     {
       key: "progress",
       label: copy.progress,
-      width: 124,
+      width: 116,
       render: (job) => {
         const mode = batchDetailMode(job.phase);
         if (mode === "plan") return <span className="batch-pending">{copy.awaitingExecution}</span>;
@@ -147,11 +143,11 @@ export function BatchList({ locale, jobs, onOpen, onCreateFromLibrary, creationA
     {
       key: "risk",
       label: copy.risk,
-      width: 92,
+      width: 80,
       render: (job) => job.highRisk ? <Badge tone="danger" mono={false}>{copy.highRisk}</Badge> : dash,
     },
     // Rows only show an open affordance when a detail view exists for them.
-    ...(onOpen === undefined ? [] : [{ key: "open", label: "", width: 34, align: "right" as const, render: () => <ChevronRightIcon size={14} className="batch-faint" /> }]),
+    ...(onOpen === undefined ? [] : [{ key: "open", label: "", width: 44, align: "right" as const, render: () => <ChevronRightIcon size={14} className="batch-faint" /> }]),
   ];
 
   return (
@@ -198,7 +194,7 @@ export function BatchList({ locale, jobs, onOpen, onCreateFromLibrary, creationA
           maxHeight="100%"
           bpSecondary={860}
           bpSupplementary={980}
-          emptyText={copy.empty}
+          emptyText={<EmptyState compact icon={<ListChecksIcon size={18} />} title={jobs.length === 0 ? copy.emptyList : copy.empty} {...(jobs.length === 0 ? { description: copy.emptyListHint } : {})} />}
           {...(onOpen === undefined ? {} : { onRowClick: (job: BatchJobSummary) => onOpen(job.id) })}
           footer={<span className="gd-t-meta">{(onOpen === undefined ? copy.listFooterReadOnly : copy.listFooter).replace("{count}", formatNumber(locale, rows.length))}</span>}
         />

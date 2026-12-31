@@ -1,0 +1,14 @@
+.gd-domain {
+  color: var(--text-1);
+  font-family: var(--font-mono);
+  font-variant-ligatures: none;
+}
+.gd-domain-ext {
+  color: var(--text-2);
+}
+.gd-domain--lg {
+  font-size: var(--text-xl);
+  font-weight: var(--weight-medium);
+  letter-spacing: var(--tracking-display);
+  line-height: 1.3;
+}

@@ -52,9 +52,9 @@ export function ActivationWizard({ locale, view, onAction, onSubmitDevice, onTog
         <div className="activation-brand"><img src={mark16Url} width="18" height="18" alt="" /><span>GoodDealer</span></div>
         <ol>
           {stepLabels.map((label, position) => {
-            const state = position < index ? "done" : position === index ? "current" : "upcoming";
+            const state = position < index || view.step === "complete" ? "done" : position === index ? "current" : "upcoming";
             return (
-              <li key={label} className={`activation-step activation-step--${state}`} aria-current={state === "current" ? "step" : undefined}>
+              <li key={label} className={`activation-step activation-step--${state}`} aria-current={position === index ? "step" : undefined}>
                 <span className="activation-step-dot">{state === "done" ? <CheckIcon size={12} /> : position + 1}</span>
                 {label}
               </li>

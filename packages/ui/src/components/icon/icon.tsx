@@ -24,6 +24,7 @@ import {
   History,
   Inbox,
   Info,
+  Keyboard,
   KeyRound,
   Laptop,
   LayoutDashboard,
@@ -104,6 +105,7 @@ export const HardDriveIcon = /*#__PURE__*/ brandIcon(HardDrive);
 export const HistoryIcon = /*#__PURE__*/ brandIcon(History);
 export const InboxIcon = /*#__PURE__*/ brandIcon(Inbox);
 export const InfoIcon = /*#__PURE__*/ brandIcon(Info);
+export const KeyboardIcon = /*#__PURE__*/ brandIcon(Keyboard);
 export const KeyRoundIcon = /*#__PURE__*/ brandIcon(KeyRound);
 export const LaptopIcon = /*#__PURE__*/ brandIcon(Laptop);
 export const LayoutDashboardIcon = /*#__PURE__*/ brandIcon(LayoutDashboard);

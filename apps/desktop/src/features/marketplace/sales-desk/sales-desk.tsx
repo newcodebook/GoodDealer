@@ -15,8 +15,12 @@ import {
   AlertTriangleIcon,
   Badge,
   Button,
+  CellStack,
   Checkbox,
+  CoinsIcon,
   Dialog,
+  DomainName,
+  EmptyState,
   ExternalLinkIcon,
   Input,
   MetricStrip,
@@ -101,8 +105,8 @@ export function SalesDesk({
   const money = (value: CommerceMoney) => formatAssetMoney(locale, value.amount, value.currency);
   const mono = (text: string, className = "") => <span className={`sales-mono ${className}`}>{text}</span>;
   const domainCell = (domain: string) => onOpenAsset === undefined
-    ? mono(domain, "sales-strong")
-    : <button type="button" className="sales-mono sales-strong gd-inline-link" onClick={() => onOpenAsset(domain)}>{domain}</button>;
+    ? <span className="sales-mono sales-strong"><DomainName domain={domain} /></span>
+    : <button type="button" className="sales-mono sales-strong gd-inline-link" onClick={() => onOpenAsset(domain)}><DomainName domain={domain} /></button>;
   const tableLabels = shellTableLabels(locale);
 
   const listingStatus = (listing: ListingView) => {
@@ -123,18 +127,26 @@ export function SalesDesk({
   const listingActions = (listing: ListingView) => {
     if (listing.actions !== undefined) {
       if (onHostListingAction === undefined || readOnly || listing.actions.length === 0) return null;
-      // A domain listed on several markets names the market each action runs on.
-      const several = new Set(listing.actions.map((entry) => entry.marketplace)).size > 1;
-      return <span className="sales-actions">{listing.actions.map((entry) => {
+      const markets = [...new Set(listing.actions.map((entry) => entry.marketplace))];
+      const entries = listing.actions;
+      const button = (entry: (typeof entries)[number], several: boolean) => {
         const label = entry.action === "change_price" ? copy.changePrice : copy.delist;
         return <Button key={`${entry.marketplace}:${entry.action}`} size="sm" variant="ghost"
-          onClick={() => onHostListingAction(listing, entry)}>{several ? `${label} · ${entry.platform}` : label}</Button>;
+          {...(several ? { "aria-label": `${label} · ${entry.platform}`, style: { gridColumn: entry.action === "change_price" ? 2 : 3 } } : {})}
+          onClick={() => onHostListingAction(listing, entry)}>{label}</Button>;
+      };
+      if (markets.length === 1) return <span className="sales-actions">{entries.map((entry) => button(entry, false))}</span>;
+      // Several markets read as one line each, so a price change and a delisting stay in their own
+      // columns down the page; the button's name still says which market it acts on.
+      return <span className="sales-markets">{markets.map((market) => {
+        const own = entries.filter((entry) => entry.marketplace === market);
+        return <span key={market} className="sales-market"><span className="sales-market-name">{own[0]?.platform}</span>{own.map((entry) => button(entry, true))}</span>;
       })}</span>;
     }
     if (onListingAction === undefined) return null;
-    const action = (kind: ListingRowAction, label: string, variant: "primary" | "ghost" = "ghost") =>
+    const action = (kind: ListingRowAction, label: string, variant: "secondary" | "ghost" = "ghost") =>
       can(kind) ? <Button key={kind} size="sm" variant={variant} onClick={() => onListingAction(listing, kind)}>{label}</Button> : null;
-    const buttons = listing.status === "draft" ? [action("publish_listing", copy.list, "primary")]
+    const buttons = listing.status === "draft" ? [action("publish_listing", copy.list, "secondary")]
       : listing.status === "active" ? [action("change_price", copy.changePrice), action("pause_listing", copy.pause), action("delist_listing", copy.delist)]
         : listing.status === "paused" ? [action("change_price", copy.changePrice), action("resume_listing", copy.resume), action("delist_listing", copy.delist)]
           : [];
@@ -144,7 +156,7 @@ export function SalesDesk({
   const offersDealsAvailable = view.offerDealAvailability === "available";
   const showUnavailableMetrics = offersDealsAvailable || view.listings.some((row) => row.views !== null || row.offerCount !== null || row.listedAtLabel !== null);
   const listingColumns: TableColumn<ListingView>[] = [
-    { key: "domain", label: copy.domain, render: (listing) => domainCell(listing.domain) },
+    { key: "domain", label: copy.domain, pinned: true, render: (listing) => domainCell(listing.domain) },
     { key: "platforms", label: copy.platform, muted: true, priority: "secondary", render: (listing) => listing.platforms.length === 0 ? "—" : listing.platforms.join(" · ") },
     // Only a published or sold BIN is a value result; every other state's BIN is not.
     { key: "bin", label: copy.bin, numeric: true, render: (listing) => listing.bin === null ? dash : mono(money(listing.bin), listing.status === "active" || listing.status === "sold" ? "sales-gold" : "sales-strong") },
@@ -156,7 +168,7 @@ export function SalesDesk({
     ...(showUnavailableMetrics ? [
       { key: "listed", label: copy.listedOn, numeric: true, muted: true, width: 80, priority: "supplementary" as const, render: (listing: ListingView) => listing.listedAtLabel === null ? dash : mono(listing.listedAtLabel) },
     ] : []),
-    { key: "actions", label: "", render: listingActions },
+    { key: "actions", label: "", align: "right", render: listingActions },
   ];
 
   const offerState = (offer: OfferView) => {
@@ -183,8 +195,8 @@ export function SalesDesk({
     );
   };
   const offerColumns: TableColumn<OfferView>[] = [
-    { key: "domain", label: copy.domain, render: (offer) => domainCell(offer.domain) },
-    { key: "buyer", label: copy.buyer, width: 104, priority: "secondary", render: (offer) => mono(offer.buyerDisplay, "sales-muted") },
+    { key: "domain", label: copy.domain, pinned: true, render: (offer) => domainCell(offer.domain) },
+    { key: "buyer", label: copy.buyer, width: 88, priority: "secondary", render: (offer) => mono(offer.buyerDisplay, "sales-muted") },
     {
       key: "offer",
       label: copy.offer,
@@ -192,20 +204,17 @@ export function SalesDesk({
       render: (offer) => {
         const delta = offerBinDelta(offer);
         return (
-          <span className="sales-stack sales-stack--end">
+          <CellStack align="right" detail={fill(copy.binDelta, { bin: money(offer.bin), delta: delta === null ? "—" : `${delta > 0 ? "+" : ""}${delta}%` })}>
             {mono(money(offer.offer), "sales-strong")}
-            <span className="sales-mono sales-faint sales-micro">
-              {fill(copy.binDelta, { bin: money(offer.bin), delta: delta === null ? "—" : `${delta > 0 ? "+" : ""}${delta}%` })}
-            </span>
-          </span>
+          </CellStack>
         );
       },
     },
-    { key: "counter", label: copy.counterOffer, numeric: true, width: 112, render: (offer) => offer.counter === null ? <span className="sales-faint">—</span> : mono(money(offer.counter), "sales-strong") },
-    { key: "platform", label: copy.platform, muted: true, width: 88, priority: "supplementary", render: (offer) => offer.platform },
+    { key: "counter", label: copy.counterOffer, numeric: true, width: 98, render: (offer) => offer.counter === null ? <span className="sales-faint">—</span> : mono(money(offer.counter), "sales-strong") },
+    { key: "platform", label: copy.platform, muted: true, width: 82, priority: "supplementary", render: (offer) => offer.platform },
     { key: "state", label: copy.status, width: 88, render: offerState },
     { key: "age", label: copy.time, numeric: true, muted: true, width: 92, priority: "supplementary", render: (offer) => offer.ageLabel },
-    { key: "actions", label: "", width: 196, render: offerActions },
+    { key: "actions", label: "", align: "right", render: offerActions },
   ];
 
   const dealStage = (deal: DealView) => {
@@ -222,7 +231,7 @@ export function SalesDesk({
   const dealAction = (deal: DealView) => {
     if (deal.stage === "transfer_pending") {
       return can("push_transfer") && onPushTransfer !== undefined
-        ? <Button size="sm" variant="primary" icon={<ExternalLinkIcon size={13} />} onClick={() => { setTransferAck(false); setTransferring(deal); }}>{copy.transferAction}</Button>
+        ? <Button size="sm" icon={<ExternalLinkIcon size={13} />} onClick={() => { setTransferAck(false); setTransferring(deal); }}>{copy.transferAction}</Button>
         : <span className="sales-faint sales-note">{copy.transferPending}</span>;
     }
     if (deal.stage === "escrow") return <span className="sales-faint sales-note">{copy.awaitingBuyerPayment}</span>;
@@ -234,7 +243,7 @@ export function SalesDesk({
     return <Badge tone="gold">{copy.sold}</Badge>;
   };
   const dealColumns: TableColumn<DealView>[] = [
-    { key: "domain", label: copy.domain, render: (deal) => domainCell(deal.domain) },
+    { key: "domain", label: copy.domain, pinned: true, render: (deal) => domainCell(deal.domain) },
     { key: "amount", label: copy.dealAmount, numeric: true, render: (deal) => mono(money(deal.amount), "sales-gold") },
     { key: "net", label: copy.netIncome, numeric: true, width: 120, render: (deal) => mono(money(deal.net), "sales-gold") },
     { key: "platform", label: copy.platform, muted: true, width: 84, priority: "supplementary", render: (deal) => deal.platform },
@@ -266,6 +275,16 @@ export function SalesDesk({
   const rightToolbar = rightAction !== null || availabilityNote !== null
     ? <span className="sales-toolbar-right">{availabilityNote}{rightAction}</span>
     : null;
+
+  const noRows = (
+    <EmptyState
+      compact
+      icon={<CoinsIcon size={18} />}
+      title={copy.noRows}
+      description={copy.noRowsHint}
+      actions={activeTab === "listings" && onOpenPlatforms !== undefined ? <Button size="sm" onClick={onOpenPlatforms}>{copy.connectPlatformAction}</Button> : null}
+    />
+  );
 
   return (
     <section className="sales-desk" aria-label={copy.title} aria-busy={busy || undefined}>
@@ -302,12 +321,7 @@ export function SalesDesk({
             rowKey="id"
             columns={listingColumns}
             rows={view.listings}
-            emptyText={onOpenPlatforms === undefined ? copy.noRows : (
-              <div className="sales-empty-state">
-                <span>{copy.noRows}</span>
-                <Button size="sm" variant="primary" onClick={onOpenPlatforms}>{copy.connectPlatformAction}</Button>
-              </div>
-            )}
+            emptyText={noRows}
             maxHeight="100%"
             {...(page === undefined ? {} : {
               footer: (
@@ -327,8 +341,8 @@ export function SalesDesk({
           />
         ) : null}
         {activeTab !== "listings" && !offersDealsAvailable ? <p className="sales-readonly gd-t-meta">{copy.offersDealsUnavailable}</p> : null}
-        {activeTab === "offers" && offersDealsAvailable ? <Table<OfferView> {...tableLabels} label={copy.offers} rowKey="id" columns={offerColumns} rows={view.offers} emptyText={copy.noRows} maxHeight="100%" /> : null}
-        {activeTab === "deals" && offersDealsAvailable ? <Table<DealView> {...tableLabels} label={copy.deals} rowKey="id" columns={dealColumns} rows={view.deals} emptyText={copy.noRows} maxHeight="100%" /> : null}
+        {activeTab === "offers" && offersDealsAvailable ? <Table<OfferView> {...tableLabels} label={copy.offers} rowKey="id" columns={offerColumns} rows={view.offers} emptyText={noRows} maxHeight="100%" /> : null}
+        {activeTab === "deals" && offersDealsAvailable ? <Table<DealView> {...tableLabels} label={copy.deals} rowKey="id" columns={dealColumns} rows={view.deals} emptyText={noRows} maxHeight="100%" /> : null}
       </div>
 
       <Dialog
@@ -382,7 +396,7 @@ export function SalesDesk({
         {countering === null ? null : (
           <div className="sales-dialog">
             <span className="sales-row">
-              {mono(countering.domain, "sales-strong")}
+              <span className="sales-mono sales-strong"><DomainName domain={countering.domain} /></span>
               <span className="sales-faint gd-t-meta">{fill(copy.counterContext, { offer: money(countering.offer), bin: money(countering.bin) })}</span>
             </span>
             <Input

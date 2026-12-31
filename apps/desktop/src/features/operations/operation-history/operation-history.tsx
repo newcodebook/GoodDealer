@@ -7,6 +7,8 @@ import {
   Checkbox,
   Dialog,
   DiffValue,
+  DomainName,
+  EmptyState,
   FileTextIcon,
   HistoryIcon,
   Input,
@@ -150,12 +152,12 @@ export function OperationHistory({ locale, view, onSelect, onPlanReversal, onExp
             bpSecondary={720}
             bpSupplementary={960}
             maxHeight="100%"
-            emptyText={copy.noEntries}
+            emptyText={<EmptyState compact icon={<HistoryIcon size={18} />} title={view.entries.length === 0 ? copy.emptyLedger : copy.noEntries} {...(view.entries.length === 0 ? { description: copy.emptyLedgerHint } : {})} />}
             {...(onSelect === undefined ? {} : { onRowClick: (entry: OperationHistoryEntry) => onSelect(entry.revisionId) })}
           />
         </div>
         <aside className="history-detail" aria-label={copy.revision}>
-          {selected === null ? <p className="history-detail-empty gd-t-meta">{copy.selectRevision}</p> : (
+          {selected === null ? <EmptyState compact icon={<FileTextIcon size={18} />} title={copy.selectRevision} /> : (
             <>
               <header className="history-detail-head">
                 <div className="history-detail-title">
@@ -166,11 +168,10 @@ export function OperationHistory({ locale, view, onSelect, onPlanReversal, onExp
                 <span className="gd-t-body">{selected.actionLabel}</span>
               </header>
               <dl className="history-meta">
-                <dt>{copy.revision}</dt><dd className="history-mono">{selected.revisionLabel}</dd>
                 <dt>{copy.time}</dt><dd>{when(selected.occurredAt)}</dd>
                 <dt>{copy.source}</dt><dd>{selected.actorLabel}</dd>
                 <dt>{copy.platform}</dt><dd>{selected.platformLabel}</dd>
-                <dt>{copy.affectedItems}</dt><dd>{formatNumber(locale, selected.itemCount)} {copy.itemsUnit}</dd>
+                <dt>{copy.affectedItems}</dt><dd>{formatNumber(locale, selected.itemCount)}</dd>
               </dl>
               <div className="history-diffs">
                 {selected.lateExecution !== null ? (
@@ -186,8 +187,8 @@ export function OperationHistory({ locale, view, onSelect, onPlanReversal, onExp
                       <div key={`${diff.entityLabel}:${diff.fieldLabel}:${index}`} className="history-diff">
                         <span className="history-mono">
                           {onOpenAsset !== undefined && diff.entityLabel.includes(".") ? (
-                            <button type="button" className="gd-inline-link" onClick={() => onOpenAsset(diff.entityLabel)}>{diff.entityLabel}</button>
-                          ) : diff.entityLabel}{" "}
+                            <button type="button" className="gd-inline-link" onClick={() => onOpenAsset(diff.entityLabel)}><DomainName domain={diff.entityLabel} /></button>
+                          ) : diff.entityLabel.includes(".") ? <DomainName domain={diff.entityLabel} /> : diff.entityLabel}{" "}
                           <span className="history-faint">· {diff.fieldLabel}</span>
                         </span>
                         <DiffValue oldValue={diff.oldValue ?? "—"} newValue={diff.newValue ?? "—"} size={11} />
@@ -202,7 +203,7 @@ export function OperationHistory({ locale, view, onSelect, onPlanReversal, onExp
                 {onExport === undefined ? null : <Button size="sm" variant="ghost" icon={<FileTextIcon size={13} />} onClick={() => onExport(selected)}>{copy.export}</Button>}
                 <span className="history-spacer" />
                 {selected.availableActions.includes("plan_reversal") && onPlanReversal !== undefined ? (
-                  <Button size="sm" variant="danger" icon={<HistoryIcon size={13} />} onClick={() => { setAcknowledged(false); setReversal(selected); }}>
+                  <Button size="sm" variant="danger-quiet" icon={<HistoryIcon size={13} />} onClick={() => { setAcknowledged(false); setReversal(selected); }}>
                     {copy.rollbackThis}
                   </Button>
                 ) : <span className="gd-t-meta">{selected.state === "rolled_back" ? copy.rolledBack : copy.cannotRollback}</span>}

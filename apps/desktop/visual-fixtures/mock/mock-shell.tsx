@@ -16,6 +16,7 @@ import {
 import { useMemo, useState, type ReactNode } from "react";
 
 import { DesktopShell, type DesktopShellStatus, type ShellNavigationSection } from "../../src/app-shell";
+import { assetLibraryShortcuts } from "../../src/features/portfolio";
 import type { DesignWindowPlatform } from "../screen-registry";
 import { initialMockAssets, mockSyncSnapshot } from "./workspace-fixtures";
 
@@ -33,9 +34,20 @@ export const navigationScreenIds: Readonly<Record<string, string>> = {
   settings: "settings",
 };
 
+const mockRouteKeys: Readonly<Record<string, string>> = {
+  assets: "D",
+  sales: "S",
+  platforms: "P",
+  dns: "N",
+  batch: "B",
+  conflicts: "C",
+  inbox: "M",
+  history: "H",
+};
+
 function mockNavigation(locale: Locale): readonly ShellNavigationSection[] {
   const copy = getPresentationCopy(locale, "shell");
-  return [
+  const sections: readonly ShellNavigationSection[] = [
     {
       id: "assets",
       label: copy.assets,
@@ -58,6 +70,13 @@ function mockNavigation(locale: Locale): readonly ShellNavigationSection[] {
     },
     { id: "settings", placement: "end", items: [{ id: "settings", label: copy.settings, icon: <SettingsIcon /> }] },
   ];
+  return sections.map((section) => ({
+    ...section,
+    items: section.items.map((item) => {
+      const key = mockRouteKeys[item.id];
+      return key === undefined ? item : { ...item, shortcut: ["G", key] };
+    }),
+  }));
 }
 
 export function mockShellStatus(
@@ -91,17 +110,6 @@ export interface MockShellProps {
   readonly children?: ReactNode;
 }
 
-const mockRouteChords: Readonly<Record<string, string>> = {
-  assets: "g d",
-  sales: "g s",
-  platforms: "g p",
-  dns: "g n",
-  batch: "g b",
-  conflicts: "g c",
-  inbox: "g m",
-  history: "g h",
-};
-
 /** The production DesktopShell, fed mock navigation and status for design review. */
 export function MockShell({ locale, platform, activeNavigationId, title, crumb, status, onNavigateScreen, onRefresh, banner, toasts, onDismissToast, children }: MockShellProps) {
   const shellCopy = getPresentationCopy(locale, "shell");
@@ -123,14 +131,13 @@ export function MockShell({ locale, platform, activeNavigationId, title, crumb, 
     { id: "action:renewals", label: shellCopy.commandOpenRenewals, icon: <ReceiptIcon />, group: shellCopy.commandGroupActions },
   ];
   const navCommands = navigation.flatMap((section) => section.items.flatMap((item) => {
-    const hint = mockRouteChords[item.id];
     return [
       {
         id: item.id,
         label: item.label,
         icon: item.icon,
         group: section.label ?? shellCopy.commandGroupNavigation,
-        ...(hint === undefined ? {} : { meta: hint }),
+        ...(item.shortcut === undefined ? {} : { shortcut: item.shortcut }),
       },
       ...(item.id === "assets"
         ? [{ id: "renewals", label: getPresentationCopy(locale, "renewalDesk").title, icon: <ReceiptIcon />, group: section.label ?? shellCopy.commandGroupNavigation }]
@@ -140,9 +147,9 @@ export function MockShell({ locale, platform, activeNavigationId, title, crumb, 
   const commands = [...domainCommands, ...actionCommands, ...navCommands];
   const shortcuts = useMemo(() => {
     const map: Record<string, () => void> = {};
-    for (const [navId, chord] of Object.entries(mockRouteChords)) {
+    for (const [navId, key] of Object.entries(mockRouteKeys)) {
       const screenId = navigationScreenIds[navId];
-      if (screenId !== undefined) map[chord.replace(" ", "+")] = () => onNavigateScreen(screenId);
+      if (screenId !== undefined) map[`g+${key.toLowerCase()}`] = () => onNavigateScreen(screenId);
     }
     return map;
   }, [onNavigateScreen]);
@@ -173,6 +180,7 @@ export function MockShell({ locale, platform, activeNavigationId, title, crumb, 
       status={status}
       windowFrame={{ platform, framed: true }}
       commands={commands}
+      {...(activeNavigationId === "assets" && crumb === undefined ? { pageShortcuts: assetLibraryShortcuts(locale) } : {})}
       commandQuery={commandQuery}
       onCommandQueryChange={setCommandQuery}
       onCommand={go}

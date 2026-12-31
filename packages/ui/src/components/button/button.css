@@ -82,6 +82,12 @@
 .gd-btn--secondary:active {
   background: var(--gd-panel);
 }
+/* A toggle that is on: the kit's selection blue, never the filled primary. */
+.gd-btn--secondary[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--gd-blue) 45%, transparent);
+  background: color-mix(in srgb, var(--gd-blue) 12%, var(--gd-panel));
+  color: var(--gd-blue);
+}
 .gd-btn--ghost {
   background: transparent;
   color: var(--gd-text-muted);
@@ -103,6 +109,16 @@
 }
 .gd-btn--danger:active {
   background: var(--gd-danger-active);
+}
+.gd-btn--danger-quiet {
+  background: transparent;
+  color: var(--gd-danger);
+}
+.gd-btn--danger-quiet:hover {
+  background: var(--gd-danger-tint);
+}
+.gd-btn--danger-quiet:active {
+  background: color-mix(in srgb, var(--gd-danger) 20%, transparent);
 }
 .gd-btn--gold {
   background: transparent;

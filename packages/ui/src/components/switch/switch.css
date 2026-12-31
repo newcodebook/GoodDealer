@@ -1,8 +1,10 @@
 /* Switch — token-only. Ported from brand/components/inputs/Switch.jsx; the one literal color
    (the checked-knob #fff) becomes --gd-on-accent, same rationale as button.css/checkbox.css. */
 .gd-switch {
+  position: relative;
   display: inline-flex;
   align-items: center;
+  vertical-align: middle;
   gap: 8px;
   cursor: pointer;
   font-size: var(--text-sm);

@@ -117,8 +117,9 @@ describe("Sales desk from the Host sales projection", () => {
     const offered = renderToStaticMarkup(<SalesDesk locale="zh-CN" view={admitted} initialTab="listings" onHostListingAction={noop} />);
     expect(offered).toContain(">改价<");
     expect(offered).toContain(">下架<");
-    expect(offered).toContain("下架 · Atom");
-    expect(offered).toContain("下架 · Afternic");
+    expect(offered).toContain('aria-label="下架 · Atom"');
+    expect(offered).toContain('aria-label="下架 · Afternic"');
+    expect(offered).toContain('<span class="sales-market-name">Atom</span>');
     expect(offered).not.toContain(">暂停<");
     // Without a route to the plan flows, admitted actions are not offered.
     expect(renderToStaticMarkup(<SalesDesk locale="zh-CN" view={admitted} initialTab="listings" />)).not.toContain(">改价<");

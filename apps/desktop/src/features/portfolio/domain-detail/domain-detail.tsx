@@ -6,8 +6,13 @@ import {
   Button,
   Checkbox,
   ChevronLeftIcon,
+  CoinsIcon,
   Dialog,
+  DomainName,
+  EmptyState,
   ExternalLinkIcon,
+  GlobeIcon,
+  IconButton,
   Input,
   KeyValueList,
   KeyValueRow,
@@ -21,6 +26,7 @@ import {
   Table,
   Tag,
   Textarea,
+  Trash2Icon,
 } from "@gooddealer/ui";
 import keyholeUrl from "@gooddealer/ui/assets/icons/keyhole.svg";
 import { shellTableLabels } from "../../../app-shell";
@@ -28,6 +34,7 @@ import { useEffect, useState } from "react";
 
 import { assetRowStatus, parseTargetPriceInput } from "../asset-library/asset-library-contract";
 import { AssetStatusBadge, formatAssetAmount, formatAssetMoney } from "../asset-presentation";
+import { AssetTags } from "../asset-tags";
 import type { DomainDetailPresentation, DomainDetailSections, DomainDnsRecord, DomainListing } from "./domain-detail-contract";
 import { repriceKey, type RepriceScope } from "./listing-reprice";
 import "./domain-detail.css";
@@ -105,21 +112,44 @@ export function DomainDetail({
     setDeleteAck(false);
   }, [readyAssetId]);
 
+  // The toolbar breadcrumb already names the parent, so the header carries the arrow alone.
   const back = (
-    <Button size="sm" variant="ghost" icon={<ChevronLeftIcon size={15} />} onClick={onBack}>{backLabel ?? libraryCopy.title}</Button>
+    <IconButton variant="outline" label={backLabel ?? libraryCopy.title} onClick={onBack}><ChevronLeftIcon size={15} /></IconButton>
   );
   if (presentation.state !== "ready") {
     const message = presentation.state === "loading" ? copy.loading : presentation.state === "asset-not-found" ? copy.notFound : copy.unavailable;
     return (
       <section className="domain-detail" aria-label={copy.title} data-state={presentation.state} aria-busy={presentation.state === "loading" || undefined}>
-        <header className="domain-detail-head">{back}</header>
         {presentation.state === "loading" ? (
-          <div className="domain-detail-skeleton" role="status" aria-busy="true">
-            <Skeleton lines={4} />
-            <span className="gd-t-meta">{message}</span>
+          <div className="domain-detail-loading" role="status" aria-busy="true" aria-label={message}>
+            <header className="domain-detail-head">{back}<Skeleton width={180} height={20} /></header>
+            <MetricStrip
+              metrics={[copy.binValue, copy.currentStatus, copy.expiry, copy.activeListings]
+                .map((label) => ({ key: label, label, value: <Skeleton width={84} height={16} /> }))}
+            />
+            <div className="domain-detail-scroll">
+              <div className="domain-detail-grid">
+                {[copy.registration, copy.salesListings].map((title) => (
+                  <Panel key={title} title={title}>
+                    <div className="domain-detail-loading-rows">
+                      {["62%", "48%", "56%", "40%", "52%"].map((width) => <Skeleton key={width} width={width} height={12} />)}
+                    </div>
+                  </Panel>
+                ))}
+              </div>
+            </div>
           </div>
         ) : (
-          <p className="domain-detail-state gd-t-body-2" role="status">{message}</p>
+          <>
+            <header className="domain-detail-head">{back}</header>
+            <EmptyState
+              role="status"
+              tone={presentation.state === "asset-not-found" ? "neutral" : "danger"}
+              icon={<GlobeIcon size={18} />}
+              title={message}
+              actions={<Button onClick={onBack}>{backLabel ?? libraryCopy.title}</Button>}
+            />
+          </>
         )}
       </section>
     );
@@ -238,11 +268,9 @@ export function DomainDetail({
     <section className="domain-detail" aria-label={copy.title} data-state="ready">
       <header className="domain-detail-head">
         {back}
-        <span className="domain-detail-domain">{asset.domain}</span>
+        <DomainName domain={asset.domain} size="lg" />
         <AssetStatusBadge locale={locale} status={status} />
-        <span className="domain-detail-tags">
-          {asset.tags.map((tag) => <Tag key={tag} {...(tag.startsWith("portfolio") ? { color: "var(--gd-blue)" } : {})}>{tag}</Tag>)}
-        </span>
+        <AssetTags tags={asset.tags} max={3} />
         <span className="domain-detail-actions">
           {canEdit && onObserveDomain !== undefined ? (
             <Button
@@ -264,7 +292,7 @@ export function DomainDetail({
             <Button size="sm" variant="ghost" icon={<ExternalLinkIcon size={13} />} onClick={onOpenRegistrar}>{copy.openRegistrar}</Button>
           )}
           {canEdit && onDeleteAsset !== undefined ? (
-            <Button size="sm" variant="ghost" onClick={() => { setDeleteAck(false); setDialog("delete"); }}>{copy.deleteAsset}</Button>
+            <Button size="sm" variant="danger-quiet" icon={<Trash2Icon size={13} />} onClick={() => { setDeleteAck(false); setDialog("delete"); }}>{copy.deleteAsset}</Button>
           ) : null}
         </span>
       </header>
@@ -386,9 +414,7 @@ export function DomainDetail({
                     {asset.tags.length === 0 ? (
                       <span className="domain-detail-note-text domain-detail-note-text--empty">{copy.noTags}</span>
                     ) : (
-                      <div className="domain-detail-tags">
-                        {asset.tags.map((tag) => <Tag key={tag} {...(tag.startsWith("portfolio") ? { color: "var(--gd-blue)" } : {})}>{tag}</Tag>)}
-                      </div>
+                      <AssetTags tags={asset.tags} />
                     )}
                   </div>
                 </div>
@@ -421,10 +447,12 @@ export function DomainDetail({
                 } : {})}
               >
                 {listings.length === 0 ? (
-                  <div className="domain-detail-empty gd-t-meta">
-                    {copy.noListings}
-                    {canEdit && onList !== undefined ? <Button size="sm" variant="primary" onClick={onList}>{copy.list}</Button> : null}
-                  </div>
+                  <EmptyState
+                    compact
+                    icon={<CoinsIcon size={16} />}
+                    title={copy.noListings}
+                    {...(canEdit && onList !== undefined ? { actions: <Button size="sm" onClick={onList}>{copy.list}</Button> } : {})}
+                  />
                 ) : (
                   <Table<DomainListing>
                     {...shellTableLabels(locale)}

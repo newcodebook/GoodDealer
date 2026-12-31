@@ -1,8 +1,8 @@
-.conflict-center { overflow: auto; flex: 1; min-height: 0; height: 100%; }
+.conflict-center { display: flex; flex: 1; flex-direction: column; min-height: 0; height: 100%; }
+.conflict-center > .gd-toolbar .gd-tabs { border-bottom: none; }
+.conflict-center-scroll { display: flex; overflow: auto; flex: 1; min-height: 0; }
 .conflict-center-content { display: flex; flex-direction: column; width: 100%; max-width: 920px; margin: 0 auto; padding: var(--space-4); gap: 14px; }
-.conflict-center-head { display: flex; align-items: center; gap: 10px; }
-.conflict-center-notice { margin-left: auto; text-align: right; }
-.conflict-center-empty { margin: var(--space-6) auto; }
+.conflict-center-notice { margin: 0; }
 .conflict-card { display: flex; flex-direction: column; gap: 10px; }
 .conflict-card--resolved { background: var(--gd-ink); border-color: var(--gd-line); }
 .conflict-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }

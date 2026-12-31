@@ -32,7 +32,7 @@ describe("Button", () => {
   });
 
   it("supports every documented variant", () => {
-    const variants = ["primary", "secondary", "ghost", "danger", "gold"] as const;
+    const variants = ["primary", "secondary", "ghost", "danger", "danger-quiet", "gold"] as const;
     for (const variant of variants) {
       expect(Button({ variant }).props.className).toContain(`gd-btn--${variant}`);
     }

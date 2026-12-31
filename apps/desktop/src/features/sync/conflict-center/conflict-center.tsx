@@ -1,6 +1,6 @@
 import type { ConflictCenterViewModel, ConflictResolutionChoice } from "@gooddealer/client-core";
 import { formatNumber, getPresentationCopy, type Locale } from "@gooddealer/i18n";
-import { AlertTriangleIcon, Badge, Button, Checkbox, Dialog, Panel, RefreshCwIcon, Tabs } from "@gooddealer/ui";
+import { AlertTriangleIcon, Badge, Button, Checkbox, Dialog, DomainName, EmptyState, Panel, RefreshCwIcon, ShieldCheckIcon, Tabs, Toolbar } from "@gooddealer/ui";
 import { useState } from "react";
 
 import "./conflict-center.css";
@@ -49,25 +49,32 @@ export function ConflictCenter({ locale, view, onResolve, resolvingId = null, on
 
   return (
     <section className="conflict-center" aria-label={copy.title}>
-      <div className="conflict-center-content">
-        <header className="conflict-center-head">
-          <span className="gd-t-section">{copy.title}</span>
+      <Toolbar
+        region
+        label={copy.title}
+        left={(
+          <Tabs
+            active={tab}
+            onChange={(key) => { if (key === "all" || key === "price" || key === "dns" || key === "sales_status") setTab(key); }}
+            items={[
+              { key: "all", label: copy.all, count: pendingIn("all") },
+              { key: "price", label: copy.price, count: pendingIn("price") },
+              { key: "dns", label: copy.dns, count: pendingIn("dns") },
+              { key: "sales_status", label: copy.salesStatus, count: pendingIn("sales_status") },
+            ]}
+          />
+        )}
+        right={(
           <Badge tone={pending.length > 0 ? "danger" : "success"} mono={false}>
             {pending.length > 0 ? fill(copy.pendingCount, { count: formatNumber(locale, pending.length) }) : copy.allResolved}
           </Badge>
-          <span className="gd-t-meta conflict-center-notice">{copy.singleChoiceNotice}</span>
-        </header>
-        <Tabs
-          active={tab}
-          onChange={(key) => { if (key === "all" || key === "price" || key === "dns" || key === "sales_status") setTab(key); }}
-          items={[
-            { key: "all", label: copy.all, count: pendingIn("all") },
-            { key: "price", label: copy.price, count: pendingIn("price") },
-            { key: "dns", label: copy.dns, count: pendingIn("dns") },
-            { key: "sales_status", label: copy.salesStatus, count: pendingIn("sales_status") },
-          ]}
-        />
-        {visible.length === 0 ? <p className="gd-t-body-2 conflict-center-empty">{copy.empty}</p> : null}
+        )}
+      />
+      <div className="conflict-center-scroll">
+       <div className="conflict-center-content">
+        {visible.length === 0
+          ? <EmptyState icon={<ShieldCheckIcon size={18} />} tone="success" title={copy.empty} description={copy.emptyHint} />
+          : <p className="gd-t-meta conflict-center-notice">{copy.singleChoiceNotice}</p>}
         {visible.map((item) => (
           <ConflictCard
             key={item.candidateId}
@@ -81,6 +88,7 @@ export function ConflictCenter({ locale, view, onResolve, resolvingId = null, on
             {...(onRefresh === undefined ? {} : { onRefresh })}
           />
         ))}
+       </div>
       </div>
       <Dialog
         open={pendingDecision !== null}
@@ -145,9 +153,9 @@ function ConflictCard({ locale, item, groupLabel, resolving, busy, onPick, onOpe
       <div className={`conflict-card${resolved ? " conflict-card--resolved" : ""}`}>
         <div className="conflict-card-head">
           {onOpenAsset === undefined ? (
-            <span className="conflict-mono">{item.entityDisplay}</span>
+            <span className="conflict-mono"><DomainName domain={item.entityDisplay} /></span>
           ) : (
-            <button type="button" className="conflict-mono gd-inline-link" onClick={() => onOpenAsset(item.entityDisplay)}>{item.entityDisplay}</button>
+            <button type="button" className="conflict-mono gd-inline-link" onClick={() => onOpenAsset(item.entityDisplay)}><DomainName domain={item.entityDisplay} /></button>
           )}
           <span className="gd-t-body-2">{item.fieldDisplay}</span>
           <Badge mono={false}>{groupLabel}</Badge>
@@ -174,11 +182,11 @@ function ConflictCard({ locale, item, groupLabel, resolving, busy, onPick, onOpe
             <span className="gd-t-meta">{copy.admissionUnavailable}</span>
           ) : (
             <>
-              {choices.includes("keep_local") ? <Button size="sm" variant="primary" disabled={busy} onClick={() => pick("keep_local")}>{copy.keepLocal}</Button> : null}
+              {choices.includes("keep_local") ? <Button size="sm" disabled={busy} onClick={() => pick("keep_local")}>{copy.keepLocal}</Button> : null}
               {choices.includes("accept_remote") ? (
                 <Button
                   size="sm"
-                  variant={isDelete ? "danger" : choices.includes("keep_local") ? "secondary" : "primary"}
+                  variant={isDelete ? "danger-quiet" : "secondary"}
                   disabled={busy}
                   onClick={() => pick("accept_remote")}
                 >
