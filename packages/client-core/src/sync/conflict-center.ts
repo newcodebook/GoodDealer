@@ -18,9 +18,11 @@ const positiveSafeIntegerSchema = z.number().int().min(1).max(Number.MAX_SAFE_IN
 const valueHashSchema = z.string().regex(/^[0-9a-f]{64}$/u);
 const canonicalUtcTimestampSchema = z.iso.datetime({ offset: false, precision: 0 });
 
+/** Only `active_local` can grant a resolution; the other two sources are read-only. */
 export const conflictQuerySourceSchema = z.enum([
   "active_local",
   "local_continuation",
+  "standby_cloud",
 ]);
 export const conflictRiskSchema = z.enum(["normal", "high", "safety_priority"]);
 export const conflictGroupSchema = z.enum(["price", "dns", "sales_status"]);

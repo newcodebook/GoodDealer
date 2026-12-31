@@ -146,6 +146,16 @@ describe("ConflictCenter contract", () => {
     expect(shownView({ ...shown, fieldPath: "targetPrice" })).toBe(false);
   });
 
+  it.each(["local_continuation", "standby_cloud"])("reads a %s projection without any way to resolve it", (source) => {
+    const freshness = { source, serverRevision: 8, observedAt: "2026-08-17T05:00:00Z" };
+    const readOnly = view({ freshness, conflicts: [conflict({ resolutionAdmission: { state: "unavailable" } })] });
+    const parsed = parseConflictCenterRead(readOnly);
+    expect(parsed.freshness.source).toBe(source);
+    expect(createConflictResolutionIntent(parsed, "candidate-price-1", "keep_local")).toBeNull();
+    // An admission on a read-only source is a contradiction, not a choice to hide.
+    expect(() => parseConflictCenterRead(view({ freshness }))).toThrow("invalid conflict center projection");
+  });
+
   it("accepts cross-revision open candidates only as stale, unavailable reviews", () => {
     const parsed = parseConflictCenterRead({
       ...view({
@@ -444,6 +454,7 @@ describe("ConflictCenter contract", () => {
     ["stale pending review", { ...view(), freshness: { source: "active_local", serverRevision: 9, observedAt: "2026-08-17T05:00:00Z" } }],
     ["mismatched CAS", { ...view(), conflicts: [conflict({ resolutionAdmission: { state: "available", candidateId: "other", expectedRevision: 8, expectedCandidateVersion: 1, expectedCurrentValueHash: HASH, choices: ["keep_local"] } })] }],
     ["continuation action authority", { ...view(), freshness: { source: "local_continuation", serverRevision: 8, observedAt: "2026-08-17T05:00:00Z" } }],
+    ["unknown source", { ...view(), freshness: { source: "standby", serverRevision: 8, observedAt: "2026-08-17T05:00:00Z" } }],
     ["unknown risk", { ...view(), conflicts: [conflict({ risk: "unknown" })] }],
   ])("fails closed for %s", (_label, input) => {
     expect(conflictCenterReadSchema.safeParse(input).success).toBe(false);

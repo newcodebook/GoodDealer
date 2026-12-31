@@ -33,10 +33,10 @@ export const syncStatusViewModelSchema = z.object({
 export const syncSnapshotViewModelSchema = z
   .object({
     schemaVersion: z.literal(1),
-    source: z.enum(["active_local", "local_continuation"]),
+    source: z.enum(["active_local", "local_continuation", "standby_cloud"]),
     readGeneration: sequenceSchema,
     transport: z.enum(["checking", "reachable", "offline", "blocked"]),
-    blockedReason: z.enum(["authorization", "security", "recovery_required"]).nullable(),
+    blockedReason: z.enum(["authorization", "security", "recovery_required", "standby"]).nullable(),
     activity: z.enum(["idle", "syncing"]),
     pendingMutationCount: sequenceSchema,
     openConflictCount: sequenceSchema,
@@ -71,6 +71,10 @@ export const syncSnapshotViewModelSchema = z
     }
     if (view.source === "local_continuation" && (view.transport !== "blocked" || view.blockedReason !== "authorization" && view.blockedReason !== "recovery_required")) {
       context.addIssue({ code: "custom", path: ["source"], message: "local continuation is authorization or recovery blocked" });
+    }
+    // A Standby replica keeps pulling after an accepted handoff, so it may report any transport.
+    if (view.blockedReason === "standby" && view.source !== "standby_cloud") {
+      context.addIssue({ code: "custom", path: ["blockedReason"], message: "only a Standby read can be blocked by its role" });
     }
     if (view.recoveryRequired !== (view.blockedReason === "recovery_required")) {
       context.addIssue({ code: "custom", path: ["recoveryRequired"], message: "recovery state must be explicit" });
