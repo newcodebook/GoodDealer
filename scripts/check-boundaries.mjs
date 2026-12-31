@@ -14,11 +14,25 @@ import { repositoryUnsafeCodeBoundaryErrors } from "./unsafe-boundary-policy.mjs
 
 const root = resolve(import.meta.dirname, "..");
 const sourceExtensions = new Set([".ts", ".tsx", ".mts", ".cts", ".astro", ".css", ".html"]);
-const errors = [...repositoryTopologyImportErrors()];
 
-function walk(directory) {
+/** Git-ignored build, cache, and nested worktree directories excluded from source boundary scans. */
+export const BOUNDARY_SKIPPED_DIRECTORIES = Object.freeze([
+  ".artifacts",
+  ".claude",
+  ".git",
+  ".pnpm-store",
+  ".ref",
+  ".specability",
+  "dist",
+  "dist-visual",
+  "node_modules",
+  "target",
+]);
+const skippedDirectorySet = new Set(BOUNDARY_SKIPPED_DIRECTORIES);
+
+export function walk(directory) {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
-    if ([".artifacts", ".git", ".pnpm-store", "dist", "node_modules", "target"].includes(entry.name)) return [];
+    if (skippedDirectorySet.has(entry.name)) return [];
     const path = resolve(directory, entry.name);
     return entry.isDirectory() ? walk(path) : [path];
   });
@@ -189,7 +203,7 @@ function scanMarkupForImports(source, localPath) {
   return imports;
 }
 
-function importsOf(rawSource, extension, localPath) {
+function importsOf(rawSource, extension, localPath, errors) {
   if (extension === ".css") return cssImportsOf(rawSource);
   if (extension === ".html") return scanMarkupForImports(rawSource, localPath);
   if (extension === ".astro") {
@@ -221,32 +235,40 @@ function withoutComments(source, extension) {
   return extension === ".css" ? noBlocks : noBlocks.replace(/^\s*\/\/.*$/gmu, "");
 }
 
-for (const file of walk(root).filter((path) => sourceExtensions.has(extname(path)))) {
-  const extension = extname(file);
-  const localPath = relative(root, file).replaceAll("\\", "/");
-  const rawSource = readFileSync(file, "utf8");
-  const source = withoutComments(rawSource, extension);
-  if (extension !== ".css" && extension !== ".html") {
-    errors.push(
-      ...cloudEntrypointSourceErrors(localPath, source).map((error) => `${localPath}: ${error}`),
-      ...cloudPersistenceBoundaryErrors(localPath, source).map((error) => `${localPath}: ${error}`),
-    );
+function main() {
+  const errors = [...repositoryTopologyImportErrors()];
+
+  for (const file of walk(root).filter((path) => sourceExtensions.has(extname(path)))) {
+    const extension = extname(file);
+    const localPath = relative(root, file).replaceAll("\\", "/");
+    const rawSource = readFileSync(file, "utf8");
+    const source = withoutComments(rawSource, extension);
+    if (extension !== ".css" && extension !== ".html") {
+      errors.push(
+        ...cloudEntrypointSourceErrors(localPath, source).map((error) => `${localPath}: ${error}`),
+        ...cloudPersistenceBoundaryErrors(localPath, source).map((error) => `${localPath}: ${error}`),
+      );
+    }
+    const imports = importsOf(rawSource, extension, localPath, errors);
+    for (const specifier of imports) {
+      errors.push(...importBoundaryErrors(localPath, specifier).map((error) => `${localPath}: ${error}`));
+    }
   }
-  const imports = importsOf(rawSource, extension, localPath);
-  for (const specifier of imports) {
-    errors.push(...importBoundaryErrors(localPath, specifier).map((error) => `${localPath}: ${error}`));
+
+  errors.push(
+    ...tauriCommandPolicyErrors({ root }).map((error) => `Tauri command policy: ${error}`),
+  );
+
+  errors.push(...repositoryUnsafeCodeBoundaryErrors(root));
+
+  if (errors.length > 0) {
+    console.error(errors.join("\n"));
+    process.exit(1);
   }
+
+  console.log("import, dependency, and unsafe-code boundary checks passed");
 }
 
-errors.push(
-  ...tauriCommandPolicyErrors({ root }).map((error) => `Tauri command policy: ${error}`),
-);
-
-errors.push(...repositoryUnsafeCodeBoundaryErrors(root));
-
-if (errors.length > 0) {
-  console.error(errors.join("\n"));
-  process.exit(1);
+if (process.argv[1] !== undefined && resolve(process.argv[1]) === resolve(import.meta.filename)) {
+  main();
 }
-
-console.log("import, dependency, and unsafe-code boundary checks passed");

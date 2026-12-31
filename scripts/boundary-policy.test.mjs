@@ -1,10 +1,17 @@
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import test from "node:test";
 
 import {
   cloudEntrypointSourceErrors,
   importBoundaryErrors,
 } from "./boundary-policy.mjs";
+import {
+  BOUNDARY_SKIPPED_DIRECTORIES,
+  walk,
+} from "./check-boundaries.mjs";
 
 test("leaves workspace direction to the repository topology policy", () => {
   assert.deepEqual(
@@ -125,4 +132,30 @@ test("keeps HTTP and network primitives out of Cloud business modules", () => {
     ),
     [],
   );
+});
+
+test("skips git-ignored worktree, reference, and visual-build directories during boundary scans", () => {
+  const tempRoot = mkdtempSync(join(tmpdir(), "gooddealer-boundary-walk-"));
+  try {
+    const liveFile = resolve(tempRoot, "apps/desktop/src/ok.ts");
+    mkdirSync(resolve(tempRoot, "apps/desktop/src"), { recursive: true });
+    writeFileSync(liveFile, "export const ok = true;\n");
+
+    const ignoredFixtures = new Map([
+      [".claude", ".claude/worktrees/temp/apps/cloud/src/modules/x/bad.ts"],
+      [".ref", ".ref/bad.ts"],
+      [".specability", ".specability/bad.ts"],
+      ["dist-visual", "dist-visual/index.html"],
+    ]);
+    for (const dir of BOUNDARY_SKIPPED_DIRECTORIES) {
+      const relativeTarget = ignoredFixtures.get(dir) ?? `${dir}/ignored.ts`;
+      const target = resolve(tempRoot, relativeTarget);
+      mkdirSync(resolve(target, ".."), { recursive: true });
+      writeFileSync(target, "export const ignored = true;\n");
+    }
+
+    assert.deepEqual(walk(tempRoot), [liveFile]);
+  } finally {
+    rmSync(tempRoot, { recursive: true, force: true });
+  }
 });

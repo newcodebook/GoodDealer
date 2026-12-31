@@ -11,11 +11,15 @@ on:
       - apps/marketing-web/**
       - packages/ui/**
       - packages/protocol/src/domain-providers/capability-manifest.ts
+      - brand/tokens/**
+      - brand/_ds_manifest.json
       - docs/CURRENT_IMPLEMENTATION.md
       - package.json
       - pnpm-lock.yaml
       - pnpm-workspace.yaml
       - tsconfig.base.json
+      - .prettierrc.json
+      - .prettierignore
       - .node-version
       - .github/workflows/marketing-web.yml
       - scripts/brand-adherence-policy.mjs
@@ -40,11 +44,15 @@ on:
       - apps/marketing-web/**
       - packages/ui/**
       - packages/protocol/src/domain-providers/capability-manifest.ts
+      - brand/tokens/**
+      - brand/_ds_manifest.json
       - docs/CURRENT_IMPLEMENTATION.md
       - package.json
       - pnpm-lock.yaml
       - pnpm-workspace.yaml
       - tsconfig.base.json
+      - .prettierrc.json
+      - .prettierignore
       - .node-version
       - .github/workflows/marketing-web.yml
       - scripts/brand-adherence-policy.mjs
@@ -96,6 +104,8 @@ jobs:
         run: pnpm --filter @gooddealer/ui typecheck
       - name: Test @gooddealer/ui
         run: pnpm --filter @gooddealer/ui test
+      - name: Check stylesheet formatting
+        run: pnpm format:check
       - name: Check module boundaries
         run: node scripts/check-boundaries.mjs
       - name: Check repository topology

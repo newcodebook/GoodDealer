@@ -27,6 +27,10 @@ const expectedPnpmVersion = typeof rootPackageManager === "string" && rootPackag
 const allowedUsesAllowlist = new Set([checkoutAction, setupNodeAction]);
 
 const REQUIRED_WORKFLOW_PATHS = Object.freeze([
+  ".prettierrc.json",
+  ".prettierignore",
+  "brand/tokens/**",
+  "brand/_ds_manifest.json",
   "tsconfig.base.json",
   "scripts/check-boundaries.mjs",
   "scripts/check-repository-topology.mjs",
@@ -46,6 +50,7 @@ const EXPECTED_CHECK_RUN_COMMANDS = Object.freeze([
   "pnpm install --frozen-lockfile",
   "pnpm --filter @gooddealer/ui typecheck",
   "pnpm --filter @gooddealer/ui test",
+  "pnpm format:check",
   "node scripts/check-boundaries.mjs",
   "pnpm check:topology",
   "node --test scripts/brand-adherence-policy.test.mjs",
@@ -826,7 +831,7 @@ test("marketing workflow permits only a main push to reach deployment and gates 
   assert.equal(marketingDeployIsEligible("push", "refs/heads/main"), true);
 
   const parsed = parseWorkflowYaml(workflow);
-  assert.equal(parsed.jobs.check.steps.length, 15);
+  assert.equal(parsed.jobs.check.steps.length, 16);
   assert.equal(parsed.jobs.deploy.steps.length, 8);
 });
 
@@ -864,8 +869,8 @@ test("parseWorkflowYaml preserves literal # inside block scalars and decodes sin
 });
 
 test("workflow policy rejects closed-world AST, provenance, secret, shell, and path mutations", () => {
-  const newlyAddedPaths = REQUIRED_WORKFLOW_PATHS.slice(0, 10);
   const mutations = [
+    ["missing stylesheet formatting step", (s) => s.replace("      - name: Check stylesheet formatting\n        run: pnpm format:check\n", "")],
     ["manual deployment", (s) => s.replace("github.ref == 'refs/heads/main'", "github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'")],
     ["PR deployment", (s) => s.replace("github.event_name == 'push'", "github.event_name == 'pull_request'")],
     ["tag deployment", (s) => s.replace("github.ref == 'refs/heads/main'", "startsWith(github.ref, 'refs/tags/')")],
@@ -930,7 +935,7 @@ test("workflow policy rejects closed-world AST, provenance, secret, shell, and p
     ["anchor injection", (s) => s.replace("  CI: true", "  CI: &ci true")],
     ["alias injection", (s) => s.replace("  CI: true", "  CI: *ci")],
     ["tab indentation", (s) => s.replace("  CI: true", "\tCI: true")],
-    ...newlyAddedPaths.map((p) => [
+    ...REQUIRED_WORKFLOW_PATHS.map((p) => [
       `missing path ${p}`,
       (s) => s.replaceAll(`      - ${p}\n`, ""),
     ]),
