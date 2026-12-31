@@ -1798,7 +1798,7 @@ const zhCNDictionary = {
     connectPrepRetry: "重新准备",
     connectPrepCloudflareModeLabel: "接入方式",
     platformCaveatAtom: "Atom Seller API 处于 Limited Beta（官方通常要求至少 500 个 Listing 才进入审查），仅已获批卖家账号可连接。",
-    platformCaveatPorkbun: "请在 Porkbun API Access 使用 Read-only 预设，并确认域名设置中已开启 API 访问；按域名读取 DNS 的工具已集成到「DNS 验证」页。",
+    platformCaveatPorkbun: "请在 Porkbun API Access 仅为密钥授予 read、dns 和 domains 权限；Read-only 预设无法修改 Nameserver 或添加 DNS 记录。另请确认域名设置中已开启 API 访问。按域名读取 DNS 的工具已集成到「DNS 验证」页。",
     platformCaveatGoDaddy: "生成 GoDaddy PAT 时建议仅勾选 domains.domain:read、domains.dns:update 和 domains.nameserver:update，无需选择 Domains & DNS 全包。",
     platformCaveatSpaceship: "同一把 Spaceship API Key / Secret 同时服务注册域名（domains:read）与 SellerHub（sellerhub:read / write），无权限的角色会自动跳过，已开通角色合并显示在一张卡内。",
     platformCaveatAliyun: "支持阿里云中国站账户，建议使用 RAM 子账号的 AccessKey，并仅授予连接时列出的 domain 与 alidns 权限。只有 domain:QueryCommonInfo 时无法修改 Nameserver 或 DNS 记录。",

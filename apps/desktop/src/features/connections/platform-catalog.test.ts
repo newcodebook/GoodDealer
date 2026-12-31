@@ -28,6 +28,14 @@ describe("platform catalog permissions", () => {
     ]);
   });
 
+  it("lists the Porkbun permissions behind the adapter's v3 calls", () => {
+    expect(catalogEntryForPlatform("porkbun").minimalScopes).toEqual([
+      "read", // domain/listAll, domain/getNs, dns/retrieve
+      "dns", // dns/create
+      "domains", // domain/updateNs
+    ]);
+  });
+
   it("never lists a retired or misspelled permission name on any platform", () => {
     const listed = launchPlatformCatalog.flatMap((entry) => entry.minimalScopes);
     expect(listed).not.toContain("domains.domain:update");
@@ -41,6 +49,11 @@ describe("platform catalog permissions", () => {
     const godaddy = catalogEntryForPlatform("godaddy");
     // This note says "select only", so it has to name the complete list.
     expect(copy[godaddy.caveatKey].match(permissionName)).toEqual(godaddy.minimalScopes);
+
+    const porkbun = catalogEntryForPlatform("porkbun");
+    for (const name of porkbun.minimalScopes) {
+      expect(copy[porkbun.caveatKey]).toMatch(new RegExp(`\\b${name}\\b`));
+    }
 
     const aliyun = catalogEntryForPlatform("aliyun");
     for (const name of copy[aliyun.caveatKey].match(permissionName) ?? []) {

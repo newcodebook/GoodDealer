@@ -1969,7 +1969,7 @@ const enUSDictionary = {
     connectPrepRetry: "Prepare again",
     connectPrepCloudflareModeLabel: "Connection type",
     platformCaveatAtom: "Atom Seller API is Limited Beta (typically requires 500+ listings for approval). Only approved seller accounts can connect.",
-    platformCaveatPorkbun: "Select the Read-only preset in Porkbun API Access and enable API access per domain in Porkbun settings. Per-domain DNS tools live on the DNS Verification page.",
+    platformCaveatPorkbun: "In Porkbun API Access, give the key only the read, dns, and domains permissions. The Read-only preset cannot change nameservers or add DNS records. Also enable API access per domain in Porkbun settings. Per-domain DNS tools live on the DNS Verification page.",
     platformCaveatGoDaddy: "When creating a GoDaddy PAT, select only domains.domain:read, domains.dns:update, and domains.nameserver:update rather than the full Domains & DNS bundle.",
     platformCaveatSpaceship: "One Spaceship API key & secret serves both registered domains (domains:read) and SellerHub (sellerhub:read / write). Roles returning 403 are skipped automatically; granted roles share one card.",
     platformCaveatAliyun: "Supports Alibaba Cloud mainland accounts. Use the AccessKey of a RAM user that has only the domain and alidns permissions listed when you connect. domain:QueryCommonInfo alone cannot change nameservers or DNS records.",
