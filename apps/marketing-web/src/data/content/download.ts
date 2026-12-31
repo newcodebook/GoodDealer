@@ -1,5 +1,5 @@
 import { t, v, type Source } from "../localize";
-import type { AuditRow, FaqItem, IconCopy, IconName, PageMeta, SectionCopy } from "../types";
+import type { AuditRow, FaqItem, IconName, PageMeta, SectionCopy } from "../types";
 
 export interface ScoreboardItem {
   value: string;
@@ -11,45 +11,38 @@ export interface DownloadContent {
   meta: PageMeta;
   title: string;
   lead: string;
-  facts: string[];
   scoreboard: { title: string; items: ScoreboardItem[] };
   builds: {
     title: string;
     state: string;
-    items: { icon: IconName; name: string; body: string; rows: { k: string; v: string }[] }[];
+    items: { icon: IconName; name: string; rows: { k: string; v: string }[] }[];
     accountNote: string;
-    feedNote: string;
   };
   gates: SectionCopy & { rows: AuditRow[] };
-  activation: SectionCopy & { steps: { title: string; body: string }[]; guide: string };
-  bounds: SectionCopy & { items: IconCopy[] };
+  activation: SectionCopy & { steps: { title: string; body: string }[]; alt: string; guide: string };
   faq: { title: string; items: FaqItem[] };
 }
 
 export const download: Source<DownloadContent> = {
   meta: {
-    title: t("Release status and download gates (macOS/Win)", "macOS 与 Windows 发布进度"),
+    title: t("Launch progress for macOS and Windows", "macOS 与 Windows 上线进度"),
     description: t(
-      "Signed GoodDealer installers are not published yet. Inspect the release readiness scoreboard, open gates, activation flow, and runtime boundaries.",
-      "GoodDealer 已签名安装包尚未发布。查看发布就绪记分牌、待通过门槛、激活步骤及日常运行边界。",
+      "There is no signed GoodDealer installer to download yet. See what is finished, what is left before launch, and how activation will work.",
+      "GoodDealer 已签名安装包尚未发布。查看已完成的工作、上线前的剩余事项、激活步骤与日常使用须知。",
     ),
   },
   title: t("For macOS and Windows, not released yet", "面向 macOS 与 Windows，尚未发布"),
   lead: t(
-    "There is no installer to download today. Signed binaries will appear here once code signing and real-account qualifications pass.",
-    "目前没有可下载的安装包。完成代码签名与真实账户资格验收后，将在此处发布。",
+    "There is no installer to download today. It will appear here once code signing and tests on real accounts are done.",
+    "目前没有可下载的安装包。完成代码签名与真实账户测试后，将在此处发布。",
   ),
-  facts: [
-    t("Status: pre-release", "状态：预发布"),
-    t("Published installers: 0", "已发布安装包：0"),
-  ],
   scoreboard: {
-    title: t("Release readiness scoreboard", "发布就绪记分牌"),
+    title: t("Launch progress", "上线进度"),
     items: [
-      { value: v("11 / 12"), label: t("Adapters in testing", "适配器测试中"), state: "testing" },
-      { value: v("0 / 12"), label: t("Production-qualified", "通过生产资格验收"), state: "pending" },
-      { value: v("0 / 2"), label: t("OS installers signed", "已完成签名安装包"), state: "pending" },
-      { value: v("0 / 1"), label: t("Workspace export qualified", "工作区导出资格验收"), state: "pending" },
+      { value: v("11 / 12"), label: t("Platforms in testing", "测试中的平台"), state: "testing" },
+      { value: v("0 / 12"), label: t("Platforms ready for daily use", "可日常使用的平台"), state: "pending" },
+      { value: v("0 / 2"), label: t("Installers signed", "已签名的安装包"), state: "pending" },
+      { value: v("0 / 1"), label: t("Workspace export finished", "已完成的工作区导出"), state: "pending" },
     ],
   },
   builds: {
@@ -59,7 +52,6 @@ export const download: Source<DownloadContent> = {
       {
         icon: "laptops",
         name: v("macOS"),
-        body: t("Platform keys are kept in the macOS Keychain.", "平台密钥由 macOS 钥匙串保管。"),
         rows: [
           { k: t("Package", "安装包"), v: v(".dmg") },
           { k: t("Needs", "前置条件"), v: t("Signing and notarization", "签名与公证") },
@@ -69,7 +61,6 @@ export const download: Source<DownloadContent> = {
       {
         icon: "laptops",
         name: v("Windows"),
-        body: t("Platform keys are kept in Windows Credential Manager.", "平台密钥由 Windows 凭据管理器保管。"),
         rows: [
           { k: t("Package", "安装包"), v: v(".exe") },
           { k: t("Needs", "前置条件"), v: t("Code signing", "代码签名") },
@@ -81,13 +72,12 @@ export const download: Source<DownloadContent> = {
       "Accounts, devices and billing will open with the first public release at `app.gooddealer.com`.",
       "账号、设备管理与付费将在首个公开版本发布时于 `app.gooddealer.com` 开放。",
     ),
-    feedNote: t("Follow repository milestones or send launch inquiries to [hello@gooddealer.com](mailto:hello@gooddealer.com):", "无需注册账号即可订阅仓库里程碑，或发送咨询至 [hello@gooddealer.com](mailto:hello@gooddealer.com)："),
   },
   gates: {
-    title: t("Open release gates", "距离公开发布的待通过门槛"),
+    title: t("What is left before launch?", "上线前还差什么？"),
     lead: t(
-      "A successful build is not a release. Each gate below requires external signing, real-account tests, or payment readiness.",
-      "构建成功不等于正式发布。以下门槛依赖外部签名、真实账户测试或支付合规就绪。",
+      "The app runs in development. Each of these has to be finished before anyone should rely on it.",
+      "应用已能在开发环境运行；以下各项完成之前，还不适合用来管理真实域名。",
     ),
     rows: [
       {
@@ -103,15 +93,15 @@ export const download: Source<DownloadContent> = {
         evidence: "Architecture decision · ADR-0018",
       },
       {
-        control: t("Platform qualification", "平台资格验收"),
+        control: t("Real-account testing", "真实账户测试"),
         status: "pending",
-        detail: t("Each platform capability must pass verification on a real account first.", "每项平台能力须先在真实账户完成验收。"),
+        detail: t("Every platform action must pass on a real account first.", "每项平台操作须先在真实账户上通过测试。"),
         evidence: "Architecture decision · ADR-0027",
       },
       {
-        control: t("Controlled workspace export (`local:export`)", "受控工作区导出（`local:export`）"),
+        control: t("Workspace export", "工作区导出"),
         status: "pending",
-        detail: t("Offline GDBK backup viewing already works; controlled read-only export requires release qualification.", "既有 GDBK 备份离线查看已实现；商业只读下的受控导出待完成发布验收。"),
+        detail: t("Opening an existing backup offline already works. Exporting after a plan ends still needs release testing.", "离线打开既有备份已实现；方案到期后的导出仍待发布前测试。"),
         evidence: "Licensing spec · LICENSING.md",
       },
       {
@@ -129,35 +119,34 @@ export const download: Source<DownloadContent> = {
     ],
   },
   activation: {
-    title: t("How activation will work", "发布后的激活流程"),
-    lead: t("Four steps once signed installers are published.", "安装包发布后共四个步骤。"),
+    title: t("What happens after the download?", "下载之后要做什么？"),
+    lead: t("Four steps, once signed installers are published.", "安装包发布之后，一共四步。"),
     steps: [
-      { title: t("Install the signed app", "安装签名版应用"), body: t("Download the verified installer from this page and verify its SHA-256 checksum.", "从本页下载已签名安装包并校验 SHA-256 摘要。") },
-      { title: t("Sign in through the browser", "浏览器 PKCE 登录"), body: t("The app opens the account site in the system browser; passwords stay out of the desktop app.", "通过默认浏览器登录账号站点，密码不输入桌面端。") },
-      { title: t("Make the device Active", "将本机设为 Active"), body: t("The first bound computer receives the 24-hour signed lease and executes actions.", "首台绑定设备获取 24 小时签名租约并负责执行。") },
-      { title: t("Connect a registrar", "连接注册商"), body: t("Add one registrar key or isolated session to populate the inventory ledger.", "添加一个注册商密钥或隔离会话即可拉取域名清单。") },
+      { title: t("Install the signed app", "安装签名版应用"), body: t("Download it from this page and compare the SHA-256 checksum.", "从本页下载，并核对 SHA-256 校验值。") },
+      { title: t("Sign in through the browser", "在浏览器里登录"), body: t("The account site opens in the system browser. The app never sees the password.", "用系统浏览器打开账号站点，应用接触不到密码。") },
+      { title: t("Let this computer do the work", "让这台电脑负责执行"), body: t("The first computer runs every change, and renews that permission every 24 hours while online. A second one can stand by.", "首台电脑负责执行所有改动，联网时每 24 小时自动续期；第二台可以待命。") },
+      { title: t("Connect the first platform", "连接第一个平台"), body: t("Add a key, or sign in on the platform's own page. Its domains or listings follow.", "添加密钥，或在平台官方页面登录，域名或挂售随即出现。") },
     ],
+    alt: t(
+      "Connection window for Afternic: the two fields it needs, a name for the account, and a note that credentials are stored only on this computer.",
+      "Afternic 连接窗口：列出所需的两个字段、账户备注名，以及凭据仅保存在本机的说明。",
+    ),
     guide: t("Read the [quickstart guide](guides/quickstart) for each step.", "各步骤细节见[快速开始指南](guides/quickstart)。"),
-  },
-  bounds: {
-    title: t("Runtime boundaries", "日常运行边界"),
-    items: [
-      { icon: "clock", title: t("Runs while open", "打开时运行"), body: t("No background server executes changes while the desktop app is closed.", "无后台托管服务器；应用关闭期间不执行平台变更。") },
-      { icon: "history", title: t("Pauses on sleep or exit", "休眠或退出即暂停"), body: t("On reopen, each platform is read back before pending work resumes.", "恢复后先回读平台实际状态，再继续待处理步骤。") },
-      { icon: "doc", title: t("No CSV import", "不支持 CSV 导入"), body: t("Domains arrive from connected platforms or manual entry.", "域名来自已连接平台或手动添加。") },
-      { icon: "laptops", title: t("One device acts at a time", "单机执行"), body: t("A second bound computer stays read-only Standby until handoff or takeover.", "第二台绑定电脑在交接或接管前保持只读待命。") },
-    ],
   },
   faq: {
     title: t("Common questions", "常见问题"),
     items: [
       {
         q: t("When will v1.0 ship?", "首个公开版本何时发布？"),
-        a: t("There is no committed launch date yet. Merged milestones appear in the [changelog](changelog) and Atom feed.", "目前没有可承诺的发布日期。已合并里程碑见[更新日志](changelog)与 Atom 订阅源。"),
+        a: t("There is no committed launch date yet. Merged milestones appear in the [changelog](changelog) and its feed.", "目前没有可承诺的发布日期。已合并里程碑见[更新日志](changelog)及其订阅源。"),
+      },
+      {
+        q: t("Does it work while the computer sleeps?", "电脑休眠时还会继续执行吗？"),
+        a: t("No. Nothing runs on a server in the meantime. On waking, each platform is checked before work goes on.", "不会，期间也没有服务器代为执行。唤醒后先核对各平台的状态，再接着做。"),
       },
       {
         q: t("Will there be a Linux release?", "会有 Linux 版本吗？"),
-        a: t("Not in v1.0. Development builds run on Linux, while public installers target macOS and Windows.", "首个公开版本不包含。开发构建运行于 Linux，公开发布面向 macOS 与 Windows。"),
+        a: t("Not at first. Public installers are planned for macOS and Windows.", "首个公开版本不包含，安装包面向 macOS 与 Windows。"),
       },
       {
         q: t("Is there a mobile or web app?", "有手机版或网页版吗？"),

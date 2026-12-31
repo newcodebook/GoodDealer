@@ -106,12 +106,12 @@ export function ManualTaskInbox({
                 </span>
                 <p className="gd-t-body-2">{manualTaskInstruction(locale, task)}</p>
                 {task.verificationRecord ? (
-                  <p className="tasks-mono">
+                  <p className="gd-t-code">
                     {copy.txtRecordLabel}: {task.verificationRecord.name} = {task.verificationRecord.value}
                   </p>
                 ) : null}
                 {task.targetNameservers.length > 0 ? (
-                  <p className="tasks-mono">
+                  <p className="gd-t-code">
                     {copy.nameserversTargetLabel}: {task.targetNameservers.join(", ")}
                   </p>
                 ) : null}
@@ -167,7 +167,7 @@ export function ManualTaskInbox({
                   <dt>{copy.whyManual}</dt><dd>{selected.reason}</dd>
                   <dt>{copy.target}</dt><dd>{selected.platform} · {selected.account}</dd>
                   <dt>{copy.affectedDomains}</dt>
-                  <dd className="tasks-mono">
+                  <dd className="gd-t-code">
                     {selected.affectedDomainCount === 0 ? "—"
                       : onOpenAsset === undefined ? selected.affectedDomains.join(" · ")
                         : selected.affectedDomains.map((domain, index) => (
@@ -180,7 +180,7 @@ export function ManualTaskInbox({
                   </dd>
                   <dt>{copy.prepared}</dt><dd>{selected.preparedArtifactLabel === null ? "—" : <span className="tasks-artifact"><FileTextIcon size={13} />{selected.preparedArtifactLabel}</span>}</dd>
                   <dt>{copy.completionCondition}</dt><dd>{selected.completionCondition}</dd>
-                  <dt>{copy.lastChecked}</dt><dd className="tasks-mono">{when(selected.lastCheckedAt)}</dd>
+                  <dt>{copy.lastChecked}</dt><dd className="gd-t-code">{when(selected.lastCheckedAt)}</dd>
                 </dl>
                 {selected.checklist.length === 0 ? null : (
                   <div className="tasks-checklist">

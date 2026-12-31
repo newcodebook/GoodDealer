@@ -94,7 +94,7 @@
   margin-top: 2px;
   color: var(--gd-gold);
 }
-@media (max-width: 520px) {
+@media (max-width: 420px) {
   .admin-access-topbar {
     padding: var(--space-3) var(--space-4);
   }

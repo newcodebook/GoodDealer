@@ -10,16 +10,6 @@
   flex: 1;
   min-height: 260px;
 }
-.aaud .gd-table th,
-.aaud .gd-table td {
-  padding: 0 9px;
-}
-.aaud-mono {
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  font-variant-numeric: tabular-nums;
-  font-variant-ligatures: none;
-}
 .aaud-strong {
   color: var(--text-1);
 }
@@ -39,12 +29,6 @@
 .aaud-action--sensitive {
   padding-left: 8px;
   border-left: 2px solid var(--gd-warning);
-}
-.aaud-foot {
-  color: var(--text-3);
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  font-variant-ligatures: none;
 }
 .aaud-sheet {
   display: flex;

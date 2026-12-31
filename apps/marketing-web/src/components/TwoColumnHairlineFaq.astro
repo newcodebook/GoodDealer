@@ -33,17 +33,17 @@ const { locale, title, lead, items } = Astro.props;
 <style>
   .faq{display:grid;grid-template-columns:320px minmax(0,1fr);gap:var(--space-12) 88px;align-items:start}
   .head{position:sticky;top:calc(var(--mk-sticky) + var(--space-4));display:grid;gap:var(--space-4)}
-  .head .mk-h2{font-size:clamp(1.5rem,1.25rem + 0.9vw,2.125rem)}
+  .head .mk-h2{font-size:var(--mk-fs-h2)}
   details{border-block-end:1px solid var(--gd-line-strong);transition:background-color var(--dur-base) var(--ease-out),box-shadow var(--dur-base) var(--ease-out),padding-inline-start var(--dur-base) var(--ease-out)}
   details:first-child{border-block-start:1px solid var(--gd-line-strong)}
   details[open]{padding-inline-start:var(--space-4);box-shadow:inset 2px 0 0 var(--gd-gold);background:linear-gradient(90deg,color-mix(in oklab,var(--gd-gold) 6%,transparent),transparent 64%)}
-  summary{display:flex;align-items:center;justify-content:space-between;gap:var(--space-4);min-height:60px;padding-block:14px;list-style:none;cursor:pointer;font-size:1rem;font-weight:var(--weight-medium);line-height:1.45;color:var(--text-1)}
+  summary{display:flex;align-items:center;justify-content:space-between;gap:var(--space-4);min-height:60px;padding-block:14px;list-style:none;cursor:pointer;font-size:var(--mk-fs-body);font-weight:var(--weight-medium);line-height:1.45;color:var(--text-1)}
   summary::-webkit-details-marker{display:none}
   summary :global(svg){color:var(--text-3);transition:transform var(--dur-base) var(--ease-out),color var(--dur-base) var(--ease-out)}
   summary:hover :global(svg),[open] > summary :global(svg){color:var(--gd-gold)}
   [open] > summary :global(svg){transform:rotate(180deg)}
-  details p{max-width:64ch;padding-block-end:var(--space-5);font-size:0.9375rem;line-height:1.68;color:var(--mk-text-prose)}
+  details p{max-width:64ch;padding-block-end:var(--space-5);font-size:var(--mk-fs-body);line-height:1.68;color:var(--mk-text-prose)}
   :lang(zh) details p{max-width:38ic;line-height:1.78}
-  @media (max-width:900px){.faq{grid-template-columns:minmax(0,1fr);gap:var(--space-8)}.head{position:static}}
+  @media (max-width:960px){.faq{grid-template-columns:minmax(0,1fr);gap:var(--space-8)}.head{position:static}}
   @media (prefers-reduced-motion:reduce){details,summary :global(svg){transition:none}}
 </style>

@@ -11,9 +11,6 @@
   border-bottom: 1px solid var(--gd-line);
   background: var(--gd-panel);
 }
-.settings-tabs .gd-tabs {
-  border-bottom: none;
-}
 .settings-content {
   overflow: auto;
   flex: 1;
@@ -47,11 +44,6 @@
 .settings-notes--inset {
   padding-top: var(--space-3);
   line-height: 1.6;
-}
-.settings-mono {
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  font-variant-numeric: tabular-nums;
 }
 .settings-gold {
   flex: none;
@@ -243,6 +235,7 @@
 }
 .settings-device-row {
   display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-4);
   padding-block: var(--space-3);

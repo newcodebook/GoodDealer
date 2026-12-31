@@ -12,12 +12,9 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 0 18px;
+  padding: 0 var(--space-4);
   border-bottom: 1px solid var(--gd-line);
   background: var(--gd-panel);
-}
-.cloud-bar .gd-tabs {
-  border-bottom: 0;
 }
 .cloud-provenance {
   display: inline-flex;
@@ -42,12 +39,6 @@
   display: inline-flex;
   flex-wrap: nowrap;
   gap: 4px;
-}
-.cloud-mono {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  font-variant-ligatures: none;
 }
 .cloud-strong {
   color: var(--text-1);
@@ -76,10 +67,7 @@
   color: var(--text-3);
   font-size: var(--text-2xs);
 }
-@container (max-width: 720px) {
-  .cloud-bar {
-    padding: 0 12px;
-  }
+@container (max-width: 760px) {
   .cloud-hint {
     display: none;
   }

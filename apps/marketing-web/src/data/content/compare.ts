@@ -42,7 +42,7 @@ export const compare: Source<CompareContent> = {
     {
       title: t("Keys and data", "密钥与数据"),
       rows: [
-        { label: t("Where platform keys live", "平台密钥存放位置"), cells: [yes(t("OS secret store (+ optional GDBK v3)", "系统密钥库（可加密写入 GDBK v3）")), partial(t("The provider's servers", "服务方服务器")), yes(t("Browser logins only", "仅限浏览器登录")), partial(t("Often a plain text file", "常为明文文件"))] },
+        { label: t("Where platform keys live", "平台密钥存放位置"), cells: [yes(t("OS secret store (+ encrypted backup)", "系统密钥库（可加密写入备份）")), partial(t("The provider's servers", "服务方服务器")), yes(t("Browser logins only", "仅限浏览器登录")), partial(t("Often a plain text file", "常为明文文件"))] },
         { label: t("Keys survive a vendor breach", "服务方被入侵时密钥仍安全"), cells: [yes(t("Cloud holds none", "云端无任何密钥")), no(t("May be exposed", "可能随之泄露")), yes(t("No vendor involved", "不涉及服务方")), yes(t("No vendor involved", "不涉及服务方"))] },
         { label: t("Works from any browser", "任意浏览器可用"), cells: [no(t("Desktop app only", "仅桌面应用")), yes(), yes(), no()] },
       ],
@@ -87,7 +87,7 @@ export const compare: Source<CompareContent> = {
     ],
   },
   cta: {
-    title: t("Check release progress", "查看当前发布进度"),
-    body: t("The download page lists what is finished and every remaining gate.", "下载页列出了已完成项与所有待通过门槛。"),
+    title: t("See where the launch stands", "了解目前的上线进度"),
+    body: t("The download page lists what is finished and what is left before launch.", "下载页列出了已完成的工作与上线前的剩余事项。"),
   },
 };

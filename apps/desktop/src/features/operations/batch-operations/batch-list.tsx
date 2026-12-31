@@ -89,7 +89,7 @@ export function BatchList({ locale, jobs, onOpen, onCreateFromLibrary, creationA
         <CellStack detail={job.ruleLabel}><span className="batch-title" title={job.title}>{job.title}</span></CellStack>
       ),
     },
-    { key: "targetCount", label: copy.target, numeric: true, width: 68, render: (job) => <span className="batch-mono">{formatNumber(locale, job.targetCount)}</span> },
+    { key: "targetCount", label: copy.target, numeric: true, width: 68, render: (job) => <span className="gd-t-code">{formatNumber(locale, job.targetCount)}</span> },
     {
       key: "platform",
       label: copy.platformAccount,
@@ -113,7 +113,7 @@ export function BatchList({ locale, jobs, onOpen, onCreateFromLibrary, creationA
         return (
           <span className="batch-progress">
             <span className="batch-progress-bar"><ProgressBar segments={[{ value: job.progressPercent, tone: tone === "neutral" ? "sync" : tone }]} height={5} /></span>
-            <span className={`batch-mono batch-progress-value${mode === "run" ? " batch-progress-value--live" : ""}`}>{job.progressPercent}%</span>
+            <span className={`gd-t-code batch-progress-value${mode === "run" ? " batch-progress-value--live" : ""}`}>{job.progressPercent}%</span>
           </span>
         );
       },
@@ -184,6 +184,7 @@ export function BatchList({ locale, jobs, onOpen, onCreateFromLibrary, creationA
       />
       <div className="batch-list-body">
         <Table<BatchJobSummary>
+          borderless
           {...shellTableLabels(locale)}
           label={copy.title}
           density="regular"

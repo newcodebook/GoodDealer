@@ -100,7 +100,7 @@ export function AccountCloudData(props: AccountCloudDataProps) {
   const revisionLabel = (rev: number) => copy.metricRevisionValue.replace("{rev}", rev.toLocaleString(locale));
 
   const projectionColumns: readonly TableColumn<AccountCloudDomainView>[] = [
-    { key: "entityId", label: copy.colDomain, priority: "essential", render: (row) => <span className="cloud-mono cloud-strong">{row.entityId}</span> },
+    { key: "entityId", label: copy.colDomain, priority: "essential", render: (row) => <span className="gd-t-code cloud-strong">{row.entityId}</span> },
     { key: "portfolio", label: copy.colPortfolio, priority: "secondary", render: (row) => <span className="cloud-muted">{row.portfolio}</span> },
     {
       key: "tags",
@@ -120,7 +120,7 @@ export function AccountCloudData(props: AccountCloudDataProps) {
       render: (row) => (
         row.targetPriceAmount === null || row.targetPriceCurrency === null
           ? <span className="cloud-faint">{copy.noPrice}</span>
-          : <span className="cloud-mono cloud-gold">{formatMoney(locale, row.targetPriceAmount, row.targetPriceCurrency)}</span>
+          : <span className="gd-t-code cloud-gold">{formatMoney(locale, row.targetPriceAmount, row.targetPriceCurrency)}</span>
       ),
     },
     {
@@ -130,14 +130,14 @@ export function AccountCloudData(props: AccountCloudDataProps) {
       render: (row) => (
         row.cloudflareDnsCount === null
           ? <span className="cloud-faint">{copy.dnsNone}</span>
-          : <span className="cloud-mono">{copy.dnsCountSummary.replace("{count}", row.cloudflareDnsCount.toLocaleString(locale))}</span>
+          : <span className="gd-t-code">{copy.dnsCountSummary.replace("{count}", row.cloudflareDnsCount.toLocaleString(locale))}</span>
       ),
     },
     { key: "note", label: copy.colNote, priority: "supplementary", render: (row) => <span className="cloud-muted">{row.note || copy.noPrice}</span> },
   ];
 
   const evidenceColumns: readonly TableColumn<AccountCloudEvidenceView>[] = [
-    { key: "revision", label: copy.colRevision, priority: "essential", render: (row) => <span className="cloud-mono cloud-gold">{revisionLabel(row.revision)}</span> },
+    { key: "revision", label: copy.colRevision, priority: "essential", render: (row) => <span className="gd-t-code cloud-gold">{revisionLabel(row.revision)}</span> },
     { key: "summary", label: copy.colEvent, priority: "essential", render: (row) => <span className="cloud-strong">{row.summary}</span> },
     {
       key: "kind",
@@ -146,8 +146,8 @@ export function AccountCloudData(props: AccountCloudDataProps) {
       render: (row) => <Badge tone={row.kind === "evidence" ? "sync" : "neutral"} mono={false}>{row.kind === "evidence" ? copy.kindEvidence : copy.kindSync}</Badge>,
     },
     { key: "sourceDevice", label: copy.colDevice, priority: "secondary", render: (row) => <span className="cloud-muted">{row.sourceDevice}</span> },
-    { key: "itemCount", label: copy.colItems, numeric: true, priority: "secondary", render: (row) => <span className="cloud-mono">{row.itemCount.toLocaleString(locale)}</span> },
-    { key: "recordedAt", label: copy.colTime, numeric: true, priority: "essential", render: (row) => <span className="cloud-mono cloud-faint">{dateTime(row.recordedAt)}</span> },
+    { key: "itemCount", label: copy.colItems, numeric: true, priority: "secondary", render: (row) => <span className="gd-t-code">{row.itemCount.toLocaleString(locale)}</span> },
+    { key: "recordedAt", label: copy.colTime, numeric: true, priority: "essential", render: (row) => <span className="gd-t-code cloud-faint">{dateTime(row.recordedAt)}</span> },
   ];
 
   return (
@@ -164,6 +164,7 @@ export function AccountCloudData(props: AccountCloudDataProps) {
 
       <div className="cloud-bar">
         <Tabs
+          borderless
           active={tab}
           onChange={(key) => { setTab(key as "projection" | "evidence"); setPage(1); }}
           items={[
@@ -213,7 +214,7 @@ export function AccountCloudData(props: AccountCloudDataProps) {
               emptyText={copy.emptyProjection}
               label={copy.tabProjection}
               hiddenColumnsLabel={(count) => copy.hiddenColumns.replace("{count}", count.toLocaleString(locale))}
-              style={{ flex: 1, minHeight: 0, border: "none", borderRadius: 0 }}
+              borderless
               footer={(
                 <Pagination
                   page={currentPage}
@@ -239,11 +240,11 @@ export function AccountCloudData(props: AccountCloudDataProps) {
             emptyText={copy.emptyEvidence}
             label={copy.tabEvidence}
             hiddenColumnsLabel={(count) => copy.hiddenColumns.replace("{count}", count.toLocaleString(locale))}
-            style={{ flex: 1, minHeight: 0, border: "none", borderRadius: 0 }}
+            borderless
             footer={(
               <div className="cloud-evidence-foot">
                 <span>{copy.evidenceFooter}</span>
-                <span className="cloud-mono">{revisionLabel(currentRevision)}</span>
+                <span className="gd-t-code">{revisionLabel(currentRevision)}</span>
               </div>
             )}
           />

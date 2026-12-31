@@ -23,12 +23,6 @@
   flex: 1;
   min-height: 0;
 }
-.asset-library-body > .gd-table-shell {
-  flex: 1;
-  min-height: 0;
-  border: none;
-  border-radius: 0;
-}
 .asset-library-body .gd-table-scroll {
   padding-bottom: var(--space-3);
 }
@@ -49,10 +43,6 @@
 }
 .asset-library-faint {
   color: var(--text-3);
-}
-.asset-library-mono {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
 }
 .asset-library-readonly {
   margin: 0;
@@ -138,7 +128,7 @@
   flex-direction: column;
   gap: var(--space-2);
 }
-@container gd-workspace (max-width: 860px) {
+@container gd-workspace (max-width: 760px) {
   .asset-library-body {
     flex-direction: column;
   }

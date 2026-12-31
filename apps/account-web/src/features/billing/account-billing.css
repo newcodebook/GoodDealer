@@ -21,7 +21,7 @@
   gap: 16px;
   width: 100%;
   max-width: 1200px;
-  padding: 18px;
+  padding: var(--space-4);
 }
 .billing-custody-grid {
   display: grid;
@@ -31,7 +31,7 @@
   display: flex;
   align-items: center;
   gap: 14px;
-  padding: 16px;
+  padding: 14px;
   border-right: 1px solid var(--gd-line);
 }
 /* A provider glyph, not a card: the page never depicts a card number or brand it does not hold. It is
@@ -69,7 +69,7 @@
 }
 .billing-provider-name {
   color: var(--text-1);
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: var(--weight-medium);
 }
 .billing-provider-detail {
@@ -78,23 +78,16 @@
   line-height: 1.5;
 }
 .billing-custody-list {
-  padding: 4px 16px;
-}
-.billing-mono {
-  color: var(--text-2);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  font-variant-ligatures: none;
+  padding: 4px 14px;
 }
 .billing-strong {
   color: var(--text-1);
 }
-.billing-foot {
+.billing-muted {
+  color: var(--text-2);
+}
+.billing-faint {
   color: var(--text-3);
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  font-variant-ligatures: none;
 }
 .billing-receipt {
   display: flex;
@@ -113,7 +106,7 @@
   flex: 1;
   flex-direction: column;
   color: var(--text-1);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: var(--weight-semibold);
 }
 .billing-receipt-sub {
@@ -128,19 +121,14 @@
   padding-top: 12px;
   border-top: 1px solid var(--gd-line);
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
-@container (max-width: 780px) {
+@container (max-width: 760px) {
   .billing-custody-grid {
     grid-template-columns: minmax(0, 1fr);
   }
   .billing-provider {
     border-right: 0;
     border-bottom: 1px solid var(--gd-line);
-  }
-}
-@container (max-width: 560px) {
-  .billing-body {
-    padding: 12px;
   }
 }

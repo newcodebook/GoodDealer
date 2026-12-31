@@ -72,7 +72,8 @@ open choices before scope or business-strategy decisions are changed.
 ## Runtime and design boundaries
 
 - `brand/` is a visual reference only. It has no runtime, product, authorization, or external-result
-  authority.
+  authority. Production tokens live in `packages/ui/src/tokens/`; a token that `brand/tokens/` also
+  names must have the same value there.
 - Production shared UI consumes only public `@gooddealer/ui` exports, declared tokens/assets, and
   public `@gooddealer/i18n` exports. There is no `@gooddealer/ui-brand`, runtime `brand/` import,
   deep-import exception, alias, or fixture dependency path.

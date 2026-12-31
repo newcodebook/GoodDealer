@@ -1,72 +1,53 @@
 import { t, v, type Source } from "../../localize";
 import type { PlatformPageContent } from "./index";
+import { testing } from "./status-cells";
 
 export const porkbun: Source<PlatformPageContent> = {
   meta: {
-    title: t("Porkbun: API v3.112 & TXT Checks", "Porkbun：v3 资产与 TXT 写入"),
+    title: t("Porkbun: Domains, Nameservers and DNS", "Porkbun：域名、NS 与解析记录"),
     description: t(
-      "Porkbun OpenAPI v3.112 details: header API keys, per-domain opt-in, 1,000-row pagination sorted by name, and read-only presets.",
-      "Porkbun OpenAPI v3.112 对接细节：请求头密钥传输、逐域名开启 API 提示、按域名排序 1,000 条分页与只读预设权限。",
+      "Read Porkbun domains, check and change nameservers, and add TXT records. API access has to be switched on for each domain at Porkbun.",
+      "读取 Porkbun 域名，核对并变更 NS，追加 TXT 记录；须先在 Porkbun 为域名开启 API 访问。",
     ),
   },
-  emblem: "ledger",
-  title: t("Porkbun via OpenAPI v3.112", "Porkbun，基于 OpenAPI v3.112"),
+  title: t("Porkbun, domains and DNS records", "Porkbun，域名与解析记录"),
   lead: t(
-    "Reads registrar inventory sorted deterministically by domain name, verifies authoritative delegation, and appends TXT records — keeping funding endpoints strictly out of the allowlist.",
-    "按域名稳定排序拉取资产清单，核验注册局权威委派并追加 TXT；资金扣款端点全部排除在白名单外。",
+    "Read the domains, check where each one points, and add TXT records. Nothing that spends the account balance is ever called.",
+    "读取域名，核对当前指向，追加 TXT 记录；任何会动用账户余额的功能都不会调用。",
   ),
-  strip: [
-    { term: v("API v3.112"), detail: t("Header auth (`X-API-Key`)", "请求头传递密钥") },
-    { term: t("1,000 / page", "每页 1,000 条"), detail: t("Sorted by domain name", "固定按域名排序防漏页") },
-    { term: t("Per-domain opt-in", "需开启域名 API"), detail: t("Disabled domains won't list", "未开启的域名不会返回") },
-    { term: t("No money scopes", "禁用资金端点"), detail: t("Purchase/funding blocked", "购买与充值接口全排除") },
-  ],
-  tiles: { title: t("Peer API registrars", "同类官方 API 注册商"), ids: ["porkbun", "namecheap", "godaddy"], columns: 3 },
+  shot: {
+    name: "connect-porkbun",
+    alt: t(
+      "The Porkbun connection window lists the three key permissions to grant, a field for the account name, and a note that the key stays on this computer.",
+      "Porkbun 连接窗口：列出密钥需要的三项权限、账户名输入框，以及密钥仅保存在本机的说明。",
+    ),
+  },
   table: {
-    title: t("Porkbun capabilities", "Porkbun 能力覆盖"),
-    columns: [t("Operation", "操作"), t("Status", "状态"), t("Contract rule", "接口规则")],
+    title: t("What works today?", "现在能做什么？"),
+    columns: [t("Task", "事项"), t("Status", "状态"), t("Permission", "所需权限"), t("What to know", "说明")],
     rows: [
-      [t("Inventory (`listAll`)", "资产清单（`listAll`）"), { t: t("In testing", "测试中"), tone: "system" }, t("Sorted `sortName=domain` to stabilize pagination", "按域名排序避免同日到期分页错位")],
-      [t("Delegation (`getNs`)", "委派读取（`getNs`）"), { t: t("In testing", "测试中"), tone: "system" }, t("Compared as an unordered nameserver set", "按无序集合比对权威 NS")],
-      [t("DNS reads (`retrieve`)", "DNS 读取（`retrieve`）"), { t: t("In testing", "测试中"), tone: "system" }, t("Up to 2,500 records per zone", "单解析区上限 2,500 条")],
-      [t("TXT writes & NS updates", "TXT 写入与 NS 更新"), { t: t("In testing", "测试中"), tone: "system" }, t("Scope `dns` / `domains` required", "需分别开启对应写权限")],
+      [t("Domains and expiry dates", "域名与到期日"), testing, v("`read`"), t("Read 1,000 at a time", "每次读取 1,000 个")],
+      [t("Check nameservers", "核对 Nameserver"), testing, v("`read`"), t("As the registry currently reports them", "以注册局当前返回为准")],
+      [t("Read DNS records", "读取解析记录"), testing, v("`read`"), t("Up to 2,500 in a zone", "单个解析区最多 2,500 条")],
+      [t("Add a TXT record", "追加 TXT 记录"), testing, v("`dns`"), t("Existing records stay untouched", "现有记录不受影响")],
+      [t("Change nameservers", "变更 Nameserver"), testing, v("`domains`"), t("High risk, confirmed on its own", "高风险，需单独确认")],
     ],
   },
-  inspector: {
-    title: t("Allowed endpoints vs excluded billing routes", "允许端点与排除的资金路由"),
-    panes: [
-      {
-        title: t("Allowlisted read / DNS", "白名单读取与 DNS 端点"),
-        file: "api.porkbun.com/api/json/v3",
-        lines: [
-          { k: v("POST /domain/listAll"), v: t("Header-only credentials", "凭据仅放请求头") },
-          { k: v("GET /domain/getNs/{domain}"), v: t("Registry delegation", "实时注册局委派") },
-          { k: v("GET /dns/retrieve/{domain}"), v: t("Read-only preset suffices", "只读预设即可") },
-        ],
-      },
-      {
-        title: t("Hard-excluded billing endpoints", "明确排除的资金端点"),
-        file: t("Never called by GoodDealer", "GoodDealer 绝不调用"),
-        lines: [
-          { k: v("/domain/create · /renew"), v: t("Excluded", "禁止调用") },
-          { k: v("/closeout/buy · /account/topup"), v: t("Excluded", "禁止调用") },
-          { k: v("purchase / funding scopes"), v: t("Leave unticked", "切勿勾选") },
-        ],
-      },
+  notes: {
+    title: t("Before connecting", "连接之前要知道的事"),
+    items: [
+      { icon: "info", title: t("Switch on API access per domain", "逐个域名开启 API"), body: t("Porkbun leaves out every domain where it is off.", "没有开启的域名，Porkbun 不会返回。") },
+      { icon: "lock", title: t("Leave the purchase permissions off", "不要给购买权限"), body: t("Registering, renewing, closeouts and top-ups are never used.", "注册、续费、清仓购买与充值都不会用到。") },
+      { icon: "key", title: t("Reading works with a read-only key", "只读密钥也能用"), body: t("Porkbun has a ready-made read-only choice. Write access can come later.", "Porkbun 提供现成的只读选项，写权限可以以后再加。") },
+      { icon: "store", title: t("No selling here", "这里不能挂售"), body: t("Porkbun's marketplace can be browsed but not managed from outside.", "Porkbun 的市场只能浏览，不开放卖家管理。") },
     ],
   },
-  gates: {
-    title: t("Open gates", "待通过门槛"),
-    rows: [
-      { control: t("Real-account qualification", "真实账户资格验收"), status: "pending", detail: t("Header-auth schema compatibility requires live-account confirmation.", "需真实账户验收请求头认证兼容性。"), evidence: "API review · PROVIDER_API_REVIEW.md" },
-      { control: t("Per-domain API toggle", "逐域名 API 开关"), status: "enforced", detail: t("API returns only domains with API Access enabled in Porkbun settings.", "仅返回已开启 API 访问的域名，界面如实说明。"), evidence: "API review · PROVIDER_API_REVIEW.md" },
-    ],
-  },
+  related: ["namecheap", "godaddy"],
   faq: {
     title: t("Common questions", "常见问题"),
     items: [
-      { q: t("Why are some Porkbun domains missing after sync?", "为何部分 Porkbun 域名未出现在同步清单？"), a: t("Porkbun requires enabling API Access per domain (or globally). Disabled domains are omitted by `/domain/listAll`.", "Porkbun 默认按域名开关 API 访问，未开启的域名不会出现在接口返回中。") },
-      { q: t("Does Porkbun support selling my own listings via API?", "Porkbun 支持 API 管理自有挂售吗？"), a: t("No. `/aftermarket/search` only browses public listings; Porkbun has no seller listing management API.", "不支持；公开检索接口仅用于浏览，无卖方挂售管理 API。") },
+      { q: t("Why are some Porkbun domains missing?", "为什么少了一些 Porkbun 域名？"), a: t("API access is probably off for them. It is a switch at Porkbun, per domain or for the whole account.", "多半是没有开启 API 访问。可在 Porkbun 按域名开启，也可对整个账户开启。") },
+      { q: t("Can Porkbun listings be managed?", "能管理 Porkbun 上的挂售吗？"), a: t("No. Porkbun offers no interface for sellers.", "不能，Porkbun 没有面向卖家的接口。") },
     ],
   },
 };

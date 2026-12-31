@@ -1,16 +1,6 @@
 import type { Source } from "../../localize";
 import type { PlatformSlug } from "../../routes";
-import type {
-  AuditRow,
-  Cell,
-  EmblemKind,
-  FaqItem,
-  InspectorPane,
-  NodeDiagramCopy,
-  PageMeta,
-  PlatformId,
-  SectionCopy,
-} from "../../types";
+import type { Cell, FactsCopy, FaqItem, IconCopy, InspectorPane, PageMeta, PlatformId, ProductShotName, SectionCopy } from "../../types";
 import { afternic } from "./afternic";
 import { alibabaCloud } from "./alibaba-cloud";
 import { atom } from "./atom";
@@ -29,15 +19,17 @@ import { twoTwoCn } from "./22-cn";
 
 export interface PlatformPageContent {
   meta: PageMeta;
-  emblem: EmblemKind;
   title: string;
   lead: string;
-  strip: { term: string; detail: string }[];
-  tiles: SectionCopy & { ids: readonly PlatformId[]; columns: 2 | 3 | 4 };
+  /** The window that asks for the connection. */
+  shot?: { name: ProductShotName; alt: string };
+  /** Opens the page where there is no such window to show. */
+  facts?: FactsCopy;
+  /** Falls back to an explanation of what "In testing" means. */
   table: SectionCopy & { columns: string[]; rows: Cell[][] };
   inspector?: SectionCopy & { panes: [InspectorPane, InspectorPane] };
-  diagram?: SectionCopy & { nodes: NodeDiagramCopy };
-  gates: SectionCopy & { rows: AuditRow[] };
+  notes: SectionCopy & { items: IconCopy[] };
+  related?: readonly PlatformId[];
   faq: { title: string; items: FaqItem[] };
 }
 
@@ -67,7 +59,6 @@ export {
   platformRoles,
   platforms,
   topPlatforms,
-  type Channel,
   type Platform,
   type PlatformRole,
   type RoleState,

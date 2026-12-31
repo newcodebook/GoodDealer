@@ -83,7 +83,7 @@
 }
 .gd-banner-copy strong {
   color: var(--text-1);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   font-weight: 500;
 }
 .gd-banner-actions {

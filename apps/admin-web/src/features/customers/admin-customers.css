@@ -28,13 +28,13 @@
   background: var(--gd-panel-raised);
   color: var(--text-2);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: var(--text-2xs);
 }
 .acust-country--lg {
   width: 38px;
   height: 38px;
   color: var(--gd-gold);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .acust-name-stack {
   display: flex;
@@ -46,24 +46,15 @@
 .acust-name {
   overflow: hidden;
   color: var(--text-1);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .acust-email {
   overflow: hidden;
   color: var(--text-3);
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  font-variant-ligatures: none;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.acust-mono {
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  font-variant-numeric: tabular-nums;
-  font-variant-ligatures: none;
 }
 .acust-faint {
   color: var(--text-3);
@@ -79,7 +70,7 @@
   align-items: center;
   gap: 6px;
   color: var(--text-1);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .acust-dot {
   width: 6px;
@@ -115,7 +106,7 @@
 }
 .acust-sheet-name {
   color: var(--text-1);
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: var(--weight-semibold);
 }
 .acust-purpose-row {
@@ -142,7 +133,7 @@
 .acust-ribbon strong {
   color: var(--text-1);
   font-family: var(--font-mono);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: var(--weight-medium);
   font-variant-numeric: tabular-nums;
 }
@@ -153,7 +144,7 @@
   padding-top: 10px;
   border-top: 1px solid var(--gd-line);
 }
-@container (max-width: 520px) {
+@container (max-width: 420px) {
   .acust-ribbon {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

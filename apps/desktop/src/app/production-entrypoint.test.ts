@@ -36,7 +36,9 @@ describe("Desktop production entrypoint boundary", () => {
     // command is composed, and the history route passes no reversal or export callback.
     expect(readProductionSources(new URL("../", import.meta.url)))
       .not.toMatch(/OperationBatchCommandPort|OperationApprovalPort|approveBatchCommandSchema|batchActionCommandSchema|PlanReversalPort|planReversalCommandSchema|createPlanReversalCommand/u);
-    expect(readSource("./workspace-view.tsx")).not.toMatch(/onPlanReversal=|onExport=|onAction=|onAcceptRisk=/u);
+    const routes = readProductionSources(new URL("./workspace-routes/", import.meta.url));
+    expect(routes).toMatch(/<OperationHistory /u);
+    expect(`${readSource("./workspace-view.tsx")}\n${routes}`).not.toMatch(/onPlanReversal=|onExport=|onAction=|onAcceptRisk=/u);
     expect(app).not.toMatch(/window\.(?:prompt|confirm|alert)/u);
   });
 

@@ -37,6 +37,8 @@ export interface TableProps<Row = Record<string, unknown>> {
   hover?: boolean;
   maxHeight?: number | string;
   footer?: ReactNode;
+  /** For a table that fills a region or a flush `Panel`, whose own edge frames it. */
+  borderless?: boolean;
   emptyText?: ReactNode;
   responsive?: boolean;
   forceWidth?: number | null;
@@ -80,7 +82,7 @@ function focusSiblingRow(event: KeyboardEvent<HTMLTableRowElement>): boolean {
 
 export function Table<Row>({
   columns, rows, rowKey = "id" as keyof Row, density = "regular", selectable = false, selected = [], activeRowKey = null,
-  onSelectionChange, sortKey, sortDir = "asc", onSort, onRowClick, onRowDoubleClick, hover = true, maxHeight, footer,
+  onSelectionChange, sortKey, sortDir = "asc", onSort, onRowClick, onRowDoubleClick, hover = true, maxHeight, footer, borderless = false,
   emptyText = "No matching items", responsive = true, forceWidth = null, bpSecondary = 640, bpSupplementary = 900, virtualWindow,
   style, hiddenColumnsLabel = (count) => `${count} columns hidden`, selectAllLabel = "Select all rows", selectRowLabel = "Select row", label,
 }: TableProps<Row>) {
@@ -142,7 +144,7 @@ export function Table<Row>({
   const tableClass = ["gd-table", `gd-table--${density}`, hover ? "gd-table--hover" : null, selectable ? "gd-table--selectable" : null].filter(Boolean).join(" ");
 
   return (
-    <div className="gd-table-shell" ref={shellRef} style={style}>
+    <div className={borderless ? "gd-table-shell gd-table-shell--borderless" : "gd-table-shell"} ref={shellRef} style={style}>
       <div
         ref={scrollRef}
         className={`gd-table-scroll${overflowing ? " gd-table-scroll--overflowing" : ""}`}

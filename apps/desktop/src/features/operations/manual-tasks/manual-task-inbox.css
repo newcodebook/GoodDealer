@@ -107,13 +107,6 @@
   margin: 0;
   color: var(--text-1);
 }
-.tasks-mono {
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-}
-.tasks-muted {
-  color: var(--text-2);
-}
 .tasks-artifact {
   display: inline-flex;
   align-items: center;

@@ -24,8 +24,8 @@ export const changelogPage: Source<{
   banner: {
     title: t("Built is not the same as released", "已完成不等于已发布"),
     body: t(
-      "Each entry is code merged into the repository. Signing, platform qualification and payment readiness are tracked separately on the [download page](download#gates).",
-      "每个条目均为已合并到仓库的代码。签名、平台资格与支付就绪另行跟踪，见[下载页](download#gates)。",
+      "Each entry is code merged into the repository. Signing, real-account testing and payment readiness are tracked separately on the [download page](download#gates).",
+      "每个条目均为已合并到仓库的代码。签名、真实账户测试与支付就绪另行跟踪，见[下载页](download#gates)。",
     ),
   },
   copy: t("Copy link", "复制链接"),
@@ -81,7 +81,7 @@ export const about: Source<AboutContent> = {
   beliefs: {
     title: t("Design principles", "设计原则"),
     items: [
-      { icon: "lock", title: t("Local first", "本地优先"), body: t("Even if our servers disappear tomorrow, local data and offline GDBK backups still open.", "即使服务器明天停运，本地数据与离线 GDBK 备份依然可用。") },
+      { icon: "lock", title: t("Local first", "本地优先"), body: t("Even if our servers disappear tomorrow, local data and offline backups still open.", "即使服务器明天停运，本地数据与离线备份依然可用。") },
       { icon: "diff", title: t("Preview before running", "先预览，再执行"), body: t("Every change is listed with its current and new value.", "每项变更均列出当前值与目标新值。") },
       { icon: "info", title: t("State what is unknown", "如实标出未知"), body: t("Unknown results stay marked unknown, in the app and on this site.", "结果未知时保持未知状态，产品与官网同一口径。") },
     ],
@@ -89,10 +89,10 @@ export const about: Source<AboutContent> = {
   promises: {
     title: t("Commitments", "公开承诺"),
     items: [
-      { title: t("Platform keys never enter GoodDealer Cloud", "平台密钥不进入云端"), body: t("Kept in the OS secret store, and encrypted in user-held GDBK v3 backups only when opted in.", "由操作系统密钥库保管；导出 GDBK v3 备份时仅在开启保险库选项后加密封装于自持文件中。") },
-      { title: t("Data opens without an active plan", "无有效方案仍可查看"), body: t("Existing offline GDBK backups open anytime; Commercial Read-Only retains local viewing and planned launch-qualified export.", "既有离线 GDBK 备份随时可开；方案到期进入商业只读后保留本地查看与发布验收后的导出。") },
+      { title: t("Platform keys never enter GoodDealer Cloud", "平台密钥不进入云端"), body: t("Kept in the operating system's secret store. Encrypted backups include them unless that option is turned off, and only the owner's recovery key opens those files.", "由操作系统密钥库保管；导出加密备份时默认包含密钥（可关闭），只有自持的恢复密钥能打开。") },
+      { title: t("Data opens without an active plan", "无有效方案仍可查看"), body: t("Existing backups open anytime, and local data stays viewable after a plan ends.", "既有备份随时可开，方案到期后仍可查看本地数据。") },
       { title: t("Money moves one confirmation at a time", "资金操作逐笔确认"), body: t("No automatic bids, no proxy maximums, no bundled purchases.", "无自动加价、无代理最高价、无捆绑购买。") },
-      { title: t("No claims ahead of proof", "无证据不宣称"), body: t("A platform is called ready only after passing a real-account qualification.", "仅在真实账户通过资格验收后，才会标注平台就绪。") },
+      { title: t("No claims ahead of proof", "无证据不宣称"), body: t("A platform is called ready only after it passes tests on a real account.", "平台只有通过真实账户测试后，才会标注就绪。") },
     ],
   },
   who: {

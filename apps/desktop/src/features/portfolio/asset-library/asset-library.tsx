@@ -493,6 +493,7 @@ export function AssetLibrary({
           />
         ) : (
           <Table<AssetLibraryRow>
+            borderless
             {...shellTableLabels(locale)}
             selectRowLabel={(row) => `${shellTableLabels(locale).selectRowLabel} ${row.domain}`}
             label={copy.title}
@@ -647,11 +648,11 @@ export function AssetLibrary({
             <div className="asset-library-edit-diff">
               <DomainName domain={pendingEdit.row.domain} />
               <span className="asset-library-faint">{copy.bin}</span>
-              <span className="asset-library-faint asset-library-mono">
+              <span className="asset-library-faint gd-t-code">
                 {pendingEdit.row.targetPrice === null ? "—" : money(pendingEdit.row.targetPrice.amount, pendingEdit.row.targetPrice.currency)}
               </span>
               <span className="asset-library-faint">→</span>
-              <span className="asset-library-gold asset-library-mono">{money(pendingEdit.amount, pendingEdit.row.targetPrice?.currency ?? currency)}</span>
+              <span className="asset-library-gold gd-t-code">{money(pendingEdit.amount, pendingEdit.row.targetPrice?.currency ?? currency)}</span>
             </div>
             <span className="gd-t-meta">{copy.savedNotice}</span>
           </div>

@@ -13,9 +13,11 @@ export interface TabsProps {
   items: TabItem[];
   active: string;
   onChange?: (key: string) => void;
+  /** For tabs inside a toolbar or bar that already draws the line beneath them. */
+  borderless?: boolean;
 }
 
-export function Tabs({ items = [], active, onChange }: TabsProps) {
+export function Tabs({ items = [], active, onChange, borderless = false }: TabsProps) {
   const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
     if (items.length === 0) return;
     const nextIndex = event.key === "ArrowRight" ? (index + 1) % items.length
@@ -32,7 +34,7 @@ export function Tabs({ items = [], active, onChange }: TabsProps) {
   };
 
   return (
-    <div className="gd-tabs" role="tablist">
+    <div className={borderless ? "gd-tabs gd-tabs--borderless" : "gd-tabs"} role="tablist">
       {items.map((item, index) => (
         <button
           type="button"

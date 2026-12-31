@@ -9,7 +9,7 @@
   flex-direction: column;
   gap: 16px;
   width: 100%;
-  padding: 18px;
+  padding: var(--space-4);
 }
 .adash-grid {
   display: grid;
@@ -43,7 +43,7 @@
 }
 .adash-readout-val {
   color: var(--gd-gold);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: var(--weight-medium);
 }
 .adash-readout-delta {
@@ -54,20 +54,21 @@
   position: relative;
   display: flex;
   gap: 12px;
-  padding: 18px 16px 12px;
+  padding: 18px 14px 12px;
 }
 .adash-chart-guides {
   display: flex;
   flex: none;
   flex-direction: column;
   justify-content: space-between;
-  width: 34px;
+  width: 48px;
   padding-bottom: 18px;
   color: var(--text-3);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: var(--text-2xs);
   font-variant-numeric: tabular-nums;
   text-align: right;
+  white-space: nowrap;
 }
 .adash-bars {
   position: relative;
@@ -137,7 +138,7 @@
   padding-bottom: 4px;
   color: var(--text-3);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: var(--text-2xs);
   line-height: 1;
   text-align: center;
 }
@@ -151,7 +152,7 @@
   display: flex;
   flex-direction: column;
   gap: 3px;
-  padding: 12px 16px;
+  padding: 12px 14px;
   border-right: 1px solid var(--gd-line);
 }
 .adash-mix-cell:last-child {
@@ -182,7 +183,7 @@
 .adash-mix-count {
   color: var(--text-1);
   font-family: var(--font-mono);
-  font-size: 15px;
+  font-size: var(--text-lg);
   font-variant-numeric: tabular-nums;
 }
 .adash-mix-count small {
@@ -192,8 +193,6 @@
 }
 .adash-mix-meta {
   color: var(--text-3);
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
 }
 .adash-attn {
   display: flex;
@@ -235,14 +234,11 @@
 }
 .adash-attn-title {
   color: var(--text-1);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   line-height: 1.4;
 }
 .adash-attn-meta {
   color: var(--text-3);
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  font-variant-ligatures: none;
 }
 .adash-attn-cta {
   flex: none;
@@ -253,7 +249,7 @@
   color: var(--gd-blue);
   cursor: pointer;
   font-family: var(--font-sans);
-  font-size: 12px;
+  font-size: var(--text-xs);
   white-space: nowrap;
 }
 .adash-attn-cta:hover {
@@ -272,7 +268,7 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 14px 16px;
+  padding: 14px;
   border-right: 1px solid var(--gd-line);
 }
 .adash-fleet-cell:last-child {
@@ -287,7 +283,7 @@
 }
 .adash-fleet-count {
   font-family: var(--font-mono);
-  font-size: 20px;
+  font-size: var(--text-xl);
   font-variant-numeric: tabular-nums;
 }
 .adash-fleet-count--gold {
@@ -302,18 +298,13 @@
 .adash-fleet-count--muted {
   color: var(--text-2);
 }
-.adash-mono {
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  font-variant-ligatures: none;
-}
 .adash-faint {
   color: var(--text-3);
 }
 .adash-strong {
   color: var(--text-1);
 }
-@container (max-width: 1024px) {
+@container (max-width: 960px) {
   .adash-grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -324,10 +315,7 @@
     box-shadow: 0 1px 0 var(--gd-line);
   }
 }
-@container (max-width: 600px) {
-  .adash-body {
-    padding: 12px;
-  }
+@container (max-width: 640px) {
   .adash-mix,
   .adash-fleet-ribbon {
     grid-template-columns: minmax(0, 1fr);

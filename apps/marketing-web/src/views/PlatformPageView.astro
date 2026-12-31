@@ -1,15 +1,15 @@
 ---
 import CollapsedTileMatrix from "../components/CollapsedTileMatrix.astro";
-import ConversionCtaCard from "../components/ConversionCtaCard.astro";
 import CrosshairDualInspector from "../components/CrosshairDualInspector.astro";
-import ExactStatusAuditTable from "../components/ExactStatusAuditTable.astro";
-import PillarHero from "../components/PillarHero.astro";
-import PipelineTrack from "../components/PipelineTrack.astro";
+import FactsCard from "../components/FactsCard.astro";
+import HairlinePracticeGrid from "../components/HairlinePracticeGrid.astro";
+import LaunchNotice from "../components/LaunchNotice.astro";
+import ShotHero from "../components/ShotHero.astro";
 import TwoColumnHairlineFaq from "../components/TwoColumnHairlineFaq.astro";
 import DataTable from "../components/ui/DataTable.astro";
 import SectionHeading from "../components/ui/SectionHeading.astro";
 import { platformById, platformPages, platformRoles } from "../data/content/platforms";
-import { localize, t, type Locale } from "../data/localize";
+import { localize, type Locale } from "../data/localize";
 import { routeLabel, type PlatformSlug } from "../data/routes";
 import { siteCopy } from "../data/site-copy";
 import type { PlatformId } from "../data/types";
@@ -23,38 +23,11 @@ interface Props {
 const { locale, slug } = Astro.props;
 const route = `platforms/${slug}` as const;
 const page = localize(platformPages[slug], locale);
-const { conversion, filter, platformState } = siteCopy(locale);
+const { app, conversion, filter, platformPage, platformState } = siteCopy(locale);
 
 const isPlatformId = (value: PlatformSlug): value is PlatformId =>
   value !== "registrars" && value !== "marketplaces" && value !== "dns-providers";
-const roleLabel = {
-  registrar: filter.registrar,
-  dns: filter.dns,
-  marketplace: filter.marketplace,
-  acquisition: filter.acquisition,
-};
-const platformMeta = isPlatformId(slug)
-  ? (() => {
-      const plat = platformById(slug);
-      return {
-        plate: plat.plate,
-        roles: platformRoles
-          .filter((role) => plat.roles[role] !== "none")
-          .map((role) => ({
-            label: roleLabel[role],
-            state: plat.roles[role],
-            stateLabel: platformState[plat.roles[role]],
-          })),
-      };
-    })()
-  : undefined;
-
-const eyebrows = {
-  table: t("Capabilities", "能力与权限")[locale],
-  boundary: t("Boundary", "边界与链路")[locale],
-  gates: t("Qualification", "验收状态")[locale],
-  related: t("Directory", "关联平台")[locale],
-};
+const platform = isPlatformId(slug) ? platformById(slug) : undefined;
 ---
 
 <Layout
@@ -64,65 +37,71 @@ const eyebrows = {
   ogType="website"
   schemas={[techArticleNode(route, locale, page.meta.title, page.meta.description), faqNode(page.faq.items, locale, route)]}
 >
-  <PillarHero
+  <ShotHero
     locale={locale}
     route={route}
-    variant="dossier"
-    platformMeta={platformMeta}
-    emblem={page.emblem}
     title={page.title}
     lead={page.lead}
     primary={{ label: conversion.primary, route: "download" }}
     secondary={{ label: routeLabel("platforms", locale), route: "platforms" }}
-    strip={page.strip}
-  />
-  <section class="mk-band mk-band--framed">
+    shot={page.shot && { ...page.shot, layout: "dialog" }}
+    note={page.shot && app.pictured}
+  >
+    {platform && (
+      <div slot="meta" class="roles">
+        <span class="plate" aria-hidden="true">{platform.plate}</span>
+        <ul>
+          {platformRoles.filter((role) => platform.roles[role] !== "none").map((role) => (
+            <li class="mk-pill" data-tone={platform.roles[role] === "testing" ? "system" : undefined}>
+              {filter[role]} · {platformState[platform.roles[role]]}
+            </li>
+          ))}
+        </ul>
+      </div>
+    )}
+    {page.facts && <FactsCard locale={locale} facts={page.facts} />}
+  </ShotHero>
+
+  <section class="mk-band mk-band--panel">
     <div class="mk-wrap">
-      <SectionHeading eyebrow={eyebrows.table} title={page.table.title} lead={page.table.lead} locale={locale} align="start" />
+      <SectionHeading title={page.table.title} lead={page.table.lead ?? platformPage.testing} locale={locale} align="start" size="large" />
       <DataTable locale={locale} caption={page.table.title} columns={page.table.columns} rows={page.table.rows} />
     </div>
   </section>
-  {(page.inspector || page.diagram) && (
+
+  {page.inspector && (
     <section class="mk-band mk-band--recessed">
-      <div class="mk-wrap boundary-stack">
-        {page.diagram && (
-          <div>
-            <SectionHeading eyebrow={eyebrows.boundary} title={page.diagram.title} lead={page.diagram.lead} locale={locale} align="start" />
-            <PipelineTrack diagram={page.diagram.nodes} locale={locale} />
-          </div>
-        )}
-        {page.inspector && (
-          <div>
-            <SectionHeading eyebrow={!page.diagram ? eyebrows.boundary : undefined} title={page.inspector.title} lead={page.inspector.lead} locale={locale} align="start" />
-            <CrosshairDualInspector locale={locale} panes={page.inspector.panes} />
-          </div>
-        )}
+      <div class="mk-wrap">
+        <SectionHeading title={page.inspector.title} lead={page.inspector.lead} locale={locale} align="start" size="large" />
+        <CrosshairDualInspector locale={locale} panes={page.inspector.panes} />
       </div>
     </section>
   )}
+
   <section class="mk-band mk-band--ink">
     <div class="mk-wrap">
-      <SectionHeading eyebrow={eyebrows.gates} title={page.gates.title} lead={page.gates.lead} locale={locale} align="start" />
-      <ExactStatusAuditTable locale={locale} caption={page.gates.title} rows={page.gates.rows} />
+      <SectionHeading title={page.notes.title} lead={page.notes.lead} locale={locale} align="start" size="large" />
+      <HairlinePracticeGrid locale={locale} items={page.notes.items} columns={4} />
     </div>
   </section>
-  <section class="mk-band mk-band--panel">
-    <div class="mk-wrap">
-      <SectionHeading eyebrow={eyebrows.related} title={page.tiles.title} lead={page.tiles.lead} locale={locale} align="start" />
-      <CollapsedTileMatrix locale={locale} platforms={page.tiles.ids.map(platformById)} columns={page.tiles.columns} currentRoute={route} anchors />
-    </div>
-  </section>
-  <section class="mk-band mk-band--ink">
+
+  <section class="mk-band mk-band--panel" id="faq">
     <div class="mk-wrap">
       <TwoColumnHairlineFaq locale={locale} title={page.faq.title} items={page.faq.items} />
+      {page.related && (
+        <div class="related">
+          <h2 class="mk-h3">{platformPage.related}</h2>
+          <CollapsedTileMatrix locale={locale} platforms={page.related.map(platformById)} columns={2} />
+        </div>
+      )}
+      <LaunchNotice locale={locale} />
     </div>
   </section>
-  <ConversionCtaCard
-    locale={locale}
-    secondary={{ label: routeLabel("guides/least-privilege-credentials", locale), route: "guides/least-privilege-credentials" }}
-  />
 </Layout>
 
 <style>
-  .boundary-stack{display:grid;gap:var(--space-12)}
+  .roles{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-3)}
+  .roles ul{display:flex;flex-wrap:wrap;gap:6px}
+  .plate{display:grid;place-items:center;width:40px;height:40px;border:1px solid color-mix(in oklab,var(--gd-gold) 44%,var(--mk-border));border-radius:var(--radius-md);background:linear-gradient(180deg,var(--gd-panel-hover),var(--gd-chrome));box-shadow:var(--mk-rim-gold);font-family:var(--font-mono);font-size:var(--mk-fs-small);font-weight:var(--weight-semibold);color:var(--text-1)}
+  .related{display:grid;gap:var(--space-5);margin-block-start:var(--space-12)}
 </style>

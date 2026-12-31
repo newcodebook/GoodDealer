@@ -9,11 +9,17 @@ Customer Desktop application that composes the Renderer and native Host around t
 - Renderer routing, shell, onboarding and business-page composition using Host projections.
 - Narrow Tauri IPC adapters and native composition for authorization, local business, sync,
   projection, Provider coordination and device handoff.
-- A separate `visual-fixtures/` design host outside the production graph; it grants no authority.
+- A separate `visual-fixtures/` design host outside the production graph; it grants no authority. Its
+  `showcase/` entry renders the production `WorkspaceView` and backup page over sample data for the public website's pictures;
+  each scene is reached by operating the interface, so a renamed control fails the capture.
 
 Current screen composition and remaining work are recorded in
 [current implementation](../../docs/CURRENT_IMPLEMENTATION.md). The production roots are
 `src/app.tsx`, `src/app/workspace-view.tsx` and `src-tauri/src/main.rs`.
+
+`workspace-view.tsx` holds the route and what one page hands to another. Each page's Host read and actions
+are in its own file under `src/app/workspace-routes/`; the rail, the command menu and the toasts are
+`workspace-navigation.tsx`, `workspace-commands.tsx` and `workspace-toasts.ts`.
 
 ## Touchpoints
 

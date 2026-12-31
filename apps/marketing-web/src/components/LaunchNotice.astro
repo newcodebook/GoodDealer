@@ -1,0 +1,41 @@
+---
+// How to hear about the launch without an account. The site cannot take an address itself: its
+// Content-Security-Policy refuses every form submission.
+import type { Locale } from "../data/localize";
+import { routePath } from "../data/routes";
+import { siteCopy } from "../data/site-copy";
+import type { LinkTarget } from "../data/types";
+import RichText from "./ui/RichText.astro";
+import Seal from "./Seal.astro";
+
+interface Props {
+  locale: Locale;
+  /** Where to read on; the download page sends its readers somewhere else than to itself. */
+  primary?: LinkTarget;
+}
+const { launch, conversion } = siteCopy(Astro.props.locale);
+const { locale, primary = { label: conversion.primary, route: "download" } } = Astro.props;
+const feedHref = locale === "zh" ? "/zh/feed.xml" : "/feed.xml";
+---
+
+<div class="notice">
+  <div class="seal" aria-hidden="true"><Seal size={104} /></div>
+  <div class="copy">
+    <h2 class="mk-h2">{launch.title}</h2>
+    <p class="mk-lead"><RichText text={launch.body} locale={locale} /></p>
+  </div>
+  <div class="actions">
+    <a class="mk-stamp" href={routePath(primary.route, locale)}>{primary.label}</a>
+    <a class="mk-stamp mk-stamp--ghost" href={feedHref} type="application/rss+xml">{launch.feed}</a>
+  </div>
+</div>
+
+<style>
+  .notice{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:var(--space-6) var(--space-8);align-items:center;margin-block-start:var(--mk-band-y);padding:var(--space-8) var(--space-10);border:1px solid color-mix(in oklab,var(--gd-gold) 26%,var(--mk-border));border-radius:var(--mk-radius);background:radial-gradient(ellipse 46% 120% at 0% 50%,color-mix(in oklab,var(--gd-gold) 11%,transparent),transparent 72%),var(--gd-panel);box-shadow:var(--mk-rim-gold)}
+  .copy{display:grid;gap:var(--space-2)}
+  .copy .mk-lead{max-width:48ch}
+  :lang(zh) .copy .mk-lead{max-width:32ic}
+  .actions{display:grid;gap:var(--space-2)}
+  @media (max-width:960px){.notice{grid-template-columns:auto minmax(0,1fr)}.actions{grid-column:1/-1;grid-template-columns:repeat(2,minmax(0,1fr))}}
+  @media (max-width:640px){.notice{grid-template-columns:minmax(0,1fr);padding:var(--space-6) var(--space-5)}.seal{display:none}.actions{grid-template-columns:minmax(0,1fr)}}
+</style>

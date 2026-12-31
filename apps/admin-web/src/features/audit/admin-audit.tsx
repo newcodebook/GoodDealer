@@ -87,23 +87,23 @@ export function AdminAudit(props: AdminAuditProps) {
   };
 
   const columns: readonly TableColumn<AdminAuditEventView>[] = [
-    { key: "timestamp", label: copy.colTime, numeric: true, priority: "secondary", render: (row) => <span className="aaud-mono aaud-faint">{row.timestamp.replace(/^\d{4}-/u, "")}</span> },
+    { key: "timestamp", label: copy.colTime, priority: "secondary", render: (row) => <span className="gd-t-code-sm aaud-faint">{row.timestamp.replace(/^\d{4}-/u, "")}</span> },
     { key: "kind", label: copy.colKind, priority: "essential", render: (row) => kindBadge(row.kind) },
-    { key: "actor", label: copy.colActor, priority: "secondary", render: (row) => <span className="aaud-mono aaud-muted">{row.actor}</span> },
+    { key: "actor", label: copy.colActor, priority: "secondary", render: (row) => <span className="gd-t-code-sm aaud-muted">{row.actor}</span> },
     {
       key: "action",
       label: copy.colAction,
       priority: "essential",
       render: (row) => (
         <span className={`aaud-action${row.sensitive ? " aaud-action--sensitive" : ""}`}>
-          <span className="aaud-mono aaud-strong">{row.action}</span>
+          <span className="gd-t-code-sm aaud-strong">{row.action}</span>
           {row.sensitive ? <Badge tone="warning" mono={false}>{copy.sensitiveBadge}</Badge> : null}
         </span>
       ),
     },
-    { key: "purposeRef", label: copy.colPurpose, priority: "supplementary", render: (row) => <span className="aaud-mono aaud-faint">{row.purposeRef ?? "—"}</span> },
-    { key: "target", label: copy.colTarget, priority: "secondary", render: (row) => <span className="aaud-mono aaud-muted">{row.target}</span> },
-    { key: "keyTransitionId", label: copy.colKeyTransition, priority: "supplementary", render: (row) => <span className="aaud-mono aaud-faint">{row.keyTransitionId}</span> },
+    { key: "purposeRef", label: copy.colPurpose, priority: "supplementary", render: (row) => <span className="gd-t-code-sm aaud-faint">{row.purposeRef ?? "—"}</span> },
+    { key: "target", label: copy.colTarget, priority: "secondary", render: (row) => <span className="gd-t-code-sm aaud-muted">{row.target}</span> },
+    { key: "keyTransitionId", label: copy.colKeyTransition, priority: "supplementary", render: (row) => <span className="gd-t-code-sm aaud-faint">{row.keyTransitionId}</span> },
   ];
 
   return (
@@ -173,12 +173,13 @@ export function AdminAudit(props: AdminAuditProps) {
           rowKey="id"
           density="regular"
           maxHeight="100%"
+          bpSupplementary={1040}
           onRowClick={(row) => setSelectedId(row.id)}
           emptyText={copy.empty}
           label={copy.colAction}
           hiddenColumnsLabel={(count) => copy.hiddenColumns.replace("{count}", count.toLocaleString(locale))}
-          style={{ flex: 1, minHeight: 0, border: "none", borderRadius: 0 }}
-          footer={<span className="aaud-foot">{copy.footerSummary.replace("{count}", filtered.length.toLocaleString(locale))}</span>}
+          borderless
+          footer={<span className="gd-t-code-sm aaud-faint">{copy.footerSummary.replace("{count}", filtered.length.toLocaleString(locale))}</span>}
         />
       </div>
 

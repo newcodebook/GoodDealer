@@ -47,6 +47,12 @@ describe("desktop component system root API", () => {
     expect(html).toContain('aria-expanded="true"');
   });
 
+  it("draws a Table's own frame unless it is borderless", () => {
+    const table = (borderless?: boolean) => renderToStaticMarkup(<Table columns={[{ key: "name", label: "Name" }]} rows={[]} {...(borderless === undefined ? {} : { borderless })} />);
+    expect(table()).toContain('class="gd-table-shell"');
+    expect(table(true)).toContain('class="gd-table-shell gd-table-shell--borderless"');
+  });
+
   it("makes clickable Table rows keyboard-focusable without altering passive tables", () => {
     const columns = [{ key: "name", label: "Name" }];
     const rows = [{ id: "1", name: "example.com" }];

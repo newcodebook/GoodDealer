@@ -178,8 +178,8 @@ export function WorkflowProgressDrawer({
                 {plan.steps.map((step) => (
                   <div key={step.stepId} className="wf-drawer-step">
                     <div className="wf-drawer-step-main">
-                      <span className="wf-drawer-mono">#{step.ordinal + 1}</span>
-                      <span className="wf-drawer-mono"><DomainName domain={step.entityId} /></span>
+                      <span className="gd-t-code">#{step.ordinal + 1}</span>
+                      <span className="gd-t-code"><DomainName domain={step.entityId} /></span>
                       <Tag>{launchPlatformNames[step.platform]}</Tag>
                       <span>{workflowStepKindLabel(locale, step.stepKind)}</span>
                       {step.dependsOnStepId ? (
@@ -203,7 +203,7 @@ export function WorkflowProgressDrawer({
             {manualTasks.map((task) => (
               <div key={task.taskId} className="wf-drawer-manual-card">
                 <div className="wf-drawer-manual-row">
-                  <span className="wf-drawer-mono">
+                  <span className="gd-t-code">
                     <DomainName domain={task.entityId} /> · {launchPlatformNames[task.platform]} · {manualTaskKindLabel(locale, task.taskKind)}
                   </span>
                   {writable ? (

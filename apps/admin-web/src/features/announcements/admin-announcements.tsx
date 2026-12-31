@@ -195,7 +195,7 @@ export function AdminAnnouncements(props: AdminAnnouncementsProps) {
                 <article key={item.id} className="aann-row">
                   <div className="aann-row-main">
                     <div className="aann-row-head">
-                      <span className="aann-mono aann-faint">{item.id}</span>
+                      <span className="gd-t-code-sm aann-faint">{item.id}</span>
                       <h2 className="aann-title">{item.title}</h2>
                       {statusBadge(item.status)}
                     </div>
@@ -203,11 +203,11 @@ export function AdminAnnouncements(props: AdminAnnouncementsProps) {
                     <div className="aann-meta">
                       <span>{copy.audiencePrefix}: {audienceLabels[item.audience]} ({item.audienceCount.toLocaleString(locale)})</span>
                       <span className="aann-faint">·</span>
-                      <span className="aann-mono aann-faint">{item.dateLabel}</span>
+                      <span className="gd-t-code-sm aann-faint">{item.dateLabel}</span>
                       {item.readRatePct === null ? null : (
                         <>
                           <span className="aann-faint">·</span>
-                          <span className="aann-mono">{copy.readRate.replace("{pct}", item.readRatePct.toLocaleString(locale))}</span>
+                          <span className="gd-t-code-sm">{copy.readRate.replace("{pct}", item.readRatePct.toLocaleString(locale))}</span>
                         </>
                       )}
                     </div>

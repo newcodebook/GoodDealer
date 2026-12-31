@@ -1,75 +1,53 @@
 import { t, v, type Source } from "../../localize";
 import type { PlatformPageContent } from "./index";
+import { planned, testing } from "./status-cells";
 
 export const alibabaCloud: Source<PlatformPageContent> = {
   meta: {
-    title: t("Alibaba Cloud: RAM, Registrar & Alidns", "阿里云（万网）：RAM、注册商与云解析"),
+    title: t("Alibaba Cloud: Domains, DNS and RAM Keys", "阿里云（万网）：域名、云解析与 RAM"),
     description: t(
-      "Alibaba Cloud Domain (万网) and Alidns integration: RAM AccessKey least privilege, async nameserver task reconciliation, and zone provisioning for DNS switches.",
-      "阿里云（万网）域名与云解析集成：RAM 子账号最小权限、异步 NS 任务对账，以及作为 DNS 切换目标自动建区导入。",
+      "Read Alibaba Cloud domains, change nameservers and move DNS to Alibaba Cloud DNS with a limited RAM user key, never the root account key.",
+      "用限定权限的 RAM 子账号密钥读取万网域名、变更 NS，并把解析迁入阿里云云解析；切勿使用主账号密钥。",
     ),
   },
-  emblem: "zones",
-  title: t("Alibaba Cloud (万网) and Alidns", "阿里云（万网）注册商与云解析"),
+  title: t("Alibaba Cloud, domains and DNS together", "阿里云，域名与解析一起管"),
   lead: t(
-    "One RAM AccessKey serves both Wanwang registrar inventory and Alidns zone switching, reconciling asynchronous tasks safely.",
-    "通过 RAM 子账号 AccessKey 同时覆盖万网注册商资产读取与阿里云云解析建区迁移，异步任务全程回读对账。",
+    "One key for a limited sub-account reads the domains and runs Alibaba Cloud DNS, which can also take over domains registered elsewhere.",
+    "一把子账号密钥，既读取万网域名，也管理云解析；在别处注册的域名同样可以迁入云解析。",
   ),
-  strip: [
-    { term: t("Switch target", "DNS 切换目标"), detail: t("Creates & fills Alidns zones", "支持为外部域名建区") },
-    { term: t("RAM AccessKey", "RAM 子账号密钥"), detail: t("Never use the root key", "切勿使用主账号密钥") },
-    { term: t("Async NS tasks", "异步 NS 任务"), detail: t("Reconciled via task polling", "通过任务查询对账") },
-    { term: t("CNY pricing", "人民币计价"), detail: t("Selling API planned", "卖家侧能力在计划中") },
-  ],
-  tiles: { title: t("Chinese launch platforms", "国内首发平台"), ids: ["alibaba-cloud", "ename", "22-cn"], columns: 3 },
+  shot: {
+    name: "connect-alibaba-cloud",
+    alt: t(
+      "The Alibaba Cloud connection window lists the permissions to grant the sub-account, a field for the account name, and a note that the key stays on this computer.",
+      "阿里云连接窗口：列出子账号需要的各项权限、账户名输入框，以及密钥仅保存在本机的说明。",
+    ),
+  },
   table: {
-    title: t("Alibaba Cloud capabilities", "阿里云能力覆盖"),
-    columns: [t("Role", "角色"), t("Status", "状态"), t("Key API notes", "接口与权限说明")],
+    title: t("What works today?", "现在能做什么？"),
+    columns: [t("Task", "事项"), t("Status", "状态"), t("Permissions", "所需权限"), t("What to know", "说明")],
     rows: [
-      [t("Registrar inventory", "万网注册商资产"), { t: t("In testing", "测试中"), tone: "system" }, t("`QueryDomainList`, RAM `domain:QueryCommonInfo`", "需 `domain:QueryCommonInfo`")],
-      [t("Nameserver updates", "Nameserver 变更"), { t: t("In testing", "测试中"), tone: "system" }, t("`SaveBatchTaskForModifyingDomainDns` (async task)", "异步任务，需轮询核实")],
-      [t("Alidns zones & TXT", "云解析建区与 TXT"), { t: t("In testing", "测试中"), tone: "system" }, t("`alidns:DescribeDomainRecords`, `AddDomainRecord`", "可作为 DNS 切换目标")],
-      [t("Seller marketplace", "一口价卖家挂售"), { t: t("Planned", "计划中") }, t("No public seller listing endpoint confirmed", "公开交易目录无卖家挂售接口")],
+      [t("Domains and expiry dates", "域名与到期日"), testing, v("`domain:QueryCommonInfo`"), t("Read-only", "只读")],
+      [t("Change nameservers", "变更 Nameserver"), testing, v("`domain:DnsModification` `domain:QueryDomainTask`"), t("Runs as a job at Alibaba Cloud, followed until it ends", "由阿里云异步执行，持续查询直到完成")],
+      [t("Read zones and records", "读取解析区与记录"), testing, v("`alidns:DescribeDomains` `alidns:DescribeDomainInfo` `alidns:DescribeDomainRecords`"), t("For domains on Alibaba Cloud DNS", "限使用云解析的域名")],
+      [t("Create zones, add records", "建区与新增记录"), testing, v("`alidns:AddDomain` `alidns:AddDomainRecord`"), t("Makes it a target for a DNS switch", "可作为 DNS 切换目标")],
+      [t("Selling domains", "出售域名"), planned, v("—"), t("No public interface for sellers found yet", "尚未发现面向卖家的公开接口")],
     ],
   },
-  inspector: {
-    title: t("RAM policy separation warning", "RAM 权限隔离提示"),
-    panes: [
-      {
-        title: t("Recommended RAM actions", "建议授予的 RAM 动作"),
-        file: "ACS3 · China region",
-        lines: [
-          { k: v("domain:QueryCommonInfo"), v: t("Read registrar inventory", "读取域名清单") },
-          { k: v("domain:SaveBatchTaskForModifyingDomainDns"), v: t("Async nameserver updates", "异步变更 Nameserver") },
-          { k: v("alidns:DescribeDomainInfo"), v: t("Inspect zone status", "读取解析区状态") },
-          { k: v("alidns:AddDomain"), v: t("Create zones on switch", "切换迁移时创建解析区") },
-          { k: v("alidns:DescribeDomainRecords"), v: t("Read DNS records", "读取解析记录") },
-          { k: v("alidns:AddDomainRecord"), v: t("Append TXT & import", "追加 TXT 与导入") },
-        ],
-      },
-      {
-        title: t("Leave unticked (money risk)", "切勿勾选（资金风险）"),
-        file: "Alibaba Cloud Domain 2018-02-08",
-        lines: [
-          { k: v("domain:FixPrice"), v: t("Shares read & purchase rights", "读取与下单共用该权限") },
-          { k: v("domain:IntlFixPrice"), v: t("Shares read & purchase rights", "读取与下单共用该权限") },
-          { k: t("Root account AccessKey", "主账号 AccessKey"), v: t("Never use", "禁止使用") },
-        ],
-      },
+  notes: {
+    title: t("Before connecting", "连接之前要知道的事"),
+    items: [
+      { icon: "user", title: t("Use a RAM sub-account", "请用 RAM 子账号"), body: t("The root account key opens everything, billing included.", "主账号密钥能打开一切，包括账单。") },
+      { icon: "lock", title: t("Leave two permissions out", "有两项权限不要给"), body: t("`domain:FixPrice` and `domain:IntlFixPrice` can place paid orders.", "`domain:FixPrice` 与 `domain:IntlFixPrice` 可以直接下单扣款。") },
+      { icon: "clock", title: t("Nameserver changes take a moment", "NS 变更需要等一会儿"), body: t("Alibaba Cloud accepts the job first and carries it out later.", "阿里云先受理任务，稍后才真正执行。") },
+      { icon: "globe", title: t("One of two DNS targets", "两个 DNS 切换目标之一"), body: t("The other is [Cloudflare](platforms/cloudflare).", "另一个是 [Cloudflare](platforms/cloudflare)。") },
     ],
   },
-  gates: {
-    title: t("Open gates", "待通过门槛"),
-    rows: [
-      { control: t("Real-account qualification", "真实账户资格验收"), status: "pending", detail: t("Requires verified live RAM key qualification.", "需真实 RAM 凭据完成验收。"), evidence: "Architecture decision · ADR-0027" },
-      { control: t("Seller listing API", "卖家挂售接口"), status: "pending", detail: t("Public trade APIs cover buyer orders only; seller operations stay planned.", "公开交易接口仅含买方下单，卖方挂售留待后续核实。"), evidence: "API review · PROVIDER_API_REVIEW.md" },
-    ],
-  },
+  related: ["cloudflare", "ename"],
   faq: {
     title: t("Common questions", "常见问题"),
     items: [
-      { q: t("Why avoid granting `domain:FixPrice`?", "为何不要勾选 `domain:FixPrice`？"), a: t("Alibaba Cloud bundles listing lookup and paid order creation under the same RAM action, violating least-privilege safety for read-only inventory.", "阿里云将严选查询与扣款下单合并在同一 RAM 动作下，不符合最小权限原则。") },
-      { q: t("Can Alibaba Cloud DNS act as a migration target?", "支持批量迁移到阿里云云解析吗？"), a: t("Yes. Alongside Cloudflare, Alidns is one of two launch targets capable of creating zones via API.", "支持；与 Cloudflare 同为首发两大支持 API 建区的切换目标。") },
+      { q: t("Why leave `domain:FixPrice` out?", "为什么不要给 `domain:FixPrice`？"), a: t("Alibaba Cloud uses it both for viewing fixed-price offers and for buying them. Nothing here needs to buy.", "阿里云把查看一口价与下单购买放在同一项权限里，而这里不需要任何购买能力。") },
+      { q: t("Can domains registered elsewhere use Alibaba Cloud DNS?", "在别处注册的域名能用云解析吗？"), a: t("Yes. A zone is created first, then filled, and nameservers change last.", "可以。先建解析区，再填记录，最后切换 Nameserver。") },
     ],
   },
 };

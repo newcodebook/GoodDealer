@@ -67,13 +67,15 @@ not an account application, a business API, or evidence that a public deployment
 | `src/layouts/Layout.astro` | Shared document shell, metadata, JSON-LD `@graph`, and renders `src/components/ui/IconSprite.astro` (in-document `#gd-ic-*` SVG `<symbol>` sprite derived from `src/components/ui/icon-paths.ts`) |
 | `src/pages` | Thin entrypoints: 18 English, the same 18 under `zh/`, and `404.astro`; plus `sitemap.xml.ts`, `robots.txt.ts`, `feed.xml.ts`, and `zh/feed.xml.ts` |
 | `src/views` | One composition per page type, shared by both languages |
-| `src/components` | The landing-page kit; `ui/` has small primitives, `visuals/` the bento drawings and local simulators |
+| `src/components` | The page kit: `ShotHero` opens product, platform, solution, and security pages with a photograph (or `FactsCard` where there is none), `OperationProofRows` answers one question per picture, `ProcedureSteps` walks through a job step by step, `LaunchNotice` closes a page; `ui/` has small primitives |
+| `src/assets/product` | Photographs of the desktop application and `marks.json`, the parts the page points at; taken by the capture script below, do not edit them by hand |
 | `src/data` | `routes.ts` (43 routes), `commercial.ts`, `chrome.ts`, `localize.ts`, and slug-split page content under `content/` |
-| `src/scripts` | Progressive enhancement: menus, drawer, tabs, copy buttons, platform filter, local simulators, scroll regions |
+| `src/scripts` | Progressive enhancement: menus, drawer, tabs, copy buttons, platform filter, scroll regions |
 | `public/_headers` | Strict `'unsafe-inline'`-free CSP, `X-Frame-Options: DENY`, security headers, `/og/*` and root icon CORP overrides, and asset caching |
 | `public/og` | 13 generated PNGs (6 family cards × 2 locales + `logo-512.png`); do not edit them by hand |
 | `public/` (root icons) | Generated fixed-path `favicon.ico`, `favicon.svg`, `favicon-48.png`, `favicon-192.png`, and `apple-touch-icon.png`; do not edit them by hand |
-| `test/` | Data-integrity unit tests (`node --test test/*.test.mjs`) |
+| `src/styles/marketing.css` | Shared `mk-*` surfaces plus the nine-step `--mk-fs-*` type scale and the `--mk-radius`, `--mk-card-pad`, `--mk-card-gap`, and `--mk-band-y` geometry every component uses |
+| `test/` | Data-integrity unit tests (`node --test test/*.test.mjs`), including the type scale, the rule that every product picture is shown on a page, and the rule that keeps internal vocabulary off every page except the guides, the glossary, the changelog, and the legal pages |
 
 Contact links published on the static site use `mailto:hello@gooddealer.com` (general and privacy requests) and `mailto:security@gooddealer.com` (vulnerability reports); external mailbox hosting and delivery are outside this repository's scope.
 
@@ -83,6 +85,12 @@ Share images and the square logo are drawn by `scripts/generate-marketing-og-ima
 design tokens and `mark.svg`. Text outlines live in `scripts/marketing-og-glyphs.json`, taken from Noto Sans,
 Noto Sans CJK SC, and JetBrains Mono (all SIL Open Font License 1.1). To change the wording, edit
 `scripts/extract-marketing-og-glyphs.py`, run it, then run the generator.
+
+The product pictures are photographs of the production Renderer over sample data, taken by
+`scripts/capture-marketing-product-shots.mjs` (needs `CHROME_PATH`). The sample portfolio lives in
+`apps/desktop/visual-fixtures/showcase` and uses reserved `.example` names only. Take them again after a
+change to those application screens, review every picture in both languages, and commit the result.
+GoodDealer has no connection window for Dynadot, so that page opens with a facts card instead of a picture.
 
 ## Current surface
 

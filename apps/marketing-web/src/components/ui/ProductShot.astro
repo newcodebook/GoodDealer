@@ -1,0 +1,86 @@
+---
+// A photograph of the real application (scripts/capture-marketing-product-shots.mjs), never a drawing.
+// Pictures are taken at two device pixels per CSS pixel. A `-phone` picture replaces the desktop one on
+// narrow screens, because a whole window scaled down to a phone cannot be read.
+import type { ImageMetadata } from "astro";
+import { getImage } from "astro:assets";
+import marks from "../../assets/product/marks.json";
+import type { Locale } from "../../data/localize";
+import type { ProductShotName } from "../../data/types";
+
+interface Props {
+  locale: Locale;
+  shot: ProductShotName;
+  alt: string;
+  /** Widest the picture gets, in CSS pixels; defaults to the size it has inside the application. */
+  width?: number;
+  /** The first picture on the page: requested at once instead of when it comes near the screen. */
+  priority?: boolean;
+  /** Parts to point at while the picture scrolls past, in order. */
+  highlight?: readonly string[];
+}
+const { locale, shot, alt, priority = false, highlight = [] } = Astro.props;
+
+const pictures = import.meta.glob<{ default: ImageMetadata }>("../../assets/product/*.webp", { eager: true });
+const picture = (name: string) => pictures[`../../assets/product/${name}-${locale}.webp`]?.default;
+const source = picture(shot);
+if (!source) throw new Error(`No product picture for ${shot} in ${locale}`);
+
+const width = Astro.props.width ?? source.width / 2;
+const widths = [...new Set([width, Math.round(width * 1.5), width * 2].map((value) => Math.min(Math.round(value), source.width)))];
+const desktop = await getImage({ src: source, format: "webp", quality: 82, widths });
+const phoneSource = picture(`${shot}-phone`);
+const phone = phoneSource && (await getImage({ src: phoneSource, format: "webp", quality: 82, width: phoneSource.width }));
+
+const boxes = (marks as Record<string, Record<string, number[]>>)[`${shot}-${locale}`] ?? {};
+const highlighted = highlight.map((name) => {
+  const box = boxes[name];
+  if (!box) throw new Error(`No mark ${name} in the ${shot} picture`);
+  return box;
+});
+---
+
+<div class="shot" data-shot={shot}>
+  <picture>
+    {phone && phoneSource && <source media="(max-width:640px)" srcset={phone.src} width={phoneSource.width / 2} height={phoneSource.height / 2} />}
+    <img
+      src={desktop.src}
+      srcset={desktop.srcSet.attribute}
+      sizes={`(min-width:${width + 48}px) ${width}px, calc(100vw - 48px)`}
+      width={source.width / 2}
+      height={source.height / 2}
+      alt={alt}
+      loading={priority ? undefined : "lazy"}
+      fetchpriority={priority ? "high" : undefined}
+      decoding={priority ? undefined : "async"}
+    />
+  </picture>
+  {
+    highlighted.length > 0 && (
+      <svg class="marks" viewBox={`0 0 ${source.width / 2} ${source.height / 2}`} aria-hidden="true">
+        {highlighted.map(([x = 0, y = 0, w = 0, h = 0]) => <rect x={x - 4} y={y - 4} width={w + 8} height={h + 8} rx="7" />)}
+      </svg>
+    )
+  }
+</div>
+
+<style>
+  .shot{position:relative;overflow:hidden;border-radius:var(--mk-radius);background:var(--gd-chrome)}
+  img{width:100%;height:auto}
+  .marks{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+  .marks rect{opacity:0;fill:color-mix(in oklab,var(--gd-gold) 9%,transparent);stroke:var(--gd-gold);stroke-width:1.5}
+  /* The highlight follows the reader's own scrolling (--operation is named by the row), so it never
+     plays unasked. Without support, or with reduced motion, the picture simply stays plain. */
+  @media (prefers-reduced-motion:no-preference) and (min-width:641px){
+    @supports ((animation-timeline:view()) and (animation-range:entry)){
+      @keyframes mk-point{0%{opacity:0}18%,82%{opacity:1}100%{opacity:0}}
+      @keyframes mk-point-last{0%{opacity:0}18%,100%{opacity:1}}
+      /* The timeline has a rule of its own: in one rule the CSS minifier folds a named timeline into the
+         animation shorthand, which browsers reject as a whole. */
+      .marks rect{animation:mk-point linear both}
+      .shot .marks rect{animation-timeline:--operation;animation-range:cover 34% cover 46%}
+      .shot .marks rect:nth-child(2){animation-range:cover 45% cover 57%}
+      .shot .marks rect:nth-child(3){animation-name:mk-point-last;animation-range:cover 56% cover 68%}
+    }
+  }
+</style>

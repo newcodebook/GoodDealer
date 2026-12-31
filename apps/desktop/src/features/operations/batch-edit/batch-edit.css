@@ -28,17 +28,11 @@
   align-items: center;
   gap: var(--space-2);
 }
-.batch-edit-mono {
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  font-variant-numeric: tabular-nums;
-}
 .batch-edit-faint {
   color: var(--text-3);
 }
 .batch-edit-gold {
   color: var(--gd-gold);
-  font-family: var(--font-mono);
 }
 .batch-edit-each {
   display: flex;

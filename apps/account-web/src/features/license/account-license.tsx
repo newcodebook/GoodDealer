@@ -309,7 +309,7 @@ export function AccountLicense(props: AccountLicenseProps) {
           <div className="license-dialog">
             <div className="license-dialog-term">
               <span>{termName(dialog.offer)}</span>
-              <span className="license-offer-price"><Money amount={offerListPrice[dialog.offer]} size={15} showCurrency /><span className="license-offer-unit">{copy[offerUnitCopyKey[dialog.offer]]}</span></span>
+              <span className="license-offer-price"><Money amount={offerListPrice[dialog.offer]} size={16} showCurrency /><span className="license-offer-unit">{copy[offerUnitCopyKey[dialog.offer]]}</span></span>
             </div>
             <span className="gd-t-body-2">{copy.checkoutSummary}</span>
             <Input

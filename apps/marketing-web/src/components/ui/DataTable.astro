@@ -12,20 +12,23 @@ interface Props {
 }
 const { locale, caption, columns, rows, minWidth = 720 } = Astro.props;
 const asCell = (cell: Cell) => (typeof cell === "string" ? { t: cell } : cell);
+/** Up to four columns fit a phone as label and value pairs; wider tables keep sideways scrolling. */
+const stack = columns.length <= 4;
+const labels = columns.map((column) => column.replace(/[`*]/gu, "").replace(/\[([^\]]+)\]\([^)]*\)/gu, "$1"));
 const minw = minWidth <= 560 ? "sm" : minWidth <= 680 ? "md" : minWidth <= 760 ? "lg" : "xl";
 ---
 
 <div class="frame mk-scroll" role="region" aria-label={caption}>
-  <table data-minw={minw}>
+  <table role="table" data-minw={minw} data-stack={stack ? "" : undefined}>
     <caption class="visually-hidden">{caption}</caption>
-    <thead><tr>{columns.map((column) => <th scope="col"><RichText text={column} locale={locale} /></th>)}</tr></thead>
-    <tbody>
+    <thead role="rowgroup"><tr role="row">{columns.map((column) => <th role="columnheader" scope="col"><RichText text={column} locale={locale} /></th>)}</tr></thead>
+    <tbody role="rowgroup">
       {
         rows.map((row) => (
-          <tr>
+          <tr role="row">
             {row.map(asCell).map((cell, index) => {
               const content = cell.pill ? <span class="mk-pill" data-tone={cell.tone}>{cell.t}</span> : <RichText text={cell.t} locale={locale} />;
-              return index === 0 ? <th scope="row">{content}</th> : <td data-tone={cell.pill ? undefined : cell.tone}>{content}</td>;
+              return index === 0 ? <th role="rowheader" scope="row">{content}</th> : <td role="cell" data-label={stack ? labels[index] : undefined} data-tone={cell.pill ? undefined : cell.tone}><span class="value">{content}</span></td>;
             })}
           </tr>
         ))
@@ -39,23 +42,36 @@ const minw = minWidth <= 560 ? "sm" : minWidth <= 680 ? "md" : minWidth <= 760 ?
 </script>
 
 <style>
-  .frame{border:1px solid var(--mk-border);border-radius:var(--radius-lg);background:var(--gd-panel-raised);box-shadow:var(--mk-rim),var(--mk-shadow-tray)}
+  .frame{border:1px solid var(--mk-border);border-radius:var(--mk-radius);background:var(--gd-panel-raised);box-shadow:var(--mk-rim),var(--mk-shadow-tray)}
   table[data-minw="sm"]{min-width:520px}
   table[data-minw="md"]{min-width:640px}
-  table[data-minw="lg"]{min-width:720px}
+  table[data-minw="lg"]{min-width:700px}
   table[data-minw="xl"]{min-width:860px}
-  th,td{padding:12px var(--space-4);border-block-end:1px solid var(--gd-line);text-align:start;vertical-align:top;font-size:0.875rem;line-height:1.55;font-variant-numeric:tabular-nums}
+  th,td{padding:12px var(--space-4);border-block-end:1px solid var(--gd-line);text-align:start;vertical-align:top;font-size:var(--mk-fs-small);line-height:1.55;font-variant-numeric:tabular-nums}
   tbody tr{transition:background-color var(--dur-fast) var(--ease-out)}
   tbody tr:hover{background:color-mix(in oklab,var(--gd-panel-hover) 32%,transparent)}
   tbody tr:last-child > *{border-block-end:0}
-  thead th{background:color-mix(in oklab,var(--gd-chrome) 62%,transparent);font-family:var(--font-mono);font-size:0.6875rem;font-weight:var(--weight-medium);letter-spacing:0.08em;text-transform:uppercase;color:var(--text-3)}
-  :lang(zh) thead th{font-family:var(--font-sans);font-size:0.75rem;font-weight:var(--weight-medium);letter-spacing:0.04em;text-transform:none;color:var(--text-2)}
+  thead th{background:color-mix(in oklab,var(--gd-chrome) 62%,transparent);font-family:var(--font-mono);font-size:var(--mk-fs-badge);font-weight:var(--weight-medium);letter-spacing:0.08em;text-transform:uppercase;color:var(--text-3)}
+  :lang(zh) thead th{font-family:var(--font-sans);font-weight:var(--weight-medium);letter-spacing:0.04em;text-transform:none;color:var(--text-2)}
   tbody th{font-weight:var(--weight-semibold);color:var(--text-1)}
   tbody :global(code){white-space:nowrap;overflow-wrap:normal}
   td{color:var(--text-2)}
-  td[data-tone="system"]{color:var(--gd-blue)}
+  td[data-tone="system"]{color:var(--gd-blue);white-space:nowrap}
   td[data-tone="value"]{color:var(--gd-gold)}
   td[data-tone="success"]{color:var(--gd-success)}
   td[data-tone="warning"]{color:var(--gd-warning)}
   td[data-tone="danger"]{color:var(--gd-danger)}
+  /* Explicit roles keep the table semantics that display:block drops. */
+  @media (max-width:640px){
+    table[data-stack]{display:block;min-width:0}
+    [data-stack] thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+    [data-stack] tbody,[data-stack] tbody tr{display:block}
+    [data-stack] tbody tr{padding:var(--space-4);border-block-end:1px solid var(--gd-line)}
+    [data-stack] tbody tr:last-child{border-block-end:0}
+    [data-stack] tbody th{display:block;padding:0;border:0}
+    [data-stack] tbody td{display:grid;padding:0;border:0;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:var(--space-3);margin-block-start:var(--space-2)}
+    [data-stack] tbody td::before{content:attr(data-label) / "";font-size:var(--mk-fs-ui);line-height:1.7;color:var(--text-3)}
+    /* Names of permissions are too long to stand beside their label, so they go below it. */
+    [data-stack] tbody td:has(code){grid-template-columns:minmax(0,1fr);gap:0}
+  }
 </style>

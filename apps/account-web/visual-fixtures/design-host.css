@@ -33,7 +33,7 @@ button {
   border-bottom: 1px solid var(--gd-line);
 }
 .design-host-nav header h1 {
-  font-size: 13.5px;
+  font-size: var(--text-md);
   white-space: nowrap;
 }
 .design-host-eyebrow {

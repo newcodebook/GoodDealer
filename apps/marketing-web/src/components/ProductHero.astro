@@ -1,0 +1,50 @@
+---
+import type { Locale } from "../data/localize";
+import MintedCtaGroup, { type CtaTarget } from "./MintedCtaGroup.astro";
+import ProductShot from "./ui/ProductShot.astro";
+
+interface Props {
+  locale: Locale;
+  lines: readonly [string, string];
+  lead: string;
+  primary: CtaTarget;
+  secondary: CtaTarget;
+  note: string;
+  shot: { alt: string; caption: string };
+}
+const { locale, lines, lead, primary, secondary, note, shot } = Astro.props;
+---
+
+<section class="hero mk-band--ink" data-home-hero>
+  <div class="mk-wrap">
+    <div class="intro">
+      <h1 class="mk-h1" id="main-heading" tabindex="-1">{lines[0]}<br />{lines[1]}</h1>
+      <p class="mk-lead">{lead}</p>
+      <div class="actions"><MintedCtaGroup locale={locale} primary={primary} secondary={secondary} variant="capsule" /></div>
+      <p class="mk-meta">{note}</p>
+    </div>
+    <figure>
+      <div class="frame"><ProductShot locale={locale} shot="library" alt={shot.alt} width={1200} priority /></div>
+      <figcaption class="mk-meta">{shot.caption}</figcaption>
+    </figure>
+  </div>
+</section>
+
+<style>
+  .hero{position:relative;padding-block:60px var(--mk-band-y);overflow-x:clip;isolation:isolate}
+  .hero::before{content:"";position:absolute;inset:0 0 auto;height:min(720px,70%);background:var(--mk-spot-gold);pointer-events:none;z-index:-1}
+  .intro{display:grid;justify-items:center;text-align:center}
+  .intro .mk-h1{max-width:60rem;line-height:1.02}
+  :lang(zh) .intro .mk-h1{line-height:1.16}
+  .intro .mk-lead{max-width:66ch;margin-block-start:var(--space-5);text-wrap:balance}
+  :lang(zh) .intro .mk-lead{max-width:32ic;text-wrap:balance}
+  /* A wrapper owns this gap: scoped selectors never reach the root element of a child component. */
+  .actions{margin-block-start:var(--space-8)}
+  .intro .mk-meta{margin-block-start:var(--space-3)}
+  figure{margin-block-start:48px}
+  .frame{border-radius:var(--mk-radius);box-shadow:var(--mk-shadow-stage)}
+  figcaption{margin-block-start:var(--space-4);text-align:center}
+  @media (max-width:760px){.hero{padding-block-start:44px}figure{margin-block-start:36px}}
+  /* The phone picture is the left part of a wider table, so it runs off the right edge. */
+  @media (max-width:640px){.frame{margin-inline-end:calc(-1 * var(--mk-gutter));border-start-end-radius:0;border-end-end-radius:0}.frame :global(.shot){border-start-end-radius:0;border-end-end-radius:0}}
+</style>

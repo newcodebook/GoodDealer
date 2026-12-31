@@ -5,9 +5,6 @@
   min-height: 0;
   height: 100%;
 }
-.conflict-center > .gd-toolbar .gd-tabs {
-  border-bottom: none;
-}
 .conflict-center-scroll {
   display: flex;
   overflow: auto;
@@ -44,8 +41,7 @@
 .conflict-card-note {
   margin-left: auto;
 }
-.conflict-mono {
-  font-family: var(--font-mono);
+.conflict-domain {
   font-size: var(--text-sm);
 }
 .conflict-values {
@@ -115,7 +111,6 @@
 .conflict-card-rev {
   margin-left: auto;
   color: var(--text-3);
-  font-size: var(--text-2xs);
 }
 .conflict-warning {
   display: inline-flex;

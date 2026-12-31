@@ -1,72 +1,54 @@
 import { t, v, type Source } from "../../localize";
 import type { PlatformPageContent } from "./index";
+import { planned, review } from "./status-cells";
 
 export const dynadot: Source<PlatformPageContent> = {
   meta: {
-    title: t("Dynadot: Launch Status and REST API Review", "Dynadot：首发状态与 API 核实"),
+    title: t("Dynadot: Planned for Launch, Not Built Yet", "Dynadot：首发范围内，尚未实现"),
     description: t(
-      "Dynadot is in launch scope with zero adapter written yet: REST API v1.0.0 documentation conflicts with examples pending sandbox verification.",
-      "如实说明 Dynadot 进度：属于首发范围，但因 REST API v1.0.0 文档与示例字段冲突，尚待沙箱核实，暂未编写适配器。",
+      "Dynadot is one of the 12 launch platforms, but nothing is built yet: its published documentation contradicts itself and has to be checked first.",
+      "Dynadot 属于 12 个首发平台，但尚未开始实现：其公开文档自相矛盾，须先核实清楚。",
     ),
   },
-  emblem: "platforms",
-  title: t("Dynadot is planned, not written yet", "Dynadot 处于规划中，尚未实现"),
+  title: t("Dynadot is planned, not built", "Dynadot 在计划中，尚未实现"),
   lead: t(
-    "Included in launch scope, with zero adapter code in the repository today. Implementation waits until sandbox responses resolve documentation conflicts.",
-    "Dynadot 位于 12 个首发平台范围内，但仓库尚无适配器代码；待官方沙箱响应核清文档字段差异后再行开发。",
+    "It belongs to the twelve launch platforms, but no connection exists today. Work starts once Dynadot's real answers show which part of its documentation is right.",
+    "它属于十二个首发平台，但目前还没有可用的连接。待核实 Dynadot 的真实返回、弄清文档哪一处正确后，再动手实现。",
   ),
-  strip: [
-    { term: t("Adapter status", "适配器状态"), detail: t("Not written yet", "尚未编写") },
-    { term: t("Contract version", "核查版本"), detail: v("REST v1.0.0 (not v2 beta)") },
-    { term: t("Open blocker", "当前阻塞项"), detail: t("Schema vs example mismatch", "文档 Schema 与示例冲突") },
-    { term: t("Auth under review", "认证核实中"), detail: v("Bearer API_KEY") },
-  ],
-  tiles: { title: t("Other planned-role platforms", "含规划角色的平台"), ids: ["dynadot", "atom"], columns: 2 },
+  facts: {
+    title: t("Where it stands", "目前进展"),
+    rows: [
+      { term: t("Connection", "连接"), detail: t("Not built", "尚未实现") },
+      { term: t("Waiting for", "正在等待"), detail: t("A check in Dynadot's test system", "在 Dynadot 测试环境中核实") },
+      { term: t("Planned to connect with", "计划使用"), detail: t("An API key", "API 密钥") },
+      { term: t("Until then", "在此之前"), detail: t("Dynadot's own website", "在 Dynadot 网站操作") },
+    ],
+  },
   table: {
-    title: t("Dynadot role status", "Dynadot 角色进度"),
-    columns: [t("Role", "角色"), t("Status", "状态"), t("Current note", "当前说明")],
+    title: t("What is planned?", "计划做什么？"),
+    lead: t("None of this works yet. It waits for the check described below.", "以下都还不能用，须等下面说到的核实完成。"),
+    columns: [t("Role", "角色"), t("Status", "状态"), t("What to know", "说明")],
     rows: [
-      [t("Registrar", "注册商"), { t: t("Planned", "计划中") }, t("Blocked on sandbox response verification", "待沙箱响应核实字段")],
-      [v("DNS"), { t: t("Planned", "计划中") }, t("No adapter implemented yet", "尚未实现")],
-      [t("Marketplace", "交易市场"), { t: t("Under review", "核实中"), tone: "warning" }, t("Public contract check still open", "公开合同核查中")],
-      [t("Acquisition", "域名获取"), { t: t("Under review", "核实中"), tone: "warning" }, t("Roadmap spec only", "仅规划核查")],
+      [t("Registrar", "注册商"), planned, t("Domains, expiry dates and nameservers", "域名、到期日与 Nameserver")],
+      [v("DNS"), planned, t("Records and TXT verification", "解析记录与 TXT 验证")],
+      [t("Marketplace", "交易市场"), review, t("Still finding out what sellers may do", "仍在确认卖家可用的功能")],
+      [t("Acquisition", "域名获取"), review, t("Still finding out what buyers may do", "仍在确认买家可用的功能")],
     ],
   },
-  inspector: {
-    title: t("Documentation discrepancies blocking implementation", "阻塞实现的官方接口文档差异"),
-    panes: [
-      {
-        title: t("REST v1.0.0 schema claims", "REST v1.0.0 文档 Schema"),
-        file: "api.dynadot.com/restful/v1/domains",
-        lines: [
-          { k: v("Auth"), v: t("Bearer API_KEY (no X-Signature listed)", "标明 Bearer 令牌，未列签名头") },
-          { k: v("Field casing"), v: v("domain_info / domain_name (snake_case)") },
-          { k: v("locked type"), v: v("Boolean") },
-        ],
-      },
-      {
-        title: t("Official example & gaps", "官方示例与缺失说明"),
-        file: "api-sandbox.dynadot.com",
-        lines: [
-          { k: v("Field casing"), v: v("domainInfo / domainName (camelCase)") },
-          { k: v("locked type"), v: v('String ("Yes")') },
-          { k: t("Pagination & timestamps", "分页与时间戳"), v: t("No total count or unit specified", "未写明总数与时间单位") },
-        ],
-      },
-    ],
-  },
-  gates: {
-    title: t("Open gates", "待通过门槛"),
-    rows: [
-      { control: t("Sandbox contract capture", "沙箱响应取证"), status: "pending", detail: t("Requires a Dynadot sandbox API key to lock down exact field shapes.", "需沙箱 API Key 捕获真实响应以锁定解析规则。"), evidence: "API review · PROVIDER_API_REVIEW.md" },
-      { control: t("Adapter implementation", "适配器开发"), status: "pending", detail: t("Not started; strict parser refuses unverified shapes.", "尚未启动，避免基于矛盾文档猜测实现。"), evidence: "Architecture decision · ADR-0027" },
+  notes: {
+    title: t("Why it is waiting", "为什么还在等"),
+    items: [
+      { icon: "diff", title: t("The documentation disagrees with itself", "文档前后矛盾"), body: t("The description and the example name the same fields differently.", "同一字段在说明与示例里写法不同。") },
+      { icon: "info", title: t("Some answers are missing", "有些信息没写"), body: t("It does not say how many results there are, or in which unit time is given.", "没有写明结果总数，也没有写明时间单位。") },
+      { icon: "clock", title: t("The newer version is a beta", "新版仍是测试版"), body: t("Dynadot warns that it may change without notice.", "Dynadot 说明它可能随时变动，不另行通知。") },
+      { icon: "check", title: t("Guessing is not an option", "不靠猜测来做"), body: t("A misread expiry date can cost a domain.", "到期日读错一次，就可能丢掉一个域名。") },
     ],
   },
   faq: {
     title: t("Common questions", "常见问题"),
     items: [
-      { q: t("Why not implement against Dynadot REST v2.0.0?", "为何不直接对接 Dynadot REST v2.0.0？"), a: t("Dynadot marks v2.0.0 as Beta subject to unannounced breaking changes, which is unsafe for asset inventory.", "Dynadot 将 v2.0.0 标为 Beta 且声明可能无通知破坏兼容性，不适合作为资产核心依赖。") },
-      { q: t("Does Dynadot appear in `/platforms` filters?", "Dynadot 是否出现在 `/platforms` 筛选中？"), a: t("Yes, clearly tagged `Planned` / `Under review` with zero fabricated capabilities.", "是的，明确标注“计划中 / 核实中”，绝不虚构已支持能力。") },
+      { q: t("Will Dynadot be ready at launch?", "首发时能用上 Dynadot 吗？"), a: t("It is in the launch plan. Until it works, this page and the [changelog](changelog) will say so.", "它在首发计划内。在可用之前，本页与[更新日志](changelog)都会如实说明。") },
+      { q: t("Can Dynadot domains be added by hand?", "可以手动添加 Dynadot 域名吗？"), a: t("Yes, by name. Expiry dates and nameservers are not refreshed until the connection exists.", "可以，按名称添加；到期日与 Nameserver 要等连接完成后才会自动刷新。") },
     ],
   },
 };

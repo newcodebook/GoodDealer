@@ -1,5 +1,6 @@
 ---
 import type { Locale } from "../../data/localize";
+import HeadingText from "./HeadingText.astro";
 import RichText from "./RichText.astro";
 
 interface Props {
@@ -9,13 +10,15 @@ interface Props {
   locale: Locale;
   align?: "center" | "start";
   id?: string;
+  /** `large` is for pages whose sections each carry one main point, such as the homepage. */
+  size?: "default" | "large";
 }
-const { title, eyebrow, lead, locale, align = "center", id } = Astro.props;
+const { title, eyebrow, lead, locale, align = "center", id, size = "default" } = Astro.props;
 ---
 
-<div class:list={["head", align]}>
+<div class:list={["head", align, size]}>
   {eyebrow && <p class="mk-eyebrow mk-eyebrow--accent">{eyebrow}</p>}
-  <h2 class="mk-h2" id={id}><RichText text={title} locale={locale} /></h2>
+  <h2 class="mk-h2" id={id}><HeadingText text={title} locale={locale} /></h2>
   {lead && <p class="mk-lead"><RichText text={lead} locale={locale} /></p>}
 </div>
 
@@ -24,5 +27,10 @@ const { title, eyebrow, lead, locale, align = "center", id } = Astro.props;
   .mk-eyebrow{margin-block-end:0.75rem}
   .mk-lead{margin-block-start:0.875rem;max-width:54ch}
   :lang(zh) .mk-lead{max-width:34ic}
+  .large{max-width:860px;margin-block-end:var(--space-10)}
+  .large .mk-h2{font-size:var(--mk-fs-h1);line-height:1.08;letter-spacing:var(--mk-tracking-display)}
+  .large .mk-lead{max-width:64ch}
+  :lang(zh) .large .mk-lead{max-width:40ic}
+  :lang(zh) .large .mk-h2{line-height:1.24;letter-spacing:0}
   .center{margin-inline:auto;text-align:center;justify-items:center}
 </style>

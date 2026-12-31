@@ -1,61 +1,89 @@
-import { t, v, type Source } from "../../localize";
-import { screens } from "../screens";
+import { t, type Source } from "../../localize";
 import type { SolutionContent } from "./index";
 
 export const dnsMigration: Source<SolutionContent> = {
   meta: {
-    title: t("Playbook: zero-downtime batch DNS migration", "实战流程：批量迁移 DNS 且邮件不停"),
+    title: t("Move Dozens of Domains to New DNS", "几十个域名，分批换 DNS"),
     description: t(
-      "Move dozens of domains to Cloudflare or Alibaba Cloud DNS in batches with MX, SPF, DKIM and DMARC copied before nameservers change.",
-      "分批将域名迁移至 Cloudflare 或阿里云云解析，在变更 NS 前完整复制 MX、SPF、DKIM 与 DMARC。",
+      "Move domains to Cloudflare or Alibaba Cloud DNS in batches: records are copied first, nameservers change last, and the old zone answers until then.",
+      "分批把域名迁到 Cloudflare 或阿里云云解析：先复制记录，最后才切换 Nameserver，在那之前一直由旧解析区应答。",
     ),
   },
-  emblem: "zones",
-  title: t("Zero-downtime DNS cutover for email-bearing domains", "无中断批量切换 DNS，邮件不停"),
+  title: t("New DNS for dozens of domains", "几十个域名，一起换 DNS"),
   lead: t(
-    "Move dozens of domains onto Cloudflare or Alibaba Cloud DNS: every zone is provisioned, populated and checked before delegation moves.",
-    "将大量域名平稳迁入 Cloudflare 或阿里云云解析：先建区、导入并校验记录，最后变更权威委派。",
+    "Records are copied to the new provider first; nameservers change last. Until then the old zone keeps answering for mail and websites.",
+    "先把记录复制到新服务商，最后才切换 Nameserver。在那之前，邮件与网站一直由旧解析区应答。",
   ),
-  strip: [
-    { term: t("Records first", "先导入记录"), detail: t("New zone populated before switch", "启用前填充新解析区") },
-    { term: t("Nameservers last", "最后换 NS"), detail: t("Old zone answers until then", "此前旧区继续解析") },
-    { term: t("Per-domain isolation", "逐域名推进"), detail: t("One failure pauses only that name", "单个失败不阻塞其余") },
-    { term: t("Rollback preserved", "保留回退路径"), detail: t("Old zone never deleted", "旧解析区不会被删除") },
-  ],
+  shot: {
+    name: "batch-dns",
+    alt: t(
+      "Batch form for switching DNS: a list of domains, Cloudflare as the target, a ticked box for copying existing records, and a Preview plan button.",
+      "批量切换 DNS 的表单：一份域名清单，目标为 Cloudflare，已勾选迁移现有记录，以及“预览执行计划”按钮。",
+    ),
+  },
   steps: {
-    title: t("Five-step migration playbook", "五步完成批量迁移"),
+    title: t("The order that protects mail", "顺序对了，邮件才稳"),
     items: [
-      { icon: "globe", title: t("Audit live delegation", "核查当前委派状态"), body: t("Compare registrar nameservers with public DNS; conflicting domains are held aside.", "比对注册商委派与公共 DNS 结果，存在冲突的域名先搁置。"), panel: { kind: "facts", title: t("Before starting", "迁移前检查"), rows: [{ k: t("Selected", "已选域名"), v: v("40") }, { k: t("Ready", "可迁移"), v: { t: v("38"), tone: "success" } }, { k: t("In conflict", "存在冲突"), v: { t: v("1"), tone: "danger" } }, { k: t("DNSSEC active", "DNSSEC 已开启"), v: { t: v("1"), tone: "warning" } }] } },
-      { icon: "layers", title: t("Provision and populate target zones", "创建新解析区并导入"), body: t("Target zones are created and loaded with observed `A`, `AAAA`, `CNAME`, `TXT` and `MX` records.", "在目标服务商建区并自动导入观察到的 `A`、`AAAA`、`CNAME`、`TXT` 与 `MX` 记录。"), panel: { kind: "table", title: t("Import summary", "导入统计"), columns: [{ label: t("Domain", "域名") }, { label: t("Read", "读取") }, { label: t("Imported", "导入"), align: "end" }], rows: [[v("quaybook.example"), v("16"), { t: v("13"), tone: "success" }], [v("birchwell.example"), v("9"), { t: v("7"), tone: "success" }], [v("flintline.example"), v("22"), { t: v("20"), tone: "success" }]], foot: t("Skipped rows are NS, SOA and stale verification records.", "差额为 NS、SOA 与历史验证记录。") } },
-      { icon: "check", title: t("Verify mail records", "逐项复核邮件记录"), body: t("MX, SPF, DKIM and DMARC counts are surfaced per domain prior to approval.", "批准前逐域名列明 MX、SPF、DKIM 与 DMARC 条数。"), panel: { kind: "table", title: t("Mail records in target zone", "目标区邮件记录"), columns: [{ label: t("Domain", "域名") }, { label: v("MX") }, { label: v("SPF") }, { label: v("DKIM") }, { label: v("DMARC"), align: "end" }], rows: [[v("quaybook.example"), { t: v("1"), tone: "success" }, { t: v("1"), tone: "success" }, { t: v("2"), tone: "success" }, { t: v("1"), tone: "success" }], [v("flintline.example"), { t: v("2"), tone: "success" }, { t: v("1"), tone: "success" }, { t: v("1"), tone: "success" }, { t: v("0"), tone: "warning" }]] } },
-      { icon: "building", title: t("Update registrar nameservers", "变更注册商 Nameserver"), body: t("Always high risk with dedicated acknowledgement. Registrars without API support become manual tasks.", "始终属于高风险操作，需单独确认；无 API 的注册商转为人工任务。"), panel: { kind: "diff", title: t("At the registrars", "注册商侧"), rows: [{ target: v("quaybook.example"), field: v("Spaceship"), before: v("spaceship.net"), after: v("cloudflare.com"), risk: "high" }, { target: v("flintline.example"), field: v("Namecheap"), before: v("registrar-servers"), after: v("cloudflare.com"), risk: "high" }] } },
-      { icon: "history", title: t("Wait for global propagation", "等待全球解析生效"), body: t("Public DoH resolvers confirm agreement before marking the old binding `detached`.", "公共 DoH 解析器一致后，旧绑定转为 `detached` 历史记录。"), panel: screens.dns.panel },
+      {
+        title: t("Find the records that will not be copied", "先找出不会自动复制的记录"),
+        body: t(
+          "`A`, `AAAA`, `CNAME`, `TXT` and `MX` are copied. The plan counts the rest, such as `CAA` and `SRV`, so they can be added by hand.",
+          "`A`、`AAAA`、`CNAME`、`TXT` 与 `MX` 会自动复制。`CAA`、`SRV` 等其他类型，计划会列出数量，需手动补上。",
+        ),
+      },
+      {
+        title: t("Turn off DNSSEC where it is on", "开着 DNSSEC 的，先关掉"),
+        body: t(
+          "Signatures from the old provider make the new zone look forged. Turn them off at the registrar and let the old answers expire. The application does not check this yet.",
+          "旧服务商的签名会让新解析区被当成伪造。先在注册商处关闭，等旧结果过期后再迁移。应用目前还不会检查这一项。",
+        ),
+      },
+      {
+        title: t("Try two or three domains", "先迁两三个试试"),
+        body: t(
+          "Take names that receive little mail, send a test message, then move the rest in batches.",
+          "挑几个邮件不多的域名，迁完发一封测试邮件，没问题再分批迁其余的。",
+        ),
+      },
+      {
+        title: t("Read the plan, then tick the box", "看清计划，再勾选确认"),
+        body: t(
+          "Every domain takes the same four steps, and its nameservers come third. A switch always counts as high risk, so it has a box of its own.",
+          "每个域名都走同样的四步，Nameserver 排在第三。切换始终按高风险处理，必须单独勾选。",
+        ),
+        shot: {
+          name: "dns-plan",
+          alt: t(
+            "DNS switch for one domain: current and target nameservers, four steps in order, and a box to tick before approving.",
+            "单个域名的 DNS 切换窗口：当前与目标 Nameserver、按顺序排列的四个步骤，以及批准前必须勾选的确认项。",
+          ),
+        },
+      },
+      {
+        title: t("Wait for the public answer", "等公共解析给出新结果"),
+        body: t(
+          "A domain is done when the registrar, public resolvers and the new zone agree. The old zone is not deleted.",
+          "注册商、公共解析器与新解析区三方一致，这个域名才算完成。旧解析区不会被删除。",
+        ),
+      },
     ],
   },
-  diagram: {
-    title: t("Dual zones, single live authority", "双区过渡，始终唯一解析生效"),
-    nodes: {
-      left: { title: t("Old provider", "原服务商"), caption: t("Answers until delegation moves", "委派切换前持续应答"), rows: [{ k: t("Mail records", "邮件记录"), v: v("5") }, { k: t("After switch", "切换后"), v: v("detached") }] },
-      center: { title: t("DNS switch", "DNS 迁移"), caption: t("Import, compare, delegate", "导入、核对、委派") },
-      right: { title: t("New provider", "新服务商"), caption: t("Populated before serving traffic", "接管前已完整导入"), rows: [{ k: t("Mail records", "邮件记录"), v: { t: v("5"), tone: "success" } }, { k: t("After switch", "切换后"), v: { t: v("verified"), tone: "success" } }] },
-      forward: t("Records copied first", "先复制记录"),
-      back: t("Public DoH confirms", "公共 DoH 确认"),
-    },
-  },
-  cards: {
-    title: t("Common migration failures avoided", "规避的常见迁移故障"),
+  notes: {
+    title: t("How moves usually go wrong", "迁移通常错在哪里"),
     items: [
-      { visual: "spf", title: t("Missing SPF record", "漏迁 SPF 记录"), body: t("Mail silently lands in spam. Previews highlight mail records separately before cutover.", "预览单独汇总邮件记录，避免漏迁导致邮件进垃圾箱。") },
-      { visual: "switch", title: t("Nameservers switched too early", "过早切换 Nameserver"), body: t("Empty target zones drop live traffic. Here the step order is strictly enforced.", "固定顺序禁止在导入完成前变更权威委派。") },
-      { panel: { kind: "facts", title: t("Before switching", "切换前置条件"), rows: [{ k: v("DNSSEC"), v: { t: t("Disable first", "须先关闭"), tone: "warning" } }, { k: t("Where", "操作位置"), v: t("Old host and registrar", "原服务商与注册商") }, { k: t("Automation status", "自动化状态"), v: t("Planned (not in current build)", "规划中，当前版本未包含") }] }, title: t("DNSSEC left enabled", "未提前关闭 DNSSEC"), body: t("Old signatures break resolution on the new host. Disable DNSSEC and wait for expiry before cutting over.", "旧签名会让新解析区被判定异常；迁移前须先关闭并等待缓存失效。") },
+      { icon: "letters", title: t("SPF is forgotten", "漏了 SPF"), body: t("Mail then lands in spam. SPF is a `TXT` record, so it is copied with the others.", "邮件会进垃圾箱。SPF 是一条 `TXT` 记录，会随其他记录一起复制。") },
+      { icon: "clock", title: t("Nameservers change too early", "太早切换 Nameserver"), body: t("An empty zone answers nobody. Here the copy always comes first.", "空的解析区谁也不应答。这里总是先复制，再切换。") },
+      { icon: "building", title: t("The registrar has no way in", "注册商不开放接口"), body: t("Cloudflare Registrar becomes a task by hand, with the exact values to enter.", "Cloudflare 注册商会转为人工任务，并给出要填写的准确值。") },
+      { icon: "history", title: t("Nobody kept a way back", "没留退路"), body: t("The old zone stays, so another switch can point the domain back to it.", "旧解析区仍在，可以再切换一次指回去。") },
     ],
   },
   faq: {
     title: t("Common questions", "常见问题"),
     items: [
-      { q: t("Are records outside A/AAAA/CNAME/TXT/MX copied?", "A/AAAA/CNAME/TXT/MX 以外的记录会被复制吗？"), a: t("No. Automatic import covers `A`, `AAAA`, `CNAME`, `TXT` and `MX` records only. Copy `CAA`, `SRV`, `HTTPS` or other record types manually after checking the source dashboard.", "不会。当前仅自动导入 `A`、`AAAA`、`CNAME`、`TXT` 与 `MX` 五类记录；`CAA`、`SRV`、`HTTPS` 等其他记录请对照原控制台手动添加。") },
-      { q: t("Should the whole portfolio move at once?", "需要一次性迁移全部域名吗？"), a: t("Migrate a small pilot batch first, confirm mail delivery, then run the remaining batches.", "建议先以少量域名试迁并核实邮件收发，再分批推进其余资产。") },
+      { q: t("Does one failed domain stop the others?", "一个域名失败，会拖住其他域名吗？"), a: t("No. Each domain has its own steps and stops or finishes by itself.", "不会。每个域名各走各的步骤，各自完成或停下。") },
+      { q: t("What if the current records cannot be read?", "读不到现有记录怎么办？"), a: t("The plan says so: the new zone would start empty. Connect the current DNS provider first, or add the records by hand.", "计划会注明：新解析区将是空的。先接入当前的 DNS 服务商，或手动补上记录。") },
+      { q: t("Which providers can domains move to?", "可以迁到哪些服务商？"), a: t("Cloudflare and Alibaba Cloud DNS. See [DNS providers](platforms/dns-providers).", "Cloudflare 与阿里云云解析。详见[DNS 服务商](platforms/dns-providers)。") },
     ],
   },
-  next: { label: t("DNS and verification architecture", "了解 DNS 与验证架构"), route: "products/dns" },
+  next: { label: t("How DNS changes work", "了解 DNS 切换"), route: "products/dns" },
 };

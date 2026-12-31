@@ -21,7 +21,7 @@
   gap: 16px;
   width: 100%;
   max-width: 980px;
-  padding: 20px 24px 32px;
+  padding: var(--space-4);
 }
 .download-hero {
   display: flex;
@@ -55,7 +55,7 @@
 .download-hero-title {
   margin: 0;
   color: var(--text-1);
-  font-size: 19px;
+  font-size: var(--text-xl);
   font-weight: var(--weight-semibold);
   letter-spacing: -0.01em;
 }
@@ -76,14 +76,12 @@
 }
 .download-hero-meta {
   color: var(--text-3);
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
 }
 .download-gate-row {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 11px 16px;
+  padding: 11px 14px;
   border-bottom: 1px solid var(--gd-line);
 }
 .download-gate-row:last-child {
@@ -91,14 +89,12 @@
 }
 .download-gate-index {
   color: var(--text-3);
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
 }
 .download-gate-label {
   flex: 1;
   min-width: 0;
   color: var(--text-1);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 .download-targets {
   display: grid;
@@ -109,7 +105,7 @@
   display: flex;
   flex-direction: column;
   gap: 14px;
-  padding: 18px;
+  padding: 14px;
   border: 1px solid var(--gd-line);
   border-radius: var(--radius-md);
   background: var(--gd-panel);
@@ -138,13 +134,11 @@
 }
 .download-card-title {
   color: var(--text-1);
-  font-size: 15px;
+  font-size: var(--text-lg);
   font-weight: var(--weight-semibold);
 }
 .download-card-variant {
   color: var(--text-3);
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
 }
 .download-checksum {
   display: flex;
@@ -181,8 +175,6 @@
 }
 .download-size {
   color: var(--text-3);
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
 }
 .download-linux-note {
   display: flex;
@@ -212,7 +204,7 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 18px;
+  padding: 14px;
   border-right: 1px solid var(--gd-line);
 }
 .download-ledger-col--right {
@@ -221,7 +213,7 @@
 .download-ledger-heading {
   margin: 0;
   color: var(--text-1);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: var(--weight-semibold);
 }
 .download-steps {
@@ -259,7 +251,7 @@
 }
 .download-step-title {
   color: var(--text-1);
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: var(--weight-medium);
 }
 .download-step-body {
@@ -313,10 +305,5 @@
   }
   .download-ledger-col--right {
     border-bottom: 0;
-  }
-}
-@container (max-width: 560px) {
-  .download-inner {
-    padding: 12px;
   }
 }

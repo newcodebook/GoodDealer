@@ -365,7 +365,7 @@ export function DomainDetail({
                     <KeyValueRow label={copy.dnsProvider} value={sections.dns.provider} tone="muted" />
                     <KeyValueRow
                       label={copy.nameserver}
-                      value={<span className="domain-detail-code">{sections.dns.nameservers[0] ?? "—"}</span>}
+                      value={<span className="gd-t-code domain-detail-value--muted">{sections.dns.nameservers[0] ?? "—"}</span>}
                       {...(canEdit && onChangeNameserver !== undefined ? {
                         actions: <Button size="sm" variant="ghost" onClick={onChangeNameserver}>{copy.change}</Button>,
                       } : {})}
@@ -430,7 +430,7 @@ export function DomainDetail({
                 <div className="domain-detail-ownership">
                   <img src={keyholeUrl} width="30" height="30" alt="" />
                   <p className="gd-t-body-2">
-                    {copy.ownershipVia} <span className="domain-detail-code domain-detail-code--strong">{sections.ownership.txtHost}</span>{" "}
+                    {copy.ownershipVia} <span className="gd-t-code domain-detail-value--strong">{sections.ownership.txtHost}</span>{" "}
                     {sections.ownership.lastVerifiedLabel === null ? null : <>{copy.ownershipVerifiedSuffix} {sections.ownership.lastVerifiedLabel}</>}
                   </p>
                 </div>
@@ -455,6 +455,7 @@ export function DomainDetail({
                   />
                 ) : (
                   <Table<DomainListing>
+                    borderless
                     {...shellTableLabels(locale)}
                     density="compact"
                     rowKey={(row, index) => row.marketKey ?? `${row.platform}:${index}`}
@@ -483,13 +484,14 @@ export function DomainDetail({
                 } : {})}
               >
                 <Table<DomainDnsRecord>
+                  borderless
                   {...shellTableLabels(locale)}
                   density="compact"
                   rowKey={(row) => `${row.type}:${row.host}:${row.value}`}
                   columns={[
                     { key: "type", label: copy.type, width: 64, render: (row) => <span className="domain-detail-record-type">{row.type}</span> },
-                    { key: "host", label: copy.host, render: (row) => <span className="domain-detail-code">{row.host}</span> },
-                    { key: "value", label: copy.value, render: (row) => <span className="domain-detail-code domain-detail-code--muted">{row.value}</span> },
+                    { key: "host", label: copy.host, render: (row) => <span className="gd-t-code domain-detail-value--muted">{row.host}</span> },
+                    { key: "value", label: copy.value, render: (row) => <span className="gd-t-code domain-detail-value--muted">{row.value}</span> },
                     { key: "ttl", label: copy.ttl, numeric: true, muted: true, width: 64 },
                   ]}
                   rows={sections.dns.records}
@@ -501,10 +503,10 @@ export function DomainDetail({
                 <ol className="domain-detail-history">
                   {sections.history.map((entry) => (
                     <li key={entry.revision}>
-                      <span className="domain-detail-code domain-detail-code--faint">rev {entry.revision}</span>
+                      <span className="gd-t-code domain-detail-value--faint">rev {entry.revision}</span>
                       <span className="domain-detail-history-label">{entry.label}</span>
                       <Tag>{entry.field}</Tag>
-                      <span className="domain-detail-code domain-detail-code--faint domain-detail-history-when">{entry.whenLabel}</span>
+                      <span className="gd-t-code domain-detail-value--faint domain-detail-history-when">{entry.whenLabel}</span>
                     </li>
                   ))}
                 </ol>
@@ -529,11 +531,11 @@ export function DomainDetail({
           <div className="domain-detail-price-row">
             <span className="gd-t-body-2">
               {copy.currentPrice}{" "}
-              <span className="domain-detail-code domain-detail-code--faint">
+              <span className="gd-t-code domain-detail-value--faint">
                 {asset.targetPrice === null ? "—" : money(asset.targetPrice.amount, asset.targetPrice.currency)}
               </span>
             </span>
-            <span className="domain-detail-code--faint">→</span>
+            <span className="gd-t-code domain-detail-value--faint">→</span>
             <div className="domain-detail-price-inputs">
               <Select
                 size="sm"
@@ -573,7 +575,7 @@ export function DomainDetail({
           </>
         )}
       >
-        <p className="gd-t-body"><span className="domain-detail-code domain-detail-code--strong">{asset.domain}</span> {copy.delistBody}</p>
+        <p className="gd-t-body"><span className="gd-t-code domain-detail-value--strong">{asset.domain}</span> {copy.delistBody}</p>
       </Dialog>
       <Dialog
         open={dialog === "delete"}

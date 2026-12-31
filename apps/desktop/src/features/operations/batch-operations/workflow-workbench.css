@@ -21,7 +21,7 @@
   align-items: start;
 }
 
-@container gd-workspace (max-width: 980px) {
+@container gd-workspace (max-width: 960px) {
   .wf-workbench-grid {
     grid-template-columns: minmax(0, 1fr);
   }

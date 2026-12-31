@@ -7,6 +7,14 @@
   background: var(--gd-panel);
   box-shadow: var(--rim-top);
 }
+/* The table is the content of a region or a flush panel, which already draws the edge, so it adds no
+   second frame. Inside a flex region it also takes the space that is left. */
+.gd-table-shell--borderless {
+  flex: 1;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
 .gd-table-scroll {
   overflow: auto;
   flex: 1;

@@ -20,7 +20,11 @@
 .gd-t-meta{font:var(--weight-regular) var(--text-2xs)/1.4 var(--font-sans);color:var(--text-3);margin:0}
 .gd-t-metric{font:var(--weight-medium) var(--text-2xl)/1.1 var(--font-mono);font-variant-numeric:tabular-nums;color:var(--text-1);margin:0}
 .gd-t-metric-sm{font:var(--weight-medium) var(--text-lg)/1.2 var(--font-mono);font-variant-numeric:tabular-nums;color:var(--text-1);margin:0}
-.gd-t-code{font:var(--weight-regular) var(--text-xs)/1.4 var(--font-mono);color:var(--text-2);margin:0}
+/* Identifiers, amounts and times inside other text. The two code roles alone keep the colour, weight and
+   line height around them, so a value can carry a state colour. */
+.gd-t-code,.gd-t-code-sm{font-family:var(--font-mono);font-variant-numeric:tabular-nums;font-variant-ligatures:none}
+.gd-t-code{font-size:var(--text-xs)}
+.gd-t-code-sm{font-size:var(--text-2xs)}
 /* emphasis text helpers — one hue, one meaning */
 .gd-em-value{color:var(--emphasis-value)}
 .gd-em-system{color:var(--emphasis-system)}

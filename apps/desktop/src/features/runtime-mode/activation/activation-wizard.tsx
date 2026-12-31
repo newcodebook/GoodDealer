@@ -41,7 +41,7 @@ export function ActivationWizard({ locale, view, onAction, onSubmitDevice, onTog
       {can("back") ? <Button variant="ghost" onClick={() => onAction("back")}>{copy.back}</Button> : null}
       {can("skip") ? <Button variant="ghost" onClick={() => onAction("skip")}>{copy.skip}</Button> : null}
       <span className="activation-spacer" />
-      <span className="activation-mono activation-faint">{fill(copy.stepProgress, { index: String(index + 1), total: String(steps.length) })}</span>
+      <span className="gd-t-code-sm activation-faint">{fill(copy.stepProgress, { index: String(index + 1), total: String(steps.length) })}</span>
       <Button variant="primary" disabled={!can(next.action)} onClick={() => onAction(next.action)}>{next.label}</Button>
     </footer>
   );
@@ -150,7 +150,7 @@ export function ActivationWizard({ locale, view, onAction, onSubmitDevice, onTog
                 {view.importState === "in_progress" ? (
                   <>
                     <ProgressBar segments={[{ value: view.progress, tone: "sync" }]} height={8} label={copy.importProgress} />
-                    <span className="activation-mono activation-muted">{view.progress}% · {copy.importProgress}</span>
+                    <span className="gd-t-code-sm activation-muted">{view.progress}% · {copy.importProgress}</span>
                   </>
                 ) : (
                   <div className="activation-row">
@@ -221,7 +221,7 @@ function DeviceStep({ locale, view, onSubmitDevice, footer }: {
             <div className="activation-row">
               <StatusDot kind="active" />
               <Badge tone="gold">ACTIVE</Badge>
-              <span className="gd-t-body-2">{copy.leaseIssued} · <span className="activation-mono activation-gold">{copy.epoch} {view.activeLease.leaseEpoch}</span></span>
+              <span className="gd-t-body-2">{copy.leaseIssued} · <span className="gd-t-code-sm activation-gold">{copy.epoch} {view.activeLease.leaseEpoch}</span></span>
             </div>
           ) : (
             <div className="activation-row">

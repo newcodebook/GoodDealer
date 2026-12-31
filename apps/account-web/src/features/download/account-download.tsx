@@ -142,7 +142,7 @@ export function AccountDownload(props: AccountDownloadProps) {
                 ? copy.downloadBtn.replace("{platform}", detectedOs === "macos" ? copy.macTitle : copy.winTitle)
                 : copy.prereleaseAction}
             </Button>
-            <span className="download-hero-meta">
+            <span className="gd-t-code-sm download-hero-meta">
               {isPreview
                 ? copy.detectedMeta.replace("{platform}", detectedOs === "macos" ? copy.macTitle : copy.winTitle)
                 : copy.prereleaseMeta}
@@ -154,7 +154,7 @@ export function AccountDownload(props: AccountDownloadProps) {
           <Panel flush title={copy.gatesTitle}>
             {gates.map((gate, index) => (
               <div key={gate} className="download-gate-row">
-                <span className="download-gate-index">0{index + 1}</span>
+                <span className="gd-t-code-sm download-gate-index">0{index + 1}</span>
                 <span className="download-gate-label">{gate}</span>
                 <Badge tone="warning" mono={false}>{copy.gateStatusOpen}</Badge>
               </div>
@@ -178,7 +178,7 @@ export function AccountDownload(props: AccountDownloadProps) {
                 </div>
                 <div className="download-card-copy">
                   <span className="download-card-title">{platform.title}</span>
-                  <span className="download-card-variant">{platform.variant}</span>
+                  <span className="gd-t-code-sm download-card-variant">{platform.variant}</span>
                 </div>
                 <div className="download-checksum">
                   <span className="gd-t-label">{copy.checksumLabel}</span>
@@ -198,7 +198,7 @@ export function AccountDownload(props: AccountDownloadProps) {
                   )}
                 </div>
                 <div className="download-card-foot">
-                  {artifact === null ? null : <span className="download-size">{artifact.sizeLabel}</span>}
+                  {artifact === null ? null : <span className="gd-t-code-sm download-size">{artifact.sizeLabel}</span>}
                   <Button
                     size="sm"
                     block

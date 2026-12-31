@@ -67,14 +67,14 @@
 }
 .account-brand-name {
   color: var(--text-1);
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: var(--weight-semibold);
   letter-spacing: -0.01em;
 }
 .account-brand-sub {
   color: var(--text-3);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: var(--text-2xs);
   letter-spacing: 0.04em;
 }
 .account-identity {
@@ -114,7 +114,7 @@
   align-items: center;
   gap: 12px;
   height: 52px;
-  padding: 0 18px;
+  padding: 0 var(--space-4);
   border-bottom: 1px solid var(--gd-line);
   background: var(--gd-chrome);
   box-shadow: inset 0 1px 0 color-mix(in oklab, var(--gd-text) 4%, transparent);
@@ -124,7 +124,7 @@
   min-width: 0;
   margin: 0;
   color: var(--text-1);
-  font-size: 15px;
+  font-size: var(--text-lg);
   font-weight: var(--weight-semibold);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -167,7 +167,7 @@
   border-right: 0;
   background: transparent;
 }
-@media (max-width: 1024px) and (min-width: 641px) {
+@media (max-width: 1080px) and (min-width: 641px) {
   .account-sidebar {
     width: 56px;
   }
@@ -187,7 +187,6 @@
 @media (max-width: 640px) {
   .account-topbar {
     gap: 8px;
-    padding: 0 var(--space-3);
   }
   .account-crumb {
     display: none;

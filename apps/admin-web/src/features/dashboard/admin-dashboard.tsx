@@ -109,7 +109,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
   const momText = copy.momDelta.replace("{delta}", momDeltaStr);
 
   const txColumns: readonly TableColumn<AdminRecentTransactionRow>[] = [
-    { key: "id", label: copy.colTxId, render: (row) => <span className="adash-mono adash-faint">{row.id}</span> },
+    { key: "id", label: copy.colTxId, render: (row) => <span className="gd-t-code-sm adash-faint">{row.id}</span> },
     { key: "customer", label: copy.colCustomer, render: (row) => <span className="adash-strong">{row.customer}</span> },
     {
       key: "status",
@@ -316,7 +316,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
                       <span>{row.label}</span>
                     </span>
                     <span className="adash-mix-count">{row.count.toLocaleString(locale)} <small>{copy.termCountUnit}</small></span>
-                    <span className="adash-mix-meta">
+                    <span className="gd-t-code-sm adash-mix-meta">
                       {row.mrrUsd > 0 ? copy.termMrrMeta.replace("{amount}", compactUsd(row.mrrUsd)) : copy.termFixedNote}
                     </span>
                   </div>
@@ -335,7 +335,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
                 rowKey="id"
                 density="regular"
                 label={copy.recentTxTitle}
-                style={{ border: "none", borderRadius: 0 }}
+                borderless
               />
             </Panel>
           </div>
@@ -347,7 +347,7 @@ export function AdminDashboard(props: AdminDashboardProps) {
                   <span className={`adash-attn-chip adash-attn-chip--${item.tone}`}>{item.icon}</span>
                   <div className="adash-attn-copy">
                     <span className="adash-attn-title">{item.title}</span>
-                    <span className="adash-attn-meta">{item.meta}</span>
+                    <span className="gd-t-code-sm adash-attn-meta">{item.meta}</span>
                   </div>
                   <button type="button" className="adash-attn-cta" onClick={() => onNavigate(item.route)}>{item.cta}</button>
                 </div>

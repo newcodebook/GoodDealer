@@ -51,7 +51,10 @@ export interface DesktopShellProps {
   readonly children?: ReactNode;
 }
 
-/** Responsive breakpoints aligned with spacing tokens (>= 1080 compact / >= 1320 wide). */
+/**
+ * Shell width tiers (see brand/guidelines/window-sizing.html). Below 1080 the navigation collapses to
+ * the icon rail and the status bar keeps its core segments; from 1320 it shows every segment.
+ */
 const compactWidth = 1080;
 const wideWidth = 1320;
 const secondaryWidth = compactWidth;

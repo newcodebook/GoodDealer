@@ -302,10 +302,6 @@
 .activation-spacer {
   flex: 1;
 }
-.activation-mono {
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-}
 .activation-faint {
   color: var(--text-3);
   font-size: var(--text-xs);

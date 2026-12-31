@@ -1,5 +1,4 @@
 import { t, v, type Source } from "../../localize";
-import { screens } from "../screens";
 import type { ProductContent } from "./index";
 
 export const aftermarket: Source<ProductContent> = {
@@ -10,114 +9,66 @@ export const aftermarket: Source<ProductContent> = {
       "在 Afternic、Atom、SellerHub、Sedo、易名与爱名网（22.cn）跨市场挂售，保留美元、欧元、英镑与人民币独立定价，并人工核查售出后遗留挂售。",
     ),
   },
-  emblem: "venues",
-  title: t("Sell across marketplaces from one row", "一行管理多市场挂售"),
+  title: t("Every marketplace, one sales desk", "多个市场，一张销售台"),
   lead: t(
-    "Publish, reprice and delist across venues in one batch. Each venue's currency, price step and admission rules are checked before sending.",
-    "单批次完成跨市场挂售、改价与下架；发送前逐一校验各市场币种、价格粒度与准入规则。",
+    "List, reprice and delist across marketplaces from one table. Currency, price step and entry rules are checked before anything is sent.",
+    "在一张表里完成跨市场挂售、改价与下架。发送之前，先核对各市场的币种、价格粒度与准入规则。",
   ),
-  strip: [
-    { term: t("Seven venues in scope", "七个首发市场"), detail: v("Afternic, Atom, SellerHub, Sedo…") },
-    { term: t("Four currencies", "四种币种"), detail: v("USD, EUR, GBP, CNY") },
-    { term: t("Venue-native batch limits", "遵循平台批量上限"), detail: t("Afternic 500 · Sedo 50 · SellerHub 1/req", "Afternic 500 · Sedo 50 · SellerHub 单域名接口") },
-    { term: t("Read back after write", "写入后回读"), detail: t("A sent price is not yet live", "已发送不等于已生效") },
-  ],
-  tour: {
-    title: t("From inventory to live listing", "从库存到在售挂售"),
+  shot: {
+    name: "sales",
+    layout: "window",
+    alt: t(
+      "The sales page: 186 active listings, each row with its marketplaces, buy-now price, status, and reprice and delist actions.",
+      "销售管理界面：186 条在售挂售，每行列出所在市场、一口价、状态，以及改价与下架操作。",
+    ),
+  },
+  proofs: {
+    title: t("What happens to a price change?", "一次改价会经过什么？"),
     items: [
       {
-        icon: "store",
-        title: t("Choose venues per domain", "按域名选择挂售市场"),
-        body: t("Select marketplaces in bulk, then adjust individual rows. Unconnected venues stay clearly marked.", "整批选择市场后再逐行微调；未连接的市场会清晰标识。"),
-        panel: {
-          kind: "table",
-          title: t("Publish 24 domains", "挂售 24 个域名"),
-          columns: [{ label: t("Venue", "市场") }, { label: t("Domains", "域名") }, { label: t("State", "状态"), align: "end" }],
-          rows: [
-            [v("Afternic"), v("24"), { t: t("Ready", "就绪"), tone: "success" }],
-            [v("SellerHub"), v("24"), { t: t("Needs TXT", "需 TXT 验证"), tone: "warning" }],
-            [v("Sedo"), v("18"), { t: t("Ready", "就绪"), tone: "success" }],
-            [v("Atom"), v("0"), { t: t("Not connected", "未连接"), tone: "muted" }],
-          ],
-        },
-      },
-      {
-        icon: "tag",
-        title: t("Enforce venue price rules", "严格校验价格粒度"),
-        body: t("Afternic and Atom accept whole USD; eName and 22.cn accept whole CNY. Decimal amounts are rejected instead of silently rounded.", "Afternic 与 Atom 仅收整数美元，易名与爱名网（22.cn）仅收整数人民币；带小数金额直接拒收，不会自动取整。"),
-        panel: {
-          kind: "table",
-          title: t("Price check", "价格检查"),
-          columns: [{ label: t("Venue", "市场") }, { label: t("Price", "价格") }, { label: t("Result", "结果"), align: "end" }],
-          rows: [
-            [v("Afternic"), v("USD 4,799.50"), { t: t("Rejected", "已拒绝"), tone: "danger" }],
-            [v("SellerHub"), v("USD 4,799.50"), { t: t("Accepted", "通过"), tone: "success" }],
-            [v("Sedo"), v("EUR 4,450.00"), { t: t("Accepted", "通过"), tone: "success" }],
-            [t("22.cn", "爱名网（22.cn）"), v("CNY 34,000"), { t: t("Accepted", "通过"), tone: "success" }],
-          ],
-        },
-      },
-      {
-        icon: "layers",
-        title: t("Set supported venue terms", "按市场支持项设置条款"),
-        body: t("Floor price, minimum offer and lease-to-own appear only on venues whose API supports them.", "底价、最低报价与分期购买仅在支持对应字段的市场中显示。"),
-        panel: {
-          kind: "facts",
-          title: v("Afternic · northpier.example"),
-          rows: [
-            { k: v("BIN"), v: { t: v("USD 4,800"), tone: "value" } },
-            { k: t("Floor price", "底价"), v: { t: v("USD 3,600"), tone: "value" } },
-            { k: t("Minimum offer", "最低报价"), v: { t: v("USD 500"), tone: "value" } },
-            { k: t("Lease to own", "分期购买"), v: t("Allowed", "允许") },
-          ],
-        },
-      },
-      {
-        icon: "shield",
-        title: t("Track ownership verification", "跟进所有权验证"),
-        body: t("When SellerHub requests proof, verification TXT records are prepared and read back from the account view.", "当 SellerHub 要求验证时，自动准备 TXT 记录并以账户视图结果作为已验证依据。"),
-        panel: {
-          kind: "steps",
-          title: v("harborlane.example · SellerHub"),
-          rows: [
-            { label: t("Challenge read from API", "从 API 读取验证记录"), meta: v("14:06"), state: "done" },
-            { label: t("TXT visible in public DNS", "TXT 已在公共 DNS 可见"), meta: v("14:11"), state: "done" },
-            { label: t("Verified in account view", "账户视图确认通过"), meta: t("Waiting for venue", "等待平台确认"), state: "active" },
-          ],
-        },
-      },
-      {
-        icon: "history",
-        title: t("Review stale listings after a sale", "售出防漏下架核查"),
-        body: t("Target review workflow surfaces listings missing from inventory; delisting always waits for manual approval.", "目标流程会标出已离开资产库但仍在售的挂售；下架始终需人工确认。"),
-        panel: screens.delist.panel,
+        shot: "reprice",
+        question: t("Which prices move, and from what?", "哪些价格会动，原来是多少？"),
+        answer: t(
+          "The new price is set against the current one on every marketplace that lists the domain. Each marketplace then reports its own result.",
+          "在挂售该域名的每个市场上，新价格都与当前价对照列出；提交后由各市场分别回报结果。",
+        ),
+        steps: [
+          { mark: "current", label: t("Read the current price on each marketplace", "看各市场的当前价") },
+          { mark: "next", label: t("Compare it with the new price", "对照新价格") },
+          { mark: "confirm", label: t("Confirm, and only then is it sent", "确认后才提交") },
+        ],
+        alt: t(
+          "Price change dialog for one domain: Afternic, Sedo and Spaceship each show a current price, a new price and the status Awaiting confirmation.",
+          "单个域名的改价窗口：Afternic、Sedo 与 Spaceship 各列出当前价格、新价格与“待确认”状态。",
+        ),
+        link: { label: t("List in bulk, step by step", "查看批量挂售流程"), route: "solutions/bulk-listing" },
       },
     ],
   },
-  workbench: {
-    title: t("The sales desk", "销售工作台"),
-    tabs: [
-      { icon: "store", title: t("Listings", "挂售"), body: t("Every venue, side by side", "各市场并列"), screen: screens.sales },
-      { icon: "tag", title: t("Repricing", "改价"), body: t("Before and after, per venue", "逐市场前后对照"), screen: screens.reprice },
-      { icon: "shield", title: t("Ownership", "所有权"), body: t("TXT checks still open", "未完成的 TXT 验证"), screen: screens.ownership },
-      { icon: "minus", title: t("Delisting", "下架"), body: t("Review stale offers", "核查遗留挂售"), screen: screens.delist },
+  rules: {
+    title: t("What it refuses to do quietly", "不会悄悄替人做的事"),
+    items: [
+      { icon: "tag", title: t("Round a price", "擅自取整"), body: t("Afternic and Atom take whole dollars, eName and 22.cn whole yuan. Anything finer is refused, not rounded.", "Afternic 与 Atom 只收整数美元，易名与爱名网（22.cn）只收整数人民币；带小数的价格直接拒收，不取整。") },
+      { icon: "globe", title: t("Convert a currency", "自动换汇"), body: t("Dollars, euros, pounds and yuan are priced separately, in the currency each marketplace uses.", "美元、欧元、英镑与人民币分别定价，沿用各市场自己的币种。") },
+      { icon: "layers", title: t("Offer terms that do not exist", "套用不支持的条款"), body: t("Floor price, minimum offer and lease-to-own appear only where the marketplace accepts them.", "底价、最低报价与分期购买只在市场支持时出现。") },
+      { icon: "minus", title: t("Delist after a sale", "售出后自动下架"), body: t("A planned review will point out listings that look stale. Each removal will still need approval.", "规划中的核查会标出疑似遗留的挂售，每次下架仍须人工批准。") },
     ],
   },
   diagram: {
-    title: t("One intent, several venues", "一个意图，多个市场"),
-    lead: t("Approve the batch once; each marketplace executes, reads back and records independently.", "整批批准一次，各市场独立写入、回读并记录结果。"),
+    title: t("What if one marketplace fails?", "有一个市场失败了怎么办？"),
+    lead: t("The batch is approved once. Each marketplace runs, reads back and reports on its own.", "整批只批准一次；各市场各自执行、回读并回报结果。"),
     nodes: {
       left: {
         title: t("Batch approval", "批次批准"),
         caption: t("One approval for the batch", "整批一次批准"),
         rows: [
           { k: t("Domains", "域名"), v: v("24") },
-          { k: t("Venues", "市场"), v: v("3") },
-          { k: t("Writes", "写入"), v: v("66") },
+          { k: t("Marketplaces", "市场"), v: v("3") },
+          { k: t("Changes", "改动"), v: v("66") },
           { k: t("Skipped", "已跳过"), v: { t: v("6"), tone: "warning" } },
         ],
       },
-      center: { title: t("Local engine", "本机引擎"), caption: t("Runs on the Active device", "运行于 Active 设备") },
+      center: { title: t("Desktop app", "桌面应用"), caption: t("Runs on the active computer", "运行于主控电脑") },
       right: {
         title: t("Marketplaces", "交易市场"),
         caption: t("Reported independently", "逐一回报结果"),
@@ -127,8 +78,8 @@ export const aftermarket: Source<ProductContent> = {
           { k: v("Sedo"), v: { t: v("18 / 18"), tone: "success" } },
         ],
       },
-      forward: t("Writes at each venue's rate limit", "按各市场限速写入"),
-      back: t("Reads back live listing state", "回读在售状态"),
+      forward: t("Sends at each marketplace's own pace", "按各市场限速发送"),
+      back: t("Reads each listing back", "逐条回读在售状态"),
     },
   },
   faq: {
@@ -144,14 +95,14 @@ export const aftermarket: Source<ProductContent> = {
       {
         q: t("Are currencies converted automatically?", "会自动换算币种吗？"),
         a: t(
-          "No. Prices stay in each venue's own currency so exchange-rate swings never rewrite an ask.",
+          "No. Prices stay in each marketplace's own currency, so an exchange-rate swing never rewrites an ask.",
           "不会。每个币种单独定价，汇率波动不会自动修改标价。",
         ),
       },
       {
-        q: t("Can one failed venue block the rest?", "单个市场失败会阻塞其他市场吗？"),
+        q: t("Can one failed marketplace block the rest?", "单个市场失败会阻塞其他市场吗？"),
         a: t(
-          "No. Each venue runs as an independent step; retryable failures stay isolated.",
+          "No. Each marketplace runs on its own. A failed one stays on the list and can be retried by itself.",
           "不会。各市场为独立步骤，失败项保留在清单中以便单独重试。",
         ),
       },

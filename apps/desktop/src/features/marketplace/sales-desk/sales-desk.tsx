@@ -103,10 +103,10 @@ export function SalesDesk({
   const readOnly = view.freshness.source === "standby_cloud";
   const can = (action: MarketplaceAction) => hasMarketplaceActionGrant(view, action);
   const money = (value: CommerceMoney) => formatAssetMoney(locale, value.amount, value.currency);
-  const mono = (text: string, className = "") => <span className={`sales-mono ${className}`}>{text}</span>;
+  const mono = (text: string, className = "") => <span className={`gd-t-code ${className}`}>{text}</span>;
   const domainCell = (domain: string) => onOpenAsset === undefined
-    ? <span className="sales-mono sales-strong"><DomainName domain={domain} /></span>
-    : <button type="button" className="sales-mono sales-strong gd-inline-link" onClick={() => onOpenAsset(domain)}><DomainName domain={domain} /></button>;
+    ? <span className="gd-t-code sales-strong"><DomainName domain={domain} /></span>
+    : <button type="button" className="gd-t-code sales-strong gd-inline-link" onClick={() => onOpenAsset(domain)}><DomainName domain={domain} /></button>;
   const tableLabels = shellTableLabels(locale);
 
   const listingStatus = (listing: ListingView) => {
@@ -305,6 +305,7 @@ export function SalesDesk({
         label={copy.title}
         left={(
           <Tabs
+            borderless
             active={activeTab}
             onChange={(key) => setTab(key === "listings" || key === "deals" ? key : "offers")}
             items={tabItems}
@@ -316,6 +317,7 @@ export function SalesDesk({
       <div className="sales-body">
         {activeTab === "listings" ? (
           <Table<ListingView>
+            borderless
             {...tableLabels}
             label={copy.listings}
             rowKey="id"
@@ -341,8 +343,8 @@ export function SalesDesk({
           />
         ) : null}
         {activeTab !== "listings" && !offersDealsAvailable ? <p className="sales-readonly gd-t-meta">{copy.offersDealsUnavailable}</p> : null}
-        {activeTab === "offers" && offersDealsAvailable ? <Table<OfferView> {...tableLabels} label={copy.offers} rowKey="id" columns={offerColumns} rows={view.offers} emptyText={noRows} maxHeight="100%" /> : null}
-        {activeTab === "deals" && offersDealsAvailable ? <Table<DealView> {...tableLabels} label={copy.deals} rowKey="id" columns={dealColumns} rows={view.deals} emptyText={noRows} maxHeight="100%" /> : null}
+        {activeTab === "offers" && offersDealsAvailable ? <Table<OfferView> borderless {...tableLabels} label={copy.offers} rowKey="id" columns={offerColumns} rows={view.offers} emptyText={noRows} maxHeight="100%" /> : null}
+        {activeTab === "deals" && offersDealsAvailable ? <Table<DealView> borderless {...tableLabels} label={copy.deals} rowKey="id" columns={dealColumns} rows={view.deals} emptyText={noRows} maxHeight="100%" /> : null}
       </div>
 
       <Dialog
@@ -396,7 +398,7 @@ export function SalesDesk({
         {countering === null ? null : (
           <div className="sales-dialog">
             <span className="sales-row">
-              <span className="sales-mono sales-strong"><DomainName domain={countering.domain} /></span>
+              <span className="gd-t-code sales-strong"><DomainName domain={countering.domain} /></span>
               <span className="sales-faint gd-t-meta">{fill(copy.counterContext, { offer: money(countering.offer), bin: money(countering.bin) })}</span>
             </span>
             <Input

@@ -112,7 +112,7 @@ export function AdminRevenue(props: AdminRevenueProps) {
   };
 
   const columns: readonly TableColumn<AdminTransactionView>[] = [
-    { key: "id", label: copy.colTxId, priority: "essential", render: (row) => <span className="arev-mono arev-faint">{row.id}</span> },
+    { key: "id", label: copy.colTxId, priority: "essential", render: (row) => <span className="gd-t-code-sm arev-faint">{row.id}</span> },
     { key: "customer", label: copy.colCustomer, priority: "essential", render: (row) => <span className="arev-strong">{row.customer}</span> },
     {
       key: "type",
@@ -122,7 +122,7 @@ export function AdminRevenue(props: AdminRevenueProps) {
         ? <Badge tone="neutral" mono={false}>{copy.typeRefund}</Badge>
         : <Badge tone="sync" mono={false}>{copy.typeCharge}</Badge>,
     },
-    { key: "method", label: copy.colMethod, priority: "supplementary", render: (row) => <span className="arev-mono arev-muted">{row.method}</span> },
+    { key: "method", label: copy.colMethod, priority: "supplementary", render: (row) => <span className="gd-t-code-sm arev-muted">{row.method}</span> },
     {
       key: "amount",
       label: copy.colAmount,
@@ -145,7 +145,7 @@ export function AdminRevenue(props: AdminRevenueProps) {
         ? <Badge tone="danger" mono={false}>{copy.statusFailed}</Badge>
         : <Badge tone="success" mono={false}>{copy.statusSucceeded}</Badge>,
     },
-    { key: "date", label: copy.colDate, numeric: true, priority: "supplementary", render: (row) => <span className="arev-mono arev-faint">{row.date}</span> },
+    { key: "date", label: copy.colDate, numeric: true, priority: "supplementary", render: (row) => <span className="gd-t-code-sm arev-faint">{row.date}</span> },
     {
       key: "actions",
       align: "right",
@@ -187,7 +187,7 @@ export function AdminRevenue(props: AdminRevenueProps) {
         <div className="arev-col">
           <div className="arev-head">
             <span className="gd-t-panel">{copy.mixTitle}</span>
-            <span className="arev-mono arev-gold">{compactUsd(totalMrr)}</span>
+            <span className="gd-t-code-sm arev-gold">{compactUsd(totalMrr)}</span>
           </div>
           <ProgressBar
             height={8}
@@ -203,8 +203,8 @@ export function AdminRevenue(props: AdminRevenueProps) {
               <div key={row.key} className="arev-legend-row">
                 <span className={`arev-swatch arev-swatch--${row.swatch}`} aria-hidden="true" />
                 <span className="arev-strong">{row.label}</span>
-                <span className="arev-mono arev-faint">{row.count.toLocaleString(locale)}</span>
-                <span className={`arev-mono arev-right${row.mrrUsd > 0 ? " arev-gold" : " arev-faint"}`}>
+                <span className="gd-t-code-sm arev-faint">{row.count.toLocaleString(locale)}</span>
+                <span className={`gd-t-code-sm arev-right${row.mrrUsd > 0 ? " arev-gold" : " arev-faint"}`}>
                   {row.mrrUsd > 0 ? compactUsd(row.mrrUsd) : "—"}
                 </span>
               </div>
@@ -227,7 +227,7 @@ export function AdminRevenue(props: AdminRevenueProps) {
                       {item.kind === "manual_resolution" ? copy.kindManual : item.kind === "worker_retry" ? copy.kindWorker : copy.kindDunning}
                     </Badge>
                   </span>
-                  <span className="arev-mono arev-faint">
+                  <span className="gd-t-code-sm arev-faint">
                     {copy.triesMeta.replace("{tries}", item.tries.toLocaleString(locale)).replace("{next}", item.nextAt)}
                   </span>
                 </div>
@@ -301,9 +301,9 @@ export function AdminRevenue(props: AdminRevenueProps) {
           emptyText={copy.empty}
           label={copy.txSectionTitle}
           hiddenColumnsLabel={(count) => copy.hiddenColumns.replace("{count}", count.toLocaleString(locale))}
-          style={{ flex: 1, minHeight: 0, border: "none", borderRadius: 0 }}
+          borderless
           footer={(
-            <div className="arev-foot">
+            <div className="gd-t-code-sm arev-faint">
               <span>
                 {copy.footerSummary
                   .replace("{count}", filtered.length.toLocaleString(locale))

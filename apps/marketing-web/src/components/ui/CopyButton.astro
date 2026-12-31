@@ -39,7 +39,7 @@ const { copy } = siteCopy(locale);
 
 <style>
   .copy-wrap{display:inline-flex;align-items:center}
-  .copy{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:0 10px;border:1px solid var(--gd-control-border);border-radius:var(--radius-sm);background:var(--gd-panel-raised);color:var(--text-2);font-size:12.5px;white-space:nowrap;cursor:pointer;transition:border-color var(--dur-fast) var(--ease-out),color var(--dur-fast) var(--ease-out)}
+  .copy{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:0 10px;border:1px solid var(--gd-control-border);border-radius:var(--radius-sm);background:var(--gd-panel-raised);color:var(--text-2);font-size:var(--mk-fs-ui);white-space:nowrap;cursor:pointer;transition:border-color var(--dur-fast) var(--ease-out),color var(--dur-fast) var(--ease-out)}
   .copy:hover{border-color:var(--gd-control-border-hover);color:var(--text-1)}
   .ok{display:none;color:var(--gd-success)}
   .copy[data-state="done"] .ok{display:inline-flex}

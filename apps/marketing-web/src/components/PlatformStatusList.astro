@@ -1,0 +1,51 @@
+---
+// One line per platform. A platform with a role in testing shows only those roles; the hub page has the rest.
+import { platformHref, platformRoles, type Platform } from "../data/content/platforms";
+import { resolveText, type Locale } from "../data/localize";
+import { siteCopy } from "../data/site-copy";
+
+interface Props {
+  locale: Locale;
+  platforms: readonly Platform[];
+}
+const { locale, platforms } = Astro.props;
+const { filter, platformState } = siteCopy(locale);
+const roleLabel = { registrar: filter.registrar, dns: filter.dns, marketplace: filter.marketplace, acquisition: filter.acquisition };
+const rows = platforms.map((platform) => {
+  const state = platformRoles.some((role) => platform.roles[role] === "testing") ? "testing" : "planned";
+  return {
+    name: resolveText(platform.name, locale),
+    href: platformHref(platform, locale),
+    state,
+    label: platformState[state],
+    roles: platformRoles.filter((role) => platform.roles[role] === state).map((role) => roleLabel[role]).join(" · "),
+  } as const;
+});
+---
+
+<ul class="list">
+  {
+    rows.map((row) => (
+      <li>
+        <a href={row.href}>{row.name}</a>
+        <span class="state" data-state={row.state}>{row.label}</span>
+        <span class="roles">{row.roles}</span>
+      </li>
+    ))
+  }
+</ul>
+
+<style>
+  .list{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0 var(--space-8)}
+  li{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px var(--space-3);align-items:baseline;padding-block:var(--space-4);border-block-start:1px solid var(--mk-hairline)}
+  a{font-size:var(--mk-fs-lead);font-weight:var(--weight-semibold);letter-spacing:-0.012em;color:var(--text-1);text-decoration:none}
+  a::after{content:"";position:absolute;inset:0}
+  a:hover{color:var(--gd-gold)}
+  .state{display:inline-flex;align-items:center;gap:6px;font-size:var(--mk-fs-ui);color:var(--text-2)}
+  .state::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--gd-blue)}
+  .state[data-state="planned"]::before{background:none;box-shadow:inset 0 0 0 1.5px var(--text-3)}
+  .roles{grid-column:1/-1;font-size:var(--mk-fs-small);line-height:1.5;color:var(--text-3)}
+  @media (max-width:960px){.list{grid-template-columns:repeat(3,minmax(0,1fr))}}
+  @media (max-width:760px){.list{grid-template-columns:repeat(2,minmax(0,1fr));gap:0 var(--space-5)}}
+  @media (max-width:420px){li{grid-template-columns:minmax(0,1fr)}}
+</style>

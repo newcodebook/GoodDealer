@@ -1,11 +1,10 @@
 ---
-import ChamferDivider from "../components/ChamferDivider.astro";
-import ConversionCtaCard from "../components/ConversionCtaCard.astro";
 import EditorialPageHeader from "../components/EditorialPageHeader.astro";
 import ExactStatusAuditTable from "../components/ExactStatusAuditTable.astro";
-import HairlinePracticeGrid from "../components/HairlinePracticeGrid.astro";
+import LaunchNotice from "../components/LaunchNotice.astro";
 import TwoColumnHairlineFaq from "../components/TwoColumnHairlineFaq.astro";
 import Icon from "../components/ui/Icon.astro";
+import ProductShot from "../components/ui/ProductShot.astro";
 import RichText from "../components/ui/RichText.astro";
 import SectionHeading from "../components/ui/SectionHeading.astro";
 import { ACCOUNT_WEB_URL } from "../config";
@@ -21,12 +20,11 @@ interface Props {
 }
 const { locale } = Astro.props;
 const page = localize(download, locale);
-const { conversion, nav, feedLabel } = siteCopy(locale);
-const feedHref = locale === "zh" ? "/zh/feed.xml" : "/feed.xml";
+const { app, nav } = siteCopy(locale);
 ---
 
 <Layout locale={locale} route="download" meta={page.meta} schemas={[softwareApplicationNode(locale, page.meta.description), faqNode(page.faq.items, locale)]}>
-  <EditorialPageHeader locale={locale} route="download" title={page.title} lead={page.lead} facts={page.facts} align="center" />
+  <EditorialPageHeader locale={locale} route="download" title={page.title} lead={page.lead} />
   <section class="mk-band mk-band--ink mk-band--flush">
     <div class="mk-wrap">
       <section class="scoreboard" aria-labelledby="scoreboard-title">
@@ -46,55 +44,49 @@ const feedHref = locale === "zh" ? "/zh/feed.xml" : "/feed.xml";
           page.builds.items.map((build) => (
             <li class="mk-tray">
               <div class="top"><span class="mk-chip"><Icon name={build.icon} /></span><h3>{build.name}</h3><span class="mk-pill" data-tone="warning">{page.builds.state}</span></div>
-              <p class="mk-body">{build.body}</p>
               <dl>{build.rows.map((row) => <div><dt>{row.k}</dt><dd>{row.v}</dd></div>)}</dl>
             </li>
           ))
         }
       </ul>
-      <div class="notes">
-        <div class="note-row">
-          <p class="mk-body"><RichText text={page.builds.accountNote} locale={locale} /></p>
-          {ACCOUNT_WEB_URL !== null && <a class="mk-quiet" href={ACCOUNT_WEB_URL}>{nav.signIn}<Icon name="arrow-up-right" size={15} /></a>}
-        </div>
-        <div class="note-row">
-          <p class="mk-body"><RichText text={page.builds.feedNote} locale={locale} /></p>
-          <a class="mk-quiet mk-quiet--sm" href={feedHref}>{feedLabel}<Icon name="arrow-right" size={14} /></a>
-        </div>
-      </div>
+      <p class="note mk-body">
+        <RichText text={page.builds.accountNote} locale={locale} />
+        {ACCOUNT_WEB_URL !== null && <a class="mk-quiet" href={ACCOUNT_WEB_URL}>{nav.signIn}<Icon name="arrow-up-right" size={15} /></a>}
+      </p>
     </div>
   </section>
 
-  <section class="mk-band mk-band--framed" id="gates">
+  <section class="mk-band mk-band--panel" id="gates">
     <div class="mk-wrap">
-      <SectionHeading title={page.gates.title} lead={page.gates.lead} locale={locale} align="start" />
+      <SectionHeading title={page.gates.title} lead={page.gates.lead} locale={locale} align="start" size="large" />
       <ExactStatusAuditTable locale={locale} caption={page.gates.title} rows={page.gates.rows} />
     </div>
   </section>
 
-  <section class="mk-band mk-band--panel" id="activation">
+  <section class="mk-band mk-band--ink" id="activation">
     <div class="mk-wrap">
-      <SectionHeading title={page.activation.title} lead={page.activation.lead} locale={locale} />
-      <ol class="steps">
-        {page.activation.steps.map((step) => <li><h3 class="mk-h3">{step.title}</h3><p class="mk-body">{step.body}</p></li>)}
-      </ol>
-      <p class="guide mk-body"><RichText text={page.activation.guide} locale={locale} /></p>
+      <div class="activation">
+        <div>
+          <SectionHeading title={page.activation.title} lead={page.activation.lead} locale={locale} align="start" size="large" />
+          <ol class="steps">
+            {page.activation.steps.map((step) => <li><h3 class="mk-h3">{step.title}</h3><p class="mk-body">{step.body}</p></li>)}
+          </ol>
+          <p class="mk-body"><RichText text={page.activation.guide} locale={locale} /></p>
+        </div>
+        <figure>
+          <ProductShot locale={locale} shot="connect" alt={page.activation.alt} />
+          <figcaption class="mk-meta">{app.pictured}</figcaption>
+        </figure>
+      </div>
     </div>
   </section>
-  <ChamferDivider from="panel" to="ink" />
 
-  <section class="mk-band mk-band--ink">
-    <div class="mk-wrap">
-      <SectionHeading title={page.bounds.title} locale={locale} align="start" />
-      <HairlinePracticeGrid locale={locale} items={page.bounds.items} columns={4} />
-    </div>
-  </section>
-  <section class="mk-band mk-band--ink mk-band--flush">
+  <section class="mk-band mk-band--panel" id="faq">
     <div class="mk-wrap">
       <TwoColumnHairlineFaq locale={locale} title={page.faq.title} items={page.faq.items} />
+      <LaunchNotice locale={locale} primary={{ label: routeLabel("changelog", locale), route: "changelog" }} />
     </div>
   </section>
-  <ConversionCtaCard locale={locale} primary={{ label: conversion.secondary, route: "pricing" }} secondary={{ label: routeLabel("changelog", locale), route: "changelog" }} />
 </Layout>
 
 <style>
@@ -102,27 +94,26 @@ const feedHref = locale === "zh" ? "/zh/feed.xml" : "/feed.xml";
   .scoreboard dl{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-block-start:0}
   .scoreboard dl div{display:grid;gap:4px;padding:var(--space-5);border-inline-end:1px solid var(--mk-hairline);border-block-end:0}
   .scoreboard dl div:last-child{border-inline-end:0}
-  .scoreboard dt{font-size:0.75rem;color:var(--text-3)}
-  .scoreboard dd{order:-1;font-size:1.625rem;font-weight:var(--weight-medium);letter-spacing:-0.015em;font-variant-ligatures:none;color:var(--text-1)}
+  .scoreboard dt{font-size:var(--mk-fs-ui);color:var(--text-3)}
+  .scoreboard dd{order:-1;font-size:var(--mk-fs-title);font-weight:var(--weight-medium);letter-spacing:-0.015em;font-variant-ligatures:none;color:var(--text-1)}
   .scoreboard [data-state="testing"] dd{color:var(--gd-blue)}
   .scoreboard [data-state="pending"] dd{color:var(--text-2)}
-  .builds{display:grid;grid-template-columns:1fr 1fr;gap:var(--space-3)}
-  .builds > li{display:grid;gap:var(--space-4);padding:28px}
+  .builds{display:grid;grid-template-columns:1fr 1fr;gap:var(--mk-card-gap)}
+  .builds > li{display:grid;gap:var(--space-4);padding:var(--mk-card-pad)}
   .top{display:flex;align-items:center;gap:var(--space-3)}
-  .top h3{flex:1;font-size:1.25rem;font-weight:var(--weight-semibold);letter-spacing:-0.015em}
+  .top h3{flex:1;font-size:var(--mk-fs-title);font-weight:var(--weight-semibold);letter-spacing:-0.015em}
   :lang(zh) .top h3{letter-spacing:0}
   .builds dl{border-block-start:1px solid var(--mk-hairline)}
-  .builds dl div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px var(--space-4);padding-block:9px;border-block-end:1px solid var(--mk-hairline);font-size:0.875rem}
+  .builds dl div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px var(--space-4);padding-block:9px;border-block-end:1px solid var(--mk-hairline);font-size:var(--mk-fs-small)}
   .builds dl div:last-child{border-block-end:0;padding-block-end:0}
   .builds dt{color:var(--text-2)}
-  .builds dd{font-family:var(--font-mono);font-size:0.8125rem;font-variant-ligatures:none}
-  .notes{margin-block:var(--space-6) var(--space-8);border-block:1px solid var(--mk-hairline)}
-  .note-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--space-2) var(--space-6);padding-block:var(--space-3)}
-  .note-row + .note-row{border-block-start:1px solid var(--mk-hairline)}
-  .steps{counter-reset:step;display:grid;grid-template-columns:repeat(4,1fr);border-block-start:1px solid var(--mk-hairline)}
-  .steps li{counter-increment:step;position:relative;display:grid;align-content:start;gap:6px;padding:var(--space-8) var(--space-6) 0 0}
-  .steps li::before{content:counter(step);position:absolute;top:-14px;inset-inline-start:0;display:grid;place-items:center;min-width:1.75rem;min-height:1.75rem;padding:0.1875rem 0.375rem;border:1px solid color-mix(in oklab,var(--gd-gold) 34%,var(--mk-border));border-radius:var(--radius-sm);background:var(--gd-panel-raised);box-shadow:var(--mk-rim);font-family:var(--font-mono);font-size:0.75rem;color:var(--gd-gold)}
-  .guide{margin-block-start:var(--space-10);text-align:center}
-  @media (max-width:900px){.scoreboard dl{grid-template-columns:repeat(2,minmax(0,1fr))}.scoreboard dl div:nth-child(2){border-inline-end:0}.scoreboard dl div:nth-child(n+3){border-block-start:1px solid var(--mk-hairline)}.steps{grid-template-columns:1fr;border-block-start:0;gap:var(--space-6)}.steps li{padding:0 0 0 46px}.steps li::before{top:-2px}}
-  @media (max-width:640px){.builds{grid-template-columns:1fr}.builds > li{padding:var(--space-5)}}
+  .builds dd{font-family:var(--font-mono);font-size:var(--mk-fs-small);font-variant-ligatures:none}
+  .note{margin-block-start:var(--space-6)}
+  .activation{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,540px);align-items:center;gap:var(--space-10) var(--space-16)}
+  .activation figure{display:grid;gap:var(--space-3)}
+  .steps{counter-reset:step;display:grid;gap:var(--space-6);margin-block-end:var(--space-8)}
+  .steps li{counter-increment:step;position:relative;display:grid;gap:var(--space-1);padding-inline-start:46px}
+  .steps li::before{content:counter(step);position:absolute;top:-2px;inset-inline-start:0;display:grid;place-items:center;min-width:1.75rem;min-height:1.75rem;padding:0.1875rem 0.375rem;border:1px solid color-mix(in oklab,var(--gd-gold) 34%,var(--mk-border));border-radius:var(--radius-sm);background:var(--gd-panel-raised);box-shadow:var(--mk-rim);font-family:var(--font-mono);font-size:var(--mk-fs-ui);color:var(--gd-gold)}
+  @media (max-width:960px){.scoreboard dl{grid-template-columns:repeat(2,minmax(0,1fr))}.scoreboard dl div:nth-child(2){border-inline-end:0}.scoreboard dl div:nth-child(n+3){border-block-start:1px solid var(--mk-hairline)}.activation{grid-template-columns:minmax(0,1fr)}}
+  @media (max-width:640px){.builds{grid-template-columns:1fr}}
 </style>

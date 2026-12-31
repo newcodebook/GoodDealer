@@ -1,72 +1,52 @@
-import { t, v, type Source } from "../../localize";
+import { t, type Source } from "../../localize";
 import type { PlatformPageContent } from "./index";
+import { planned, testing } from "./status-cells";
 
 export const twoTwoCn: Source<PlatformPageContent> = {
   meta: {
-    title: t("22.cn (爱名网): Isolated Login and CNY Pricing", "爱名网（22.cn）：隔离登录与人民币改价"),
+    title: t("22.cn (爱名网): Sign-In and Yuan Pricing", "爱名网（22.cn）：官方登录与人民币改价"),
     description: t(
-      "22.cn (爱名网) adapter details under ADR-0038: zero-IPC official login window, registrar inventory, DNS TXT append, and whole-yuan CNY repricing.",
-      "爱名网（22.cn）适配细节（ADR-0038）：零 IPC 官方登录窗口、资产与 NS 读取、TXT 验证追加及人民币整数一口价改价。",
+      "Sign in on 22.cn's own page, then read domains and nameservers, add TXT records and reprice fixed-price listings in whole yuan.",
+      "在爱名网官方页面登录后，可读取域名与 NS、追加 TXT，并以整数人民币调整一口价。",
     ),
   },
-  emblem: "vault",
-  title: t("22.cn (爱名网) via isolated official sign-in", "爱名网（22.cn），隔离官方登录会话"),
+  title: t("22.cn, through its own sign-in page", "爱名网，在官方页面登录"),
   lead: t(
-    "Signs in visibly at `i.22.cn` inside a zero-IPC incognito window to read inventory, append TXT records and reprice fixed-price listings in whole yuan.",
-    "在零 IPC 无痕隔离窗口中人工登录 `i.22.cn`，支持资产读取、TXT 验证追加与人民币整数一口价改价。",
+    "The official page at `i.22.cn` opens in a separate private window. An ordinary account is enough, and the password never passes through GoodDealer.",
+    "应用会在独立的无痕窗口中打开 `i.22.cn` 官方页面。普通账户即可使用，密码不经过 GoodDealer。",
   ),
-  strip: [
-    { term: t("Zero-IPC WebView", "零 IPC 隔离窗口"), detail: t("Official `i.22.cn` login page", "仅放行官方登录域名") },
-    { term: t("Whole CNY", "整数人民币"), detail: t("Fixed-price repricing in yuan", "一口价全程保持 CNY") },
-    { term: t("2FA fail-closed", "二次验证即拦截"), detail: t("Safety codes never persisted", "安全码/短信验证码不落盘") },
-    { term: t("No trading password", "不采交易密码"), detail: t("Publish & delist stay manual", "上架与下架保留官网操作") },
-  ],
-  tiles: { title: t("Chinese launch platforms", "国内首发平台"), ids: ["22-cn", "ename", "alibaba-cloud"], columns: 3 },
+  shot: {
+    name: "connect-22-cn",
+    alt: t(
+      "The 22.cn connection window names the official sign-in it will open, asks for an account name, and notes that the session stays on this computer.",
+      "爱名网连接窗口：写明将要打开的官方登录页、账户名输入框，以及登录信息仅保存在本机的说明。",
+    ),
+  },
   table: {
-    title: t("22.cn (爱名网) capabilities (ADR-0038)", "爱名网（22.cn）能力覆盖（ADR-0038）"),
-    columns: [t("Capability", "能力"), t("Status", "状态"), t("Boundary", "安全边界")],
+    title: t("What works today?", "现在能做什么？"),
+    columns: [t("Task", "事项"), t("Status", "状态"), t("What to know", "说明")],
     rows: [
-      [t("Registrar inventory & NS", "注册商资产与 NS"), { t: t("In testing", "测试中"), tone: "system" }, t("Authenticated session at `i.22.cn`", "使用 `i.22.cn` 官方会话")],
-      [t("DNS reads & TXT append", "解析读取与追加 TXT"), { t: t("In testing", "测试中"), tone: "system" }, t("Idempotent additive write", "幂等追加，保留既有记录")],
-      [t("Fixed-price CNY reprice", "一口价人民币改价"), { t: t("In testing", "测试中"), tone: "system" }, t("Whole yuan only (`Editykj`)", "仅支持整数人民币")],
-      [t("Publish & delist", "挂售上架与下架"), { t: t("Planned", "计划中") }, t("Read-only capture has not verified delist flow yet", "尚未完成安全验证，暂留官网操作")],
+      [t("Domains and nameservers", "域名与 Nameserver"), testing, t("Read, and change after confirmation", "可读取，确认后可变更")],
+      [t("DNS records", "解析记录"), testing, t("Read, and add TXT", "可读取，可追加 TXT")],
+      [t("Reprice a fixed-price listing", "调整一口价"), testing, t("Whole yuan only", "仅限整数人民币")],
+      [t("List and delist", "上架与下架"), planned, t("Done on 22.cn for now", "目前在爱名网操作")],
     ],
   },
-  inspector: {
-    title: t("Session safety & fail-closed redirects", "会话安全与重定向拦截"),
-    panes: [
-      {
-        title: t("Capture window", "登录采集窗口"),
-        file: "ADR-0038 · i.22.cn/Domain/My/",
-        lines: [
-          { k: t("Mode", "模式"), v: t("Incognito, zero IPC", "无痕、零 IPC") },
-          { k: t("Storage", "存储"), v: t("OS secret store (+ optional GDBK v3)", "系统密钥库（可加密写入 GDBK v3）") },
-          { k: t("Session expiry", "会话过期"), v: t("HTTP 302 /SSO → re-auth required", "识别跳转 /SSO 提示重登") },
-        ],
-      },
-      {
-        title: t("Blocked prompts (fail-closed)", "立即拦截的验证项"),
-        file: t("Never collected or stored", "绝不采集或保存"),
-        lines: [
-          { k: v("anquanma"), v: t("Returns Forbidden", "安全码不采集，返回受阻") },
-          { k: v("b_mcode / b_mailcode"), v: t("Returns Forbidden", "短信/邮箱验证码不采集") },
-          { k: t("Account password", "登录密码"), v: t("Submitted to 22.cn only", "仅直交官方登录页") },
-        ],
-      },
+  notes: {
+    title: t("Before connecting", "连接之前要知道的事"),
+    items: [
+      { icon: "shield", title: t("The sign-in window is sealed off", "登录窗口与应用隔离"), body: t("It shows only 22.cn's pages, and closes once the sign-in is done.", "窗口只能打开爱名网的页面，登录完成后随即关闭。") },
+      { icon: "minus", title: t("Security codes are not collected", "不收安全码与验证码"), body: t("If 22.cn asks for one during a change, that change stops and says so.", "改动途中若爱名网要求验证，该操作会停下并说明原因。") },
+      { icon: "clock", title: t("Sign-ins expire", "登录会过期"), body: t("22.cn decides when. The connection then asks for a new sign-in.", "由爱名网决定有效期，过期后连接会提示重新登录。") },
+      { icon: "user", title: t("No paid membership needed", "不需要付费会员"), body: t("Neither the reseller interface nor a Platinum plan is required.", "无需开通代理接口或白金会员。") },
     ],
   },
-  gates: {
-    title: t("Open gates", "待通过门槛"),
-    rows: [
-      { control: t("Real-account qualification", "真实账户资格验收"), status: "pending", detail: t("Four capabilities are implemented locally and await live session qualification.", "4 项能力已实现，等待真实会话资格验收。"), evidence: "Architecture decision · ADR-0038" },
-      { control: t("Credential vault portability", "备份恢复失效提示"), status: "enforced", detail: t("Short-lived web sessions inside GDBK v3 may expire and require re-login on a new device.", "短期网页会话随备份恢复后可能已失效，届时提示重新登录。"), evidence: "Architecture decision · ADR-0037" },
-    ],
-  },
+  related: ["ename", "alibaba-cloud"],
   faq: {
     title: t("Common questions", "常见问题"),
     items: [
-      { q: t("Are proxy or Platinum membership APIs required?", "需要开通爱名网代理 API 或白金会员吗？"), a: t("No. The adapter connects via an isolated session from the normal official account login.", "不需要；通过正常官方网页账户在隔离窗口中登录采集会话。") },
-      { q: t("Does a GDBK v3 restore keep 22.cn logged in forever?", "恢复 GDBK v3 后爱名网会话会永久有效吗？"), a: t("No. 22.cn controls session expiry server-side; the restore probe checks liveness and prompts re-login if expired.", "不会；服务端控制会话有效期，恢复探活若发现失效将提示重新登录。") },
+      { q: t("Does a restored backup keep 22.cn signed in?", "恢复备份后，爱名网还保持登录吗？"), a: t("Not for long. 22.cn sets the expiry, so a restored sign-in may already be out of date and needs repeating.", "未必。有效期由爱名网决定，恢复出来的登录可能已经过期，需要重新登录。") },
+      { q: t("Is a reseller account required?", "需要代理账户吗？"), a: t("No. The ordinary website account is used.", "不需要，使用普通网站账户即可。") },
     ],
   },
 };

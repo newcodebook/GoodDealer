@@ -125,7 +125,7 @@ export function AdminLicenses(props: AdminLicensesProps) {
       render: (row) => (
         <div className="alic-stack">
           <span className="alic-strong">{row.customer}</span>
-          <span className="alic-mono alic-faint">{row.id}</span>
+          <span className="gd-t-code-sm alic-faint">{row.id}</span>
         </div>
       ),
     },
@@ -142,13 +142,13 @@ export function AdminLicenses(props: AdminLicensesProps) {
     },
     { key: "provider", label: copy.colProvider, priority: "supplementary", render: (row) => <span className="alic-muted">{row.providerLabel}</span> },
     { key: "slotState", label: copy.colSlot, priority: "essential", render: (row) => slotBadge(row.slotState) },
-    { key: "devices", label: copy.colDevices, priority: "supplementary", render: (row) => <span className="alic-mono">{row.devices.toLocaleString(locale)} <span className="alic-faint">/ 2</span></span> },
+    { key: "devices", label: copy.colDevices, priority: "supplementary", render: (row) => <span className="gd-t-code-sm">{row.devices.toLocaleString(locale)} <span className="alic-faint">/ 2</span></span> },
     {
       key: "mrr",
       label: copy.colMrr,
       numeric: true,
       priority: "essential",
-      render: (row) => row.mrr > 0 ? <Money amount={row.mrr} size={12} showCurrency /> : <span className="alic-mono alic-faint">—</span>,
+      render: (row) => row.mrr > 0 ? <Money amount={row.mrr} size={12} showCurrency /> : <span className="gd-t-code-sm alic-faint">—</span>,
     },
     {
       key: "schedule",
@@ -157,7 +157,7 @@ export function AdminLicenses(props: AdminLicensesProps) {
       priority: "secondary",
       render: (row) => (
         <div className="alic-schedule">
-          <span className={`alic-mono${row.status === "past_due" ? " alic-warn" : ""}`}>{row.scheduleDate}</span>
+          <span className={`gd-t-code-sm${row.status === "past_due" ? " alic-warn" : ""}`}>{row.scheduleDate}</span>
           <span className={`alic-schedule-note${row.daysUntil <= 30 && row.term === "ten_year" ? " alic-warn" : ""}`}>
             {row.term === "ten_year" ? copy.fixedExpiryNote : copy.renewsInDays.replace("{days}", row.daysUntil.toLocaleString(locale))}
           </span>
@@ -192,7 +192,7 @@ export function AdminLicenses(props: AdminLicensesProps) {
       <section className="alic-dist-band" aria-label={copy.distributionTitle}>
         <div className="alic-dist-head">
           <span className="gd-t-panel">{copy.distributionTitle}</span>
-          <span className="alic-mono alic-gold">{copy.mrrCompact.replace("{amount}", compactUsd(totalMrr))}</span>
+          <span className="gd-t-code-sm alic-gold">{copy.mrrCompact.replace("{amount}", compactUsd(totalMrr))}</span>
         </div>
         <ProgressBar
           height={8}
@@ -211,7 +211,7 @@ export function AdminLicenses(props: AdminLicensesProps) {
                 <span>{row.label}</span>
               </span>
               <span className="alic-dist-count">{row.count.toLocaleString(locale)} <small>{copy.unitLicense}</small></span>
-              <span className="alic-mono alic-faint">
+              <span className="gd-t-code-sm alic-faint">
                 {row.mrrUsd > 0 ? copy.mrrCompact.replace("{amount}", compactUsd(row.mrrUsd)) : copy.fixedTermNote}
               </span>
             </div>
@@ -273,7 +273,7 @@ export function AdminLicenses(props: AdminLicensesProps) {
           emptyText={copy.empty}
           label={copy.distributionTitle}
           hiddenColumnsLabel={(count) => copy.hiddenColumns.replace("{count}", count.toLocaleString(locale))}
-          style={{ flex: 1, minHeight: 0, border: "none", borderRadius: 0 }}
+          borderless
           footer={(
             <Pagination
               page={currentPage}
@@ -283,7 +283,7 @@ export function AdminLicenses(props: AdminLicensesProps) {
               onPageSizeChange={(next) => { setPageSize(next); setPage(1); }}
               labels={{ perPage: shellCopy.perPage, previous: shellCopy.prevPage, next: shellCopy.nextPage }}
               note={(
-                <span className="alic-mono">
+                <span className="gd-t-code-sm">
                   {copy.footerSummary
                     .replace("{count}", filtered.length.toLocaleString(locale))
                     .replace("{mrr}", formatNumber(locale, totalMrr / 1000, { minimumFractionDigits: 1, maximumFractionDigits: 1 }))}

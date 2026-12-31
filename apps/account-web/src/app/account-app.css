@@ -42,7 +42,7 @@ body {
   white-space: nowrap;
 }
 .account-pending {
-  padding: var(--space-4) 18px;
+  padding: var(--space-4);
 }
 .account-pending:empty {
   padding: 0;

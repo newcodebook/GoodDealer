@@ -1,6 +1,6 @@
 /* Button — token-only. Ported from brand/components/buttons/Button.jsx; every literal color
    in that reference (hover/active shades, #fff button label) has been replaced with a named
-   token — see packages/ui/README.md "Token-only styling". Danger disabled and gold hover/active
+   token (packages/ui/README.md, Principles). Danger disabled and gold hover/active
    still use color-mix() against a token, but only mixed with `transparent` (a scalar opacity
    change, not a hue/lightness blend) — those are position-exact and intentionally kept. */
 .gd-btn {

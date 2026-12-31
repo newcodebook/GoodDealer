@@ -12,6 +12,8 @@ interface Props {
   body?: string;
   primary?: CtaTarget;
   secondary?: CtaTarget;
+  /** `full` closes pages that sell the product; `compact` is one row for reference and reading pages. */
+  size?: "full" | "compact";
 }
 const { conversion } = siteCopy(Astro.props.locale);
 const {
@@ -20,11 +22,21 @@ const {
   body = conversion.body,
   primary = { label: conversion.primary, route: "download" },
   secondary = { label: conversion.secondary, route: "pricing" },
+  size = "full",
 } = Astro.props;
 ---
 
 <section class="mk-band mk-band--ink mk-band--tight">
   <div class="mk-wrap">
+    {size === "compact" ? (
+    <div class="row">
+      <div>
+        <h2 class="mk-h3">{title}</h2>
+        <p class="mk-body">{body}</p>
+      </div>
+      <MintedCtaGroup locale={locale} primary={primary} secondary={secondary} variant="capsule" align="start" />
+    </div>
+    ) : (
     <div class="monolith">
       <CircuitTraceBackdrop variant="corner" />
       <div class="body">
@@ -45,18 +57,21 @@ const {
         </ul>
       </div>
     </div>
+    )}
   </div>
 </section>
 
 <style>
-  .monolith{position:relative;border:1px solid color-mix(in oklab,var(--gd-gold) 18%,var(--mk-border));border-radius:calc(var(--mk-radius) + 4px);background:linear-gradient(180deg,color-mix(in oklab,var(--gd-panel-raised) 92%,var(--gd-panel-hover)) 0%,var(--gd-panel) 54%,var(--gd-chrome) 100%);box-shadow:inset 0 1px 0 color-mix(in oklab,var(--gd-gold-highlight) 22%,color-mix(in oklab,var(--gd-text) 10%,transparent)),var(--mk-shadow-stage);overflow:hidden}
+  .row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--space-5) var(--space-8);padding-block:var(--space-8);border-block:1px solid var(--mk-hairline)}
+  .row > div:first-child{display:grid;gap:var(--space-1);flex:1 1 20rem}
+  .monolith{position:relative;border:1px solid color-mix(in oklab,var(--gd-gold) 18%,var(--mk-border));border-radius:var(--mk-radius);background:linear-gradient(180deg,color-mix(in oklab,var(--gd-panel-raised) 92%,var(--gd-panel-hover)) 0%,var(--gd-panel) 54%,var(--gd-chrome) 100%);box-shadow:inset 0 1px 0 color-mix(in oklab,var(--gd-gold-highlight) 22%,color-mix(in oklab,var(--gd-text) 10%,transparent)),var(--mk-shadow-stage);overflow:hidden}
   .monolith::before{content:"";position:absolute;inset:0 12% auto;height:1px;background:linear-gradient(90deg,transparent,color-mix(in oklab,var(--gd-gold-highlight) 62%,var(--gd-gold)) 50%,transparent);pointer-events:none;z-index:2}
   .monolith :global(.mk-traces){opacity:.36}
   .monolith:hover :global(.mk-seal .mk-reed){transform:rotate(30deg)}
   .body{position:relative;z-index:1;display:grid;grid-template-columns:minmax(0,1.35fr) minmax(260px,0.85fr)}
   .copy{display:grid;align-content:center;justify-items:start;gap:var(--space-4);padding:52px 56px}
-  .copy .mk-h2{font-size:clamp(1.75rem,1.35rem + 1.3vw,2.5rem);line-height:1.1;letter-spacing:-0.025em;max-width:19ch}
-  :lang(zh) .copy .mk-h2{font-size:clamp(1.5rem,1.2rem + 1vw,2.125rem);line-height:1.28;letter-spacing:0;max-width:16ic}
+  .copy .mk-h2{font-size:var(--mk-fs-h2);line-height:1.1;letter-spacing:-0.025em;max-width:19ch}
+  :lang(zh) .copy .mk-h2{line-height:1.28;letter-spacing:0;max-width:16ic}
   .copy .mk-lead{max-width:44ch}
   :lang(zh) .copy .mk-lead{max-width:28ic}
   .copy :global(.cta){margin-block-start:var(--space-2)}
@@ -64,14 +79,14 @@ const {
   .chamber::before{content:"";position:absolute;inset:0;background:radial-gradient(circle,color-mix(in oklab,var(--gd-line-hover) 68%,transparent) 1px,transparent 1.3px) 0 0/16px 16px;mask-image:radial-gradient(circle at 50% 50%,rgb(0 0 0 / .65) 0%,transparent 76%);pointer-events:none}
   .chamber::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent calc(50% - 0.5px),color-mix(in oklab,var(--gd-gold) 18%,var(--gd-line-strong)) calc(50% - 0.5px),color-mix(in oklab,var(--gd-gold) 18%,var(--gd-line-strong)) calc(50% + 0.5px),transparent calc(50% + 0.5px)),linear-gradient(180deg,transparent calc(50% - 0.5px),color-mix(in oklab,var(--gd-gold) 18%,var(--gd-line-strong)) calc(50% - 0.5px),color-mix(in oklab,var(--gd-gold) 18%,var(--gd-line-strong)) calc(50% + 0.5px),transparent calc(50% + 0.5px));mask-image:radial-gradient(circle at 50% 50%,transparent 36%,rgb(0 0 0 / .7) 42%,transparent 82%);pointer-events:none}
   .seal{position:relative;z-index:1}
-  .strip{position:relative;z-index:1;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px var(--space-6);padding:14px 56px;border-block-start:1px solid var(--mk-hairline);background:color-mix(in oklab,var(--gd-ink) 64%,var(--gd-chrome));font-size:0.75rem;color:var(--text-3)}
+  .strip{position:relative;z-index:1;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px var(--space-6);padding:14px 56px;border-block-start:1px solid var(--mk-hairline);background:color-mix(in oklab,var(--gd-ink) 64%,var(--gd-chrome));font-size:var(--mk-fs-ui);color:var(--text-3)}
   .status-note{display:inline-flex;align-items:center;gap:8px;color:var(--text-2)}
   .status-note::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--gd-gold);opacity:.85;flex:none}
-  .specs{display:flex;flex-wrap:wrap;align-items:center;gap:6px var(--space-4);margin-inline-start:auto;font-family:var(--font-mono);font-size:0.6875rem;letter-spacing:0.02em;color:var(--text-3)}
-  :lang(zh) .specs{font-family:var(--font-sans);font-size:0.75rem;letter-spacing:0.01em}
+  .specs{display:flex;flex-wrap:wrap;align-items:center;gap:6px var(--space-4);margin-inline-start:auto;font-family:var(--font-mono);font-size:var(--mk-fs-badge);letter-spacing:0.02em;color:var(--text-3)}
+  :lang(zh) .specs{font-family:var(--font-sans);letter-spacing:0.01em}
   .specs li + li{padding-inline-start:var(--space-4);border-inline-start:1px solid var(--mk-hairline)}
   @media (prefers-reduced-motion:reduce){.monolith:hover :global(.mk-seal .mk-reed){transform:none!important}}
   @media (max-width:960px){.copy{padding:40px 36px}.strip{padding:14px 36px}.body{grid-template-columns:minmax(0,1.25fr) minmax(220px,0.75fr)}}
-  @media (max-width:780px){.body{grid-template-columns:minmax(0,1fr)}.chamber{display:none}.copy{padding:36px 24px}.strip{padding:14px 24px}.specs{margin-inline-start:0}}
-  @media (max-width:480px){.specs li + li{padding-inline-start:0;border-inline-start:0}}
+  @media (max-width:760px){.body{grid-template-columns:minmax(0,1fr)}.chamber{display:none}.copy{padding:36px 24px}.strip{padding:14px 24px}.specs{margin-inline-start:0}}
+  @media (max-width:420px){.specs li + li{padding-inline-start:0;border-inline-start:0}}
 </style>

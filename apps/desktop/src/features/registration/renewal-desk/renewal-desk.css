@@ -11,12 +11,6 @@
   flex: 1;
   min-height: 0;
 }
-.renewal-body > .gd-table-shell {
-  flex: 1;
-  min-height: 0;
-  border: none;
-  border-radius: 0;
-}
 .renewal-body .gd-table-scroll {
   padding-bottom: var(--space-3);
 }
@@ -31,11 +25,6 @@
 }
 .renewal-nowrap {
   white-space: nowrap;
-}
-.renewal-mono {
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  font-variant-numeric: tabular-nums;
 }
 .renewal-muted {
   color: var(--text-2);
@@ -58,7 +47,7 @@
 }
 /* Payment amounts always show their currency symbol (ADR-0027 binds amount and currency). */
 .renewal-amount {
-  font-size: 15px;
+  font-size: var(--text-lg);
 }
 /* Full-width flex host centres the content-sized BatchBar (brand LAYOUT ROBUSTNESS rule). */
 .renewal-batch {

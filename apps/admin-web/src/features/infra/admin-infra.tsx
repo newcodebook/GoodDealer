@@ -94,7 +94,7 @@ export function AdminInfra(props: AdminInfraProps) {
       />
 
       <div className="ainfra-body">
-        <Panel flush title={copy.servicesTitle} actions={<span className="ainfra-mono ainfra-faint">{copy.servicesMeta}</span>}>
+        <Panel flush title={copy.servicesTitle} actions={<span className="gd-t-code-sm ainfra-faint">{copy.servicesMeta}</span>}>
           <div className="ainfra-service-grid">
             {services.map((service) => {
               const meta = statusMeta(service.status);
@@ -111,11 +111,11 @@ export function AdminInfra(props: AdminInfraProps) {
                   <div className="ainfra-service-stats">
                     <span>
                       <span className="gd-t-label">{copy.latencyLabel}</span>
-                      <span className={`ainfra-mono${service.latencyMs >= 180 ? " ainfra-warn" : ""}`}>{service.latencyMs.toLocaleString(locale)}ms</span>
+                      <span className={`gd-t-code-sm${service.latencyMs >= 180 ? " ainfra-warn" : ""}`}>{service.latencyMs.toLocaleString(locale)}ms</span>
                     </span>
                     <span>
                       <span className="gd-t-label">{copy.uptimeLabel}</span>
-                      <span className="ainfra-mono">{pct2(service.uptimePct)}</span>
+                      <span className="gd-t-code-sm">{pct2(service.uptimePct)}</span>
                     </span>
                   </div>
                 </article>
@@ -132,12 +132,12 @@ export function AdminInfra(props: AdminInfraProps) {
                 return (
                   <div key={item.id} className="ainfra-incident-row">
                     <div className="ainfra-incident-head">
-                      <span className="ainfra-mono ainfra-faint">{item.id}</span>
+                      <span className="gd-t-code-sm ainfra-faint">{item.id}</span>
                       <span className="ainfra-strong">{item.title}</span>
                       <Badge tone={meta.tone} mono={false}>{meta.label}</Badge>
                     </div>
                     <div className="ainfra-incident-meta">
-                      <span className="ainfra-mono ainfra-faint">{item.startedAt}</span>
+                      <span className="gd-t-code-sm ainfra-faint">{item.startedAt}</span>
                       <span className="ainfra-faint">·</span>
                       <span className="ainfra-muted">{item.scope}</span>
                     </div>
@@ -156,7 +156,7 @@ export function AdminInfra(props: AdminInfraProps) {
                   <div key={queue.id} className="ainfra-queue-item">
                     <div className="ainfra-queue-head">
                       <span className="ainfra-strong">{queue.label}</span>
-                      <span className="ainfra-mono ainfra-muted">{queue.depth.toLocaleString(locale)} / {queue.capacity.toLocaleString(locale)} {copy.queueUnit}</span>
+                      <span className="gd-t-code ainfra-muted">{queue.depth.toLocaleString(locale)} / {queue.capacity.toLocaleString(locale)} {copy.queueUnit}</span>
                     </div>
                     <ProgressBar value={pct} height={6} tone={tone} label={queue.label} />
                   </div>
@@ -166,13 +166,13 @@ export function AdminInfra(props: AdminInfraProps) {
           </Panel>
         </div>
 
-        <Panel flush title={copy.signingTitle} actions={<span className="ainfra-mono ainfra-faint">{copy.signingMeta}</span>}>
+        <Panel flush title={copy.signingTitle} actions={<span className="gd-t-code-sm ainfra-faint">{copy.signingMeta}</span>}>
           <div className="ainfra-signing-list">
             {signingPurposes.map((entry) => (
               <div key={entry.purpose} className="ainfra-signing-row">
-                <span className="ainfra-mono ainfra-strong">{entry.purpose}</span>
-                <span className="ainfra-mono ainfra-faint">{entry.keyRef}</span>
-                <span className="ainfra-mono ainfra-faint">{entry.lastRotated}</span>
+                <span className="gd-t-code ainfra-strong">{entry.purpose}</span>
+                <span className="gd-t-code-sm ainfra-faint">{entry.keyRef}</span>
+                <span className="gd-t-code-sm ainfra-faint">{entry.lastRotated}</span>
                 <Badge tone={entry.state === "active" ? "success" : "warning"}>
                   {entry.state === "active" ? copy.purposeOk : copy.purposeRotate}
                 </Badge>

@@ -132,8 +132,8 @@ export function BatchPriceDialog({ locale, open, targets, onClose, onSubmit }: D
               </div>
               {targets.map((target) => (
                 <div key={target.id} className="batch-edit-table-row" role="row">
-                  <span className="batch-edit-mono">{target.domain}</span>
-                  <span className="batch-edit-mono batch-edit-faint">{target.targetPrice === null ? "—" : money(target.targetPrice.amount)}</span>
+                  <span className="gd-t-code">{target.domain}</span>
+                  <span className="gd-t-code batch-edit-faint">{target.targetPrice === null ? "—" : money(target.targetPrice.amount)}</span>
                   <Input
                     size="sm"
                     mono
@@ -149,10 +149,10 @@ export function BatchPriceDialog({ locale, open, targets, onClose, onSubmit }: D
         ) : null}
         <div className="batch-edit-total">
           <span className="gd-t-body-2">{copy.selectedValue}</span>
-          <span className="batch-edit-mono batch-edit-faint">{money(before)}</span>
+          <span className="gd-t-code batch-edit-faint">{money(before)}</span>
           <span className="batch-edit-faint">→</span>
-          <span className="batch-edit-mono batch-edit-gold">{money(after)}</span>
-          <span className={`batch-edit-mono batch-edit-delta${deltaDirection < 0 ? " batch-edit-delta--down" : deltaDirection > 0 ? " batch-edit-delta--up" : ""}`}>
+          <span className="gd-t-code batch-edit-gold">{money(after)}</span>
+          <span className={`gd-t-code batch-edit-delta${deltaDirection < 0 ? " batch-edit-delta--down" : deltaDirection > 0 ? " batch-edit-delta--up" : ""}`}>
             {deltaDirection === 0 ? "±0" : `${deltaDirection < 0 ? "−" : "+"}${money(deltaMagnitude)}`}
           </span>
         </div>

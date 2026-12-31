@@ -376,7 +376,7 @@ export function ListingRepriceDialog({
                 return (
                   <li key={repriceKey(target)}>
                     <span>{platformName(target)}</span>
-                    <span className="domain-detail-code domain-detail-code--faint">
+                    <span className="gd-t-code domain-detail-value--faint">
                       {copy.currentPrice} {centsText(locale, marketPriceCents(market, rowCurrency), rowCurrency)}
                     </span>
                   </li>

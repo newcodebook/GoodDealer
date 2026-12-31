@@ -73,8 +73,8 @@ export const glossaryTerms: readonly Source<GlossaryTerm>[] = [
     "单一平台上的一个账户及其凭据，同一连接可承担多个角色。",
   ), ["credential-rotation", "least-privilege"]),
   term("delist-checklist", "Delist Checklist", "待核查下架清单", t(
-    "Target workflow listing active marketplace offers for domains missing from inventory so they can be reviewed and approved before removal.",
-    "目标核查流程：刷新后标出已离开资产库但仍在售的挂售（售出防漏下架，防一米多卖），须经人工批准后才会下架。",
+    "Planned review that lists active marketplace offers for domains missing from inventory so they can be reviewed and approved before removal.",
+    "规划中的核查流程：刷新后标出已离开资产库但仍在售的挂售（售出防漏下架，防一米多卖），须经人工批准后才会下架。",
   ), ["aftermarket-listing", "registrar"]),
   term("dmarc", "DMARC", "DMARC", t(
     "A TXT record telling receiving mail servers how to handle mail failing SPF and DKIM checks.",
@@ -145,8 +145,8 @@ export const glossaryTerms: readonly Source<GlossaryTerm>[] = [
     "市场要求证明域名控制权的验证步骤，通常为发布指定 TXT 记录。",
   ), ["txt-ownership-challenge", "aftermarket-listing"]),
   term("per-bid-quote-confirmation", "Per-Bid Quote Confirmation", "逐次报价确认", t(
-    "Each bid binds one auction, amount, currency and closing time. Part of [acquisition](products/acquisition) (roadmap spec).",
-    "每次出价单独绑定一场拍卖、金额、币种与截止时间，属于[域名获取](products/acquisition)规划规格。",
+    "Each bid binds one auction, amount, currency and closing time. Part of [acquisition](products/acquisition) (planned).",
+    "每次出价单独绑定一场拍卖、金额、币种与截止时间，属于规划中的[域名获取](products/acquisition)。",
   ), ["escrow", "risk-level"]),
   term("pkce", "PKCE", "PKCE", t(
     "A sign-in safeguard proving the desktop app started the browser flow, rendering intercepted codes unusable.",

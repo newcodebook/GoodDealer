@@ -1,89 +1,83 @@
 import { t, v, type Source } from "../../localize";
 import type { PlatformPageContent } from "./index";
-
-const testing = { t: t("In testing", "测试中"), tone: "system" } as const;
-const planned = { t: t("Planned", "计划中") } as const;
-const none = { t: t("Not offered", "不提供") } as const;
+import { none, planned, review, testing } from "./status-cells";
 
 export const dnsProviders: Source<PlatformPageContent> = {
   meta: {
     title: t("10 DNS Providers & Zone Succession", "10 家 DNS 服务商与解析区接替"),
     description: t(
-      "Eight DNS hosts in testing and two planned (Atom, Dynadot). See which providers support reading, TXT verification, zone creation and bulk DNS switching.",
-      "8 家 DNS 服务商测试中、2 家计划中（Atom、Dynadot）。对照读取记录、追加 TXT、建区与迁移目标支持情况。",
+      "Ten DNS providers compared: who can read records, add TXT, create a zone and take over a domain. Eight are in testing, two planned.",
+      "十家 DNS 服务商对照：谁能读取记录、追加 TXT、创建解析区并接管域名；八家测试中、两家计划中。",
     ),
   },
-  emblem: "zones",
-  title: t("Know which DNS zone is authoritative", "确认唯一生效的解析区"),
+  title: t("Which DNS zone is really in charge?", "到底哪个解析区在生效？"),
   lead: t(
-    "A domain may have zones at multiple providers. Only the one delegated by the registrar answers globally — GoodDealer tracks succession without losing history.",
-    "同一域名可能在多家服务商同时存在解析区；仅注册商委派的那一个生效。GoodDealer 持续跟踪接替状态并保留历史。",
+    "A domain can have zones at several providers, but only one of them answers the world. GoodDealer finds it, and keeps the others as history.",
+    "同一个域名可能在几家服务商都有解析区，真正对外应答的只有一个。GoodDealer 会找出它，其余保留为历史。",
   ),
-  strip: [
-    { term: t("Eight readable", "八家测试中"), detail: t("Atom and Dynadot are planned", "Atom 与 Dynadot 计划中") },
-    { term: t("Two switch targets", "两个切换目标"), detail: t("Cloudflare and Alibaba Cloud DNS", "Cloudflare 与阿里云云解析") },
-    { term: t("One active binding", "唯一有效绑定"), detail: t("Never two active simultaneously", "绝不会双区同时生效") },
-    { term: t("Old zones kept", "历史区保留"), detail: t("Detached, never deleted", "标记 detached，不自动删除") },
-  ],
-  tiles: {
-    title: t("All 10 DNS providers in launch scope", "首发范围全部 10 家 DNS 服务商"),
-    ids: ["cloudflare", "alibaba-cloud", "spaceship", "godaddy", "namecheap", "porkbun", "ename", "22-cn", "atom", "dynadot"],
-    columns: 4,
+  facts: {
+    title: t("At a glance", "概览"),
+    rows: [
+      { term: t("In testing", "测试中"), detail: t("8 providers", "8 家") },
+      { term: t("Planned", "计划中"), detail: v("Atom, Dynadot") },
+      { term: t("Can take over a domain", "可接管域名"), detail: t("Cloudflare, Alibaba Cloud DNS", "Cloudflare、阿里云云解析") },
+      { term: t("Old zones", "旧解析区"), detail: t("Kept, never deleted", "保留，从不删除") },
+    ],
   },
   table: {
-    title: t("Capabilities across all 10 providers", "10 家 DNS 服务商能力对照"),
-    columns: [t("Provider", "服务商"), t("Read records", "读取记录"), t("Add TXT", "追加 TXT"), t("Create zone", "创建解析区"), t("Switch target", "切换目标")],
+    title: t("What works with which provider?", "哪家服务商能做什么？"),
+    columns: [t("Provider", "服务商"), t("Read records", "读取记录"), t("Add TXT", "追加 TXT"), t("Take over a domain", "接管域名")],
     rows: [
-      [v("Cloudflare"), testing, testing, testing, t("Yes", "是")],
-      [t("Alibaba Cloud DNS", "阿里云云解析"), testing, testing, testing, t("Yes", "是")],
-      [v("Spaceship"), testing, testing, none, t("No", "否")],
-      [v("GoDaddy"), testing, testing, none, t("No", "否")],
-      [v("Namecheap"), testing, { t: t("In testing (whole-zone guard)", "测试中（整区写入保护）"), tone: "system" }, none, t("No", "否")],
-      [v("Porkbun"), testing, testing, none, t("No", "否")],
-      [t("eName", "易名（eName）"), testing, testing, none, t("No", "否")],
-      [t("22.cn", "爱名网（22.cn）"), testing, testing, none, t("No", "否")],
-      [v("Atom"), planned, planned, none, t("No", "否")],
-      [v("Dynadot"), planned, planned, { t: t("Under review", "核实中"), tone: "warning" }, t("No", "否")],
+      [t("[Cloudflare](platforms/cloudflare)", "[Cloudflare](platforms/cloudflare)"), testing, testing, testing],
+      [t("[Alibaba Cloud DNS](platforms/alibaba-cloud)", "[阿里云云解析](platforms/alibaba-cloud)"), testing, testing, testing],
+      [t("[Spaceship](platforms/spaceship)", "[Spaceship](platforms/spaceship)"), testing, testing, none],
+      [t("[GoDaddy](platforms/godaddy)", "[GoDaddy](platforms/godaddy)"), testing, testing, none],
+      [t("[Namecheap](platforms/namecheap)", "[Namecheap](platforms/namecheap)"), testing, t("In testing, some zones refused", "测试中，部分解析区拒写"), none],
+      [t("[Porkbun](platforms/porkbun)", "[Porkbun](platforms/porkbun)"), testing, testing, none],
+      [t("[eName](platforms/ename)", "[易名（eName）](platforms/ename)"), testing, testing, none],
+      [t("[22.cn](platforms/22-cn)", "[爱名网（22.cn）](platforms/22-cn)"), testing, testing, none],
+      [t("[Atom](platforms/atom)", "[Atom](platforms/atom)"), planned, planned, none],
+      [t("[Dynadot](platforms/dynadot)", "[Dynadot](platforms/dynadot)"), planned, planned, review],
     ],
   },
   inspector: {
-    title: t("Zone succession under ADR-0033", "ADR-0033 解析区接替证据"),
-    lead: t("The target zone takes over only when every piece of evidence agrees.", "仅当三方证据完全一致时，新解析区才正式接替。"),
+    title: t("How does a new zone take over?", "新解析区怎样接替旧的？"),
+    lead: t("Three sources have to agree. Until they do, the old zone stays in charge.", "三处信息必须一致；在此之前，仍由旧解析区负责。"),
     panes: [
       {
-        title: t("Evidence", "核验证据"),
+        title: t("What is checked", "核对什么"),
         file: "quaybook.example",
         lines: [
-          { k: t("Registrar delegates to", "注册商委派"), v: v("ada.ns.cloudflare.com") },
-          { k: t("Public DoH answers", "公共 DoH 返回"), v: v("ada.ns.cloudflare.com") },
-          { k: t("Provider zone status", "服务商区状态"), v: v("active") },
+          { k: t("The registrar points to", "注册商指向"), v: v("ada.ns.cloudflare.com") },
+          { k: t("Public DNS answers", "公共 DNS 返回"), v: v("ada.ns.cloudflare.com") },
+          { k: t("The new zone reports", "新解析区状态"), v: t("Active", "已激活") },
         ],
       },
       {
-        title: t("Bindings", "绑定记录"),
+        title: t("What follows", "结果如何"),
         file: "quaybook.example",
         lines: [
-          { k: v("Cloudflare"), v: v("verified"), note: t("Receives new writes", "承担所有后续写入") },
-          { k: v("Spaceship"), v: v("detached"), note: t("Preserved as history", "保留为历史记录") },
-          { k: t("On mismatch", "证据不一致时"), v: v("conflicted"), note: t("Waits for decision", "暂停写入待裁定") },
+          { k: v("Cloudflare"), v: t("In charge", "正在生效"), note: t("All later changes go here", "此后的改动都写到这里") },
+          { k: v("Spaceship"), v: t("Kept as history", "保留为历史") },
+          { k: t("If they disagree", "若不一致"), v: t("Changes stop", "暂停改动"), note: t("Until a person decides", "等待人工判断") },
         ],
       },
     ],
   },
-  gates: {
-    title: t("Open gates", "待通过门槛"),
-    rows: [
-      { control: t("Real-account qualification", "真实账户资格验收"), status: "pending", detail: t("No DNS provider has passed production qualification yet.", "尚无服务商通过生产资格验收。"), evidence: "Architecture decision · ADR-0027" },
-      { control: t("Nameserver changes", "Nameserver 变更"), status: "enforced", detail: t("Always high risk with dedicated confirmation.", "始终属于高风险操作，须单独勾选确认。"), evidence: "Architecture decision · ADR-0036" },
-      { control: v("DNSSEC"), status: "pending", detail: t("Not in current build (V1 catalog pending). Disable DNSSEC manually before switching DNS providers.", "当前版本暂未实现（属 V1 目录待办）；切换前须先手动关闭。"), evidence: "Architecture decision · ADR-0027" },
-      { control: t("Atom & Dynadot DNS adapters", "Atom 与 Dynadot DNS 适配器"), status: "pending", detail: t("In launch scope; not implemented yet.", "属于首发范围，尚未实现。"), evidence: "API review · PROVIDER_API_REVIEW.md" },
+  notes: {
+    title: t("How DNS is handled", "解析这一侧怎么处理"),
+    items: [
+      { icon: "route", title: t("One zone in charge", "只有一个在生效"), body: t("Two zones are never treated as active at once.", "绝不会把两个解析区同时当作有效。") },
+      { icon: "shield", title: t("Nameservers get their own confirmation", "换 NS 要单独确认"), body: t("A nameserver change is high risk and never hides inside a batch.", "变更 Nameserver 属于高风险，不会混在批次里带过。") },
+      { icon: "info", title: t("DNSSEC has to be off first", "先关闭 DNSSEC"), body: t("Switching it is not supported yet. Turn it off at the registrar before moving DNS.", "目前还不能代为处理，迁移前请先在注册商处关闭。") },
+      { icon: "archive", title: t("Old zones stay", "旧解析区不删除"), body: t("They are marked as former, so nothing is lost by moving on.", "只标记为历史，迁移不会丢掉任何内容。") },
     ],
   },
   faq: {
     title: t("Common questions", "常见问题"),
     items: [
-      { q: t("Why only two switch targets?", "为何仅支持切换到两家服务商？"), a: t("Switching requires an API capable of creating a zone for an external domain; Cloudflare and Alibaba Cloud DNS provide that.", "迁移要求 API 能为外部注册域名创建解析区，首发仅 Cloudflare 与阿里云云解析支持。") },
-      { q: t("What does a conflict state block?", "冲突状态会阻止哪些操作？"), a: t("All DNS writes halt for that domain until the authoritative zone is chosen manually.", "在人工选定权威解析区之前，该域名所有 DNS 写入均会暂停。") },
+      { q: t("Why only two providers to move to?", "为什么只能迁到两家？"), a: t("Moving needs a provider that can create a zone for a domain registered elsewhere. Among the launch platforms, those are Cloudflare and Alibaba Cloud DNS.", "迁移要求服务商能为在别处注册的域名建立解析区，首发平台中只有 Cloudflare 与阿里云云解析可以。") },
+      { q: t("What does a conflict stop?", "出现冲突时会停掉什么？"), a: t("Every DNS change for that domain, until someone decides which zone is right.", "该域名的所有解析改动都会暂停，直到有人确认哪个解析区才对。") },
     ],
   },
 };

@@ -1,0 +1,35 @@
+---
+import type { Locale } from "../../data/localize";
+import { routeLabel, routePath, type RouteKey } from "../../data/routes";
+import { siteCopy } from "../../data/site-copy";
+import { breadcrumbTrail } from "../../seo/structured-data";
+import Icon from "./Icon.astro";
+
+interface Props {
+  locale: Locale;
+  route: RouteKey;
+}
+const { locale, route } = Astro.props;
+---
+
+<nav aria-label={siteCopy(locale).nav.breadcrumb}>
+  <ol>
+    {
+      breadcrumbTrail(route).map((key, index) => (
+        <li>
+          {index > 0 && <Icon name="chevron-right" size={12} />}
+          {key === route ? <span aria-current="page">{routeLabel(key, locale)}</span> : <a href={routePath(key, locale)}>{routeLabel(key, locale)}</a>}
+        </li>
+      ))
+    }
+  </ol>
+</nav>
+
+<style>
+  ol{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;font-size:var(--mk-fs-small);color:var(--text-2)}
+  li{display:inline-flex;align-items:center;gap:6px}
+  li :global(svg){color:var(--text-3)}
+  a{display:inline-flex;align-items:center;min-height:24px;color:var(--text-3);text-decoration:none}
+  a:hover{color:var(--text-1);text-decoration:underline;text-underline-offset:3px}
+  @media (pointer:coarse){a{min-width:40px;min-height:40px}}
+</style>

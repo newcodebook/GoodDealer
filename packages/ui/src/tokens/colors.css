@@ -1,6 +1,7 @@
 /* GoodDealer — color tokens. Raw (--gd-*) → semantic aliases. 70 ink / 20 gold / 10 blue.
-   Ported from brand/tokens/colors.css (single production source of truth going
-   forward — brand/ remains the read-only design reference, see packages/ui/README.md).
+   This package is the production source of truth. brand/tokens/ is a reference copy: a token named in
+   both must have the same value, and a token nobody uses is removed here (both enforced by
+   scripts/brand-adherence-policy.mjs).
    Production additions beyond the brand token set live inline (control borders, semantic
    statuses, --focus-ring-inset) and in the sections at the bottom of this file. */
 :root {
@@ -17,7 +18,6 @@
   --gd-gold-highlight: #f2d488;
   --gd-gold: #d4a437; /* the ONLY gold for UI text/icons/strokes */
   --gd-gold-deep: #8a671d; /* decoration only, never text */
-  --gd-gold-gradient: linear-gradient(105deg, #f2d488 0%, #d4a437 46%, #8a671d 100%); /* @kind color */
   --gd-gold-tint: rgba(212, 164, 55, 0.1);
   /* Tech blue (10%) — system language, always matte */
   --gd-blue: #4d8dff;
@@ -34,34 +34,18 @@
   --gd-danger-tint: rgba(229, 115, 95, 0.12);
   --gd-warning: #e08a48;
   --gd-warning-tint: rgba(224, 138, 72, 0.12);
-  /* Data visualization (concept C · Ascent) */
-  --gd-viz-input: #4d8dff; /* invested / in progress */
-  --gd-viz-gain: #d4a437; /* appreciated / result */
-  --gd-viz-drawdown: #6e7482; /* drawdown / neutral */
+  --gd-viz-drawdown: #6e7482; /* chart series: drawdown / neutral. Input and gain series use --gd-blue and --gd-gold. */
   /* Semantic aliases */
   --surface-app: var(--gd-ink);
-  --surface-card: var(--gd-panel);
-  --surface-raised: var(--gd-panel-raised);
-  --surface-chrome: var(--gd-chrome); /* native window chrome */
   --surface-region: var(--gd-panel); /* framed content region (seamed, not floated) */
   --surface-overlay: rgba(10, 11, 15, 0.72); /* modal scrim; blur allowed on shell only */
   --border-default: var(--gd-line);
-  --border-strong: var(--gd-line-strong);
   --text-body: var(--gd-text);
-  --text-muted: var(--gd-text-muted);
-  --text-faint: var(--gd-text-faint);
-  /* Information hierarchy — 4 explicit text levels (see guidelines/hierarchy). Components reference these, never ad-hoc grays. */
+  /* Information hierarchy — 3 text levels (see brand/guidelines/hierarchy.html). Components reference these, never ad-hoc grays. */
   --text-1: var(--gd-text); /* primary: values, titles, active rows */
   --text-2: var(--gd-text-muted); /* secondary: labels, meta, inactive nav */
   --text-3: var(--gd-text-faint); /* tertiary: timestamps, ids, hints, placeholders */
-  --emphasis-value: var(--gd-gold); /* semantic emphasis — money / ownership */
-  --emphasis-system: var(--gd-blue); /* semantic emphasis — interactive / sync */
-  --text-value: var(--gd-gold); /* prices, valuations */
   --text-link: var(--gd-blue);
-  --accent-system: var(--gd-blue);
-  --accent-system-pressed: var(--gd-blue-pressed);
-  --accent-brand: var(--gd-gold);
-  --sync: var(--gd-blue);
   --lease-active: var(--gd-gold); /* executing device: solid dot */
   --lease-standby: var(--gd-blue); /* standby device: hollow dot */
   --focus-ring: 0 0 0 2px rgba(77, 141, 255, 0.88);
@@ -80,20 +64,17 @@
    the wrong RGB for near-black surfaces — see review finding C1). Checkbox hover borders now
    use --gd-control-border-hover for WCAG 1.4.11 (>=3:1) contrast, so the earlier
    --gd-check-hover-border token was removed. */
-  --gd-blue-hover: #6098ff; /* primary button hover — literal match to brand/components/buttons/Button.jsx .gd-btn--primary:hover */
   --gd-blue-fill: #2b62d6; /* WCAG AA (>=4.5:1) solid fill behind --gd-on-accent white button labels */
   --gd-blue-fill-hover: #366ee0;
   --gd-panel-hover: #1a1e28; /* secondary button hover background — literal match to Button.jsx .gd-btn--secondary:hover */
   --gd-line-hover: #343b4e; /* secondary button hover border + select hover border — literal match to Button.jsx and inputs/Select.jsx */
   /* Danger hover/active are NOT literal reference matches: brand/components/buttons/Button.jsx
    computed its hover (#D65A45) and active (#B04533) off its own literal #C9503C base, which
-   packages/ui already rejected in favor of the canonical --gd-danger (#E5735F) — see README
-   "Token-only styling". Re-deriving off #C9503C would reintroduce the color this package
+   packages/ui already rejected in favor of the canonical --gd-danger (#E5735F). Re-deriving off #C9503C would reintroduce the color this package
    normalized away. Instead these hold hue/saturation while stepping fill lightness down for
    WCAG AA (>=4.5:1) white-on-danger button contrast: */
   --gd-danger-fill: #c2412d;
   --gd-danger-fill-hover: #ae3725;
-  --gd-danger-hover: #df523a;
   --gd-danger-active: #962c1c;
   /* Brand motion metallic highlight/rim stops (mirrored from brand/guidelines/brand-motion.html
    & brand/assets/graphics/seal.svg so SVG components in @gooddealer/ui stay token-only). */

@@ -50,8 +50,6 @@ export const iconNames = [
 
 export type IconName = (typeof iconNames)[number];
 
-export type EmblemKind = "ledger" | "venues" | "zones" | "batch" | "bid" | "vault" | "platforms";
-
 export const platformIds = [
   "cloudflare",
   "spaceship",
@@ -158,13 +156,12 @@ export interface PanelColumn {
   optional?: boolean;
 }
 
-/** Sample desktop screens. Content is illustrative and always uses reserved `.example` names. */
+/** Small sample tables drawn beside a chapter. Content is illustrative and always uses reserved `.example` names. */
 export type PanelSpec =
   | { kind: "table"; title: string; columns: PanelColumn[]; rows: Cell[][]; foot?: string }
   | { kind: "diff"; title: string; rows: DiffRow[]; foot?: string }
   | { kind: "facts"; title: string; rows: { k: string; v: Cell }[]; foot?: string }
-  | { kind: "steps"; title: string; rows: StepRow[]; foot?: string }
-  | { kind: "bars"; title: string; rows: { label: string; value: string; share: number; tone: "value" | "system" }[]; foot?: string };
+  | { kind: "steps"; title: string; rows: StepRow[]; foot?: string };
 
 export interface DiffRow {
   target: string;
@@ -178,25 +175,6 @@ export interface StepRow {
   label: string;
   meta: string;
   state: "done" | "active" | "waiting" | "manual";
-}
-
-export interface Kpi {
-  label: string;
-  value: string;
-  note?: string;
-  tone?: "value" | "system" | "warning" | "danger";
-}
-
-export type AppNav = "domains" | "renewals" | "sales" | "platforms" | "dns" | "batch" | "conflicts" | "tasks" | "history" | "settings";
-
-export interface AppScreen {
-  title: string;
-  nav: AppNav;
-  kpis: Kpi[];
-  panel: PanelSpec;
-  aside?: PanelSpec;
-  /** The one main action of the screen; hidden wherever the device cannot execute. */
-  action?: string;
 }
 
 export interface LinkTarget {
@@ -222,10 +200,46 @@ export interface FaqItem {
   a: string;
 }
 
+/**
+ * Photographs of the application in `src/assets/product`, taken by scripts/capture-marketing-product-shots.mjs.
+ * Dynadot has no connection window to photograph.
+ */
+export type ProductShotName =
+  | "library" | "selection" | "sales" | "renewals" | "listings" | "reprice" | "dns" | "dns-plan" | "confirm" | "history" | "connect"
+  | "registrars" | "batch" | "batch-plan" | "batch-progress" | "batch-dns" | "devices" | "handoff" | "backup"
+  | `connect-${Exclude<PlatformId, "dynadot">}`;
+
+/** One question an investor asks, answered with a picture of the application. */
+export interface OperationProof {
+  shot: ProductShotName;
+  question: string;
+  answer: string;
+  /** Names the parts highlighted in the picture, in the order the reader meets them. */
+  steps?: { mark: "current" | "next" | "confirm"; label: string }[];
+  alt: string;
+  link: LinkTarget;
+}
+
+/** One step of a procedure. An icon instead of the running number marks an entry that is a case of its own. */
+export interface ProcedureStep {
+  title: string;
+  body: string;
+  icon?: IconName;
+  /** Not in the application yet; the page says so beside the step. */
+  planned?: boolean;
+  shot?: { name: ProductShotName; alt: string };
+}
+
 export interface IconCopy {
   icon: IconName;
   title: string;
   body: string;
+}
+
+/** A few plain facts beside a page title, where there is no picture to show. */
+export interface FactsCopy {
+  title: string;
+  rows: { term: string; detail: string }[];
 }
 
 /** What a governance or qualification row may claim. */
@@ -249,29 +263,6 @@ export interface CompareColumn {
   label: string;
   sub?: string;
   highlight?: boolean;
-}
-
-export type BentoVisualKind =
-  | "aggregate"
-  | "venues"
-  | "spf"
-  | "switch"
-  | "sync"
-  | "delist"
-  | "risk"
-  | "bid"
-  | "keyhole"
-  | "replica"
-  | "backup"
-  | "lease";
-
-export interface BentoCard {
-  title: string;
-  body: string;
-  link?: LinkTarget;
-  visual?: BentoVisualKind;
-  panel?: PanelSpec;
-  icon?: IconName;
 }
 
 export interface NodeCard {

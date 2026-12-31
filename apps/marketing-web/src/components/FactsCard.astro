@@ -1,0 +1,32 @@
+---
+// Stands beside a page title that has no picture of the application to show.
+import type { Locale } from "../data/localize";
+import type { FactsCopy } from "../data/types";
+import RichText from "./ui/RichText.astro";
+
+interface Props {
+  locale: Locale;
+  facts: FactsCopy;
+}
+const { locale, facts } = Astro.props;
+---
+
+<section class="facts" aria-labelledby="facts-title">
+  <h2 id="facts-title" class="mk-h3">{facts.title}</h2>
+  <dl>
+    {facts.rows.map((row) => (
+      <div>
+        <dt><RichText text={row.term} locale={locale} /></dt>
+        <dd><RichText text={row.detail} locale={locale} /></dd>
+      </div>
+    ))}
+  </dl>
+</section>
+
+<style>
+  .facts{padding:var(--space-6);border:1px solid var(--mk-border);border-radius:var(--mk-radius);background:var(--mk-surface-card);box-shadow:var(--mk-rim),var(--mk-shadow-tray)}
+  dl{margin-block-start:var(--space-4)}
+  dl div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:var(--space-1) var(--space-4);padding-block:var(--space-3);border-block-start:1px solid var(--mk-hairline);font-size:var(--mk-fs-small)}
+  dt{color:var(--text-2)}
+  dd{color:var(--text-1);overflow-wrap:anywhere}
+</style>

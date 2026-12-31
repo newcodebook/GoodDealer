@@ -1,21 +1,19 @@
 ---
-import AccordionLivePreview from "../components/AccordionLivePreview.astro";
-import BentoMosaicSection from "../components/BentoMosaicSection.astro";
-import ConversionCtaCard from "../components/ConversionCtaCard.astro";
 import CrosshairDualInspector from "../components/CrosshairDualInspector.astro";
-import FramedSpecRows from "../components/FramedSpecRows.astro";
+import FactsCard from "../components/FactsCard.astro";
+import HairlinePracticeGrid from "../components/HairlinePracticeGrid.astro";
+import LaunchNotice from "../components/LaunchNotice.astro";
 import NodeConnectionDiagram from "../components/NodeConnectionDiagram.astro";
-import NumberedRailChapter from "../components/NumberedRailChapter.astro";
-import PillarHero from "../components/PillarHero.astro";
+import OperationProofRows from "../components/OperationProofRows.astro";
 import PipelineTrack from "../components/PipelineTrack.astro";
-import TabbedAppWorkbench from "../components/TabbedAppWorkbench.astro";
+import ShotHero from "../components/ShotHero.astro";
 import TwoColumnHairlineFaq from "../components/TwoColumnHairlineFaq.astro";
+import DataTable from "../components/ui/DataTable.astro";
 import SectionHeading from "../components/ui/SectionHeading.astro";
 import { products } from "../data/content/products";
-import { localize, t, type Locale } from "../data/localize";
+import { localize, type Locale } from "../data/localize";
 import { routeLabel, routes, type ProductSlug } from "../data/routes";
 import { siteCopy } from "../data/site-copy";
-import type { BentoVisualKind } from "../data/types";
 import Layout from "../layouts/Layout.astro";
 import { faqNode, techArticleNode } from "../seo/structured-data";
 
@@ -26,107 +24,12 @@ interface Props {
 const { locale, slug } = Astro.props;
 const route = `products/${slug}` as const;
 const page = localize(products[slug], locale);
-const { conversion, badges } = siteCopy(locale);
+const { app, badges, conversion } = siteCopy(locale);
 const badge = routes[route].badge;
-
-type BandKind = "mk-band--ink" | "mk-band--panel" | "mk-band--recessed" | "mk-band--framed";
-interface PillarChoreography {
-  heroVariant: "medallion" | "stage" | "split-spec";
-  heroVisual?: BentoVisualKind;
-  ctaTone?: "primary" | "muted";
-  workbenchFirst?: boolean;
-  tourKind: "accordion" | "rail";
-  tourReverse?: boolean;
-  tourBand: BandKind;
-  workbenchKind: "tabs" | "rows" | "mosaic";
-  workbenchBand: BandKind;
-  detailsKind: "inspector" | "pipeline" | "diagram";
-  detailsBand: BandKind;
-  faqBand: BandKind;
-}
-
-const choreographies: Record<ProductSlug, PillarChoreography> = {
-  portfolio: {
-    heroVariant: "stage",
-    heroVisual: "aggregate",
-    workbenchFirst: true,
-    tourKind: "accordion",
-    tourBand: "mk-band--recessed",
-    workbenchKind: "tabs",
-    workbenchBand: "mk-band--framed",
-    detailsKind: "inspector",
-    detailsBand: "mk-band--ink",
-    faqBand: "mk-band--framed",
-  },
-  aftermarket: {
-    heroVariant: "stage",
-    heroVisual: "sync",
-    tourKind: "accordion",
-    tourReverse: true,
-    tourBand: "mk-band--ink",
-    workbenchKind: "tabs",
-    workbenchBand: "mk-band--framed",
-    detailsKind: "pipeline",
-    detailsBand: "mk-band--recessed",
-    faqBand: "mk-band--ink",
-  },
-  dns: {
-    heroVariant: "medallion",
-    tourKind: "rail",
-    tourBand: "mk-band--framed",
-    workbenchKind: "rows",
-    workbenchBand: "mk-band--ink",
-    detailsKind: "inspector",
-    detailsBand: "mk-band--recessed",
-    faqBand: "mk-band--ink",
-  },
-  workflows: {
-    heroVariant: "stage",
-    heroVisual: "risk",
-    tourKind: "rail",
-    tourReverse: true,
-    tourBand: "mk-band--framed",
-    workbenchKind: "tabs",
-    workbenchBand: "mk-band--recessed",
-    detailsKind: "inspector",
-    detailsBand: "mk-band--ink",
-    faqBand: "mk-band--framed",
-  },
-  acquisition: {
-    heroVariant: "split-spec",
-    heroVisual: "bid",
-    ctaTone: "muted",
-    tourKind: "rail",
-    tourBand: "mk-band--framed",
-    workbenchKind: "rows",
-    workbenchBand: "mk-band--ink",
-    detailsKind: "pipeline",
-    detailsBand: "mk-band--recessed",
-    faqBand: "mk-band--ink",
-  },
-  custody: {
-    heroVariant: "medallion",
-    tourKind: "accordion",
-    tourBand: "mk-band--framed",
-    workbenchKind: "mosaic",
-    workbenchBand: "mk-band--panel",
-    detailsKind: "diagram",
-    detailsBand: "mk-band--recessed",
-    faqBand: "mk-band--ink",
-  },
-};
-
-const plan = choreographies[slug];
-const eyebrows = {
-  tour: t("Walkthrough", "核心机制")[locale],
-  workbench: t("Workspace", "工作台与规则")[locale],
-  details: t("Boundary", "边界与路径")[locale],
-};
-const secondaryCta =
-  slug === "acquisition"
-    ? { label: routeLabel("changelog", locale), route: "changelog" as const }
-    : { label: conversion.secondary, route: "pricing" as const };
-const sectionOrder = plan.workbenchFirst ? (["workbench", "tour"] as const) : (["tour", "workbench"] as const);
+const secondary = page.shot
+  ? { label: conversion.secondary, route: "pricing" as const }
+  : { label: routeLabel("changelog", locale), route: "changelog" as const };
+const detail = page.inspector ?? page.diagram ?? page.table;
 ---
 
 <Layout
@@ -136,137 +39,60 @@ const sectionOrder = plan.workbenchFirst ? (["workbench", "tour"] as const) : ([
   ogType="website"
   schemas={[techArticleNode(route, locale, page.meta.title, page.meta.description), faqNode(page.faq.items, locale, route)]}
 >
-  <PillarHero
+  <ShotHero
     locale={locale}
     route={route}
-    variant={plan.heroVariant}
-    visual={plan.heroVisual}
-    ctaTone={plan.ctaTone}
-    emblem={page.emblem}
     title={page.title}
     lead={page.lead}
-    badge={badge && { label: badges[badge], gold: badge === "target" }}
     primary={{ label: conversion.primary, route: "download" }}
-    secondary={secondaryCta}
-    strip={page.strip}
-  />
+    secondary={secondary}
+    shot={page.shot}
+    note={page.shot && app.pictured}
+  >
+    {badge && <span slot="meta" class="mk-badge mk-badge--gold">{badges[badge]}</span>}
+    {page.facts && <FactsCard locale={locale} facts={page.facts} />}
+  </ShotHero>
 
-  {
-    sectionOrder.map((slot) =>
-      slot === "tour" ? (
-        <section class:list={["mk-band", plan.tourBand]} id="tour">
-          <div class="mk-wrap">
-            {plan.tourKind === "rail" ? (
-              <NumberedRailChapter
-                id={slug}
-                locale={locale}
-                eyebrow={eyebrows.tour}
-                title={page.tour.title}
-                lead={page.tour.lead}
-                items={page.tour.items}
-                reverse={plan.tourReverse}
-              />
-            ) : (
-              <AccordionLivePreview
-                id={slug}
-                locale={locale}
-                eyebrow={eyebrows.tour}
-                title={page.tour.title}
-                lead={page.tour.lead}
-                items={page.tour.items}
-                reverse={plan.tourReverse}
-              />
-            )}
-          </div>
-        </section>
-      ) : (
-        <section class:list={["mk-band", plan.workbenchBand]} id="workbench">
-          <div class="mk-wrap">
-            {plan.workbenchKind === "tabs" && page.workbench && (
-              <TabbedAppWorkbench
-                id={`${slug}-bench`}
-                locale={locale}
-                eyebrow={eyebrows.workbench}
-                title={page.workbench.title}
-                lead={page.workbench.lead}
-                tabs={page.workbench.tabs}
-              />
-            )}
-            {plan.workbenchKind === "rows" && page.mosaic && (
-              <FramedSpecRows
-                locale={locale}
-                eyebrow={eyebrows.workbench}
-                title={page.mosaic.title}
-                lead={page.mosaic.lead}
-                cards={page.mosaic.cards}
-              />
-            )}
-            {plan.workbenchKind === "mosaic" && page.mosaic && (
-              <Fragment>
-                <SectionHeading
-                  eyebrow={eyebrows.workbench}
-                  title={page.mosaic.title}
-                  lead={page.mosaic.lead}
-                  locale={locale}
-                  align="start"
-                />
-                <BentoMosaicSection locale={locale} cards={page.mosaic.cards} pair={page.mosaic.pair} />
-              </Fragment>
-            )}
-          </div>
-        </section>
-      ),
-    )
-  }
+  {page.proofs && (
+    <section class="mk-band mk-band--panel" id="screens">
+      <div class="mk-wrap">
+        <SectionHeading title={page.proofs.title} lead={page.proofs.lead} locale={locale} align="start" size="large" />
+        <OperationProofRows locale={locale} items={page.proofs.items} />
+      </div>
+    </section>
+  )}
 
-  <section class:list={["mk-band", plan.detailsBand]} id="details">
+  <section class:list={["mk-band", page.proofs ? "mk-band--ink" : "mk-band--panel"]} id="rules">
     <div class="mk-wrap">
-      {plan.detailsKind === "inspector" && page.inspector && (
-        <Fragment>
-          <SectionHeading
-            eyebrow={eyebrows.details}
-            title={page.inspector.title}
-            lead={page.inspector.lead}
-            locale={locale}
-            align="start"
-          />
-          <CrosshairDualInspector locale={locale} panes={page.inspector.panes} />
-        </Fragment>
-      )}
-      {plan.detailsKind === "pipeline" && page.diagram && (
-        <Fragment>
-          <SectionHeading
-            eyebrow={eyebrows.details}
-            title={page.diagram.title}
-            lead={page.diagram.lead}
-            locale={locale}
-            align="start"
-          />
-          <PipelineTrack diagram={page.diagram.nodes} locale={locale} />
-        </Fragment>
-      )}
-      {plan.detailsKind === "diagram" && page.diagram && (
-        <Fragment>
-          <SectionHeading
-            eyebrow={eyebrows.details}
-            title={page.diagram.title}
-            lead={page.diagram.lead}
-            locale={locale}
-            align="start"
-          />
-          <NodeConnectionDiagram diagram={page.diagram.nodes} />
-        </Fragment>
-      )}
+      <SectionHeading title={page.rules.title} lead={page.rules.lead} locale={locale} align="start" size="large" />
+      <HairlinePracticeGrid locale={locale} items={page.rules.items} columns={4} />
     </div>
   </section>
 
-  <section class:list={["mk-band", plan.faqBand]} id="faq">
+  {detail && (
+    <section class="mk-band mk-band--recessed" id="details">
+      <div class="mk-wrap">
+        <SectionHeading title={detail.title} lead={detail.lead} locale={locale} align="start" size="large" />
+        {page.inspector && <CrosshairDualInspector locale={locale} panes={page.inspector.panes} />}
+        {page.diagram && (slug === "custody" ? <NodeConnectionDiagram diagram={page.diagram.nodes} /> : <PipelineTrack diagram={page.diagram.nodes} locale={locale} />)}
+        {page.table && <DataTable locale={locale} caption={page.table.title} columns={page.table.columns} rows={page.table.rows} minWidth={560} />}
+      </div>
+    </section>
+  )}
+
+  {page.recovery && (
+    <section class="mk-band mk-band--ink">
+      <div class="mk-wrap">
+        <SectionHeading title={page.recovery.title} lead={page.recovery.lead} locale={locale} align="start" size="large" />
+        <HairlinePracticeGrid locale={locale} items={page.recovery.items} columns={3} />
+      </div>
+    </section>
+  )}
+
+  <section class:list={["mk-band", "mk-band--ink", page.recovery && "mk-band--flush"]} id="faq">
     <div class="mk-wrap">
       <TwoColumnHairlineFaq locale={locale} title={page.faq.title} items={page.faq.items} />
+      <LaunchNotice locale={locale} />
     </div>
   </section>
-  <ConversionCtaCard
-    locale={locale}
-    secondary={{ label: routeLabel("platforms", locale), route: "platforms" }}
-  />
 </Layout>

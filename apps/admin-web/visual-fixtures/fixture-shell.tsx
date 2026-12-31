@@ -22,7 +22,7 @@ import { adminRouteIds, type AdminRouteId } from "../src/app-shell/admin-route";
 import { AdminShell, type AdminCommandItem } from "../src/app-shell/admin-shell";
 import { mockMrrLabel } from "./mock-data";
 
-const compactStatusQuery = "(max-width: 820px)";
+const compactStatusQuery = "(max-width: 960px)";
 function subscribeCompactStatus(onChange: () => void): () => void {
   const query = window.matchMedia(compactStatusQuery);
   query.addEventListener("change", onChange);

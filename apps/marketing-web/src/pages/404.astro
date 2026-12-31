@@ -55,7 +55,7 @@ const labelOf = (route: RouteKey, locale: Locale) => {
 <style>
   .lost{overflow:hidden}
   .lost .mk-wrap{position:relative;display:grid;gap:var(--space-4)}
-  .code{font-family:var(--font-mono);font-size:14px;color:var(--gd-gold)}
+  .code{font-family:var(--font-mono);font-size:var(--mk-fs-small);color:var(--gd-gold)}
   .leads{display:grid;gap:var(--space-2);max-width:58ch}
   .groups{display:grid;grid-template-columns:repeat(2,minmax(0,360px));gap:var(--space-10);margin-block-start:var(--space-6)}
   .groups p{margin-block-end:var(--space-2)}
@@ -64,5 +64,5 @@ const labelOf = (route: RouteKey, locale: Locale) => {
   a:hover{color:var(--gd-gold)}
   a :global(svg){color:var(--text-2)}
   a:hover :global(svg){color:var(--gd-gold)}
-  @media (max-width:720px){.groups{grid-template-columns:minmax(0,1fr);gap:var(--space-8)}}
+  @media (max-width:760px){.groups{grid-template-columns:minmax(0,1fr);gap:var(--space-8)}}
 </style>

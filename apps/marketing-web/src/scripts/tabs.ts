@@ -5,47 +5,17 @@ for (const root of document.querySelectorAll<HTMLElement>("[data-tabs]")) {
   );
   const panelOf = (tab: HTMLElement) => document.getElementById(tab.getAttribute("aria-controls") ?? "");
 
-  const railItems = [...root.querySelectorAll<HTMLElement>("[data-rail-nav]")].filter(
-    (item) => item.closest("[data-tabs]") === root,
-  );
-  const statusEl = root.querySelector<HTMLElement>("[data-perspective-status]");
-
   const select = (next: HTMLButtonElement, focus: boolean) => {
     for (const tab of tabs) {
       const selected = tab === next;
       tab.setAttribute("aria-selected", String(selected));
       tab.tabIndex = selected ? 0 : -1;
       const panel = panelOf(tab);
-      if (panel) {
-        panel.hidden = !selected;
-        if (selected && railItems.length > 0) {
-          const activeNav = panel.dataset.screenNav;
-          for (const item of railItems) {
-            if (item.dataset.railNav === activeNav) item.setAttribute("data-current", "");
-            else item.removeAttribute("data-current");
-          }
-        }
-      }
+      if (panel) panel.hidden = !selected;
     }
     if (focus) next.focus();
     next.scrollIntoView({ block: "nearest", inline: "nearest" });
   };
-
-  if (statusEl) {
-    const radios = [...root.querySelectorAll<HTMLInputElement>('input[type="radio"]')].filter(
-      (radio) => radio.closest("[data-tabs]") === root,
-    );
-    const syncStatus = () => {
-      const checked = radios.find((radio) => radio.checked);
-      if (!checked) return;
-      const message = statusEl.getAttribute(`data-status-${checked.value}`);
-      if (message) statusEl.textContent = message;
-    };
-    syncStatus();
-    for (const radio of radios) {
-      radio.addEventListener("change", syncStatus);
-    }
-  }
 
   for (const [index, tab] of tabs.entries()) {
     tab.addEventListener("click", () => select(tab, false));

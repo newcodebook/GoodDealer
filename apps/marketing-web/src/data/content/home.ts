@@ -1,6 +1,12 @@
-import { t, v, type Source } from "../localize";
-import type { AppScreen, BentoCard, FaqItem, IconCopy, IconName, LinkTarget, PageMeta, SectionCopy } from "../types";
-import { screens } from "./screens";
+import { t, type Source } from "../localize";
+import type { FaqItem, IconName, LinkTarget, OperationProof, PageMeta, SectionCopy } from "../types";
+
+export interface CustodyColumn {
+  icon: IconName;
+  title: string;
+  items: string[];
+  link: LinkTarget;
+}
 
 export interface HomeContent {
   meta: PageMeta;
@@ -10,14 +16,12 @@ export interface HomeContent {
     primary: LinkTarget;
     secondary: LinkTarget;
     note: string;
-    facts: { value: string; label: string }[];
-    stageLabel: string;
-    tabs: { label: string; icon: IconName; screen: AppScreen }[];
+    shotAlt: string;
+    shotCaption: string;
   };
-  mosaic: { heading: SectionCopy; cards: BentoCard[]; pair: [BentoCard, BentoCard] };
-  custody: { heading: SectionCopy; left: BentoCard; center: [BentoCard, BentoCard]; right: BentoCard };
-  spectrum: { heading: SectionCopy; rows: string[][]; trio: IconCopy[] };
+  operations: { heading: SectionCopy; items: OperationProof[] };
   platforms: { heading: SectionCopy; more: LinkTarget };
+  custody: { heading: SectionCopy; columns: CustodyColumn[] };
   pricing: { heading: SectionCopy; more: LinkTarget };
   faq: { title: string; lead: string; items: FaqItem[] };
 }
@@ -42,220 +46,135 @@ export const home: Source<HomeContent> = {
       "GoodDealer is a desktop app for domain investors. It brings registrars, marketplaces and DNS providers into one table, and shows every change before it runs.",
       "面向域名投资人的桌面终端。把注册商、交易市场与 DNS 服务商汇入同一张米表，并在执行前逐项展示变更差异。",
     ),
-    primary: { label: t("See release status", "查看发布进度"), route: "download" },
+    primary: { label: t("See launch progress", "查看上线进度"), route: "download" },
     secondary: { label: t("See pricing", "查看价格"), route: "pricing" },
     note: t(
-      "Pre-release for macOS and Windows. Signed installers are not published yet.",
-      "macOS 与 Windows 预发布阶段，尚未发布已签名的安装包。",
+      "In development for macOS and Windows. There is nothing to download yet.",
+      "macOS 与 Windows 版本开发中，暂未开放下载。",
     ),
-    facts: [
-      { value: v("12"), label: t("Platforms in launch scope", "首发范围内的平台") },
-      { value: v("0"), label: t("Cloud secrets: keys stay out of our cloud", "云端密钥：凭据不进入云端") },
-    ],
-    stageLabel: t("Product screens", "产品界面"),
-    tabs: [
-      { label: t("Portfolio & Valuation", "资产与估值"), icon: "ledger", screen: screens.ledger },
-      { label: t("Aftermarket Sales", "交易市场挂售"), icon: "store", screen: screens.sales },
-      { label: t("DNS & Provider Switch", "DNS 与服务商切换"), icon: "globe", screen: screens.dns },
-      { label: t("Batch Diff & Risk Ritual", "批量差异与风险确认"), icon: "workflow", screen: screens.batch },
-    ],
+    shotAlt: t(
+      "The GoodDealer asset library: 214 domains with tags, registrar, marketplaces, sync status, target price and expiry date in one table.",
+      "GoodDealer 域名管理界面：214 个域名列在一张表里，含标签、注册商、交易市场、同步状态、目标价与到期日。",
+    ),
+    shotCaption: t("The real application with sample data.", "真实应用界面，数据为示例。"),
   },
-  mosaic: {
+  operations: {
     heading: {
-      eyebrow: t("Operations", "日常操作"),
-      title: t("The daily work, without the tabs", "日常管理，告别多标签切换"),
+      title: t("See it before it runs. Check it after.", "执行前看清，执行后可查"),
       lead: t(
-        "Six jobs that usually mean six logins. Each one reads the platform back after it writes.",
-        "六件原本需要反复登录的工作。每次写入后，都会回读平台状态核实。",
+        "Three jobs where a slip costs money, shown on the screens that handle them.",
+        "三件一出错就亏钱的事，直接看处理它们的界面。",
       ),
     },
-    cards: [
+    items: [
       {
-        visual: "aggregate",
-        title: t("Import whole accounts", "整账户批量归集"),
-        body: t(
-          "Connect a registrar and domains arrive as a batch, with expiry dates and nameservers.",
-          "连接注册商后，域名连同到期日与 Nameserver 整批导入。",
+        shot: "reprice",
+        question: t("Can a price change go out wrong?", "改价会不会改错？"),
+        answer: t(
+          "Every marketplace is listed with its current price beside the new one. Nothing is sent until the change is confirmed.",
+          "每个市场的当前价与新价格并排列出，确认之前不会提交到任何平台。",
         ),
-        link: { label: t("Portfolio ledger", "资产台账"), route: "products/portfolio" },
+        steps: [
+          { mark: "current", label: t("Read the current price on each marketplace", "看各市场的当前价") },
+          { mark: "next", label: t("Compare it with the new price", "对照新价格") },
+          { mark: "confirm", label: t("Confirm, and only then is it sent", "确认后才提交") },
+        ],
+        alt: t(
+          "Price change dialog for one domain: Afternic, Sedo and Spaceship each show a current price, a new price and the status Awaiting confirmation.",
+          "单个域名的改价窗口：Afternic、Sedo 与 Spaceship 各列出当前价格、新价格与“待确认”状态。",
+        ),
+        link: { label: t("How sales work", "了解挂售与改价"), route: "products/aftermarket" },
       },
       {
-        visual: "spf",
-        title: t("Verify without breaking email", "验证所有权，不伤邮件"),
-        body: t(
-          "Ownership records are added next to MX, SPF, DKIM and DMARC. Existing mail records stay untouched.",
-          "验证记录追加在 MX、SPF、DKIM 与 DMARC 旁边，不替换已有邮件记录。",
+        shot: "dns",
+        question: t("Will records go missing when DNS moves?", "换 DNS 会不会丢记录？"),
+        answer: t(
+          "A, AAAA, CNAME, TXT and MX records are copied to the new provider first. Nameservers change last, so the old zone answers until then. Other types, such as CAA and SRV, are copied by hand.",
+          "先把 A、AAAA、CNAME、TXT 与 MX 记录复制到新服务商，最后才切换 Nameserver，此前由旧解析区继续应答。CAA、SRV 等其他类型需手动复制。",
         ),
-        link: { label: t("DNS and verification", "DNS 与验证"), route: "products/dns" },
+        alt: t(
+          "DNS switch dialog: the current Porkbun nameservers on the left, the target Cloudflare nameservers on the right.",
+          "切换 DNS 窗口：左侧为当前的 Porkbun Nameserver，右侧为目标的 Cloudflare Nameserver。",
+        ),
+        link: { label: t("How DNS moves work", "了解 DNS 迁移"), route: "solutions/dns-migration" },
       },
       {
-        visual: "switch",
-        title: t("Move DNS in one guided run", "一次引导完成 DNS 迁移"),
-        body: t(
-          "Guided DNS switching builds the new zone first and changes nameservers last.",
-          "引导式 DNS 迁移先建好新解析区，最后才变更 Nameserver。",
+        shot: "history",
+        question: t("What changed, and when?", "改过什么，还查得到吗？"),
+        answer: t(
+          "Each confirmed change keeps its time, old value and new value. History is a record to read: it cannot undo a change yet.",
+          "每次已确认的改动都保留时间、旧值与新值。历史目前只供查阅，还不能一键撤销。",
         ),
-        link: { label: t("DNS migration", "DNS 迁移方案"), route: "solutions/dns-migration" },
-      },
-      {
-        visual: "sync",
-        title: t("Price in each venue's currency", "保留各市场独立币种"),
-        body: t(
-          "Dollars, euros and yuan stay separate. A price a venue would round is rejected instead.",
-          "美元、欧元与人民币各自独立。不支持小数的市场会直接拒收，绝不悄悄取整。",
+        alt: t(
+          "Operation history entry: one domain, its target price before and after the edit, the time and the source.",
+          "操作历史中的一条记录：某个域名目标价修改前后的数值、时间与来源。",
         ),
-        link: { label: t("Venue rules", "市场规则"), route: "platforms/marketplaces" },
-      },
-      {
-        visual: "venues",
-        title: t("See every venue at once", "一眼看清所有市场"),
-        body: t(
-          "One row per domain, one column per marketplace, including listings still in review.",
-          "每个域名一行，每个市场一列，审核中的挂售一并显示。",
-        ),
-        link: { label: t("Aftermarket sales", "交易市场挂售"), route: "products/aftermarket" },
-      },
-      {
-        visual: "delist",
-        title: t("Spot stale listings after a sale", "售出防漏下架核查"),
-        body: t(
-          "Target workflow flags listings missing from inventory for manual review; nothing is auto-delisted.",
-          "目标流程在刷新后标出已不在库存中的挂售供人工核查，不会自动下架。",
-        ),
-        link: { label: t("Bulk listing", "批量挂售方案"), route: "solutions/bulk-listing" },
-      },
-    ],
-    pair: [
-      {
-        visual: "risk",
-        title: t("Three levels of risk, three ways to confirm", "三级风险，三种确认方式"),
-        body: t(
-          "Routine price edits take one click. Nameserver changes require checking the target first.",
-          "常规改价一次确认，变更 Nameserver 前须单独核对目标解析区。",
-        ),
-      },
-      {
-        visual: "bid",
-        title: t("A bid is always one decision", "每次出价都是独立决定"),
-        body: t(
-          "Roadmap spec: each bid confirms one auction, one amount and one closing time.",
-          "规划规格：每次出价仅绑定一场拍卖、一个金额与一个截止时间。",
-        ),
-        link: { label: t("Acquisition", "域名获取"), route: "products/acquisition" },
-      },
-    ],
-  },
-  custody: {
-    heading: {
-      eyebrow: t("Custody", "本地托管"),
-      title: t("Keys stay under local control", "密钥始终留在本地"),
-      lead: t(
-        "The app talks to each platform directly from the desktop. Our cloud syncs an allowlisted copy and never sees a platform credential.",
-        "桌面端直连各平台接口。云端仅同步白名单脱敏副本，不接触任何平台凭据。",
-      ),
-    },
-    left: {
-      visual: "keyhole",
-      title: t("Native OS secret custody", "操作系统密钥库托管"),
-      body: t(
-        "Platform keys are held in macOS Keychain or Windows Credential Manager. The interface layer cannot read them.",
-        "平台密钥存于 macOS 钥匙串或 Windows 凭据管理器，界面层无法读取。",
-      ),
-      link: { label: t("Custody and recovery", "托管与恢复"), route: "products/custody" },
-    },
-    center: [
-      {
-        visual: "replica",
-        title: t("Sanitized cloud replica", "脱敏云端副本"),
-        body: t(
-          "Allowlisted domain, note, tag and target-price fields plus signed audit evidence — no credentials, listing observations, or live task queues.",
-          "仅同步白名单内的域名、备注、标签、目标价与签名审计证据，不含凭据、挂售观察或运行任务队列。",
-        ),
-      },
-      {
-        visual: "backup",
-        title: t("A backup you can open alone", "离线独立打开的备份"),
-        body: t(
-          "One encrypted GDBK v3 file and one recovery key. Opens offline without an account.",
-          "一份加密 GDBK v3 文件加一把恢复密钥，无需账号即可离线打开。",
-        ),
-      },
-    ],
-    right: {
-      visual: "lease",
-      title: t("Two computers, one active", "双机绑定，单机执行"),
-      body: t(
-        "Only the Active device can edit and run actions. The Standby device shows synced data and waits.",
-        "同一时刻仅 Active 主控设备可编辑与执行，Standby 设备保持只读待命。",
-      ),
-      link: { label: t("Device continuity", "双机交接与容灾"), route: "solutions/device-continuity" },
-    },
-  },
-  spectrum: {
-    heading: {
-      eyebrow: t("Engine", "执行引擎"),
-      title: t("Built around repeatable operations", "围绕高频域名操作而建"),
-      lead: t(
-        "Not a general dashboard. These are the actions and checks the engine knows by name.",
-        "不是通用看板。以下是执行引擎逐一识别的操作与核查项。",
-      ),
-    },
-    rows: [
-      [v("reprice"), v("publish"), v("delist"), v("update_terms"), v("switch_dns_provider"), v("verify_txt"), v("zone.import"), v("lease.handoff")],
-      [v("BIN"), v("floor_price"), v("min_offer"), v("nameservers"), v("expires_at"), v("auto_renew"), v("transfer_lock"), v("ownership_review"), v("target_price")],
-      [v("read_back"), v("reconcile"), v("recheck"), v("drain_outbox"), v("rotate_credential"), v("export_gdbk"), v("resolve_conflict"), v("skip_high_risk")],
-    ],
-    trio: [
-      {
-        icon: "diff",
-        title: t("Preview first", "先预览"),
-        body: t(
-          "Every batch opens as a list of before and after values, grouped by risk.",
-          "每个批次先列出修改前后的值，并按风险分级。",
-        ),
-      },
-      {
-        icon: "history",
-        title: t("Resume where it stopped", "从中断处继续"),
-        body: t(
-          "Close the laptop mid-batch. On reopen it checks each platform, then continues.",
-          "批次中途合上电脑，重新打开后会先对账各平台状态再继续。",
-        ),
-      },
-      {
-        icon: "shield",
-        title: t("Know what was confirmed", "区分确认状态"),
-        body: t(
-          "Accepted, visible in DNS and verified are three different states, shown as such.",
-          "已受理、DNS 可见与已验证是三种独立状态，界面分别标注。",
-        ),
+        link: { label: t("How batches work", "了解批量操作"), route: "products/workflows" },
       },
     ],
   },
   platforms: {
     heading: {
-      eyebrow: t("Adapters", "平台适配器"),
-      title: t("Twelve platforms, each with its own status", "十二个首发平台，状态透明"),
+      title: t("Which platforms does it work with?", "支持哪些平台？"),
       lead: t(
-        "Under [ADR-0027](changelog) a platform is only called ready once it passes a real-account qualification. None has yet, so every tile states where it stands.",
-        "按 [ADR-0027](changelog) 规定，平台只有通过真实账户资格验收才算就绪。目前尚无平台通过，以下如实标注进度。",
+        "Twelve are in the launch scope. A platform counts as ready only after it passes tests on a real account, and none has yet.",
+        "首发范围共十二个。平台通过真实账户测试才算就绪，目前还没有一个通过。",
       ),
     },
     more: { label: t("Compare all 12 by role", "按角色查看全部 12 个平台"), route: "platforms" },
   },
-  pricing: {
+  custody: {
     heading: {
-      eyebrow: t("Pricing", "授权期限"),
-      title: t("One feature set, three terms", "一套功能，三种期限"),
+      title: t("Who holds the keys?", "密钥在谁手里？"),
       lead: t(
-        "Pay by the month, the year or the decade. Nothing is held back for a higher tier.",
-        "按月、按年或一次十年。所有功能全量包含，不分档位。",
+        "The computer they were entered on. The app talks to each platform directly, and our cloud never receives a platform key.",
+        "在录入密钥的那台电脑上。应用直连各平台，云端从不接收平台密钥。",
       ),
     },
-    more: { label: t("Full entitlement breakdown", "完整权益明细"), route: "pricing" },
+    columns: [
+      {
+        icon: "lock",
+        title: t("Stays on the computer", "只留在本机"),
+        items: [
+          t("Platform keys, in macOS Keychain or Windows Credential Manager", "平台密钥，存于 macOS 钥匙串或 Windows 凭据管理器"),
+          t("Listing data", "挂售数据"),
+          t("Work in progress", "执行中的操作"),
+        ],
+        link: { label: t("Custody and recovery", "托管与恢复"), route: "products/custody" },
+      },
+      {
+        icon: "cloud",
+        title: t("Syncs to the cloud copy", "同步到云端副本"),
+        items: [
+          t("Domains, notes and tags", "域名、备注与标签"),
+          t("Target prices", "目标价"),
+          t("Signed audit records", "签名审计记录"),
+        ],
+        link: { label: t("Security in detail", "安全说明"), route: "security" },
+      },
+      {
+        icon: "archive",
+        title: t("If the computer is lost", "电脑丢了怎么办"),
+        items: [
+          t("One encrypted backup file opens with its recovery key, offline and without an account", "一份加密备份加一把恢复密钥，离线、无需账号即可打开"),
+          t("A second computer stands by; only one is active at a time", "可绑定第二台电脑待命，同一时刻仅一台可执行"),
+        ],
+        link: { label: t("Moving between computers", "双机交接"), route: "solutions/device-continuity" },
+      },
+    ],
+  },
+  pricing: {
+    heading: {
+      title: t("What does it cost, and when?", "多少钱，什么时候能用？"),
+      lead: t(
+        "One feature set, three terms. Checkout stays closed until there is an app to download.",
+        "一套功能，三种期限。开放下载之前不收款。",
+      ),
+    },
+    more: { label: t("Compare plans in full", "完整方案对比"), route: "pricing" },
   },
   faq: {
-    title: t("Common questions", "开始之前的常见问题"),
+    title: t("Before starting", "开始之前"),
     lead: t(
       "More detail in the [guides](guides) and on the [security page](security).",
       "更多细节见[操作指南](guides)与[安全页面](security)。",
@@ -264,15 +183,8 @@ export const home: Source<HomeContent> = {
       {
         q: t("Can GoodDealer be used today?", "现在可以使用 GoodDealer 吗？"),
         a: t(
-          "Not yet. It is in pre-release: installers are not signed and published, and checkout is closed. The [download page](download) lists every open gate.",
-          "暂不可以。产品处于预发布阶段，已签名安装包尚未发布，结账未开放。[下载页](download)列出了所有待通过门槛。",
-        ),
-      },
-      {
-        q: t("Are registrar and marketplace keys stored in the cloud?", "注册商和市场密钥会存在云端吗？"),
-        a: t(
-          "No. Keys live in the operating system's secret store on the computer that connected them. When the default-on vault option is kept during GDBK v3 backup export, they are encrypted under the user-held `.gdkey` recovery key.",
-          "不会上传至云端。密钥存于本机系统密钥库；导出 GDBK v3 便携备份并保留默认开启的凭据保险库时，以用户自持的 `.gdkey` 加密封装。",
+          "Not yet. There is no installer to download and checkout is closed. The [download page](download) lists what is left before launch.",
+          "暂不可以。安装包与结账均未开放，[下载页](download)列出了上线前的剩余事项。",
         ),
       },
       {
@@ -285,8 +197,8 @@ export const home: Source<HomeContent> = {
       {
         q: t("Are listings taken down automatically when a domain sells?", "域名售出后会自动下架吗？"),
         a: t(
-          "No. Nothing is delisted automatically. Target review workflows highlight stale listings for manual approval before any removal runs.",
-          "不会自动下架。目标核查流程仅标出疑似遗留挂售，须经人工批准后才会执行下架。",
+          "No. Nothing is delisted automatically. A planned review marks listings that look stale, and each removal needs approval.",
+          "不会自动下架。规划中的核查只标出疑似遗留的挂售，每次下架都须人工批准。",
         ),
       },
       {

@@ -110,8 +110,8 @@ export function AccountBilling(props: AccountBillingProps) {
   const latest = [...paid].sort((a, b) => Date.parse(b.issuedAt) - Date.parse(a.issuedAt))[0] ?? null;
 
   const columns: readonly TableColumn<AccountInvoiceView>[] = [
-    { key: "invoiceId", label: copy.colInvoice, render: (row) => <span className="billing-mono billing-strong">{row.invoiceId}</span> },
-    { key: "issuedAt", label: copy.colDate, numeric: true, priority: "secondary", render: (row) => <span className="billing-mono">{date(row.issuedAt)}</span> },
+    { key: "invoiceId", label: copy.colInvoice, render: (row) => <span className="gd-t-code billing-strong">{row.invoiceId}</span> },
+    { key: "issuedAt", label: copy.colDate, numeric: true, priority: "secondary", render: (row) => <span className="gd-t-code billing-muted">{date(row.issuedAt)}</span> },
     { key: "description", label: copy.colDescription, render: (row) => <span className="billing-strong">{description(row)}</span> },
     { key: "amount", label: copy.colAmount, numeric: true, render: (row) => <Money amount={row.amountMinor / 100} size={12} tone={row.status === "refunded" ? "muted" : "gold"} showCurrency /> },
     { key: "status", label: copy.colStatus, render: (row) => row.status === "paid" ? <Badge tone="success">{copy.statusPaid}</Badge> : <Badge tone="neutral">{copy.statusRefunded}</Badge> },
@@ -152,8 +152,8 @@ export function AccountBilling(props: AccountBillingProps) {
             emptyText={copy.emptyInvoices}
             label={copy.invoicesTitle}
             hiddenColumnsLabel={(count) => copy.hiddenColumns.replace("{count}", count.toLocaleString(locale))}
-            footer={<span className="billing-foot">{copy.ledgerSummary.replace("{count}", invoices.length.toLocaleString(locale))}</span>}
-            style={{ border: "none", borderRadius: 0 }}
+            footer={<span className="gd-t-code-sm billing-faint">{copy.ledgerSummary.replace("{count}", invoices.length.toLocaleString(locale))}</span>}
+            borderless
           />
         </Panel>
         <Panel flush title={copy.custodyTitle}>
@@ -218,7 +218,7 @@ export function AccountBilling(props: AccountBillingProps) {
             </KeyValueList>
             <div className="billing-receipt-total">
               <span>{copy.receiptTotal}</span>
-              <Money amount={receipt.amountMinor / 100} size={18} showCurrency />
+              <Money amount={receipt.amountMinor / 100} size={16} showCurrency />
             </div>
           </div>
         )}

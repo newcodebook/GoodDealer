@@ -13,6 +13,11 @@ describe("Tabs", () => {
     expect(tabB.props.role).toBe("tab");
   });
 
+  it("leaves the line beneath the tabs to the bar around them when borderless", () => {
+    const el = Tabs({ items: [{ key: "a", label: "Assets" }], active: "a", borderless: true });
+    expect(el.props.className).toBe("gd-tabs gd-tabs--borderless");
+  });
+
   it("marks the active tab via class and aria-selected, leaves others inactive", () => {
     const el = Tabs({ items: [{ key: "a", label: "Assets" }, { key: "b", label: "Sold" }], active: "b" });
     const [tabA, tabB] = el.props.children as [any, any];

@@ -31,6 +31,8 @@ export type DesktopPresentation =
     };
   };
 
+export type WorkspacePresentation = Extract<DesktopPresentation, { readonly view: "workspace" }>;
+
 function signInPresentation(
   status: Exclude<DesktopAuthenticationStatus, "restoring">,
 ): BrowserSignInPresentation {

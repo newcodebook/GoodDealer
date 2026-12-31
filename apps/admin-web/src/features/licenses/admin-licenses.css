@@ -10,7 +10,7 @@
   flex: none;
   flex-direction: column;
   gap: 12px;
-  padding: 14px 18px;
+  padding: 14px var(--space-4);
   border-bottom: 1px solid var(--gd-line);
   background: var(--gd-panel);
 }
@@ -40,7 +40,7 @@
 .alic-dist-count {
   color: var(--text-1);
   font-family: var(--font-mono);
-  font-size: 16px;
+  font-size: var(--text-lg);
   font-variant-numeric: tabular-nums;
 }
 .alic-dist-count small {
@@ -68,14 +68,14 @@
 .alic-schedule-note {
   color: var(--text-3);
   font-family: var(--font-sans);
-  font-size: 10px;
+  font-size: var(--text-2xs);
 }
 .alic-term {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   color: var(--text-1);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .alic-dot {
   width: 6px;
@@ -91,12 +91,6 @@
 }
 .alic-dot--ten_year {
   background: var(--gd-viz-drawdown);
-}
-.alic-mono {
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  font-variant-numeric: tabular-nums;
-  font-variant-ligatures: none;
 }
 .alic-strong {
   color: var(--text-1);
@@ -118,7 +112,7 @@
   flex-direction: column;
   gap: 12px;
 }
-@container (max-width: 680px) {
+@container (max-width: 640px) {
   .alic-dist-cols {
     grid-template-columns: minmax(0, 1fr);
     gap: 10px;

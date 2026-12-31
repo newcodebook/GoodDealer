@@ -6,7 +6,7 @@
   container-type: inline-size;
 }
 .asup-tabs {
-  padding: 0 20px;
+  padding: 0 var(--space-4);
   border-bottom: 1px solid var(--gd-line);
   background: var(--gd-panel);
 }
@@ -15,26 +15,20 @@
   flex: 1;
   min-height: 260px;
 }
-.asup-mono {
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  font-variant-numeric: tabular-nums;
-  font-variant-ligatures: none;
-}
 .asup-strong {
   color: var(--text-1);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 .asup-muted {
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 .asup-faint {
   color: var(--text-3);
 }
 .asup-warn {
   color: var(--gd-warning);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 .asup-sheet {
@@ -51,7 +45,7 @@
 }
 .asup-sheet-subject {
   color: var(--text-1);
-  font-size: 14.5px;
+  font-size: var(--text-md);
   font-weight: var(--weight-semibold);
   line-height: 1.4;
 }
@@ -110,7 +104,7 @@
   justify-content: flex-end;
 }
 
-@container (max-width: 520px) {
+@container (max-width: 420px) {
   .asup-controls {
     grid-template-columns: minmax(0, 1fr);
   }

@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 
+/** The largest window the Host answers in one read. */
+export const hostWindowSize = 200;
+
+/** For a route that projects its windows itself, after the read. */
+export const keepWindows = <T,>(windows: readonly T[]): readonly T[] => windows;
+
 /** The fields every windowed Host read shares; the rest belongs to each read's own contract. */
 export interface HostReadWindow {
   readonly readGeneration: number;
@@ -96,6 +102,16 @@ export function recoverHostPage(
     return { startIndex: Math.max(0, Math.floor((outcome.totalItems - 1) / page.size)) * page.size, size: page.size };
   }
   return null;
+}
+
+/**
+ * Moves a paged route to the page the person picked. After a failed read the pager shows the last
+ * result, so the page that failed is not the highlighted one; picking it again would set the page
+ * it already is and read nothing, so it retries instead of looking like a dead control.
+ */
+export function changeHostPage(state: HostRouteReadState<unknown>, page: HostPage, next: HostPage, setPage: (page: HostPage) => void, retry: () => void) {
+  if (state.kind === "failed" && next.startIndex === page.startIndex && next.size === page.size) retry();
+  else setPage(next);
 }
 
 /**

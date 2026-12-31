@@ -34,57 +34,21 @@ export interface SiteCopy {
     breadcrumb: string;
     footer: string;
   };
-  anchors: { tour: string; workbench: string; details: string; faq: string };
-  badges: { v2: string; target: string };
+  anchors: { screens: string; rules: string; details: string; faq: string };
+  badges: { target: string };
   app: {
-    nav: Record<import("./types").AppNav, string>;
-    sample: string;
-    simulatorNote: string;
-    synced: string;
-    active: string;
-    standby: string;
-    replica: string;
-    readOnly: string;
-    replicaNote: string;
-    lastSync: string;
-    before: string;
-    after: string;
+    /** Says that a picture is a photograph of the application, and that the app is not out yet. */
+    pictured: string;
     risk: Record<"routine" | "attention" | "high", string>;
     step: Record<"done" | "active" | "waiting" | "manual", string>;
-    viewLabel: string;
-    search: string;
-    perspectiveStatus: Record<"active" | "standby" | "replica", string>;
   };
   status: Record<import("./types").AuditStatus, string>;
-  audit: { control: string; status: string; detail: string; evidenceLabel: string };
+  audit: { control: string; status: string; detail: string };
   compare: { feature: string; yes: string; no: string; partial: string };
   copy: { action: string; done: string; failed: string; link: string };
   filter: { label: string; all: string; registrar: string; dns: string; marketplace: string; acquisition: string; count: string };
+  platformPage: { testing: string; related: string };
   platformState: { testing: string; planned: string; review: string; none: string };
-  risk: {
-    legend: string;
-    receiptPrefix: string;
-    reset: string;
-    routine: { label: string; title: string; body: string; button: string; receipt: string };
-    attention: { label: string; title: string; body: string; button: string; receipt: string };
-    high: { label: string; title: string; body: string; acknowledge: string; button: string; skip: string; receipt: string; skipReceipt: string };
-  };
-  priceSim: {
-    label: string;
-    currencyLabel: string;
-    placeholder: string;
-    valid: string;
-    wholeOnly: string;
-    minOne: string;
-    invalid: string;
-    rejected: string;
-    accepted: string;
-    otherCurrency: string;
-  };
-  bid: { domain: string; auction: string; amount: string; ends: string; quote: string; button: string; note: string };
-  explore: string;
-  learnMore: string;
-  tableScroll: string;
   feedLabel: string;
   footer: {
     tagline: string;
@@ -107,6 +71,8 @@ export interface SiteCopy {
     releaseGateCta: string;
     includes: string;
   };
+  /** How to hear about the launch, at the foot of every page that sells the product. */
+  launch: { title: string; body: string; feed: string };
   conversion: { eyebrow: string; title: string; body: string; primary: string; secondary: string; note: string; specs: readonly string[] };
 }
 

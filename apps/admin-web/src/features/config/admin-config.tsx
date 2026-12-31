@@ -97,7 +97,7 @@ export function AdminConfig(props: AdminConfigProps) {
                 flush
                 title={copy.flagsGroupTitle.replace("{section}", sectionLabel(group.section))}
                 actions={(
-                  <span className="acfg-mono acfg-faint">
+                  <span className="gd-t-code-sm acfg-faint">
                     {copy.flagsEnabledCount
                       .replace("{enabled}", enabledCount.toLocaleString(locale))
                       .replace("{total}", group.items.length.toLocaleString(locale))}
@@ -110,12 +110,12 @@ export function AdminConfig(props: AdminConfigProps) {
                       <div className="acfg-flag-copy">
                         <div className="acfg-flag-title">
                           <span className="acfg-strong">{flag.title}</span>
-                          <span className="acfg-mono acfg-faint">{flag.key}</span>
+                          <span className="gd-t-code-sm acfg-faint">{flag.key}</span>
                         </div>
                         <p className="acfg-flag-desc">{flag.description}</p>
                       </div>
                       <div className="acfg-rollout">
-                        <span className="acfg-mono acfg-faint">{copy.rolloutLabel} {flag.rolloutPct.toLocaleString(locale)}%</span>
+                        <span className="gd-t-code-sm acfg-faint">{copy.rolloutLabel} {flag.rolloutPct.toLocaleString(locale)}%</span>
                         <ProgressBar value={flag.rolloutPct} height={5} tone={flag.enabled ? "sync" : "neutral"} label={flag.title} />
                       </div>
                       <Switch

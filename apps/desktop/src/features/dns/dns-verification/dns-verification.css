@@ -53,18 +53,10 @@
   flex: 1;
   min-height: 0;
 }
-.dns-body > .gd-table-shell {
-  flex: 1;
-  min-height: 0;
-  border: none;
-  border-radius: 0;
-}
-.dns-mono {
+.dns-delegation {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
 }
 .dns-strong {
   color: var(--text-1);
@@ -85,10 +77,6 @@
   overflow: hidden;
   max-width: 260px;
   text-overflow: ellipsis;
-}
-.dns-zone-facts .gd-t-code {
-  color: inherit;
-  font-size: inherit;
 }
 .dns-verifying {
   display: inline-flex;

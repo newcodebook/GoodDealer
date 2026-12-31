@@ -357,6 +357,7 @@ export function ConnectionsHub({
         label={copy.platformsTitle}
         left={(
           <Tabs
+            borderless
             active={filter}
             onChange={(key) => {
               const next = categories.find((category) => category.id === key);

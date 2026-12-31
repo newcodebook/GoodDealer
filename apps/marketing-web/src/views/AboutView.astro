@@ -49,24 +49,24 @@ const page = localize(about, locale);
       <p class="who"><RichText text={page.who.body} locale={locale} /></p>
     </div>
   </section>
-  <ConversionCtaCard locale={locale} />
+  <ConversionCtaCard locale={locale} size="compact" />
 </Layout>
 
 <style>
   .story{display:grid;grid-template-columns:minmax(0,680px) 1fr;gap:var(--space-16);align-items:end}
   .story h2{margin-block-end:var(--space-5)}
-  .story p,.who{font-size:1rem;line-height:1.72;color:var(--mk-text-prose);text-wrap:pretty}
-  :lang(zh) :is(.story p,.who){font-size:0.9375rem;line-height:1.85}
+  .story p,.who{font-size:var(--mk-fs-body);line-height:1.72;color:var(--mk-text-prose);text-wrap:pretty}
+  :lang(zh) :is(.story p,.who){line-height:1.85}
   .story p + p{margin-block-start:var(--space-4)}
   dl{border-block-start:1px solid var(--gd-line-strong)}
   dl div{display:flex;align-items:baseline;justify-content:flex-start;gap:var(--space-4);padding-block:var(--space-4);border-block-end:1px solid var(--gd-line)}
-  dt{font-size:0.875rem;color:var(--text-2)}
-  dd{order:-1;min-width:84px;font-size:1.75rem;font-weight:var(--weight-medium);letter-spacing:-0.015em;font-variant-ligatures:none}
+  dt{font-size:var(--mk-fs-small);color:var(--text-2)}
+  dd{order:-1;min-width:84px;font-size:var(--mk-fs-title);font-weight:var(--weight-medium);letter-spacing:-0.015em;font-variant-ligatures:none}
   .beliefs{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--space-8)}
   .beliefs li{display:grid;align-content:start;gap:7px}
   .beliefs .mk-chip{margin-block-end:var(--space-3)}
   .promises{display:grid;grid-template-columns:4fr 6fr;gap:var(--space-12)}
   .promises ul{border-block-start:1px solid var(--gd-line-strong)}
   .promises li{display:grid;gap:4px;padding-block:var(--space-5);border-block-end:1px solid var(--gd-line)}
-  @media (max-width:900px){.story,.promises{grid-template-columns:minmax(0,1fr);gap:var(--space-8)}.beliefs{grid-template-columns:minmax(0,1fr)}}
+  @media (max-width:960px){.story,.promises{grid-template-columns:minmax(0,1fr);gap:var(--space-8)}.beliefs{grid-template-columns:minmax(0,1fr)}}
 </style>

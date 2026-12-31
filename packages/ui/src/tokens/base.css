@@ -68,13 +68,16 @@ kbd {
   box-shadow: none;
   outline: none;
 }
+/* The type is only reset, at no specificity, so a link can also take a text role. */
+:where(.gd-inline-link) {
+  font: inherit;
+}
 .gd-inline-link {
   padding: 0;
   border: none;
   border-radius: var(--radius-xs);
   background: none;
   color: var(--text-1);
-  font: inherit;
   cursor: pointer;
   text-align: left;
 }

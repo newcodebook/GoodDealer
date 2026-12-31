@@ -46,7 +46,7 @@
 }
 .access-tagline {
   color: var(--text-2);
-  font-size: 15px;
+  font-size: var(--text-lg);
   letter-spacing: 0.05em;
 }
 .access-brand-foot {
@@ -193,7 +193,7 @@
   border-top: 1px solid var(--gd-line);
 }
 /* Phones and narrow windows drop the side column while retaining trust facts beneath the form. */
-@media (max-width: 900px) {
+@media (max-width: 960px) {
   .access-brand {
     display: none;
   }
@@ -211,7 +211,7 @@
     padding: var(--space-3) var(--space-4) var(--space-8);
   }
 }
-@media (max-width: 520px) {
+@media (max-width: 420px) {
   .access-form {
     padding: var(--space-2) 0 var(--space-4);
     border: 0;

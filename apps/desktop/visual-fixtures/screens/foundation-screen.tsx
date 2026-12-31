@@ -26,6 +26,7 @@ const textRoles = [
   ["gd-t-meta", "Revision 8,241 · Epoch 7"],
   ["gd-t-metric", "$2,418,500"],
   ["gd-t-code", "northstar.example"],
+  ["gd-t-code-sm", "rev 8,241 · 14:02"],
 ] as const;
 
 const colorTokens = [

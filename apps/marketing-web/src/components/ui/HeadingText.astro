@@ -1,0 +1,15 @@
+---
+// Chinese may break between any two characters, which splits words when a heading wraps. Clauses kept
+// together make the line break after a comma first, and inside a clause only when it is too long to fit.
+import type { Locale } from "../../data/localize";
+import RichText from "./RichText.astro";
+
+interface Props {
+  text: string;
+  locale: Locale;
+}
+const { text, locale } = Astro.props;
+const clauses = locale === "zh" ? text.split(/(?<=[，、：；])/u) : [text];
+---
+
+{clauses.length === 1 ? <RichText text={text} locale={locale} /> : clauses.map((clause) => <span class="mk-clause"><RichText text={clause} locale={locale} /></span>)}

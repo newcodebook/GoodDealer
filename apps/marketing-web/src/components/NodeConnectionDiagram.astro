@@ -39,20 +39,20 @@ const sides = [diagram.left, diagram.right];
 </div>
 
 <style>
-  .diagram{display:grid;grid-template-columns:minmax(0,1fr) minmax(220px,.72fr) minmax(0,1fr);align-items:stretch;padding:var(--space-6);border:1px solid var(--mk-hairline);border-radius:calc(var(--mk-radius) + 4px);background:radial-gradient(ellipse 76% 64% at 50% 50%,color-mix(in oklab,var(--gd-panel-hover) 50%,transparent),var(--gd-chrome) 84%);box-shadow:inset 0 1px 0 color-mix(in oklab,var(--gd-text) 5%,transparent)}
-  .card{padding:var(--space-6);border:1px solid var(--mk-border);border-radius:var(--mk-radius);background:var(--mk-surface-card);box-shadow:var(--mk-rim),var(--mk-shadow-tray)}
-  .cap{margin-block-start:3px;font-size:13.5px;line-height:1.5;color:var(--text-2)}
+  .diagram{display:grid;grid-template-columns:minmax(0,1fr) minmax(220px,.72fr) minmax(0,1fr);align-items:stretch;padding:var(--space-6);border:1px solid var(--mk-hairline);border-radius:var(--mk-radius);background:radial-gradient(ellipse 76% 64% at 50% 50%,color-mix(in oklab,var(--gd-panel-hover) 50%,transparent),var(--gd-chrome) 84%);box-shadow:inset 0 1px 0 color-mix(in oklab,var(--gd-text) 5%,transparent)}
+  .card{padding:var(--space-6);border:1px solid var(--mk-border);border-radius:var(--radius-md);background:var(--mk-surface-card);box-shadow:var(--mk-rim),var(--mk-shadow-tray)}
+  .cap{margin-block-start:3px;font-size:var(--mk-fs-small);line-height:1.5;color:var(--text-2)}
   dl{margin-block-start:var(--space-4);border-block-start:1px solid var(--mk-hairline)}
-  dl > div{display:flex;justify-content:space-between;gap:var(--space-4);padding-block:9px;border-block-end:1px solid var(--mk-hairline);font-size:13px}
+  dl > div{display:flex;justify-content:space-between;gap:var(--space-4);padding-block:9px;border-block-end:1px solid var(--mk-hairline);font-size:var(--mk-fs-small)}
   dl > div:last-child{border-block-end:0;padding-block-end:0}
   dt{color:var(--text-2)}
-  dd{font-family:var(--font-mono);font-size:12.5px;text-align:end}
+  dd{font-family:var(--font-mono);font-size:var(--mk-fs-ui);text-align:end}
   .hub{position:relative;display:grid;grid-template-rows:1fr auto 1fr;justify-items:center;padding-inline:var(--space-3)}
   .wire{position:absolute;inset:50% 0 auto;height:1px;background:repeating-linear-gradient(90deg,var(--gd-line-hover) 0 5px,transparent 5px 9px)}
-  .node{position:relative;grid-row:2;display:grid;justify-items:center;padding:var(--space-4) var(--space-3);border:1px solid color-mix(in oklab,var(--gd-gold) 44%,var(--mk-border));border-radius:var(--mk-radius);background:radial-gradient(circle at 50% 34%,color-mix(in oklab,var(--gd-gold) 20%,transparent),transparent 72%),var(--gd-ink);box-shadow:var(--mk-rim-gold),0 0 48px -12px color-mix(in oklab,var(--gd-gold) 42%,transparent),var(--mk-shadow-tray);text-align:center}
-  .name{margin-block-start:var(--space-3);font-size:14.5px;font-weight:var(--weight-semibold)}
-  .flow{font-family:var(--font-mono);font-size:12px;line-height:1.45;text-align:center;color:var(--text-2);max-width:15rem}
+  .node{position:relative;grid-row:2;display:grid;justify-items:center;padding:var(--space-4) var(--space-3);border:1px solid color-mix(in oklab,var(--gd-gold) 44%,var(--mk-border));border-radius:var(--radius-md);background:radial-gradient(circle at 50% 34%,color-mix(in oklab,var(--gd-gold) 20%,transparent),transparent 72%),var(--gd-ink);box-shadow:var(--mk-rim-gold),0 0 48px -12px color-mix(in oklab,var(--gd-gold) 42%,transparent),var(--mk-shadow-tray);text-align:center}
+  .name{margin-block-start:var(--space-3);font-size:var(--mk-fs-small);font-weight:var(--weight-semibold)}
+  .flow{font-family:var(--font-mono);font-size:var(--mk-fs-ui);line-height:1.45;text-align:center;color:var(--text-2);max-width:15rem}
   .forward{grid-row:1;align-self:end;padding-block-end:var(--space-3)}
   .back{grid-row:3;align-self:start;padding-block-start:var(--space-3)}
-  @media (max-width:900px){.diagram{grid-template-columns:minmax(0,1fr)}.hub{padding-block:var(--space-3)}.wire{inset:0 auto 0 50%;width:1px;height:auto;background:repeating-linear-gradient(0deg,var(--gd-line-hover) 0 5px,transparent 5px 9px)}.flow{position:relative;padding-inline:var(--space-3)}.forward,.back{background:var(--mk-band-bg,var(--gd-ink));padding-block:4px}}
+  @media (max-width:960px){.diagram{grid-template-columns:minmax(0,1fr)}.hub{padding-block:var(--space-3)}.wire{inset:0 auto 0 50%;width:1px;height:auto;background:repeating-linear-gradient(0deg,var(--gd-line-hover) 0 5px,transparent 5px 9px)}.flow{position:relative;padding-inline:var(--space-3)}.forward,.back{background:var(--mk-band-bg,var(--gd-ink));padding-block:4px}}
 </style>

@@ -1,7 +1,9 @@
-/* GoodDealer — typography tokens. Platform system sans (Latin first, then CJK) + JetBrains Mono numerals. */
+/* GoodDealer — typography tokens. Platform system sans (Latin first, then CJK) + JetBrains Mono numerals.
+   Reference copy of packages/ui/src/tokens/typography.css. Only the first mono face differs: these pages
+   load the static "JetBrains Mono" web font, production bundles "JetBrains Mono Variable". */
 :root{
---font-sans:-apple-system,BlinkMacSystemFont,"Segoe UI Variable Text","Segoe UI","PingFang SC","Microsoft YaHei UI","Microsoft YaHei","Noto Sans","Noto Sans CJK SC","Source Han Sans SC",Ubuntu,Cantarell,sans-serif;
---font-mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+--font-sans:-apple-system,BlinkMacSystemFont,"Segoe UI Variable Text","Segoe UI","Inter","IBM Plex Sans","Liberation Sans","Noto Sans",Ubuntu,Cantarell,"PingFang SC","Hiragino Sans GB","Microsoft YaHei UI","Microsoft YaHei","Noto Sans CJK SC","Source Han Sans SC",sans-serif;
+--font-mono:"JetBrains Mono",SFMono-Regular,Menlo,"PingFang SC","Hiragino Sans GB","Microsoft YaHei UI","Noto Sans CJK SC",ui-monospace,monospace,sans-serif;
 /* Scale — desktop-density app; 13px is body default */
 --text-2xs:11px; /* table headers, badges — uppercase, tracked */
 --text-xs:12px; /* secondary, cell meta */

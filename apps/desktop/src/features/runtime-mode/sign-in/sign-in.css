@@ -48,7 +48,7 @@
 }
 .signin-tagline {
   color: var(--text-2);
-  font-size: 15px;
+  font-size: var(--text-lg);
   letter-spacing: 0.05em;
 }
 .signin-brand-foot {

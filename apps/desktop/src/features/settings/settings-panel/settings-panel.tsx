@@ -173,6 +173,7 @@ export function SettingsPanel({
     <section className="settings" aria-label={copy.title}>
       <div className="settings-tabs">
         <Tabs
+          borderless
           active={section}
           onChange={(key) => {
             const next = visibleSections.find((candidate) => candidate === key);
@@ -242,7 +243,7 @@ export function SettingsPanel({
           ) : null}
           {section === "devices" && deviceManagement === undefined && devices !== null ? (
             <>
-              <Panel flush title={copy.deviceExecutionTitle} actions={devices.leaseEpoch === null ? null : <span className="settings-mono settings-gold">{copy.epoch} {formatNumber(locale, devices.leaseEpoch)}</span>}>
+              <Panel flush title={copy.deviceExecutionTitle} actions={devices.leaseEpoch === null ? null : <span className="gd-t-code-sm settings-gold">{copy.epoch} {formatNumber(locale, devices.leaseEpoch)}</span>}>
                 {devices.devices.map((device) => (
                   <DeviceRow
                     key={device.id}
@@ -475,7 +476,7 @@ function DeviceRow({ locale, device, epoch, onHandoff }: {
         <span className="settings-row">
           <StatusDot kind={dot} pulse={busy} />
           {badge}
-          {device.state === "active" && epoch !== null ? <span className="settings-mono settings-gold">{copy.epoch} {formatNumber(locale, epoch)}</span> : null}
+          {device.state === "active" && epoch !== null ? <span className="gd-t-code-sm settings-gold">{copy.epoch} {formatNumber(locale, epoch)}</span> : null}
         </span>
       </div>
       <span className="settings-device-meta">{meta}</span>

@@ -6,11 +6,11 @@
   container-type: inline-size;
 }
 .aann-body {
-  padding: 18px 20px 28px;
+  padding: var(--space-4);
 }
 .aann-empty {
   margin: 0;
-  padding: 32px 18px;
+  padding: 32px 14px;
   color: var(--text-3);
   font-size: var(--text-xs);
   text-align: center;
@@ -24,7 +24,7 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: 18px;
-  padding: 16px 18px;
+  padding: 16px 14px;
   border-bottom: 1px solid var(--gd-line);
 }
 .aann-row:last-child {
@@ -46,7 +46,7 @@
 .aann-title {
   margin: 0;
   color: var(--text-1);
-  font-size: 13.5px;
+  font-size: var(--text-md);
   font-weight: var(--weight-semibold);
   line-height: 1.4;
 }
@@ -69,12 +69,6 @@
   flex: none;
   padding-top: 2px;
 }
-.aann-mono {
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  font-variant-numeric: tabular-nums;
-  font-variant-ligatures: none;
-}
 .aann-faint {
   color: var(--text-3);
 }
@@ -91,9 +85,6 @@
 }
 
 @container (max-width: 640px) {
-  .aann-body {
-    padding: 14px;
-  }
   .aann-row {
     flex-direction: column;
     gap: 10px;

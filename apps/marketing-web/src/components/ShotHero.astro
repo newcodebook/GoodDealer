@@ -1,0 +1,79 @@
+---
+// Opens a page about one part of the application with a photograph of that part. A whole window stands
+// below the title and runs off the lower edge of the band; a single dialog stands beside the title.
+import type { Locale } from "../data/localize";
+import type { RouteKey } from "../data/routes";
+import type { ProductShotName } from "../data/types";
+import MintedCtaGroup, { type CtaTarget } from "./MintedCtaGroup.astro";
+import Breadcrumbs from "./ui/Breadcrumbs.astro";
+import HeadingText from "./ui/HeadingText.astro";
+import ProductShot from "./ui/ProductShot.astro";
+import RichText from "./ui/RichText.astro";
+
+interface Props {
+  locale: Locale;
+  route: RouteKey;
+  title: string;
+  lead: string;
+  primary: CtaTarget;
+  secondary: CtaTarget;
+  /** Without a picture the default slot fills the space beside the title. */
+  shot?: { name: ProductShotName; alt: string; layout: "window" | "dialog" };
+  note?: string;
+}
+const { locale, route, title, lead, primary, secondary, shot, note } = Astro.props;
+---
+
+<section class:list={["hero", "mk-band--ink", shot?.layout ?? "plain"]}>
+  <div class="mk-wrap">
+    <Breadcrumbs locale={locale} route={route} />
+    <div class="grid">
+      <div class="title">
+        <slot name="meta" />
+        <h1 class="mk-h1" id="main-heading" tabindex="-1"><HeadingText text={title} locale={locale} /></h1>
+      </div>
+      <div class="side">
+        <p class="mk-lead"><RichText text={lead} locale={locale} /></p>
+        <MintedCtaGroup locale={locale} primary={primary} secondary={secondary} variant="capsule" align="start" />
+        {note && <p class="mk-meta">{note}</p>}
+      </div>
+      <div class="picture">
+        {shot ? <ProductShot locale={locale} shot={shot.name} alt={shot.alt} width={shot.layout === "window" ? 1200 : undefined} priority /> : <slot />}
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+  .hero{position:relative;padding-block:40px 72px;overflow-x:clip;isolation:isolate}
+  .hero::before{content:"";position:absolute;inset:0 0 auto;height:min(640px,80%);background:radial-gradient(ellipse 68% 58% at 72% 24%,color-mix(in oklab,var(--gd-gold) 13%,transparent),color-mix(in oklab,var(--gd-panel-hover) 42%,transparent) 48%,transparent 76%);pointer-events:none;z-index:-1}
+  .grid{display:grid;gap:var(--space-6) var(--space-16);margin-block-start:var(--space-8)}
+  .title{grid-area:title;display:grid;justify-items:start;align-content:end;gap:var(--space-4)}
+  .side{grid-area:side;display:grid;justify-items:start;align-content:start;gap:var(--space-5)}
+  .side .mk-lead{max-width:50ch}
+  :lang(zh) .side .mk-lead{max-width:30ic}
+  .picture{grid-area:picture;min-width:0;border-radius:var(--mk-radius)}
+
+  .window{padding-block-end:0}
+  .window .grid{grid-template:"title side" auto "picture picture" auto / minmax(0,7fr) minmax(0,5fr);align-items:end}
+  .window .title .mk-h1{max-width:13ch}
+  :lang(zh) .window .title .mk-h1{max-width:12ic}
+  .window .picture{max-height:560px;margin-block-start:var(--space-6);border-end-start-radius:0;border-end-end-radius:0;box-shadow:var(--mk-shadow-stage);overflow:hidden}
+
+  .dialog .grid,.plain .grid{grid-template:"title picture" auto "side picture" 1fr / minmax(0,6fr) minmax(0,5fr);align-items:start}
+  .dialog .title,.plain .title{padding-block-start:var(--space-8)}
+  .dialog .mk-h1,.plain .mk-h1{font-size:var(--mk-fs-h1);max-width:18ch}
+  :lang(zh) .dialog .mk-h1,:lang(zh) .plain .mk-h1{max-width:15ic}
+  .dialog .picture{justify-self:center;width:100%;max-width:540px;box-shadow:var(--mk-shadow-stage)}
+
+  @media (max-width:960px){
+    .hero{padding-block:28px 48px}
+    .window{padding-block-end:0}
+    .grid{gap:var(--space-5)}
+    .hero .grid{grid-template:"title" auto "side" auto "picture" auto / minmax(0,1fr)}
+    .dialog .title,.plain .title{padding-block-start:0}
+    .dialog .picture{justify-self:start}
+  }
+  /* The phone picture of a window is the left part of a wider table, so it runs off the right edge too. */
+  @media (max-width:640px){.window .picture{margin-inline-end:calc(-1 * var(--mk-gutter));border-start-end-radius:0}.window .picture > :global(.shot){border-radius:var(--mk-radius) 0 0 0}}
+</style>

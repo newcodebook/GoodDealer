@@ -1,74 +1,53 @@
-import { t, v, type Source } from "../../localize";
+import { t, type Source } from "../../localize";
 import type { PlatformPageContent } from "./index";
+import { planned, testing } from "./status-cells";
 
 export const afternic: Source<PlatformPageContent> = {
   meta: {
-    title: t("Afternic: 500-Domain Bulk & Whole USD", "Afternic：500 条挂售与整数美元"),
+    title: t("Afternic: Bulk Listing in Whole US Dollars", "Afternic：批量挂售与整数美元定价"),
     description: t(
-      "Aftermarket Portfolio API v3 integration details for Afternic: 500-domain upsert batches, microunit whole-USD pricing, terms, and ownership review limits.",
-      "Afternic Portfolio API v3 集成规格：500 条批量 upsert、微单位整数美元定价、条款设置与所有权审核重提限制。",
+      "List, reprice and delist up to 500 domains at a time on Afternic, with floor price, minimum offer and lease-to-own, in whole US dollars.",
+      "在 Afternic 每批最多 500 个域名挂售、改价与下架，支持底价、最低报价与分期购买，价格须为整数美元。",
     ),
   },
-  emblem: "venues",
-  title: t("Afternic built for 500-item batches", "Afternic，面向 500 条批量挂售"),
+  title: t("Afternic, 500 domains at a time", "Afternic，一批最多 500 个"),
   lead: t(
-    "Uses the official Aftermarket Portfolio API v3 with strict whole-dollar validation and per-domain response code checks.",
-    "基于官方 Portfolio API v3，严格校验整数美元价格并逐域名核对批量响应状态码。",
+    "List, reprice and delist in bulk, with floor price, minimum offer and lease-to-own. Every domain in a batch reports its own result.",
+    "批量挂售、改价与下架，可设底价、最低报价与分期购买；批次里的每个域名各自回报结果。",
   ),
-  strip: [
-    { term: t("500 per upsert", "每批上限 500 条"), detail: v("POST .../domains/$each/upsert") },
-    { term: t("Whole USD only", "仅支持整数美元"), detail: t("Sent as integer microunits", "接口以微单位整数传输") },
-    { term: t("USD 20 min offer", "最低报价 ≥ USD 20"), detail: t("Enforced before submit", "提交前本地校验") },
-    { term: t("No API scopes", "无细粒度权限"), detail: t("Separate from GoDaddy key", "与 GoDaddy 密钥独立") },
-  ],
-  tiles: { title: t("Primary global marketplaces", "优先对接海外交易市场"), ids: ["afternic", "atom"], columns: 2 },
+  shot: {
+    name: "connect-afternic",
+    alt: t(
+      "The Afternic connection window asks for a Portfolio API key and secret and a name for the connection, and notes that keys stay on this computer.",
+      "Afternic 连接窗口：需要 Portfolio API Key 与 Secret、一个连接名称，并说明密钥仅保存在本机。",
+    ),
+  },
   table: {
-    title: t("Afternic v3 capabilities", "Afternic v3 能力覆盖"),
-    columns: [t("Operation", "操作"), t("Status", "状态"), t("Contract rule", "接口规则")],
+    title: t("What works today?", "现在能做什么？"),
+    columns: [t("Task", "事项"), t("Status", "状态"), t("What to know", "说明")],
     rows: [
-      [t("List & upsert listings", "挂售与更新"), { t: t("In testing", "测试中"), tone: "system" }, t("Up to 500 domains/call; check each row code", "单次最多 500 条；须逐行检查返回码")],
-      [t("BIN, Floor, Min Offer & Lease", "一口价、底价、最低报价与分期"), { t: t("In testing", "测试中"), tone: "system" }, t("Whole USD microunits; min offer ≥ USD 20", "整数美元微单位；最低报价不低于 $20")],
-      [t("Delist / remove", "下架删除"), { t: t("In testing", "测试中"), tone: "system" }, t("Requires approval; never auto-delisted", "须经批准，不自动下架")],
-      [t("`OWNERSHIP_REVIEW` resubmit", "审核重提"), { t: t("In testing", "测试中"), tone: "system" }, t("`relist` `mode=REACTIVATE`, max once per 24h", "24 小时内最多重提一次")],
-      [t("`OWNERSHIP_UNVERIFIED` challenge", "获取验证记录"), { t: t("Planned", "计划中") }, t("Website Resolution Center only (no official API)", "无官方 API，位于网页审核中心")],
+      [t("List and update", "挂售与更新"), testing, t("Up to 500 domains per request, each checked on its own", "每次最多 500 个，逐个核对结果")],
+      [t("Price and terms", "价格与条款"), testing, t("Buy-now, floor, minimum offer from USD 20, lease-to-own", "一口价、底价、最低报价（USD 20 起）、分期购买")],
+      [t("Delist", "下架"), testing, t("Only after approval, never on its own", "须经批准，不会自动执行")],
+      [t("Resubmit an ownership review", "重新提交所有权审核"), testing, t("Once per 24 hours, an Afternic limit", "24 小时一次，由 Afternic 限定")],
+      [t("Fetch the verification record", "获取验证记录"), planned, t("Afternic shows it only on its website", "目前仅在 Afternic 网站上显示")],
     ],
   },
-  inspector: {
-    title: t("API contract vs website-only boundary", "官方 API 合同与网页端边界"),
-    panes: [
-      {
-        title: t("Portfolio API v3", "Portfolio API v3"),
-        file: "api.afternic.com",
-        lines: [
-          { k: v("Auth header"), v: v("Authorization: sso-key …") },
-          { k: v("Price encoding"), v: t("USD × 1,000,000 (whole dollars)", "美元 × 1,000,000（整数）") },
-          { k: v("Max batch size"), v: v("500 domains") },
-          { k: v("Scopes"), v: t("None (max 2 keys/account)", "无权限划分（每账户最多 2 把）") },
-        ],
-      },
-      {
-        title: t("Unverified / conflict states", "未验证与冲突状态"),
-        file: "afternic.com/domains/resolution-center",
-        lines: [
-          { k: v("OWNERSHIP_REVIEW"), v: t("API reactivate once / 24h", "支持 API 重提（24h 一次）") },
-          { k: v("OWNERSHIP_UNVERIFIED"), v: t("No public API endpoint", "无公开 API 端点") },
-          { k: v("FAILED_COMPLIANCE"), v: t("Cannot reactivate via API", "不可通过 API 重提") },
-        ],
-      },
+  notes: {
+    title: t("Before connecting", "连接之前要知道的事"),
+    items: [
+      { icon: "tag", title: t("Whole dollars only", "只收整数美元"), body: t("A price with cents is refused before it is sent, never rounded.", "带美分的价格在发送前就会被拒收，不会取整。") },
+      { icon: "key", title: t("Separate from GoDaddy", "与 GoDaddy 分开"), body: t("Same owner, different keys. Afternic is connected on its own.", "虽同属一家公司，密钥并不通用，需单独连接。") },
+      { icon: "shield", title: t("The key opens the whole account", "密钥能操作整个账户"), body: t("Afternic has no narrower permissions, and allows two keys per account.", "Afternic 不提供更细的权限，每个账户最多两把密钥。") },
+      { icon: "info", title: t("Some reviews end on the website", "有些审核只能去网站"), body: t("An unverified or non-compliant domain has to be settled at Afternic itself.", "未验证或不合规的域名，须到 Afternic 网站处理。") },
     ],
   },
-  gates: {
-    title: t("Open gates", "待通过门槛"),
-    rows: [
-      { control: t("Real-account qualification", "真实账户资格验收"), status: "pending", detail: t("Transport tested behind Host admission; full listing management stays pending in manifest.", "底层传输已受控测试；完整挂售能力在 manifest 中仍待验收。"), evidence: "API review · PROVIDER_API_REVIEW.md" },
-      { control: t("Ownership verification endpoint", "所有权验证端点"), status: "pending", detail: t("Challenge retrieval/triggering stays on the private-adapter list.", "无官方端点，列入私有适配器待办。"), evidence: "API review · PROVIDER_API_REVIEW.md" },
-    ],
-  },
+  related: ["atom", "sedo"],
   faq: {
     title: t("Common questions", "常见问题"),
     items: [
-      { q: t("Does Afternic reuse a GoDaddy token?", "Afternic 会复用 GoDaddy 令牌吗？"), a: t("No. Despite common ownership, Afternic requires its own `sso-key` pair as a separate connection.", "不会；两者凭据体系完全独立，须单独配置连接。") },
-      { q: t("Why are decimal prices refused?", "为何拒收小数美元价格？"), a: t("Afternic accepts whole dollars only. GoodDealer rejects cents rather than silently rounding.", "Afternic 仅接受整数美元；GoodDealer 会拒绝小数而非悄悄取整。") },
+      { q: t("Does a GoDaddy key work for Afternic?", "GoDaddy 的密钥能用在 Afternic 吗？"), a: t("No. Afternic issues its own key and secret, in the security settings of the Afternic account.", "不能。需在 Afternic 账户的安全设置中另行创建 Key 与 Secret。") },
+      { q: t("Why was a price refused?", "价格为什么被拒收？"), a: t("Either it had cents, or a minimum offer was below USD 20. The preview says which.", "要么带了美分，要么最低报价低于 USD 20，预览会写明原因。") },
     ],
   },
 };

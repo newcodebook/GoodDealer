@@ -147,7 +147,7 @@ export function DnsVerification({ locale, view, query: hostQuery, queryError, on
       ? <Badge tone="warning" mono={false}>{copy.pending}</Badge>
       : <Badge tone="danger" mono={false}>{copy.invalid}</Badge>;
   const recordBadge = (row: DnsVerificationRowViewModel) => row.recordHealth === "observed"
-    ? <span className="dns-mono dns-muted">{fill(copy.recordCount, { count: formatNumber(locale, row.recordCount ?? 0) })}</span>
+    ? <span className="gd-t-code dns-muted">{fill(copy.recordCount, { count: formatNumber(locale, row.recordCount ?? 0) })}</span>
     : row.recordHealth === "unobserved"
     ? <span className="dns-muted">{copy.unobserved}</span>
     : row.recordHealth === "healthy"
@@ -221,7 +221,7 @@ export function DnsVerification({ locale, view, query: hostQuery, queryError, on
 
   const zoneFacts = (row: DnsVerificationRowViewModel) => row.zoneNameservers.length === 0 && row.dnssecStatus === null ? null : (
     <span className="dns-zone-facts">
-      {row.zoneNameservers.length === 0 ? null : <span className="dns-zone-ns" title={row.zoneNameservers.join(" · ")}>{copy.zoneNameservers} <span className="gd-t-code">{row.zoneNameservers.join(" · ")}</span></span>}
+      {row.zoneNameservers.length === 0 ? null : <span className="dns-zone-ns" title={row.zoneNameservers.join(" · ")}>{copy.zoneNameservers} <span className="gd-t-code-sm">{row.zoneNameservers.join(" · ")}</span></span>}
       {row.dnssecStatus === null ? null : <span>{copy.dnssec} {dnssecLabel[row.dnssecStatus]}</span>}
     </span>
   );
@@ -232,8 +232,8 @@ export function DnsVerification({ locale, view, query: hostQuery, queryError, on
       label: copy.domain,
       pinned: true,
       render: (row) => onOpenAsset === undefined
-        ? <span className="dns-mono dns-strong"><DomainName domain={row.domain} /></span>
-        : <button type="button" className="dns-mono dns-strong gd-inline-link" onClick={() => onOpenAsset(row.domainAssetId)}><DomainName domain={row.domain} /></button>,
+        ? <span className="gd-t-code dns-strong"><DomainName domain={row.domain} /></span>
+        : <button type="button" className="gd-t-code dns-strong gd-inline-link" onClick={() => onOpenAsset(row.domainAssetId)}><DomainName domain={row.domain} /></button>,
     },
     { key: "ownershipStatus", label: copy.ownership, width: 108, render: ownershipBadge },
     {
@@ -244,7 +244,7 @@ export function DnsVerification({ locale, view, query: hostQuery, queryError, on
       // DNSSEC are observed DNS-platform facts, so they sit below it instead of standing in for it.
       render: (row) => (
         <CellStack detail={zoneFacts(row)}>
-          <span className={`dns-mono${row.delegationStatus === "healthy" || row.delegationStatus === "unknown" ? " dns-muted" : " dns-danger"}`}>
+          <span className={`gd-t-code dns-delegation${row.delegationStatus === "healthy" || row.delegationStatus === "unknown" ? " dns-muted" : " dns-danger"}`}>
             {row.delegationStatus === "healthy" || row.delegationStatus === "unknown" ? null : <AlertTriangleIcon size={12} />}
             {row.delegatedNameservers[0] ?? copy.unknownNameserver}
           </span>
@@ -337,6 +337,7 @@ export function DnsVerification({ locale, view, query: hostQuery, queryError, on
       {readOnly ? <p className="dns-readonly gd-t-meta">{copy.readOnlyNotice}</p> : null}
       <div className="dns-body">
         <Table<DnsVerificationRowViewModel>
+          borderless
           {...shellTableLabels(locale)}
           label={copy.title}
           density="regular"
@@ -444,7 +445,7 @@ export function DnsVerification({ locale, view, query: hostQuery, queryError, on
         {dialog?.kind !== "nameserver" ? null : (
           <div className="dns-dialog">
             <div className="dns-dialog-row"><span className="gd-t-label">{copy.processingPlatform}</span><span className="gd-t-body-2">{copy.registrarDelegation}</span></div>
-            <div className="dns-dialog-row"><span className="gd-t-label">{copy.currentNameservers}</span><span className="dns-mono dns-muted">{dialog.row.delegatedNameservers.join(" · ") || copy.unknownNameserver}</span></div>
+            <div className="dns-dialog-row"><span className="gd-t-label">{copy.currentNameservers}</span><span className="gd-t-code dns-muted">{dialog.row.delegatedNameservers.join(" · ") || copy.unknownNameserver}</span></div>
             <div className="dns-ns-inputs">
               {nameservers.map((value, index) => (
                 <Input
@@ -531,13 +532,13 @@ export function DnsVerification({ locale, view, query: hostQuery, queryError, on
             )}
             <div className="dns-dialog-row">
               <span className="gd-t-label">{copy.nameserver}</span>
-              <span className="dns-mono dns-muted">
+              <span className="gd-t-code dns-muted">
                 {zoneConfirmDialog.row.delegatedNameservers.join(" · ") || copy.unknownNameserver}
               </span>
             </div>
             <div className="dns-dialog-row">
               <span className="gd-t-label">{copy.zoneNameservers}</span>
-              <span className="dns-mono dns-muted">
+              <span className="gd-t-code dns-muted">
                 {selectedZoneCandidate.providerKind === "porkbun"
                   ? copy.zoneDialogProviderNoNs
                   : (zoneConfirmDialog.row.zoneNameservers.join(" · ") || "—")}

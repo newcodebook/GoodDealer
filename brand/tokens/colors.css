@@ -1,4 +1,7 @@
-/* GoodDealer — color tokens. Raw (--gd-*) → semantic aliases. 70 ink / 20 gold / 10 blue. */
+/* GoodDealer — color tokens. Raw (--gd-*) → semantic aliases. 70 ink / 20 gold / 10 blue.
+   Reference copy: packages/ui/src/tokens/ is the production source of truth. A token named in both
+   must have the same value (scripts/brand-adherence-policy.mjs); names found only here serve the
+   specimen pages. */
 :root{
 /* Ink (70%) — stage */
 --gd-ink:#0A0B0F;
@@ -19,8 +22,8 @@
 --gd-blue-tint:rgba(77,141,255,0.12);
 /* Text */
 --gd-text:#EAE8E1;
---gd-text-muted:#8D93A3;
---gd-text-faint:#5C6272;
+--gd-text-muted:#9CA2B2;
+--gd-text-faint:#80879B;
 /* Semantic status extensions (not in brand/tokens; added for operation results — see readme "Intentional additions") */
 --gd-success:#5CAE7D;
 --gd-success-tint:rgba(92,174,125,0.12);
@@ -58,5 +61,5 @@
 --sync:var(--gd-blue);
 --lease-active:var(--gd-gold); /* executing device: solid dot */
 --lease-standby:var(--gd-blue); /* standby device: hollow dot */
---focus-ring:0 0 0 2px rgba(77,141,255,0.35);
+--focus-ring:0 0 0 2px rgba(77,141,255,0.88);
 }

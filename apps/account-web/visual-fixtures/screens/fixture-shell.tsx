@@ -5,7 +5,7 @@ import { useSyncExternalStore, type ReactNode } from "react";
 import { AccountShell } from "../../src/app-shell/account-shell";
 import { accountRouteIds, type AccountRouteId } from "../../src/app-shell/account-route";
 
-const compactStatusQuery = "(max-width: 820px)";
+const compactStatusQuery = "(max-width: 960px)";
 function subscribeCompactStatus(onChange: () => void): () => void {
   const query = window.matchMedia(compactStatusQuery);
   query.addEventListener("change", onChange);

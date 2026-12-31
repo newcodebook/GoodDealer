@@ -89,7 +89,7 @@
 .gd-dialog-title {
   flex: 1;
   min-width: 0;
-  font-size: 15px;
+  font-size: var(--text-lg);
   font-weight: 600;
 }
 .gd-dialog--danger .gd-dialog-title {

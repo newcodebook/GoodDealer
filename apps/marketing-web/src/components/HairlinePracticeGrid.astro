@@ -34,19 +34,22 @@ const { locale, items, columns = 3 } = Astro.props;
   .practice[data-cols="4"]{grid-template-columns:repeat(4,minmax(0,1fr))}
   li{display:grid;align-content:start;gap:var(--space-2);padding:var(--space-8) var(--space-6) var(--space-2) 0}
   li + li{padding-inline-start:var(--space-6);border-inline-start:1px solid var(--mk-hairline)}
+  /* A second row starts at the same left edge as the first. */
+  @media (min-width:961px){.practice[data-cols="3"] > li:nth-child(3n+1),.practice[data-cols="4"] > li:nth-child(4n+1){padding-inline-start:0;border-inline-start:0}}
   .head{display:flex;align-items:center;gap:var(--space-2);margin-block-end:var(--space-2)}
-  .idx{font-family:var(--font-mono);font-size:0.75rem;font-variant-numeric:tabular-nums;color:var(--gd-gold)}
+  .idx{font-family:var(--font-mono);font-size:var(--mk-fs-ui);font-variant-numeric:tabular-nums;color:var(--gd-gold)}
   .head :global(svg){color:var(--text-2)}
   @media (max-width:960px){
     .practice[data-cols="3"],.practice[data-cols="4"]{grid-template-columns:repeat(2,minmax(0,1fr))}
     li{padding:var(--space-6) var(--space-5) var(--space-4) 0}
-    li:nth-child(odd){padding-inline-start:0;border-inline-start:0}
+    .practice > li:nth-child(odd){padding-inline-start:0;border-inline-start:0}
     li:nth-child(even){padding-inline-start:var(--space-5);border-inline-start:1px solid var(--mk-hairline)}
     li:nth-child(n+3){border-block-start:1px solid var(--mk-hairline)}
   }
-  @media (max-width:600px){
+  @media (max-width:640px){
     .practice[data-cols="3"],.practice[data-cols="4"]{grid-template-columns:minmax(0,1fr)}
-    li,li:nth-child(even){padding:var(--space-5) 0;border-inline-start:0}
-    li + li{border-block-start:1px solid var(--mk-hairline)}
+    /* `.practice` outranks the `li + li` column rule, so stacked rows share one left edge. */
+    .practice > li{padding:var(--space-5) 0;border-inline-start:0}
+    .practice > li + li{border-block-start:1px solid var(--mk-hairline)}
   }
 </style>

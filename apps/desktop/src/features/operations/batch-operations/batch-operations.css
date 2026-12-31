@@ -14,23 +14,12 @@
   flex: 1;
   min-height: 0;
 }
-.batch-list-body > .gd-table-shell {
-  flex: 1;
-  min-height: 0;
-  border: none;
-  border-radius: 0;
-}
 .batch-list-body .gd-table {
   table-layout: fixed;
 }
 .batch-title {
   color: var(--text-1);
   font-weight: var(--weight-medium);
-}
-.batch-mono {
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  font-variant-numeric: tabular-nums;
 }
 .batch-faint {
   color: var(--text-3);

@@ -1,0 +1,88 @@
+---
+// A procedure read from top to bottom, each step beside a photograph of the screen where it happens.
+// Numbered steps follow one another; without numbers the entries are alternatives, so nothing links them.
+import type { Locale } from "../data/localize";
+import { siteCopy } from "../data/site-copy";
+import type { ProcedureStep } from "../data/types";
+import Icon from "./ui/Icon.astro";
+import ProductShot from "./ui/ProductShot.astro";
+import RichText from "./ui/RichText.astro";
+
+interface Props {
+  locale: Locale;
+  items: ProcedureStep[];
+}
+const { locale, items } = Astro.props;
+const { badges } = siteCopy(locale);
+const numbered = items.every((item) => item.icon === undefined);
+const List = numbered ? "ol" : "ul";
+---
+
+<List class:list={["procedure", numbered && "numbered"]}>
+  {
+    items.map((item) => (
+      <li data-pictured={item.shot ? "" : undefined}>
+        {item.icon && <span class="mark"><Icon name={item.icon} size={18} /></span>}
+        <div class="copy">
+          <h3>{item.title}</h3>
+          <p><RichText text={item.body} locale={locale} /></p>
+          {item.planned && <span class="mk-badge mk-badge--gold">{badges.target}</span>}
+        </div>
+        {item.shot && (
+          <div class="picture">
+            <ProductShot locale={locale} shot={item.shot.name} alt={item.shot.alt} />
+          </div>
+        )}
+      </li>
+    ))
+  }
+</List>
+
+<style>
+  .procedure{--dot:40px;list-style:none;counter-reset:step}
+  li{position:relative;display:grid;grid-template-columns:var(--dot) minmax(0,5fr) minmax(0,7fr);gap:var(--space-3) var(--space-8);align-items:start;padding-block-end:var(--space-12)}
+  li:last-child{padding-block-end:0}
+  .mark,.numbered li::before{grid-column:1;display:grid;place-items:center;width:var(--dot);height:var(--dot);border:1px solid var(--mk-border-hover);border-radius:50%;background:var(--gd-chrome);color:var(--text-1)}
+  .mark{color:var(--gd-gold)}
+  .numbered li{counter-increment:step}
+  .numbered li::before{content:counter(step);font:var(--weight-medium) var(--mk-fs-small)/1 var(--font-mono);z-index:1}
+  /* The rail runs from one number to the next, so the last step has none. */
+  .numbered li:not(:last-child){background:linear-gradient(var(--mk-border-hover),var(--mk-border-hover)) calc(var(--dot) / 2) var(--dot)/1px 100% no-repeat}
+  .copy{grid-column:2;display:grid;justify-items:start;gap:var(--space-2);padding-block-start:4px}
+  h3{font-family:var(--font-display);font-size:var(--mk-fs-title);font-weight:var(--weight-semibold);line-height:1.3;letter-spacing:-0.014em;color:var(--text-1);text-wrap:balance}
+  :lang(zh) h3{letter-spacing:0}
+  .copy p{max-width:44ch;font-size:var(--mk-fs-body);line-height:1.65;color:var(--text-2);text-wrap:pretty}
+  :lang(zh) .copy p{max-width:27ic;line-height:1.78}
+  li:not([data-pictured]) .copy{grid-column:2/-1}
+  li:not([data-pictured]) .copy p{max-width:66ch}
+  :lang(zh) li:not([data-pictured]) .copy p{max-width:42ic}
+  .copy .mk-badge{margin-block-start:var(--space-1)}
+  .picture{grid-column:3;justify-self:start;max-width:100%;border-radius:var(--mk-radius);box-shadow:var(--mk-shadow-stage)}
+  /* At the size it has in the application: a small part of a screen is not blown up to fill the column. */
+  @media (min-width:641px){.picture :global(img){width:auto;max-width:100%}}
+  @media (prefers-reduced-motion:no-preference){
+    @supports ((animation-timeline:view()) and (animation-range:entry)){
+      /* The gold line grows down to the middle of the screen, which is where the reader is in the procedure. */
+      @keyframes mk-rail{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+      @keyframes mk-reached{from{border-color:var(--mk-border-hover);color:var(--text-1)}to{border-color:var(--gd-gold);color:var(--gd-gold)}}
+      .numbered li{view-timeline-name:--step;view-timeline-inset:50% 49%}
+      .numbered li:not(:last-child)::after{content:"";position:absolute;inset:var(--dot) auto 0 calc(var(--dot) / 2);width:1px;background:var(--gd-gold);transform-origin:50% 0;animation:mk-rail linear both}
+      .numbered li::before{animation:mk-reached linear both}
+      /* The timeline has rules of its own, see ProductShot.astro. */
+      .procedure.numbered li:not(:last-child)::after{animation-timeline:--step}
+      .procedure.numbered li::before{animation-timeline:--step;animation-range:contain 0% contain 6%}
+    }
+  }
+  @media (max-width:960px){
+    li{grid-template-columns:var(--dot) minmax(0,1fr);gap:var(--space-4);padding-block-end:var(--space-10)}
+    .picture{grid-column:2}
+  }
+  @media (max-width:640px){
+    .procedure{--dot:32px}
+    li{gap:var(--space-3);padding-block-end:var(--space-8)}
+    .copy{padding-block-start:2px}
+    .picture{justify-self:stretch}
+    /* No rail to keep clear of here, so the picture takes the whole width. */
+    .procedure:not(.numbered) .picture{grid-column:1/-1}
+  }
+</style>

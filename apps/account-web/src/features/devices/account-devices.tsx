@@ -105,14 +105,14 @@ export function AccountDevices(props: AccountDevicesProps) {
                     <span className="devices-row-state">
                       <StatusDot kind={device.state} />
                       {device.state === "active" ? <Badge tone="gold">{copy.stateActive}</Badge> : <Badge tone="sync" mono={false}>{copy.stateStandby}</Badge>}
-                      {device.leaseEpoch === null ? null : <span className="devices-epoch">{copy.epochValue.replace("{epoch}", device.leaseEpoch.toLocaleString(locale))}</span>}
+                      {device.leaseEpoch === null ? null : <span className="gd-t-code-sm devices-epoch">{copy.epochValue.replace("{epoch}", device.leaseEpoch.toLocaleString(locale))}</span>}
                     </span>
                   </div>
                   <div className="devices-row-meta">
                     <span className="devices-row-role">{device.state === "active" ? copy.activeMeta : copy.standbyMeta}</span>
-                    <span className="devices-row-facts">{device.platform} · {copy.boundOn.replace("{date}", date(device.boundAt))}</span>
+                    <span className="gd-t-code-sm devices-row-facts">{device.platform} · {copy.boundOn.replace("{date}", date(device.boundAt))}</span>
                   </div>
-                  <span className="devices-row-seen">{copy.lastSeen.replace("{time}", dateTime(device.lastSeenAt))}</span>
+                  <span className="gd-t-code-sm devices-row-seen">{copy.lastSeen.replace("{time}", dateTime(device.lastSeenAt))}</span>
                   <span className="devices-row-actions">
                     {/* The Active device is never removable here: it must hand off in Desktop first. */}
                     {device.state === "active" ? null : (

@@ -71,21 +71,5 @@ const stepIcon = { done: "check", active: "arrow-right", waiting: "clock", manua
       </ol>
     )
   }
-  {
-    panel.kind === "bars" && (
-      <ul class="bars">
-        {panel.rows.map((row) => (
-          <li class="barrow">
-            <span>{row.label}</span>
-            <svg class="bar-svg" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true">
-              <rect class="bar-track" x="0" y="0" width="100" height="6" rx="1.5" />
-              <rect class="bar-fill" data-tone={row.tone} x="0" y="0" width={row.share} height="6" rx="1.5" />
-            </svg>
-            <span class="end">{row.value}</span>
-          </li>
-        ))}
-      </ul>
-    )
-  }
   {panel.foot && <div class="foot">{panel.foot}</div>}
 </div>

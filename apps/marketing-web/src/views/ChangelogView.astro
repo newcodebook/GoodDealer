@@ -1,5 +1,4 @@
 ---
-import ConversionCtaCard from "../components/ConversionCtaCard.astro";
 import EditorialPageHeader from "../components/EditorialPageHeader.astro";
 import JoggingRailTimeline from "../components/JoggingRailTimeline.astro";
 import Icon from "../components/ui/Icon.astro";
@@ -44,11 +43,10 @@ const collectionItems = entries.map((entry) => ({
       <JoggingRailTimeline locale={locale} entries={entries} copyLabel={page.copy} specLabel={page.spec} />
     </div>
   </div>
-  <ConversionCtaCard locale={locale} />
 </Layout>
 
 <style>
-  .banner{display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--space-3);max-width:760px;margin-block-start:var(--space-8);padding:var(--space-4) var(--space-5);border:1px solid var(--gd-line-strong);border-radius:var(--radius-lg);background:var(--gd-panel);font-size:14.5px;line-height:1.6}
+  .banner{display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--space-3);max-width:760px;margin-block-start:var(--space-8);padding:var(--space-4) var(--space-5);border:1px solid var(--gd-line-strong);border-radius:var(--mk-radius);background:var(--gd-panel);font-size:var(--mk-fs-small);line-height:1.6}
   .banner :global(svg){margin-block-start:3px;color:var(--gd-blue)}
   .banner strong{display:block;font-weight:var(--weight-semibold)}
   .banner span{color:var(--text-2)}

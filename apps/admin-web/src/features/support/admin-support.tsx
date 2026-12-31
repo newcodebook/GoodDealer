@@ -125,14 +125,14 @@ export function AdminSupport(props: AdminSupportProps) {
   };
 
   const columns: readonly TableColumn<AdminTicketView>[] = [
-    { key: "id", label: copy.colTicket, priority: "essential", render: (row) => <span className="asup-mono asup-faint">{row.id}</span> },
+    { key: "id", label: copy.colTicket, priority: "essential", render: (row) => <span className="gd-t-code-sm asup-faint">{row.id}</span> },
     { key: "subject", label: copy.colSubject, priority: "essential", render: (row) => <span className="asup-strong">{row.subject}</span> },
     { key: "customer", label: copy.colCustomer, priority: "secondary", render: (row) => <span className="asup-muted">{row.customer}</span> },
     { key: "purpose", label: copy.colPurpose, priority: "supplementary", render: (row) => <Badge tone="neutral">{row.purpose}</Badge> },
     { key: "priority", label: copy.colPriority, priority: "secondary", render: (row) => priorityBadge(row.priority) },
     { key: "assignee", label: copy.colAssignee, priority: "supplementary", render: (row) => <span className={row.assignee === null ? "asup-warn" : "asup-muted"}>{row.assignee ?? copy.unassigned}</span> },
     { key: "status", label: copy.colStatus, priority: "essential", render: (row) => statusBadge(row.status) },
-    { key: "updatedAt", label: copy.colUpdated, numeric: true, priority: "supplementary", render: (row) => <span className="asup-mono asup-faint">{row.updatedAt}</span> },
+    { key: "updatedAt", label: copy.colUpdated, numeric: true, priority: "supplementary", render: (row) => <span className="gd-t-code-sm asup-faint">{row.updatedAt}</span> },
   ];
 
   return (
@@ -154,6 +154,7 @@ export function AdminSupport(props: AdminSupportProps) {
 
       <div className="asup-tabs">
         <Tabs
+          borderless
           active={tab}
           onChange={(next) => setTab(next as typeof tab)}
           items={[
@@ -187,11 +188,12 @@ export function AdminSupport(props: AdminSupportProps) {
           rowKey="id"
           density="regular"
           maxHeight="100%"
+          bpSupplementary={970}
           onRowClick={(row) => setSelectedId(row.id)}
           emptyText={copy.empty}
           label={copy.colSubject}
           hiddenColumnsLabel={(count) => copy.hiddenColumns.replace("{count}", count.toLocaleString(locale))}
-          style={{ flex: 1, minHeight: 0, border: "none", borderRadius: 0 }}
+          borderless
         />
       </div>
 
@@ -274,7 +276,7 @@ export function AdminSupport(props: AdminSupportProps) {
                 <article key={msg.id} className={`asup-msg${msg.role === "staff" ? " asup-msg--staff" : ""}`}>
                   <header className="asup-msg-head">
                     <span className="asup-strong">{msg.author}</span>
-                    <span className="asup-mono asup-faint">{msg.at}</span>
+                    <span className="gd-t-code-sm asup-faint">{msg.at}</span>
                   </header>
                   <p className="asup-msg-body">{msg.body}</p>
                 </article>

@@ -92,7 +92,7 @@ export function AccountSettings(props: AccountSettingsProps) {
             <span className="acct-settings-avatar"><UserIcon size={18} /></span>
             <div className="acct-settings-idcopy">
               <span className="acct-settings-email">{email}</span>
-              <span className="acct-settings-since">{copy.memberSinceLabel} · {memberDate}</span>
+              <span className="gd-t-code-sm acct-settings-since">{copy.memberSinceLabel} · {memberDate}</span>
             </div>
             <Badge tone="success" dot mono={false}>{copy.verifiedBadge}</Badge>
           </div>
@@ -101,7 +101,7 @@ export function AccountSettings(props: AccountSettingsProps) {
               <span className="acct-settings-label">{copy.emailLabel}</span>
               <span className="acct-settings-hint">{copy.emailHint}</span>
             </div>
-            <span className="acct-settings-val acct-settings-mono">{email}</span>
+            <span className="gd-t-code acct-settings-val">{email}</span>
           </div>
           <div className="acct-settings-row">
             <div className="acct-settings-meta">

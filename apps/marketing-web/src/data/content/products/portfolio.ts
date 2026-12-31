@@ -1,145 +1,91 @@
 import { t, v, type Source } from "../../localize";
-import { screens } from "../screens";
 import type { ProductContent } from "./index";
 
 export const portfolio: Source<ProductContent> = {
   meta: {
     title: t("Unified Portfolio & Valuation Ledger", "统一资产与目标估值台账"),
     description: t(
-      "Bring domains from every registrar into one ledger with user-set target prices, expiry dates and listing status, and surface conflicts between platforms.",
-      "把各注册商域名汇入同一本本地米表，统一查看目标估值、到期日与挂售状态，并并列标出平台数据冲突。",
+      "Bring domains from every registrar into one table with user-set target prices, expiry dates and listing status, and see where platforms disagree.",
+      "把各注册商域名汇入同一张本地米表，统一查看目标价、到期日与挂售状态，并并列标出平台数据冲突。",
     ),
   },
-  emblem: "ledger",
-  title: t("One ledger for every domain held", "名下域名，一本台账"),
+  title: t("Every registrar, one table", "所有注册商，一张米表"),
   lead: t(
-    "Domains, target prices, expiry dates and listings across registrars in one sortable, filterable table.",
-    "各注册商域名、目标价、到期日与挂售集中在一张表内，支持排序、筛选与批量定价。",
+    "Domains, target prices, expiry dates and listings from every connected registrar, in one table that sorts and filters.",
+    "各注册商的域名、目标价、到期日与挂售状态都在一张表里，可排序，可筛选，可批量定价。",
   ),
-  strip: [
-    { term: t("Owner-entered prices", "自行设定目标价"), detail: t("No automated appraisals", "不提供自动估价") },
-    { term: t("Three expiry windows", "三档到期窗口"), detail: t("30, 60 and 90 days across registrars", "跨注册商汇总 30/60/90 天") },
-    { term: t("Conflicts kept visible", "冲突并列保留"), detail: t("Both values shown until resolved", "选定一方前不覆盖记录") },
-    { term: t("Stored locally", "本地加密存储"), detail: t("Encrypted SQLCipher database", "本机 SQLCipher 数据库") },
-  ],
-  tour: {
-    title: t("What the ledger tracks", "台账覆盖的核心信息"),
-    lead: t("Expand an item to inspect the matching view.", "展开任一项，查看对应界面。"),
+  shot: {
+    name: "library",
+    layout: "window",
+    alt: t(
+      "The asset library: 214 domains with tags, registrar, marketplaces, sync status, target price and expiry date in one table.",
+      "域名管理界面：214 个域名列在一张表里，含标签、注册商、交易市场、同步状态、目标价与到期日。",
+    ),
+  },
+  proofs: {
+    title: t("What needs attention today?", "今天该处理什么？"),
     items: [
       {
-        icon: "merge",
-        title: t("Where every domain is held", "域名归属分布"),
-        body: t("Each asset links to one registrar and one DNS zone so overlapping records stay one row, not two.", "每项资产关联唯一注册商与唯一解析区，跨处出现的域名仅占一行。"),
-        panel: {
-          kind: "bars",
-          title: t("Domains by registrar", "按注册商统计域名"),
-          rows: [
-            { label: v("Spaceship"), value: v("96"), share: 100, tone: "system" },
-            { label: v("GoDaddy"), value: v("71"), share: 74, tone: "system" },
-            { label: t("Alibaba Cloud", "阿里云"), value: v("58"), share: 60, tone: "system" },
-            { label: t("eName", "易名"), value: v("47"), share: 49, tone: "system" },
-            { label: v("Cloudflare"), value: v("40"), share: 42, tone: "system" },
-          ],
-        },
+        shot: "renewals",
+        question: t("Which domains expire next?", "接下来哪些域名到期？"),
+        answer: t(
+          "Everything expiring within 60 days, soonest first, with the days left, the registrar and whether auto-renew is on. Renewing itself still happens at the registrar.",
+          "60 天内到期的域名按时间先后列出，附剩余天数、注册商与自动续费状态。续费本身仍在注册商处完成。",
+        ),
+        alt: t(
+          "Expiry table: nine domains sorted by expiry date, with days remaining, registrar and an auto-renew switch for each.",
+          "到期清单：九个域名按到期日排序，列出剩余天数、注册商与自动续费开关。",
+        ),
+        link: { label: t("Bring registrars together", "归集各注册商域名"), route: "solutions/portfolio-consolidation" },
       },
       {
-        icon: "tag",
-        title: t("Target pricing beside venue asks", "目标价与市场标价并列"),
-        body: t("Gold marks user-entered target valuations; observed marketplace asks appear beside them.", "金色标识自定目标估值，并与各市场观察到的标价并列展示。"),
-        panel: {
-          kind: "facts",
-          title: v("ledgerly.example"),
-          rows: [
-            { k: t("Target price", "目标价"), v: { t: v("USD 12,500"), tone: "value" } },
-            { k: v("Afternic"), v: v("USD 12,500") },
-            { k: v("SellerHub"), v: { t: t("In review", "审核中"), tone: "system" } },
-            { k: t("Tags", "标签"), v: t("brandable, .com", "品牌词, .com") },
-            { k: t("Last changed", "最近修改"), v: v("2027-03-09") },
-          ],
-        },
-      },
-      {
-        icon: "clock",
-        title: t("Upcoming expiries", "即将到期的域名"),
-        body: t("Expiry dates and auto-renew flags come straight from the registrar so listed domains never slip past renewal.", "到期日与自动续费状态直接取自注册商，已挂售且临近到期的域名一目了然。"),
-        panel: {
-          kind: "table",
-          title: t("Expiring in 30 days", "30 天内到期"),
-          columns: [{ label: t("Domain", "域名") }, { label: t("Expires", "到期") }, { label: t("Auto-renew", "自动续费"), align: "end" }],
-          rows: [
-            [v("mintyard.example"), { t: v("2027-01-11"), tone: "warning" }, { t: t("Off", "关闭"), tone: "danger" }],
-            [v("flintline.example"), { t: v("2027-01-14"), tone: "warning" }, t("On", "开启")],
-            [v("harborlane.example"), v("2027-01-22"), t("On", "开启")],
-            [v("birchwell.example"), v("2027-01-25"), { t: t("Off", "关闭"), tone: "danger" }],
-          ],
-        },
-      },
-      {
-        icon: "diff",
-        title: t("Where two sources disagree", "来源冲突并列展示"),
-        body: t("If a price or zone changes directly on a platform website, both values remain visible until one side is selected.", "若在平台网页直接修改了价格或解析区，两侧数值均会保留直至人工裁定。"),
-        panel: {
-          kind: "facts",
-          title: t("Conflict on northpier.example", "northpier.example 的冲突"),
-          rows: [
-            { k: t("Field", "字段"), v: t("Sedo price", "Sedo 价格") },
-            { k: t("Local value", "本地设定值"), v: { t: v("EUR 4,450"), tone: "value" } },
-            { k: t("Observed", "观察值"), v: { t: v("EUR 3,900"), tone: "warning" } },
-            { k: t("Observed at", "观察时间"), v: v("14:02") },
-          ],
-          foot: t("Keep local value or accept observed value.", "保留本地设定值，或接受观察值。"),
-        },
-      },
-      {
-        icon: "history",
-        title: t("Changes since the last refresh", "上次刷新后的变化"),
-        body: t("Refreshing re-reads every connected account and flags domains that arrived, departed or changed nameservers.", "刷新重新拉取全部已连接账户，标出新增、消失或变更 Nameserver 的域名。"),
-        panel: {
-          kind: "table",
-          title: t("Last refresh, 14:02", "上次刷新 14:02"),
-          columns: [{ label: t("Domain", "域名") }, { label: t("Change", "变化"), align: "end" }],
-          rows: [
-            [v("atlasform.example"), { t: t("New at Spaceship", "Spaceship 新增"), tone: "success" }],
-            [v("orbitdesk.example"), { t: t("Left inventory", "已离开资产库"), tone: "danger" }],
-            [v("quaybook.example"), { t: t("Nameservers changed", "Nameserver 已变更"), tone: "system" }],
-          ],
-        },
+        shot: "listings",
+        question: t("Is one marketplace asking a different price?", "有没有哪个市场标价不一样？"),
+        answer: t(
+          "Open a domain and its price on each marketplace stands in one column. In this sample, Spaceship asks more than Afternic and Sedo.",
+          "打开一个域名，它在各市场的标价排成一列。图中 Spaceship 的标价高于 Afternic 与 Sedo。",
+        ),
+        alt: t(
+          "Listings of one domain: Afternic and Sedo show the same price, Spaceship a higher one. All three are listed.",
+          "单个域名的挂售列表：Afternic 与 Sedo 标价相同，Spaceship 更高，三处均在售。",
+        ),
+        link: { label: t("How repricing works", "了解挂售与改价"), route: "products/aftermarket" },
       },
     ],
   },
-  workbench: {
-    title: t("Four views of the same inventory", "同一份资产的四种视图"),
-    tabs: [
-      { icon: "ledger", title: t("Ledger", "台账"), body: t("Every domain, one row each", "每个域名一行"), screen: screens.ledger },
-      { icon: "tag", title: t("Valuation", "目标总价"), body: t("Target prices by registrar", "按注册商汇总目标价"), screen: screens.valuation },
-      { icon: "clock", title: t("Renewals", "续费"), body: t("Expiry across every account", "跨账户查看到期"), screen: screens.renewals },
-      { icon: "diff", title: t("Conflicts", "冲突"), body: t("Local value against platform", "设定值与平台值对照"), screen: screens.conflicts },
+  rules: {
+    title: t("How the table is kept honest", "这张表凭什么可信"),
+    items: [
+      { icon: "tag", title: t("Prices are typed in, not estimated", "价格自己填，不做估价"), body: t("Target prices are the owner's own figures. What each marketplace shows stands beside them.", "目标价由持有人自行设定，各市场观察到的标价并列在旁。") },
+      { icon: "merge", title: t("One domain, one row", "一个域名只占一行"), body: t("A domain found on several platforms stays one row, linked to one registrar and one DNS zone.", "在多个平台出现的域名仍是一行，关联唯一注册商与唯一解析区。") },
+      { icon: "diff", title: t("A conflict keeps both values", "有冲突，两边都留着"), body: t("When a platform shows something else than the table, both values stay visible until one is chosen.", "平台数据与表中不一致时，两个数值都保留，直到选定一方。") },
+      { icon: "history", title: t("A refresh shows what moved", "刷新后看得到变化"), body: t("Domains that arrived, left or changed nameservers since the last refresh are marked.", "标出上次刷新后新增、离开或更换 Nameserver 的域名。") },
     ],
   },
   inspector: {
-    title: t("What a record holds, and what syncs", "本地记录与云端副本对照"),
-    lead: t("Full records stay in the local encrypted database; the cloud receives an allowlisted subset.", "完整记录保存在本机加密数据库，云端仅接收白名单精简字段。"),
+    title: t("What stays here, what syncs?", "哪些留在本机，哪些会同步？"),
+    lead: t("The full record stays in an encrypted database on the computer. The cloud copy gets a short list of fields.", "完整记录保存在本机加密数据库，云端副本只收到少数几个字段。"),
     panes: [
       {
-        title: t("Local record", "本机记录"),
-        file: "SQLCipher · domain_assets",
+        title: t("On the computer", "本机记录"),
+        file: t("Everything known about the domain", "关于这个域名的全部信息"),
         lines: [
-          { k: v("domain"), v: v("northpier.example") },
-          { k: v("registrar_connection"), v: v("spaceship / personal") },
-          { k: v("expires_at"), v: v("2027-04-18") },
-          { k: v("target_price"), v: v("USD 4,800.00") },
-          { k: v("notes"), v: t("Bought at auction, hold until Q3", "拍卖购入，持有至第三季度") },
+          { k: t("Domain", "域名"), v: v("northpier.example") },
+          { k: t("Registrar account", "注册商账户"), v: v("Spaceship · personal") },
+          { k: t("Expires", "到期日"), v: v("2027-04-18") },
+          { k: t("Target price", "目标价"), v: v("USD 4,800.00") },
+          { k: t("Note", "备注"), v: t("Bought at auction, hold until Q3", "拍卖购入，持有至第三季度") },
         ],
       },
       {
-        title: t("Cloud replica", "云端副本"),
-        file: t("Allowlisted fields only", "仅白名单字段"),
+        title: t("In the cloud copy", "云端副本"),
+        file: t("Listed fields only", "仅限列明的字段"),
         lines: [
-          { k: v("domain"), v: v("northpier.example") },
-          { k: v("target_price"), v: v("USD 4,800.00") },
-          { k: v("notes"), v: t("Bought at auction, hold until Q3", "拍卖购入，持有至第三季度") },
-          { k: v("expires_at"), v: t("local only (not sent)", "仅存本机（不发送）") },
-          { k: v("credential"), v: t("not sent", "不发送") },
+          { k: t("Domain", "域名"), v: v("northpier.example") },
+          { k: t("Registrar account", "注册商账户"), v: t("not sent", "不发送") },
+          { k: t("Expires", "到期日"), v: t("local only", "仅存本机") },
+          { k: t("Target price", "目标价"), v: v("USD 4,800.00") },
+          { k: t("Note", "备注"), v: t("Bought at auction, hold until Q3", "拍卖购入，持有至第三季度") },
         ],
       },
     ],
@@ -150,8 +96,8 @@ export const portfolio: Source<ProductContent> = {
       {
         q: t("Is CSV import supported?", "支持 CSV 导入吗？"),
         a: t(
-          "No. CSV import is excluded from V1. Domains arrive from connected registrars, by manual entry, or by importing a [portable backup](guides/portable-backup-recovery).",
-          "不支持。V1 不包含 CSV 导入；域名来自已连接注册商、手动添加，或通过[便携备份](guides/portable-backup-recovery)导入。",
+          "No. Domains arrive from connected registrars, by manual entry, or by importing a [portable backup](guides/portable-backup-recovery).",
+          "不支持。域名来自已连接注册商、手动添加，或通过[便携备份](guides/portable-backup-recovery)导入。",
         ),
       },
       {
@@ -162,17 +108,17 @@ export const portfolio: Source<ProductContent> = {
         ),
       },
       {
-        q: t("How many domains fit in the ledger?", "台账可管理多少域名？"),
+        q: t("How many domains can it hold?", "能管理多少域名？"),
         a: t(
-          "Designed around real portfolios of hundreds to thousands of domains, with zero per-domain surcharge.",
+          "Designed around real portfolios of hundreds to thousands of domains, with no charge per domain.",
           "围绕数百至数千个域名的真实米表设计，不按域名数量加价。",
         ),
       },
       {
         q: t("What happens after a domain sells?", "售出域名如何处理？"),
         a: t(
-          "After refresh flags the domain as missing from inventory, target review workflows surface active listings for manual delist approval.",
-          "刷新标出域名离开资产库后，目标核查流程会将仍在售挂售列入清单，待人工批准后再下架。",
+          "The next refresh marks it as gone from the registrar. A planned review will then list where it is still for sale; until that ships, listings are taken down by hand.",
+          "下次刷新会标出它已离开注册商。规划中的核查会列出仍在挂售的市场；在此之前需手动下架。",
         ),
       },
     ],

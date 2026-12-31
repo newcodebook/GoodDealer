@@ -141,12 +141,12 @@ export function AdminCustomers(props: AdminCustomersProps) {
           <span className="acust-country">{row.country}</span>
           <div className="acust-name-stack">
             <span className="acust-name">{row.name}</span>
-            <span className="acust-email">{row.email}</span>
+            <span className="gd-t-code-sm acust-email">{row.email}</span>
           </div>
         </div>
       ),
     },
-    { key: "id", label: copy.colId, priority: "secondary", render: (row) => <span className="acust-mono acust-faint">{row.id}</span> },
+    { key: "id", label: copy.colId, priority: "secondary", render: (row) => <span className="gd-t-code-sm acust-faint">{row.id}</span> },
     {
       key: "term",
       label: copy.colTerm,
@@ -169,16 +169,16 @@ export function AdminCustomers(props: AdminCustomersProps) {
         </span>
       ),
     },
-    { key: "devices", label: copy.colDevices, numeric: true, priority: "secondary", render: (row) => <span className="acust-mono">{row.devices.toLocaleString(locale)}</span> },
-    { key: "syncedRecords", label: copy.colSyncedRecords, numeric: true, priority: "supplementary", render: (row) => <span className="acust-mono acust-muted">{row.syncedRecords.toLocaleString(locale)}</span> },
+    { key: "devices", label: copy.colDevices, numeric: true, priority: "secondary", render: (row) => <span className="gd-t-code-sm">{row.devices.toLocaleString(locale)}</span> },
+    { key: "syncedRecords", label: copy.colSyncedRecords, numeric: true, priority: "supplementary", render: (row) => <span className="gd-t-code-sm acust-muted">{row.syncedRecords.toLocaleString(locale)}</span> },
     {
       key: "mrr",
       label: copy.colMrr,
       numeric: true,
       priority: "essential",
-      render: (row) => row.mrr > 0 ? <Money amount={row.mrr} size={12} showCurrency /> : <span className="acust-mono acust-faint">—</span>,
+      render: (row) => row.mrr > 0 ? <Money amount={row.mrr} size={12} showCurrency /> : <span className="gd-t-code-sm acust-faint">—</span>,
     },
-    { key: "lastSeen", label: copy.colLastSeen, numeric: true, priority: "supplementary", render: (row) => <span className="acust-mono acust-faint">{row.lastSeen}</span> },
+    { key: "lastSeen", label: copy.colLastSeen, numeric: true, priority: "supplementary", render: (row) => <span className="gd-t-code-sm acust-faint">{row.lastSeen}</span> },
   ];
 
   return (
@@ -253,7 +253,7 @@ export function AdminCustomers(props: AdminCustomersProps) {
           emptyText={copy.empty}
           label={copy.colCustomer}
           hiddenColumnsLabel={(count) => copy.hiddenColumns.replace("{count}", count.toLocaleString(locale))}
-          style={{ flex: 1, minHeight: 0, border: "none", borderRadius: 0 }}
+          borderless
           footer={(
             <Pagination
               page={currentPage}
@@ -263,7 +263,7 @@ export function AdminCustomers(props: AdminCustomersProps) {
               onPageSizeChange={(next) => { setPageSize(next); setPage(1); }}
               labels={{ perPage: shellCopy.perPage, previous: shellCopy.prevPage, next: shellCopy.nextPage }}
               note={(
-                <span className="acust-mono">
+                <span className="gd-t-code-sm">
                   {copy.footerSummary
                     .replace("{count}", customers.length.toLocaleString(locale))
                     .replace("{mrr}", formatNumber(locale, metrics.footerMrrK, { minimumFractionDigits: 1, maximumFractionDigits: 1 }))}
@@ -298,7 +298,7 @@ export function AdminCustomers(props: AdminCustomersProps) {
               <span className="acust-country acust-country--lg">{selected.country}</span>
               <div className="acust-name-stack">
                 <span className="acust-sheet-name">{selected.name}</span>
-                <span className="acust-email">{selected.email} · {selected.id}</span>
+                <span className="gd-t-code-sm acust-email">{selected.email} · {selected.id}</span>
               </div>
               {statusBadge(selected.status)}
             </div>

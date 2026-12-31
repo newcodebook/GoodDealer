@@ -1,5 +1,5 @@
 import { t, type Source } from "../../localize";
-import { screens } from "../screens";
+import { samplePanels } from "../sample-panels";
 import type { GuideContent } from "./index";
 
 const pre = t(
@@ -22,7 +22,7 @@ export const batchDiffAndRiskRitual: Source<GuideContent> = {
     { id: "preview", title: t("Read the preview", "阅读差异预览"), blocks: [
       { kind: "note", text: pre },
       { kind: "text", text: t("Each row shows domain, platform, field, before value and after value. Unchanged rows are omitted.", "每行展示域名、平台、字段及修改前后数值；无变化的条目不会显示。") },
-      { kind: "panel", panel: screens.batch.panel },
+      { kind: "panel", panel: samplePanels.batch },
       { kind: "text", text: t("Verify the **before** column first. Unexpected values mean the platform was edited outside the app and needs a refresh.", "优先核对**修改前**一列；若与预期不符，说明平台侧有外部改动，应先刷新同步。") },
     ] },
     { id: "levels", title: t("The three risk levels", "三级风险说明"), blocks: [

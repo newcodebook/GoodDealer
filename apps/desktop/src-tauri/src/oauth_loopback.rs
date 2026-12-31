@@ -164,7 +164,7 @@ fn render(page: ResultPage) -> (&'static str, String) {
         ),
         ResultPage::NotFound => (
             "404 Not Found",
-            "#8D93A3",
+            "#9CA2B2",
             "页面不存在",
             "此地址只用于 GoodDealer 登录回调。",
             "This address only receives GoodDealer sign-in callbacks.",
@@ -186,8 +186,8 @@ main{{box-sizing:border-box;width:min(400px,calc(100vw - 32px));padding:28px;bac
 .mark svg{{width:100%;height:100%;display:block}}
 h1{{display:flex;align-items:center;gap:10px;margin:0 0 6px;font-size:20px;font-weight:600}}
 h1::before{{content:"";width:8px;height:8px;border-radius:999px;background:{tone}}}
-p{{margin:0;color:#8D93A3}}
-small{{display:block;margin-top:16px;padding-top:12px;border-top:1px solid #1E2230;font-size:11px;color:#5C6272}}
+p{{margin:0;color:#9CA2B2}}
+small{{display:block;margin-top:16px;padding-top:12px;border-top:1px solid #1E2230;font-size:11px;color:#80879B}}
 </style></head><body><main><span class="mark" aria-hidden="true">{MARK}</span><h1>{title}</h1><p>{body}</p><small lang="en">{meta}</small></main></body></html>"#
     );
     (status, html)

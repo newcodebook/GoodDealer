@@ -6,10 +6,10 @@ GoodDealer 是一款「本地执行、云端同步」的域名资产管理桌面
 
 ## Sources
 
-- Codebase: `GoodDealer/` monorepo（本地挂载，只读）。`apps/desktop`、`apps/account-web` 与 `packages/ui` 已按本目录重建，`apps/admin-web` 生产入口为 fail-closed 边界探针、全部 12 个运营台界面位于 `visual-fixtures` 设计宿主——**`brand/` 目录与 `docs/` 是设计事实源**：
+- Codebase: `GoodDealer/` monorepo（本地挂载，只读）。`apps/desktop`、`apps/account-web` 与 `packages/ui` 已按本目录重建，`apps/admin-web` 生产入口为 fail-closed 边界探针、全部 12 个运营台界面位于 `visual-fixtures` 设计宿主。**本目录是设计参考，生产以 `packages/ui` 为准**：token 取值以 `packages/ui/src/tokens/` 为准，两边同名的 token 必须同值（由 `scripts/brand-adherence-policy.mjs` 检查），只在本目录出现的名字仅供规范页面使用；组件行为以 `@gooddealer/ui` 为准。新界面的设计依据：
   - `brand/README.md` 品牌视觉规范（色彩 70/20/10、金色分层、红线）
   - `brand/logo/SPEC.md` 主标制图规范（本项目已重设计为「圩印 Coin Seal」：外圆内方 + 骑缝；完整规范见 `guidelines/coin-seal-spec.html`）
-  - `brand/tokens/brand.css|json` 官方 token（`--gd-*`）
+  - `brand/tokens/*.css` 参考 token（`--gd-*` 与语义别名）
   - `brand/references.md` 风格对标（Linear 工艺 / Carbon 密度 / Kraken 表格 / Mercury 文案 / Amex 金色纪律）
   - `docs/UX_FLOWS.md`、`docs/PRODUCT_REQUIREMENTS.md`、`docs/GLOSSARY.md`、`docs/USER_JOURNEYS.md` 界面流程与术语
 - 无 Figma、无成品 UI 截图。UI kit 屏幕是按上述文档首次实例化，非对既有界面的复刻。
@@ -31,7 +31,7 @@ GoodDealer 是一款「本地执行、云端同步」的域名资产管理桌面
 
 - **色彩 70/20/10**：黑是舞台（`#0A0B0F` 墨黑带蓝偏，禁纯黑）、金是主角（≤20%，越少越贵）、蓝是工作人员（系统语言）。面板 `#10131A`，描线 `#1E2230`。
 - **金色分层（核心决策）**：品牌层 = 105° 流沙金渐变（`#F2D488→#D4A437→#8A671D`），只用于 Logo ≥48px、开屏、徽章、营销；功能层 = 纯色 `#D4A437`，界面内一切估值数字、图标、描边。红线：禁高饱和纯金 `#FFD700`；金蓝不混渐变（唯一例外：数据可视化"投入→增值"序列）；蓝永远哑光（蓝一上渐变/辉光即塌成 Web3）；金不做大面积填充与正文。
-- **文本**：雾白 `#EAE8E1`（非纯白）、次级 `#8D93A3`。估值/金额 = 本色金 + `tabular-nums` 等宽。
+- **文本**：雾白 `#EAE8E1`（非纯白）、次级 `#9CA2B2`。估值/金额 = 本色金 + `tabular-nums` 等宽。
 - **字体**：正文与中文用各平台系统界面字体——原生桌面感来自系统字形本身（macOS SF Pro + 苹方 PingFang SC；Windows Segoe UI Variable / Segoe UI + 微软雅黑 Microsoft YaHei UI；Linux Noto Sans + Noto Sans CJK SC / 思源黑体）。数字/代码/域名/估值一律 JetBrains Mono，且是唯一随应用打包的字体，保证金色等宽数字在各平台完全一致。品牌辨识度由金色等宽数字、Coin Seal、色彩与版式承担，不靠专有西文字体；不引入 Inter / Space Grotesk 等 webfont。UI 基准 13px；表头 11px 大写 +0.08em 字距。
 - **层次**：Linear 式——用描线色阶（`--gd-line` → `--gd-line-strong`）与面板色阶构建层次，不用透明度叠层。阴影安静（overlay 才有大阴影）。数据表面（表格/表单/diff）完全不透明；半透明 + 低强度 blur 仅限壳层（侧边栏、命令面板、模态遮罩）。
 - **圆角**：小而克制——按钮/输入 5px、卡片 7px、对话框 10px、药丸 999px。原生桌面感，非 Web 圆润。
@@ -57,10 +57,10 @@ GoodDealer 是一款「本地执行、云端同步」的域名资产管理桌面
 | body / body-2 | `.gd-t-body(-2)` | 13/400 · text-1 / text-2 | 正文 / 次要正文 |
 | meta | `.gd-t-meta` | 11/400 · text-3 | 时间戳/ID/提示/占位 |
 | metric / metric-sm | `.gd-t-metric(-sm)` | 28 / 16 · mono tabular | KPI 数字 / 行内值 |
-| code | `.gd-t-code` | 12/400 · mono · text-2 | 记录/域名/ID |
+| code / code-sm | `.gd-t-code(-sm)` | 12 / 11 · mono tabular · 颜色、字重、行高随所在文字 | 记录/域名/ID/时间 |
 
 ### 2) 颜色 — 中性明度阶 + 单义强调
-- **中性明度阶（结构，无语义）**：ink `#0A0B0F` → panel `#10131A` → raised `#14171F` → line `#1E2230` → line-strong `#2A3040` → text-3 `#5C6272` → text-2 `#8D93A3` → text-1 `#EAE8E1`。层次靠此阶推进。
+- **中性明度阶（结构，无语义）**：ink `#0A0B0F` → panel `#10131A` → raised `#14171F` → line `#1E2230` → line-strong `#2A3040` → text-3 `#80879B` → text-2 `#9CA2B2` → text-1 `#EAE8E1`。层次靠此阶推进。
 - **文本 3 级**：`--text-1/2/3`（主/次/三）。禁用/更弱 = text-3 + opacity。
 - **单义强调（一色一义）**：`--emphasis-value`(金)=金额/所有权/品牌时刻；`--emphasis-system`(蓝)=交互/同步/链接。状态另属：success/warning/danger（语义，非装饰）。金占比 ≤20%。
 
@@ -108,7 +108,7 @@ GoodDealer 是一款「本地执行、云端同步」的域名资产管理桌面
 - 语义状态色 success/danger/warning（操作结果、风险分级——UX_FLOWS 要求成功/失败/高风险的视觉分级）
 - `--gd-line-strong`、`--gd-text-faint`、tint 色（选中行、徽章底）
 - Lucide 功能图标集（CDN 替代，见 ICONOGRAPHY）
-- 组件库为标准集（代码库 `packages/ui` 为空占位，无既有组件清单）
+- 组件库为标准集；生产组件与完整清单见 `packages/ui/src/index.ts`
 - 原生桌面壳层 `WindowChrome` / `Toolbar` / `StatusBar`（references.md 指向 Warp 状态栏、Linear/Raycast 壳层工艺——去 SaaS 化的界面语言）
 
 ## FONTS — 系统字体 + 打包等宽

@@ -1,0 +1,73 @@
+---
+// Each row answers one question with a photograph of the screen that handles it.
+import type { Locale } from "../data/localize";
+import { routePath } from "../data/routes";
+import type { OperationProof } from "../data/types";
+import Icon from "./ui/Icon.astro";
+import ProductShot from "./ui/ProductShot.astro";
+
+interface Props {
+  locale: Locale;
+  items: OperationProof[];
+}
+const { locale, items } = Astro.props;
+---
+
+<div class="rows">
+  {
+    items.map((item) => (
+      <article class="row">
+        <div class="copy">
+          <h3>{item.question}</h3>
+          <p class="answer">{item.answer}</p>
+          {item.steps && <ol class="steps">{item.steps.map((step) => <li>{step.label}</li>)}</ol>}
+          <a class="mk-quiet" href={routePath(item.link.route, locale)}>{item.link.label}<Icon name="arrow-right" size={14} /></a>
+        </div>
+        <div class="stage" data-shot={item.shot}>
+          <div class="picture">
+            <ProductShot locale={locale} shot={item.shot} alt={item.alt} highlight={item.steps?.map((step) => step.mark)} />
+          </div>
+        </div>
+      </article>
+    ))
+  }
+</div>
+
+<style>
+  .row{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:var(--space-8) var(--space-16);align-items:center;padding-block:36px;border-block-start:1px solid var(--mk-hairline);view-timeline:--operation block}
+  .row:last-child{padding-block-end:0}
+  .copy{display:grid;justify-items:start;gap:var(--space-3)}
+  h3{font-family:var(--font-display);font-size:var(--mk-fs-h2);font-weight:var(--weight-semibold);line-height:1.14;letter-spacing:-0.022em;color:var(--text-1);text-wrap:balance}
+  :lang(zh) h3{line-height:1.3;letter-spacing:0}
+  .answer{max-width:46ch;font-size:var(--mk-fs-body);line-height:1.65;color:var(--text-2);text-wrap:pretty}
+  :lang(zh) .answer{max-width:28ic;line-height:1.78}
+  .steps{counter-reset:step;display:grid;gap:var(--space-2);margin-block-start:var(--space-2);font-size:var(--mk-fs-small);line-height:1.5;color:var(--text-1)}
+  .steps li{counter-increment:step;display:grid;grid-template-columns:1.375rem 1fr;gap:10px;align-items:start}
+  .steps li::before{content:counter(step);display:grid;place-items:center;width:1.375rem;height:1.375rem;border:1px solid var(--mk-border-hover);border-radius:50%;font:var(--weight-medium) var(--mk-fs-badge)/1 var(--font-mono);color:var(--text-2)}
+  .stage{display:grid;place-items:center;min-height:336px;padding:var(--space-6);border:1px solid var(--mk-hairline);border-radius:var(--mk-radius);background:radial-gradient(circle,color-mix(in oklab,var(--gd-line-hover) 46%,transparent) 1px,transparent 1.3px) 0 0/18px 18px,var(--gd-chrome)}
+  .picture{width:100%;border-radius:var(--mk-radius);box-shadow:var(--mk-shadow-stage)}
+  /* Shown at the size they have in the application, so text is the same height in every picture. */
+  [data-shot="reprice"] > .picture{max-width:500px}
+  [data-shot="dns"] > .picture{max-width:580px}
+  [data-shot="listings"] > .picture{max-width:535px}
+  [data-shot="confirm"] > .picture{max-width:448px}
+  [data-shot="connect"] > .picture{max-width:540px}
+  [data-shot="history"] > .picture{max-width:344px}
+  .stage:is([data-shot="listings"],[data-shot="confirm"],[data-shot="backup"]){min-height:0;padding-block:var(--space-12)}
+  /* These two show the upper part of a longer screen, so they run off the lower edge. */
+  .stage:is([data-shot="dns"],[data-shot="history"]){min-height:0;padding-block:var(--space-10) 0;overflow:hidden}
+  .stage:is([data-shot="dns"],[data-shot="history"]) .picture,.stage:is([data-shot="dns"],[data-shot="history"]) .picture > :global(.shot){border-end-start-radius:0;border-end-end-radius:0}
+  @media (prefers-reduced-motion:no-preference) and (min-width:641px){
+    @supports ((animation-timeline:view()) and (animation-range:entry)){
+      @keyframes mk-step{0%,100%{border-color:var(--mk-border-hover);background:transparent;color:var(--text-2)}18%,82%{border-color:var(--gd-gold);background:var(--gd-gold);color:var(--gd-ink)}}
+      @keyframes mk-step-last{0%{border-color:var(--mk-border-hover);background:transparent;color:var(--text-2)}18%,100%{border-color:var(--gd-gold);background:var(--gd-gold);color:var(--gd-ink)}}
+      /* Two rules on purpose, see ProductShot.astro. */
+      .steps li::before{animation:mk-step linear both}
+      .copy .steps li::before{animation-timeline:--operation;animation-range:cover 34% cover 46%}
+      .copy .steps li:nth-child(2)::before{animation-range:cover 45% cover 57%}
+      .copy .steps li:nth-child(3)::before{animation-name:mk-step-last;animation-range:cover 56% cover 68%}
+    }
+  }
+  @media (max-width:960px){.row{grid-template-columns:minmax(0,1fr);gap:var(--space-6)}.answer{max-width:60ch}}
+  @media (max-width:640px){.row{padding-block:var(--space-8)}.stage{min-height:0;padding:var(--space-3)}.stage:is([data-shot="dns"],[data-shot="history"]){padding-block-start:var(--space-6)}}
+</style>

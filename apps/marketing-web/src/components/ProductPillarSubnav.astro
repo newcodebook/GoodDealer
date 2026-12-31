@@ -1,6 +1,7 @@
 ---
+import { products } from "../data/content/products";
 import type { Locale } from "../data/localize";
-import { routeLabel, routePath, routes, routesInFamily, type RouteKey } from "../data/routes";
+import { routeLabel, routePath, routes, routesInFamily, type ProductSlug, type RouteKey } from "../data/routes";
 import { siteCopy } from "../data/site-copy";
 import Icon from "./ui/Icon.astro";
 
@@ -10,19 +11,11 @@ interface Props {
 }
 const { locale, route } = Astro.props;
 const { nav, anchors } = siteCopy(locale);
-const jumps = route === "products/portfolio"
-  ? [
-      { id: "workbench", label: anchors.workbench },
-      { id: "tour", label: anchors.tour },
-      { id: "details", label: anchors.details },
-      { id: "faq", label: anchors.faq },
-    ]
-  : [
-      { id: "tour", label: anchors.tour },
-      { id: "workbench", label: anchors.workbench },
-      { id: "details", label: anchors.details },
-      { id: "faq", label: anchors.faq },
-    ];
+// Only pages with more than one screen to show have a section of them.
+const hasScreens = route !== null && routes[route].family === "products" && products[route.slice("products/".length) as ProductSlug].proofs !== undefined;
+const jumps = (["screens", "rules", "details", "faq"] as const)
+  .filter((id) => id !== "screens" || hasScreens)
+  .map((id) => ({ id, label: anchors[id] }));
 ---
 
 <div class="sub" data-product-subnav>
@@ -82,7 +75,7 @@ const jumps = route === "products/portfolio"
   ul{display:flex;align-items:center;gap:4px}
   .lines ul{padding-inline-end:28px} /* keeps the last item clear of the edge fade */
   .lines{min-width:0;overflow-x:auto;scrollbar-width:none;mask-image:linear-gradient(to right,rgb(0 0 0) calc(100% - 28px),transparent)}
-  a{display:inline-flex;align-items:center;gap:7px;min-height:30px;padding:0 11px;border-radius:var(--radius-sm);font-size:12.5px;color:var(--text-2);text-decoration:none;white-space:nowrap;transition:color var(--dur-fast) var(--ease-out),background-color var(--dur-fast) var(--ease-out)}
+  a{display:inline-flex;align-items:center;gap:7px;min-height:30px;padding:0 11px;border-radius:var(--radius-sm);font-size:var(--mk-fs-ui);color:var(--text-2);text-decoration:none;white-space:nowrap;transition:color var(--dur-fast) var(--ease-out),background-color var(--dur-fast) var(--ease-out)}
   a:hover{color:var(--text-1)}
   a:focus-visible{outline-offset:-2px}
   a[aria-current]{color:var(--text-1);background:color-mix(in oklab,var(--gd-text) 6%,transparent);box-shadow:inset 0 -1.5px 0 var(--gd-gold)}

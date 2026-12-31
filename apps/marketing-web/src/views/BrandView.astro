@@ -6,7 +6,6 @@ import mark16 from "@gooddealer/ui/assets/logo/mark-16.svg?url";
 import markFlat from "@gooddealer/ui/assets/logo/mark-flat.svg?url";
 import mark from "@gooddealer/ui/assets/logo/mark.svg?url";
 import ChamferDivider from "../components/ChamferDivider.astro";
-import ConversionCtaCard from "../components/ConversionCtaCard.astro";
 import EditorialPageHeader from "../components/EditorialPageHeader.astro";
 import CopyButton from "../components/ui/CopyButton.astro";
 import Icon from "../components/ui/Icon.astro";
@@ -98,7 +97,6 @@ const shown = { mark: 112, "mark-flat": 40, "mark-16": 16, seal: 132, keyhole: 6
       <div class="usage"><h2 class="mk-h3">{page.usage.title}</h2><p class="mk-body">{page.usage.body}</p></div>
     </div>
   </section>
-  <ConversionCtaCard locale={locale} />
   <script>
     import "../scripts/color-swatches";
   </script>
@@ -108,7 +106,7 @@ const shown = { mark: 112, "mark-flat": 40, "mark-16": 16, seal: 132, keyhole: 6
   .marks{display:grid;grid-template-columns:repeat(3,1fr);padding:1px 0 0 1px}
   .marks li{display:grid;align-content:start;justify-items:start;gap:4px;margin:-1px 0 0 -1px;padding:var(--space-5);border:1px solid var(--gd-line-strong);background:var(--gd-panel)}
   .plate{display:grid;place-items:center;width:100%;height:176px;margin-block-end:var(--space-4);border:1px solid var(--gd-line);border-radius:var(--radius-md);background:var(--gd-ink)}
-  .marks h3{font-size:0.875rem;font-weight:var(--weight-medium)}
+  .marks h3{font-size:var(--mk-fs-small);font-weight:var(--weight-medium)}
   .marks a{margin-block-start:var(--space-2)}
   .share-bars{display:grid;grid-template-columns:7fr 2fr 1fr;gap:2px;margin-block-end:var(--space-5)}
   .bar{height:88px;border:1px solid var(--gd-control-border)}
@@ -117,7 +115,7 @@ const shown = { mark: 112, "mark-flat": 40, "mark-16": 16, seal: 132, keyhole: 6
   [data-share-token="--gd-blue"]{background:var(--gd-blue)}
   .share-legends{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-6);margin-block-end:var(--space-10)}
   .share{display:grid;align-content:start;gap:4px;min-width:0}
-  .share h3{font-size:1rem;font-weight:var(--weight-semibold)}
+  .share h3{font-size:var(--mk-fs-body);font-weight:var(--weight-semibold)}
   .share b{font-weight:var(--weight-medium)}
   .swatches{border-block-start:1px solid var(--gd-line-strong)}
   .swatches li{display:grid;grid-template-columns:44px minmax(0,1fr) 110px auto;align-items:center;gap:var(--space-4);padding-block:var(--space-3);border-block-end:1px solid var(--gd-line)}
@@ -132,25 +130,25 @@ const shown = { mark: 112, "mark-flat": 40, "mark-16": 16, seal: 132, keyhole: 6
   [data-chip-token="--gd-gold-deep"]{background:var(--gd-gold-deep)}
   [data-chip-token="--gd-blue"]{background:var(--gd-blue)}
   [data-chip-token="--gd-blue-fill"]{background:var(--gd-blue-fill)}
-  .swatches p{margin-block-start:3px;font-size:0.8125rem;color:var(--text-2)}
-  .value{font-size:0.8125rem;font-variant-ligatures:none}
+  .swatches p{margin-block-start:3px;font-size:var(--mk-fs-small);color:var(--text-2)}
+  .value{font-size:var(--mk-fs-small);font-variant-ligatures:none}
   .specimens{display:grid;grid-template-columns:1fr 1fr;gap:var(--space-2)}
   figure{display:grid;grid-template-rows:1fr auto}
   figure > p{padding:28px}
-  .numerals{font-size:clamp(1.5625rem,1.25rem + 1vw,2.375rem);line-height:1.35;letter-spacing:-0.015em;font-variant-ligatures:none}
-  .sample{font-family:var(--font-display);font-size:clamp(1.625rem,1.25rem + 1.2vw,2.375rem);font-weight:var(--weight-semibold);line-height:1.2;letter-spacing:var(--mk-tracking-display);text-wrap:balance}
+  .numerals{font-size:var(--mk-fs-h2);line-height:1.35;letter-spacing:-0.015em;font-variant-ligatures:none}
+  .sample{font-family:var(--font-display);font-size:var(--mk-fs-h2);font-weight:var(--weight-semibold);line-height:1.2;letter-spacing:var(--mk-tracking-display);text-wrap:balance}
   :lang(zh) .sample{letter-spacing:0}
-  figcaption{display:grid;gap:3px;padding:var(--space-4) 28px;border-block-start:1px solid var(--gd-line-strong);font-size:0.8125rem}
+  figcaption{display:grid;gap:3px;padding:var(--space-4) 28px;border-block-start:1px solid var(--gd-line-strong);font-size:var(--mk-fs-small)}
   figcaption span{color:var(--text-2)}
   .rules{display:grid;grid-template-columns:1fr 1fr;gap:var(--space-8)}
-  .rules h3{padding-block-end:var(--space-3);font-size:1rem;font-weight:var(--weight-semibold)}
+  .rules h3{padding-block-end:var(--space-3);font-size:var(--mk-fs-body);font-weight:var(--weight-semibold)}
   .rules ul{border-block-start:1px solid var(--gd-line-strong)}
-  .rules li{display:grid;grid-template-columns:15px minmax(0,1fr);gap:var(--space-3);padding-block:var(--space-3);border-block-end:1px solid var(--gd-line);font-size:0.875rem;line-height:1.6}
+  .rules li{display:grid;grid-template-columns:15px minmax(0,1fr);gap:var(--space-3);padding-block:var(--space-3);border-block-end:1px solid var(--gd-line);font-size:var(--mk-fs-small);line-height:1.6}
   .rules :global(svg){margin-block-start:4px}
   [data-rule="do"] :global(svg){color:var(--gd-success)}
   [data-rule="dont"] :global(svg){color:var(--gd-danger)}
   .usage{display:grid;gap:5px;max-width:66ch;margin-block-start:var(--space-12)}
-  @media (max-width:860px){.marks{grid-template-columns:1fr 1fr}.share-legends{grid-template-columns:minmax(0,1fr);gap:var(--space-4)}.bar{height:56px}}
+  @media (max-width:960px){.marks{grid-template-columns:1fr 1fr}.share-legends{grid-template-columns:minmax(0,1fr);gap:var(--space-4)}.bar{height:56px}}
   @media (max-width:640px){.specimens,.rules{grid-template-columns:minmax(0,1fr)}.swatches li{grid-template-columns:44px minmax(0,1fr) auto}.value{grid-column:2;grid-row:2;margin-block-start:-10px}}
-  @media (max-width:460px){.marks{grid-template-columns:minmax(0,1fr)}}
+  @media (max-width:420px){.marks{grid-template-columns:minmax(0,1fr)}}
 </style>

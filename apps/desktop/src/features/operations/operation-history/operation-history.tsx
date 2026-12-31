@@ -89,7 +89,7 @@ export function OperationHistory({ locale, view, onSelect, onPlanReversal, onExp
   ];
 
   const columns: TableColumn<OperationHistoryEntry>[] = [
-    { key: "revisionLabel", label: copy.revision, width: 96, render: (entry) => <span className={`history-mono${entry.revisionId === selected?.revisionId ? " history-selected" : ""}`}>rev {entry.revisionLabel}</span> },
+    { key: "revisionLabel", label: copy.revision, width: 96, render: (entry) => <span className={`gd-t-code${entry.revisionId === selected?.revisionId ? " history-selected" : ""}`}>rev {entry.revisionLabel}</span> },
     {
       key: "actionLabel",
       label: copy.action,
@@ -97,7 +97,7 @@ export function OperationHistory({ locale, view, onSelect, onPlanReversal, onExp
     },
     { key: "platformLabel", label: copy.platform, muted: true, priority: "secondary" },
     { key: "actorLabel", label: copy.source, muted: true, width: 104, priority: "supplementary" },
-    { key: "itemCount", label: copy.items, numeric: true, width: 64, render: (entry) => <span className="history-mono">{formatNumber(locale, entry.itemCount)}</span> },
+    { key: "itemCount", label: copy.items, numeric: true, width: 64, render: (entry) => <span className="gd-t-code">{formatNumber(locale, entry.itemCount)}</span> },
     { key: "state", label: copy.status, width: 96, render: stateBadge },
     { key: "occurredAt", label: copy.time, numeric: true, muted: true, width: 104, render: (entry) => when(entry.occurredAt) },
   ];
@@ -143,6 +143,7 @@ export function OperationHistory({ locale, view, onSelect, onPlanReversal, onExp
       <div className="history-body">
         <div className="history-ledger">
           <Table<OperationHistoryEntry>
+            borderless
             {...shellTableLabels(locale)}
             label={copy.title}
             density="regular"
@@ -161,7 +162,7 @@ export function OperationHistory({ locale, view, onSelect, onPlanReversal, onExp
             <>
               <header className="history-detail-head">
                 <div className="history-detail-title">
-                  <span className="history-mono history-rev">rev {selected.revisionLabel}</span>
+                  <span className="gd-t-code history-rev">rev {selected.revisionLabel}</span>
                   {stateBadge(selected)}
                   {selected.risk === "nameserver_high" ? <Badge tone="danger" mono={false}>{copy.highRisk}</Badge> : null}
                 </div>
@@ -185,7 +186,7 @@ export function OperationHistory({ locale, view, onSelect, onPlanReversal, onExp
                     <span className="gd-t-label">{fill(copy.fieldChangesSample, { shown: formatNumber(locale, selected.diffs.length), total: formatNumber(locale, selected.itemCount) })}</span>
                     {selected.diffs.map((diff, index) => (
                       <div key={`${diff.entityLabel}:${diff.fieldLabel}:${index}`} className="history-diff">
-                        <span className="history-mono">
+                        <span className="gd-t-code">
                           {onOpenAsset !== undefined && diff.entityLabel.includes(".") ? (
                             <button type="button" className="gd-inline-link" onClick={() => onOpenAsset(diff.entityLabel)}><DomainName domain={diff.entityLabel} /></button>
                           ) : diff.entityLabel.includes(".") ? <DomainName domain={diff.entityLabel} /> : diff.entityLabel}{" "}

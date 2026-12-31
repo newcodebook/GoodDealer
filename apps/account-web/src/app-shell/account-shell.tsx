@@ -52,7 +52,7 @@ const sectionRoutes = {
 } as const satisfies Record<string, readonly AccountRouteId[]>;
 
 /** Matches the CSS breakpoint where the sidebar narrows to an icon rail. */
-const compactQuery = "(max-width: 1024px) and (min-width: 641px)";
+const compactQuery = "(max-width: 1080px) and (min-width: 641px)";
 /** Matches the CSS breakpoint where the persistent rail collapses into a slide-over drawer. */
 const phoneQuery = "(max-width: 640px)";
 

@@ -127,7 +127,7 @@ export function BatchDetail({
               <span className="batch-group-platform">{group.platform}</span>
               <span className="batch-group-account">{group.account}</span>
               <span className="batch-group-action">{group.actionLabel}</span>
-              <span className="batch-mono batch-group-count">{number(group.itemCount)}</span>
+              <span className="gd-t-code batch-group-count">{number(group.itemCount)}</span>
             </li>
           ))}
         </ul>
@@ -150,7 +150,7 @@ export function BatchDetail({
           rows={visibleItems}
           emptyText={<EmptyState compact icon={<SearchIcon size={18} />} title={copy.noItems} />}
           columns={[
-            { key: "domain", label: copy.domain, pinned: true, render: (item) => <span className="batch-mono batch-title"><DomainName domain={item.domain} /></span> },
+            { key: "domain", label: copy.domain, pinned: true, render: (item) => <span className="gd-t-code batch-title"><DomainName domain={item.domain} /></span> },
             { key: "fieldLabel", label: copy.field, muted: true, width: 110 },
             { key: "diff", label: copy.beforeAfter, render: (item) => <DiffValue oldValue={item.oldValue ?? "—"} newValue={item.newValue ?? "—"} /> },
             { key: "sourceLabel", label: copy.source, muted: true, priority: "supplementary" },
@@ -190,8 +190,8 @@ export function BatchDetail({
       {canApprove ? (
         <div className="batch-commit-bar">
           <span>
-            {copy.willSubmit} <b className="batch-mono batch-commit-count">{number(submitCount)}</b> {copy.itemsUnit}
-            {highRiskCount > 0 ? <> · {copy.including} <b className="batch-mono batch-commit-risk">{number(highRiskCount)}</b> {copy.highRiskItems}</> : null}
+            {copy.willSubmit} <b className="gd-t-code batch-commit-count">{number(submitCount)}</b> {copy.itemsUnit}
+            {highRiskCount > 0 ? <> · {copy.including} <b className="gd-t-code batch-commit-risk">{number(highRiskCount)}</b> {copy.highRiskItems}</> : null}
             {" "}· {copy.conflict} {number(summary.conflictCount)} {copy.notSubmitted}
           </span>
           <span className="batch-commit-actions">
@@ -204,7 +204,7 @@ export function BatchDetail({
   );
 
   const runBody = (
-    <Panel title={copy.executing} actions={<span className="batch-mono batch-progress-value--live">{progress?.percent ?? 0}%</span>}>
+    <Panel title={copy.executing} actions={<span className="gd-t-code batch-progress-value--live">{progress?.percent ?? 0}%</span>}>
       <div className="batch-detail-stack">
         <ProgressBar segments={[{ value: progress?.percent ?? 0, tone: "sync" }]} height={8} label={copy.progress} />
         {progress === undefined ? null : resultKpis(progress.counts)}

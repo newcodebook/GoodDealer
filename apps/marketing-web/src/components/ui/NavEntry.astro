@@ -19,7 +19,7 @@ const badges = siteCopy(locale).badges;
   <span class="text">
     <span class="name">
       {routeLabel(route, locale)}
-      {entry.badge && <span class:list={["mk-badge", entry.badge === "target" && "mk-badge--gold"]}>{badges[entry.badge]}</span>}
+      {entry.badge && <span class="mk-badge mk-badge--gold">{badges[entry.badge]}</span>}
     </span>
     <span class="sum">{routeSummary(route, locale)}</span>
   </span>
@@ -30,8 +30,8 @@ const badges = siteCopy(locale).badges;
   .entry:hover{background:var(--gd-panel-hover)}
   .entry:hover .mk-chip{color:var(--gd-gold);border-color:var(--gd-line-hover)}
   .text{display:grid;gap:1px;min-width:0}
-  .name{display:flex;align-items:center;gap:7px;font-size:13.5px;font-weight:var(--weight-semibold);line-height:1.4;color:var(--text-1)}
-  .sum{font-size:0.75rem;line-height:1.48;color:var(--text-3);transition:color var(--dur-fast) var(--ease-out)}
+  .name{display:flex;align-items:center;gap:7px;font-size:var(--mk-fs-small);font-weight:var(--weight-semibold);line-height:1.4;color:var(--text-1)}
+  .sum{font-size:var(--mk-fs-ui);line-height:1.48;color:var(--text-3);transition:color var(--dur-fast) var(--ease-out)}
   .entry:hover .sum{color:var(--text-2)}
   .entry[aria-current] .name{text-decoration:underline;text-decoration-color:var(--gd-gold);text-underline-offset:4px}
 </style>

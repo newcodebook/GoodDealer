@@ -9,6 +9,10 @@
   border-bottom: 1px solid var(--gd-line);
   align-items: flex-end;
 }
+/* The toolbar or bar the tabs sit in draws the line. */
+.gd-tabs--borderless {
+  border-bottom: none;
+}
 .gd-tabs::-webkit-scrollbar {
   display: none;
 }

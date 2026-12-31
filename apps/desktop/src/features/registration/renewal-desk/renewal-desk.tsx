@@ -114,11 +114,11 @@ export function RenewalDesk({
       label: copy.domain,
       pinned: true,
       render: (item) => onOpenAsset === undefined
-        ? <span className={`renewal-mono${item.status === "planned" ? " renewal-faint" : ""}`}><DomainName domain={item.domain} /></span>
+        ? <span className={`gd-t-code${item.status === "planned" ? " renewal-faint" : ""}`}><DomainName domain={item.domain} /></span>
         : (
           <button
             type="button"
-            className={`renewal-mono gd-inline-link${item.status === "planned" ? " renewal-faint" : ""}`}
+            className={`gd-t-code gd-inline-link${item.status === "planned" ? " renewal-faint" : ""}`}
             onClick={(event) => { event.stopPropagation(); onOpenAsset(item.domain); }}
           >
             <DomainName domain={item.domain} />
@@ -132,10 +132,10 @@ export function RenewalDesk({
       width: 108,
       render: (item) => {
         const urgency = item.status === "planned" ? null : renewalUrgency(item.daysRemaining);
-        return <span className={`renewal-mono${urgency === null ? "" : ` renewal-${urgency}`}`}>{item.expiresOn}</span>;
+        return <span className={`gd-t-code${urgency === null ? "" : ` renewal-${urgency}`}`}>{item.expiresOn}</span>;
       },
     },
-    { key: "daysRemaining", label: copy.remaining, numeric: true, width: 64, render: (item) => <span className="renewal-mono renewal-muted">{item.daysRemaining}{copy.daysUnit}</span> },
+    { key: "daysRemaining", label: copy.remaining, numeric: true, width: 64, render: (item) => <span className="gd-t-code renewal-muted">{item.daysRemaining}{copy.daysUnit}</span> },
     { key: "registrar", label: copy.registrar, muted: true, width: 104, priority: "secondary", render: (item) => item.registrar ?? dash },
     {
       key: "autoRenewEnabled",
@@ -214,6 +214,7 @@ export function RenewalDesk({
         : !canEdit ? <p className="renewal-readonly gd-t-meta">{copy.readOnlyNotice}</p> : null}
       <div className={selectedIds.length > 0 && canEdit ? "renewal-body renewal-body--batch" : "renewal-body"}>
         <Table<RenewalDeskItem>
+          borderless
           {...shellTableLabels(locale)}
           selectRowLabel={(row) => `${shellTableLabels(locale).selectRowLabel} ${row.domain}`}
           label={copy.title}
@@ -259,7 +260,7 @@ export function RenewalDesk({
               </span>
               {onTermChange === undefined ? null : <Button size="sm" onClick={() => onTermChange(selectedIds, uniformTerm)}>{copy.applyToSelected}</Button>}
               <span className="gd-batchbar-sep" />
-              {selectedTotal === null ? null : <span className="renewal-nowrap">{copy.total} <b className={`renewal-mono ${overBudget ? "renewal-danger" : "renewal-gold"}`}>{money(selectedTotal)}</b></span>}
+              {selectedTotal === null ? null : <span className="renewal-nowrap">{copy.total} <b className={`gd-t-code ${overBudget ? "renewal-danger" : "renewal-gold"}`}>{money(selectedTotal)}</b></span>}
               {onReviewPlan === undefined ? null : <Button size="sm" variant="primary" onClick={onReviewPlan}>{copy.renew}</Button>}
             </BatchBar>
           </div>
@@ -281,11 +282,11 @@ export function RenewalDesk({
           <div className="renewal-dialog">
             <span className="gd-t-body">{copy.planBody}</span>
             <div className="renewal-ledger">
-              <div><span>{copy.renewalTotal}</span><span className="renewal-mono renewal-gold renewal-amount">{money(plan.total)}</span></div>
-              <div><span>{copy.renewalBudget}</span><span className="renewal-mono renewal-muted">{money(plan.budget)}</span></div>
+              <div><span>{copy.renewalTotal}</span><span className="gd-t-code renewal-gold renewal-amount">{money(plan.total)}</span></div>
+              <div><span>{copy.renewalBudget}</span><span className="gd-t-code renewal-muted">{money(plan.budget)}</span></div>
               <div className="renewal-ledger-total">
                 <span>{copy.budgetRemaining}</span>
-                <span className={`renewal-mono ${plan.overBudgetBy === null ? "renewal-success" : "renewal-danger"}`}>
+                <span className={`gd-t-code ${plan.overBudgetBy === null ? "renewal-success" : "renewal-danger"}`}>
                   {plan.overBudgetBy === null ? money(plan.budgetRemaining ?? plan.budget) : `−${money(plan.overBudgetBy)}`}
                 </span>
               </div>
@@ -318,11 +319,11 @@ export function RenewalDesk({
           <div className="renewal-dialog">
             <span className="gd-t-label">{fill(copy.confirmProgress, { index: formatNumber(locale, quoteIndex), total: formatNumber(locale, quotes.length) })}</span>
             <div className="renewal-ledger">
-              <div><span>{copy.domain}</span><span className="renewal-mono"><DomainName domain={pendingQuote.domain} /></span></div>
+              <div><span>{copy.domain}</span><span className="gd-t-code"><DomainName domain={pendingQuote.domain} /></span></div>
               <div><span>{copy.registrar}</span><span>{pendingQuote.registrar}</span></div>
-              <div><span>{copy.renewalYears}</span><span className="renewal-mono">{pendingQuote.termYears} {copy.yearsUnit}</span></div>
-              <div><span>{copy.quoteValidUntil}</span><span className="renewal-mono renewal-muted">{pendingQuote.validUntilLabel}</span></div>
-              <div className="renewal-ledger-total"><span>{copy.quote}</span><span className="renewal-mono renewal-gold renewal-amount">{money(pendingQuote.amount)}</span></div>
+              <div><span>{copy.renewalYears}</span><span className="gd-t-code">{pendingQuote.termYears} {copy.yearsUnit}</span></div>
+              <div><span>{copy.quoteValidUntil}</span><span className="gd-t-code renewal-muted">{pendingQuote.validUntilLabel}</span></div>
+              <div className="renewal-ledger-total"><span>{copy.quote}</span><span className="gd-t-code renewal-gold renewal-amount">{money(pendingQuote.amount)}</span></div>
             </div>
             <div className="renewal-quote-steps" aria-hidden="true">
               {quotes.map((quote) => <i key={quote.itemId} className={`renewal-step renewal-step--${quote.state}${quote === pendingQuote ? " renewal-step--current" : ""}`} />)}

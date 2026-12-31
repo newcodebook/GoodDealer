@@ -54,6 +54,7 @@ export function ConflictCenter({ locale, view, onResolve, resolvingId = null, on
         label={copy.title}
         left={(
           <Tabs
+            borderless
             active={tab}
             onChange={(key) => { if (key === "all" || key === "price" || key === "dns" || key === "sales_status") setTab(key); }}
             items={[
@@ -153,9 +154,9 @@ function ConflictCard({ locale, item, groupLabel, resolving, busy, onPick, onOpe
       <div className={`conflict-card${resolved ? " conflict-card--resolved" : ""}`}>
         <div className="conflict-card-head">
           {onOpenAsset === undefined ? (
-            <span className="conflict-mono"><DomainName domain={item.entityDisplay} /></span>
+            <span className="gd-t-code conflict-domain"><DomainName domain={item.entityDisplay} /></span>
           ) : (
-            <button type="button" className="conflict-mono gd-inline-link" onClick={() => onOpenAsset(item.entityDisplay)}><DomainName domain={item.entityDisplay} /></button>
+            <button type="button" className="gd-t-code conflict-domain gd-inline-link" onClick={() => onOpenAsset(item.entityDisplay)}><DomainName domain={item.entityDisplay} /></button>
           )}
           <span className="gd-t-body-2">{item.fieldDisplay}</span>
           <Badge mono={false}>{groupLabel}</Badge>
@@ -196,7 +197,7 @@ function ConflictCard({ locale, item, groupLabel, resolving, busy, onPick, onOpe
               {isDelete ? <span className="gd-t-meta">{copy.deleteConflictNote}</span> : null}
             </>
           )}
-          <span className="conflict-mono conflict-card-rev">{copy.baseRevision} {formatNumber(locale, item.comparisonServerRevision)}</span>
+          <span className="gd-t-code-sm conflict-card-rev">{copy.baseRevision} {formatNumber(locale, item.comparisonServerRevision)}</span>
         </div>
       </div>
     </Panel>

@@ -2,6 +2,8 @@ import { getPresentationCopy, type Locale } from "@gooddealer/i18n";
 import { BrandMotion, ProgressBar } from "@gooddealer/ui";
 import { useEffect, useState } from "react";
 
+import "./marketplace-batch.css";
+
 /**
  * Live progress strip for marketplace batch plans that execute and reconcile asynchronously
  * on the Host lane, preventing the waiting view from appearing stalled.

@@ -147,7 +147,7 @@ export function AccountSecurity(props: AccountSecurityProps) {
                     </Badge>
                     {session.current ? <Badge tone="success" mono={false}>{copy.currentBadge}</Badge> : null}
                   </span>
-                  <span className="security-session-meta">
+                  <span className="gd-t-code-sm security-session-meta">
                     {copy.boundMeta.replace("{date}", date(session.createdAt))} · {copy.lastSeenMeta.replace("{time}", dateTime(session.lastActiveAt))}
                   </span>
                 </div>

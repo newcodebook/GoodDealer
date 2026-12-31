@@ -1,17 +1,15 @@
 ---
-import ChamferDivider from "../components/ChamferDivider.astro";
 import CircuitTraceBackdrop from "../components/CircuitTraceBackdrop.astro";
-import ConversionCtaCard from "../components/ConversionCtaCard.astro";
 import DashedComparisonMatrix from "../components/DashedComparisonMatrix.astro";
+import HairlinePracticeGrid from "../components/HairlinePracticeGrid.astro";
+import LaunchNotice from "../components/LaunchNotice.astro";
 import TwoColumnHairlineFaq from "../components/TwoColumnHairlineFaq.astro";
 import DataTable from "../components/ui/DataTable.astro";
-import Icon from "../components/ui/Icon.astro";
 import PlanCards from "../components/ui/PlanCards.astro";
 import RichText from "../components/ui/RichText.astro";
 import SectionHeading from "../components/ui/SectionHeading.astro";
 import { pricing } from "../data/content/pricing";
 import { localize, type Locale } from "../data/localize";
-import { routeLabel, routePath } from "../data/routes";
 import { siteCopy } from "../data/site-copy";
 import Layout from "../layouts/Layout.astro";
 import { faqNode, softwareApplicationNode } from "../seo/structured-data";
@@ -37,59 +35,33 @@ const page = localize(pricing, locale);
     </div>
   </section>
 
-  <section class="mk-band mk-band--ink mk-band--flush">
-    <div class="mk-wrap">
-      <SectionHeading title={page.engines.title} lead={page.engines.lead} locale={locale} />
-      <ul class="engines">
-        {
-          page.engines.items.map((item) => (
-            <li>
-              <span class="mk-chip"><Icon name={item.icon} /></span>
-              <div>
-                <h3 class="mk-h3">{item.title}</h3>
-                <p class="mk-body">{item.body}</p>
-              </div>
-              <a class="mk-quiet mk-quiet--sm" href={routePath(item.link.route, locale)}>{item.link.label}<Icon name="arrow-right" size={14} /></a>
-              <b class="mk-mono mk-value">{page.engines.price}</b>
-            </li>
-          ))
-        }
-      </ul>
-    </div>
-  </section>
-
-  <ChamferDivider from="ink" to="panel" />
   <section class="mk-band mk-band--panel" id="flat-rate">
     <div class="mk-wrap">
-      <SectionHeading title={page.flatCompare.title} lead={page.flatCompare.lead} locale={locale} align="start" />
+      <SectionHeading title={page.flatCompare.title} lead={page.flatCompare.lead} locale={locale} align="start" size="large" />
       <DataTable locale={locale} caption={page.flatCompare.caption} columns={page.flatCompare.columns} rows={page.flatCompare.rows} minWidth={640} />
-      <aside class="continuity" aria-labelledby="continuity-title">
-        <p class="mk-eyebrow">{page.continuity.eyebrow}</p>
-        <h2 id="continuity-title" class="mk-h3">{page.continuity.title}</h2>
-        <p class="mk-body">{page.continuity.body}</p>
-        <ul>
-          {page.continuity.points.map((point) => <li><Icon name="check" size={15} /><span><RichText text={point} locale={locale} /></span></li>)}
-        </ul>
-      </aside>
-    </div>
-  </section>
-
-  <section class="mk-band mk-band--recessed" id="entitlements">
-    <div class="mk-wrap">
-      <SectionHeading eyebrow={page.matrix.eyebrow} title={page.matrix.title} locale={locale} />
-      <DashedComparisonMatrix locale={locale} caption={page.matrix.caption} columns={page.matrix.columns} groups={page.matrix.groups} />
     </div>
   </section>
 
   <section class="mk-band mk-band--ink">
     <div class="mk-wrap">
-      <TwoColumnHairlineFaq locale={locale} title={page.faq.title} items={page.faq.items} />
+      <SectionHeading title={page.continuity.title} lead={page.continuity.lead} locale={locale} align="start" size="large" />
+      <HairlinePracticeGrid locale={locale} items={page.continuity.items} columns={3} />
     </div>
   </section>
-  <ConversionCtaCard
-    locale={locale}
-    secondary={{ label: routeLabel("compare", locale), route: "compare" }}
-  />
+
+  <section class="mk-band mk-band--recessed" id="entitlements">
+    <div class="mk-wrap">
+      <SectionHeading title={page.matrix.title} lead={page.matrix.lead} locale={locale} align="start" size="large" />
+      <DashedComparisonMatrix locale={locale} caption={page.matrix.caption} columns={page.matrix.columns} groups={page.matrix.groups} />
+    </div>
+  </section>
+
+  <section class="mk-band mk-band--ink" id="faq">
+    <div class="mk-wrap">
+      <TwoColumnHairlineFaq locale={locale} title={page.faq.title} items={page.faq.items} />
+      <LaunchNotice locale={locale} />
+    </div>
+  </section>
 </Layout>
 
 <style>
@@ -99,23 +71,7 @@ const page = localize(pricing, locale);
   .intro{display:grid;justify-items:center;gap:var(--space-5);margin-block-end:var(--space-10);text-align:center}
   .intro .mk-lead{max-width:52ch}
   :lang(zh) .intro .mk-lead{max-width:32ic}
-  .legal{margin-block-start:var(--space-2);margin-inline:auto;max-width:64ch;text-align:center;text-wrap:balance;font-size:0.8125rem;line-height:1.55;color:var(--text-3)}
+  .legal{margin-block-start:var(--space-2);margin-inline:auto;max-width:64ch;text-align:center;text-wrap:balance;font-size:var(--mk-fs-small);line-height:1.55;color:var(--text-3)}
   :lang(zh) .legal{max-width:40ic}
-  .engines{border:1px solid var(--mk-border);border-radius:var(--mk-radius);background:var(--mk-surface-card);box-shadow:var(--mk-rim),var(--mk-shadow-tray);overflow:hidden}
-  .engines li{display:grid;grid-template-columns:auto minmax(0,1fr) auto 92px;align-items:center;gap:var(--space-5);padding:var(--space-5) var(--space-6);transition:background-color var(--dur-base) var(--ease-out)}
-  .engines li .mk-chip{width:36px;height:36px;background:linear-gradient(180deg,var(--gd-panel-hover),var(--gd-chrome))}
-  .engines li + li{border-block-start:1px solid var(--mk-hairline)}
-  .engines li:hover{background:color-mix(in oklab,var(--gd-panel-hover) 40%,transparent)}
-  .engines b{justify-self:end;padding-inline-start:var(--space-5);border-inline-start:1px dashed var(--mk-hairline);font-size:1.25rem;font-weight:var(--weight-medium);letter-spacing:-0.015em;font-variant-ligatures:none}
-  .continuity{display:grid;gap:var(--space-3);margin-block-start:var(--space-10);padding:var(--space-6) var(--space-6) var(--space-2);border-block-start:1px solid color-mix(in oklab,var(--gd-gold) 44%,var(--mk-border));background:linear-gradient(180deg,color-mix(in oklab,var(--gd-gold) 6%,transparent),transparent 76%)}
-  .continuity ul{display:grid;gap:var(--space-2);margin-block-start:var(--space-2);padding-block-start:var(--space-4);border-block-start:1px solid var(--mk-hairline)}
-  .continuity li{display:grid;grid-template-columns:15px minmax(0,1fr);gap:10px;align-items:start;font-size:0.875rem;line-height:1.6;color:var(--text-2)}
-  .continuity li :global(svg){margin-block-start:4px;color:var(--gd-gold)}
-  @media (max-width:760px){
-    .hero{padding-block-start:44px}
-    .engines li{grid-template-columns:auto minmax(0,1fr);gap:var(--space-3) var(--space-4);padding:var(--space-4)}
-    .engines a{grid-column:2}
-    .engines b{grid-column:2;justify-self:start;padding-inline-start:0;border-inline-start:0}
-    .continuity{padding-inline:var(--space-4)}
-  }
+  @media (max-width:760px){.hero{padding-block-start:44px}}
 </style>

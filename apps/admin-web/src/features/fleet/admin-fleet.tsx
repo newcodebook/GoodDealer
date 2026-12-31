@@ -127,7 +127,7 @@ export function AdminFleet(props: AdminFleetProps) {
   };
 
   const columns: readonly TableColumn<AdminFleetDeviceView>[] = [
-    { key: "id", label: copy.colId, priority: "essential", render: (row) => <span className="afleet-mono afleet-faint">{row.id}</span> },
+    { key: "id", label: copy.colId, priority: "essential", render: (row) => <span className="gd-t-code-sm afleet-faint">{row.id}</span> },
     { key: "customer", label: copy.colCustomer, priority: "secondary", render: (row) => <span className="afleet-strong">{row.customer}</span> },
     {
       key: "name",
@@ -146,7 +146,7 @@ export function AdminFleet(props: AdminFleetProps) {
       label: copy.colEpoch,
       numeric: true,
       priority: "secondary",
-      render: (row) => <span className={`afleet-mono${row.state === "active" ? " afleet-gold" : " afleet-faint"}`}>{row.epoch.toLocaleString(locale)}</span>,
+      render: (row) => <span className={`gd-t-code-sm${row.state === "active" ? " afleet-gold" : " afleet-faint"}`}>{row.epoch.toLocaleString(locale)}</span>,
     },
     {
       key: "health",
@@ -163,7 +163,7 @@ export function AdminFleet(props: AdminFleetProps) {
       label: copy.colHeartbeat,
       numeric: true,
       priority: "supplementary",
-      render: (row) => <span className={`afleet-mono${row.health === "stale" ? " afleet-danger" : " afleet-faint"}`}>{row.lastSeen}</span>,
+      render: (row) => <span className={`gd-t-code-sm${row.health === "stale" ? " afleet-danger" : " afleet-faint"}`}>{row.lastSeen}</span>,
     },
     {
       key: "actions",
@@ -273,7 +273,7 @@ export function AdminFleet(props: AdminFleetProps) {
           emptyText={copy.empty}
           label={copy.colDevice}
           hiddenColumnsLabel={(count) => copy.hiddenColumns.replace("{count}", count.toLocaleString(locale))}
-          style={{ flex: 1, minHeight: 0, border: "none", borderRadius: 0 }}
+          borderless
           footer={(
             <Pagination
               page={currentPage}
@@ -282,7 +282,7 @@ export function AdminFleet(props: AdminFleetProps) {
               onPageChange={setPage}
               onPageSizeChange={(next) => { setPageSize(next); setPage(1); }}
               labels={{ perPage: shellCopy.perPage, previous: shellCopy.prevPage, next: shellCopy.nextPage }}
-              note={<span className="afleet-mono">{copy.footerInvariant}</span>}
+              note={<span className="gd-t-code-sm">{copy.footerInvariant}</span>}
             />
           )}
         />

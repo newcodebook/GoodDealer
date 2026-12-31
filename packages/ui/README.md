@@ -31,7 +31,15 @@ business state, network access, Tauri integration, or fixture authority.
 
 - MUST: Import and export supported components, icons, and public types through the package root.
 - MUST: Resolve presentation colors and font families through the exported token layer; only
-  `src/tokens/` spells concrete values (enforced by `scripts/brand-adherence-policy.mjs`).
+  `src/tokens/` spells concrete values.
+- MUST: Keep `src/tokens/` the production source of truth. A token that `brand/tokens/` also names has
+  the same value in both, and a token that nothing renders is removed.
+- MUST: Set type at a size of the `--text-*` scale.
+- MUST: Change a layout only at 420, 640, 760, 960, 1080 or 1180px, in every application and in both media
+  and container queries: `max-width: 640px` below a step, `min-width: 641px` above it. When a layout breaks
+  between two steps, move it to the wider one. The widths at which a `Table` hides columns
+  (`bpSecondary`, `bpSupplementary`) follow from that table's columns and are not steps.
+  `scripts/brand-adherence-policy.mjs` enforces these four rules.
 - MUST: Never load fonts from a runtime CDN. Sans text (Latin and CJK) uses the platform system faces
   named in `--font-sans`; JetBrains Mono, the only bundled face, comes from
   `@fontsource-variable/jetbrains-mono` (OFL-1.1) so numerals render identically on every platform.
@@ -73,6 +81,12 @@ Data surfaces share these conventions, so a new screen does not restate them:
 
 - A `Table` whose first column names the row marks it `pinned`: it becomes the row header and stays in
   view when the table scrolls sideways. Rows with `onRowClick` answer to Up, Down, Home, End and Enter.
+- A `Table` that fills a region or a flush `Panel`, and `Tabs` inside a toolbar or bar, are `borderless`:
+  what surrounds them already draws the edge. Applications do not restyle `.gd-table-shell` or `.gd-tabs`.
+- Content that spans the page starts `--space-4` from the edge, like `Toolbar`, `MetricStrip` and table
+  cells; rows in a flush `Panel` start 14px in, under the panel's title.
+- `gd-t-code` (12px) and `gd-t-code-sm` (11px) set identifiers, amounts and times in the mono face and keep
+  the colour of the text around them; a feature adds only its colour or layout class.
 - `DomainName` sets every domain; `CellStack` sets a cell's second line.
 - `EmptyState` explains why a page has nothing to show and offers the way forward. Its `role` is set
   only when the state replaces content the person was waiting for.

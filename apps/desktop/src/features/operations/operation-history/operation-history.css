@@ -27,17 +27,6 @@
   flex: 1;
   min-width: 0;
 }
-.history-ledger > .gd-table-shell {
-  flex: 1;
-  min-height: 0;
-  border: none;
-  border-radius: 0;
-}
-.history-mono {
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  font-variant-numeric: tabular-nums;
-}
 .history-selected {
   color: var(--gd-blue);
 }
@@ -76,7 +65,7 @@
 }
 .history-rev {
   color: var(--text-1);
-  font-size: var(--space-4);
+  font-size: var(--text-lg);
 }
 .history-meta {
   display: grid;
