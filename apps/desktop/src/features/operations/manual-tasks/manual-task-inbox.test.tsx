@@ -103,7 +103,7 @@ describe("Manual task inbox", () => {
       connectionId: null,
       taskKind: "nameserver_switch",
       status: "open",
-      instructionSummary: "Update registrar nameservers to Cloudflare",
+      instructionSummary: "Domain aie.cc uses an external registrar; point its nameservers to the cloudflare nameservers provisioned in Step 1, then recheck.",
       targetNameservers: ["alice.ns.cloudflare.com", "bob.ns.cloudflare.com"],
       verificationRecord: { name: "_verify", value: "token-123" },
       createdAt: "2026-12-12T00:00:00Z",
@@ -115,6 +115,9 @@ describe("Manual task inbox", () => {
     expect(activeHtml).toContain("aie.cc · spaceship (nameserver_switch)");
     expect(activeHtml).toContain("alice.ns.cloudflare.com, bob.ns.cloudflare.com");
     expect(activeHtml).toContain("_verify = token-123");
+    // The Host's instruction is English only; the inbox words it itself and keeps the values above.
+    expect(activeHtml).toContain("aie.cc 的注册商尚未连接。");
+    expect(activeHtml).not.toContain("external registrar");
     expect(activeHtml).toContain("重新检查");
 
     const standbyHtml = renderToStaticMarkup(

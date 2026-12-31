@@ -29,6 +29,7 @@ import {
 } from "@gooddealer/ui";
 import { useEffect, useState } from "react";
 
+import { workflowBlockedReason, workflowIntentLabel, workflowPlanTitle } from "../workflow-presentation";
 import type { ListingActionPrefill } from "./listing-action-prefill";
 import { WorkflowProgressDrawer } from "./workflow-progress-drawer";
 import "./workflow-workbench.css";
@@ -51,6 +52,16 @@ const intentActionMap: Readonly<Partial<Record<WorkflowIntentKind, MarketplaceAc
   update_listing_terms: "update_terms",
   delist_listings: "delist_listing",
 };
+
+/** Intents in the order the form offers them. */
+const intentKinds: readonly WorkflowIntentKind[] = [
+  "publish_listings",
+  "reprice_listings",
+  "update_listing_terms",
+  "delist_listings",
+  "reactivate_ownership_review",
+  "switch_dns_provider",
+];
 
 function parseCentsInput(raw: string): number | null {
   const trimmed = raw.trim().replace(/,/gu, "");
@@ -408,14 +419,7 @@ export function WorkflowWorkbench({
     }
   };
 
-  const intentOptions: readonly { readonly value: WorkflowIntentKind; readonly label: string }[] = [
-    { value: "publish_listings", label: copy.workflowIntentPublish },
-    { value: "reprice_listings", label: copy.workflowIntentReprice },
-    { value: "update_listing_terms", label: copy.workflowIntentUpdateTerms },
-    { value: "delist_listings", label: copy.workflowIntentDelist },
-    { value: "reactivate_ownership_review", label: copy.workflowIntentReactivateReview },
-    { value: "switch_dns_provider", label: copy.workflowIntentSwitchDns },
-  ];
+  const intentOptions = intentKinds.map((value) => ({ value, label: workflowIntentLabel(locale, value) }));
 
   const allBlocked = preview !== null && preview.steps.every((step) => step.mode === "blocked");
 
@@ -428,7 +432,7 @@ export function WorkflowWorkbench({
             <Select
               label={copy.workflowIntentLabel}
               value={intentKind}
-              options={[...intentOptions]}
+              options={intentOptions}
               onChange={(event) => {
                 setIntentKind(event.currentTarget.value as WorkflowIntentKind);
                 setPreview(null);
@@ -660,7 +664,7 @@ export function WorkflowWorkbench({
             {preview ? (
               <div className="wf-workbench-preview">
                 <div className="wf-workbench-step-head">
-                  <strong>{preview.title}</strong>
+                  <strong>{workflowPlanTitle(locale, preview)}</strong>
                   <Tag>{fill(copy.workflowStepsCount, { count: preview.steps.length })}</Tag>
                 </div>
                 {preview.steps.map((step) => (
@@ -688,7 +692,9 @@ export function WorkflowWorkbench({
                       </Badge>
                     </div>
                     {step.blockedReason ? (
-                      <span className="gd-t-meta">{step.blockedReason}</span>
+                      <span className="gd-t-meta">
+                        {workflowBlockedReason(locale, { platform: step.platform, blockedReason: step.blockedReason })}
+                      </span>
                     ) : null}
                     {step.sourceObservationMissing ? (
                       <span className="gd-t-meta">{detailCopy.switchDnsSourceMissing}</span>
