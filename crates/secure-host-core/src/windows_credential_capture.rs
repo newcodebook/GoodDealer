@@ -95,10 +95,7 @@ impl Purpose {
                     ("auction.ename.com Cookie", true),
                 ],
             ),
-            Self::TwentyTwoCn => (
-                "Connect 22.cn - GoodDealer",
-                &[("i.22.cn Cookie", true)],
-            ),
+            Self::TwentyTwoCn => ("Connect 22.cn - GoodDealer", &[("i.22.cn Cookie", true)]),
         }
     }
 }

@@ -35,7 +35,7 @@ export interface ShellDevice {
 export interface DesktopShellStatus {
   readonly sync: Pick<
     SyncSnapshotViewModel,
-    "transport" | "activity" | "pendingMutationCount" | "appliedThroughServerRevision" | "lastReplicationActivityAt"
+    "transport" | "blockedReason" | "activity" | "pendingMutationCount" | "appliedThroughServerRevision" | "lastReplicationActivityAt"
   >;
   readonly device: ShellDevice;
   readonly peerDevice: ShellDevice | null;

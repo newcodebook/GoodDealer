@@ -498,7 +498,8 @@ impl MarketplaceListingWriteAdapter for TwentyTwoCnAdapter {
                 ProviderPlatform::TwentyTwoCn,
                 ProviderExecution::MarketplaceListingWrite,
             )?;
-            self.reprice_listing_inner(secret, domain, terms, guard).await
+            self.reprice_listing_inner(secret, domain, terms, guard)
+                .await
         })
     }
 
@@ -515,7 +516,8 @@ impl MarketplaceListingWriteAdapter for TwentyTwoCnAdapter {
                 ProviderPlatform::TwentyTwoCn,
                 ProviderExecution::MarketplacePriceWrite,
             )?;
-            self.reprice_listing_inner(secret, domain, terms, guard).await
+            self.reprice_listing_inner(secret, domain, terms, guard)
+                .await
         })
     }
 

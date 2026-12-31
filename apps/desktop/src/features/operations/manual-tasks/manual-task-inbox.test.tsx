@@ -118,6 +118,13 @@ describe("Manual task inbox", () => {
     expect(activeHtml).toContain("在线验证并推进");
     expect(activeHtml).not.toContain("nameserver_switch");
     expect(activeHtml).not.toContain("当前没有待处理的人工任务");
+    expect(activeHtml).toContain("请在 aie.cc 的注册商处将 Nameserver 改为新 Zone 的 Nameserver");
+    expect(activeHtml).not.toContain("Update registrar nameservers to Cloudflare");
+    const englishHtml = renderToStaticMarkup(
+      <ManualTaskInbox locale="en-US" view={projected} openWorkflowTasks={workflowTasks} onRecheckWorkflowTask={onRecheck} />,
+    );
+    expect(englishHtml).toContain("At the registrar of aie.cc, change its nameservers");
+    expect(englishHtml).not.toContain("Update registrar nameservers to Cloudflare");
 
     const standbyHtml = renderToStaticMarkup(
       <ManualTaskInbox locale="zh-CN" view={view("awaiting_user", true)} openWorkflowTasks={workflowTasks} onRecheckWorkflowTask={onRecheck} />,

@@ -343,7 +343,9 @@ pub(super) fn parse_relative_owner(
         prefix
     } else if !clean.contains('.') {
         clean.as_str()
-    } else if let Some(rest) = clean.strip_prefix("*.") && !rest.contains('.') {
+    } else if let Some(rest) = clean.strip_prefix("*.")
+        && !rest.contains('.')
+    {
         clean.as_str()
     } else {
         return Err(GoDaddyError::InputRejected);

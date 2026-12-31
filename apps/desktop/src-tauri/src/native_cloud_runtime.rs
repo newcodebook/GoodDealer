@@ -127,6 +127,9 @@ pub(crate) struct TransportObservation {
     pub(crate) state: DesktopSyncTransportState,
     pub(crate) syncing: bool,
     pub(crate) observed_at_unix_seconds: Option<u64>,
+    /// Whether the last run left a frozen Standby replica. Kept only to notice a change: a late
+    /// handoff receipt changes what the window shows without changing `state`.
+    standby_frozen: bool,
 }
 
 impl Default for TransportObservation {
@@ -135,6 +138,7 @@ impl Default for TransportObservation {
             state: DesktopSyncTransportState::Checking,
             syncing: false,
             observed_at_unix_seconds: None,
+            standby_frozen: false,
         }
     }
 }
@@ -265,10 +269,17 @@ impl NativeCloudCoordinator {
                             result.installation_more =
                                 advance.as_ref().is_ok_and(|value| value.more);
                         }
+                        let frozen_host = Arc::clone(&notify_host);
+                        let standby_frozen = tokio::task::spawn_blocking(move || {
+                            frozen_host.standby_replica_frozen()
+                        })
+                        .await
+                        .unwrap_or(false);
                         let transport_changed = publish_sync_cycle_observation(
                             &fence,
                             &observation,
                             result,
+                            standby_frozen,
                             std::time::SystemTime::now()
                                 .duration_since(std::time::UNIX_EPOCH)
                                 .ok()
@@ -569,6 +580,7 @@ fn publish_sync_cycle_observation(
     cancel_fence: &NativeCloudCancelFence,
     observation: &Mutex<TransportObservation>,
     result: SyncCycleResult,
+    standby_frozen: bool,
     observed_at_unix_seconds: Option<u64>,
 ) -> bool {
     cancel_fence
@@ -577,6 +589,8 @@ fn publish_sync_cycle_observation(
                 return false;
             };
             let prev_state = current.state;
+            let role_changed =
+                std::mem::replace(&mut current.standby_frozen, standby_frozen) != standby_frozen;
             current.syncing = false;
             if let Some(state) = aggregate_transport_state([
                 result.push,
@@ -590,9 +604,9 @@ fn publish_sync_cycle_observation(
             ]) {
                 current.state = state;
                 current.observed_at_unix_seconds = observed_at_unix_seconds;
-                return prev_state != state;
+                return role_changed || prev_state != state;
             }
-            false
+            role_changed
         })
         .unwrap_or(false)
 }
@@ -1815,6 +1829,7 @@ mod tests {
                 SyncStageOutcome::Valid,
                 SyncStageOutcome::Valid,
             ),
+            false,
             Some(11),
         );
         assert_eq!(
@@ -1823,6 +1838,7 @@ mod tests {
                 state: DesktopSyncTransportState::SecurityBlocked,
                 syncing: false,
                 observed_at_unix_seconds: Some(11),
+                standby_frozen: false,
             }
         );
 
@@ -1834,6 +1850,7 @@ mod tests {
                 SyncStageOutcome::NotAttempted,
                 SyncStageOutcome::NotAttempted,
             ),
+            false,
             Some(12),
         );
         assert_eq!(
@@ -1849,6 +1866,7 @@ mod tests {
                 SyncStageOutcome::Valid,
                 SyncStageOutcome::NotAttempted,
             ),
+            false,
             Some(13),
         );
         assert_eq!(
@@ -1857,8 +1875,47 @@ mod tests {
                 state: DesktopSyncTransportState::Reachable,
                 syncing: false,
                 observed_at_unix_seconds: Some(13),
+                standby_frozen: false,
             }
         );
+    }
+
+    #[test]
+    fn a_changed_standby_freeze_is_announced_once_without_a_new_observation() {
+        let fence = NativeCloudCancelFence::default();
+        let observation = Mutex::new(TransportObservation::default());
+        let publish = |fence: &NativeCloudCancelFence, standby_frozen| {
+            publish_sync_cycle_observation(
+                fence,
+                &observation,
+                SyncCycleResult {
+                    handoff: SyncStageOutcome::NotAttempted,
+                    bootstrap: SyncStageOutcome::NotAttempted,
+                    forced: SyncStageOutcome::NotAttempted,
+                    forced_more: false,
+                    installation: SyncStageOutcome::NotAttempted,
+                    installation_more: false,
+                    evidence: SyncStageOutcome::NotAttempted,
+                    evidence_more: false,
+                    push: SyncStageOutcome::NotAttempted,
+                    pull: SyncStageOutcome::NotAttempted,
+                    checkpoint: SyncStageOutcome::NotAttempted,
+                    durable_push_wake: None,
+                },
+                standby_frozen,
+                Some(44),
+            )
+        };
+
+        assert!(publish(&fence, true));
+        assert!(!publish(&fence, true));
+        assert!(publish(&fence, false));
+        assert_eq!(
+            *observation.lock().unwrap(),
+            TransportObservation::default()
+        );
+        fence.cancel();
+        assert!(!publish(&fence, true));
     }
 
     #[test]
@@ -1882,6 +1939,7 @@ mod tests {
                 checkpoint: SyncStageOutcome::NotAttempted,
                 durable_push_wake: None,
             },
+            false,
             Some(22),
         );
 
@@ -1917,6 +1975,7 @@ mod tests {
                 checkpoint: SyncStageOutcome::Valid,
                 durable_push_wake: None,
             },
+            false,
             Some(33),
         );
 
@@ -1926,6 +1985,7 @@ mod tests {
                 state: DesktopSyncTransportState::Checking,
                 syncing: true,
                 observed_at_unix_seconds: None,
+                standby_frozen: false,
             }
         );
     }

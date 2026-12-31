@@ -41,7 +41,7 @@ const sync: SyncSnapshotViewModel = {
 const publication: AuthoritativeWorkspacePublication = {
   status: { schemaVersion: 2, state: "active", capabilities: ["local:read"], readGeneration: generation } as AuthoritativeWorkspacePublication["status"],
   portfolio,
-  conflicts: { schemaVersion: 1, kind: "conflict_center", readGeneration: generation, candidateSetVersion: 8, freshness: { source: "active_local", serverRevision: 8, observedAt: "2026-09-20T00:00:00Z" }, conflicts: [] },
+  conflicts: { schemaVersion: 2, kind: "conflict_center", readGeneration: generation, candidateSetVersion: 8, freshness: { source: "active_local", serverRevision: 8, observedAt: "2026-09-20T00:00:00Z" }, conflicts: [] },
   sync,
 };
 

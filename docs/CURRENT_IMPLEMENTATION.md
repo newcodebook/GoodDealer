@@ -106,6 +106,7 @@ Native 在发领取前通过原 publication 锁持久化安装资格与 journal 
   Active→Standby 保留本地库并原子停写。新机无副本显示 `standby_awaiting_replica`、设备目录及刷新授权，不伪造空资产库。
   有副本只读，Provider、Outbox 和业务写入均拒绝；普通交接的 Cloud 回执、持久 attempt、原 barrier 与 Native 最后本机 Active epoch 全部匹配后，专用 Inbox gate 允许只读同步。
   Cloud 响应丢失后重开先查状态；未消费且当前仍为 Active 时只恢复 Native 保存的同一签名请求。强制接管、证据缺失、旧 epoch 与 retired cursor 均保持冻结。
+  同步状态与该 gate 共用同一项核验：冻结副本固定报告 `blocked / standby`（授权或安全阻断仍优先显示），状态栏以中性样式写明已停止同步；允许只读同步的副本照常报告真实传输状态。
   Windows 已组合加密工作区启动/重开、身份/授权地板与 Provider custody：使用本机 Credential Manager 和原子私有 ACL 文件；Core、真实 SQLCipher Storage、Tauri 均通过 Windows GNU 全目标严格 Clippy。尚缺恢复 reservation 和实际 OS 验收，不宣称双系统完整可用。
 - 已组合 [Host 执行上下文](../crates/local-storage/src/desktop_local_host/execution_context.rs)：
   Native 随机 nonce、包含休眠的连续时钟和 boot 身份绑定独立签名的 Cloud 时间；授权地板与原始 t0/t1 锚合并为

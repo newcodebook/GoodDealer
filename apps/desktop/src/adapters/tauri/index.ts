@@ -45,11 +45,11 @@ import {
   localDomainAssetMutationReceiptSchema,
   ValidatingPortfolioProviderBindingPort,
   type PortfolioProviderBindingPort,
-  parseConflictCenterViewModel,
+  parseConflictCenterRead,
   parseConflictResolutionReceipt,
   parseSyncSnapshotViewModel,
   conflictResolutionIntentSchema,
-  type ConflictCenterViewModel,
+  type ConflictCenterRead,
   type ConflictResolutionIntent,
   type ConflictResolutionReceipt,
   type SyncSnapshotViewModel,
@@ -107,7 +107,7 @@ export interface LocalBusinessPort {
 }
 
 export interface LocalConflictPort {
-  conflictCenter(): Promise<ConflictCenterViewModel>;
+  conflictCenter(): Promise<ConflictCenterRead>;
   resolveConflict(request: ConflictResolutionIntent): Promise<ConflictResolutionReceipt>;
 }
 
@@ -501,7 +501,7 @@ export function createLocalBusinessPort(): LocalBusinessPort & PortfolioProvider
 
 export function createLocalConflictPort(): LocalConflictPort {
   return {
-    async conflictCenter() { return parseConflictCenterViewModel(await invoke(commands.conflictCenter)); },
+    async conflictCenter() { return parseConflictCenterRead(await invoke(commands.conflictCenter)); },
     async resolveConflict(request) {
       const parsed = conflictResolutionIntentSchema.parse(request);
       return parseConflictResolutionReceipt(await invoke(commands.resolveConflict, { request: parsed }));

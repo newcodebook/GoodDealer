@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type {
   AssetLibraryViewModel,
-  ConflictCenterViewModel,
+  ConflictCenterRead,
   SyncSnapshotViewModel,
 } from "@gooddealer/client-core";
 
@@ -40,9 +40,9 @@ function portfolio(readGeneration: number): AssetLibraryViewModel {
   };
 }
 
-function conflicts(readGeneration: number): ConflictCenterViewModel {
+function conflicts(readGeneration: number): ConflictCenterRead {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     kind: "conflict_center",
     readGeneration,
     candidateSetVersion: 8,
@@ -51,11 +51,9 @@ function conflicts(readGeneration: number): ConflictCenterViewModel {
       candidateId: "candidate-1",
       candidateKind: "field_conflict",
       entityDisplay: "example.test",
-      fieldDisplay: "Note",
+      fieldPath: "note",
       group: "sales_status",
       risk: "normal",
-      note: "Concurrent change",
-      baseValue: "before",
       localValue: "local",
       remoteValue: "remote",
       comparisonServerRevision: 8,

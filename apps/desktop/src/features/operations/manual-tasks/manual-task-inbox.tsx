@@ -19,6 +19,7 @@ import { Fragment, useState } from "react";
 
 import { relativeTime } from "../relative-time";
 import { manualTaskKindLabel } from "../workflow-labels";
+import { manualTaskInstruction } from "../workflow-text";
 
 import "./manual-task-inbox.css";
 
@@ -103,7 +104,7 @@ export function ManualTaskInbox({
                 <span className="tasks-item-title">
                   <DomainName domain={task.entityId} /> · {launchPlatformNames[task.platform]} · {manualTaskKindLabel(locale, task.taskKind)}
                 </span>
-                <p className="gd-t-body-2">{task.instructionSummary}</p>
+                <p className="gd-t-body-2">{manualTaskInstruction(locale, task)}</p>
                 {task.verificationRecord ? (
                   <p className="tasks-mono">
                     {copy.txtRecordLabel}: {task.verificationRecord.name} = {task.verificationRecord.value}

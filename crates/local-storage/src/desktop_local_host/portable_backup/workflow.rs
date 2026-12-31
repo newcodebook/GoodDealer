@@ -82,7 +82,10 @@ struct Request {
     intent: Action,
 }
 
-#[allow(clippy::trivially_copy_pass_by_ref, reason = "serde skip_serializing_if passes reference")]
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde skip_serializing_if passes reference"
+)]
 fn is_zero(value: &usize) -> bool {
     *value == 0
 }
@@ -288,7 +291,10 @@ impl DesktopLocalHost {
                 .ok_or(DesktopBackupError::AuthorityRejected)?
                 .business
                 .database_for_backup_mut();
-            let projection = business.backup_source().snapshot().map_err(map_database_error)?;
+            let projection = business
+                .backup_source()
+                .snapshot()
+                .map_err(map_database_error)?;
             let connections = business
                 .list_provider_connections()
                 .map_err(map_database_error)?
@@ -368,7 +374,9 @@ impl DesktopLocalHost {
                     .ok_or(DesktopBackupError::OperationRejected)?;
                 let entries = port.snapshot_credentials(active_connections)?;
                 if entries.len() != active_connections.len()
-                    || entries.iter().any(|entry| entry.credential_payload.is_none())
+                    || entries
+                        .iter()
+                        .any(|entry| entry.credential_payload.is_none())
                 {
                     return Err(DesktopBackupError::OperationRejected);
                 }
@@ -879,7 +887,8 @@ mod tests {
             host.installation_context_gate
                 .store(true, Ordering::Release);
             assert_eq!(
-                host.write_portable_backup(epoch, &artifact, &key, false).err(),
+                host.write_portable_backup(epoch, &artifact, &key, false)
+                    .err(),
                 Some(DesktopBackupError::AuthorityRejected)
             );
             host.installation_context_gate
@@ -1577,7 +1586,8 @@ mod tests {
                 copy_dest.publish_with(|out| offline.write_copy(out), || Ok(())),
                 Ok(Publication::Durable)
             );
-            let copy_text = String::from_utf8(copy_dest.read_bounded(10_000).unwrap().to_vec()).unwrap();
+            let copy_text =
+                String::from_utf8(copy_dest.read_bounded(10_000).unwrap().to_vec()).unwrap();
             assert!(!copy_text.contains("secret-payload-for-cloudflare"));
             assert!(!copy_text.contains("Main CF"));
             view_id

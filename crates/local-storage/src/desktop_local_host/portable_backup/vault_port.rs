@@ -298,13 +298,21 @@ mod tests {
             PortableVaultCredentialEntry {
                 platform: "ename".to_owned(),
                 display_label: "eName Manifest".to_owned(),
-                roles: vec!["registrar".to_owned(), "dns".to_owned(), "marketplace".to_owned()],
+                roles: vec![
+                    "registrar".to_owned(),
+                    "dns".to_owned(),
+                    "marketplace".to_owned(),
+                ],
                 credential_payload: None,
             },
             PortableVaultCredentialEntry {
                 platform: "22cn".to_owned(),
                 display_label: "22cn Manifest".to_owned(),
-                roles: vec!["registrar".to_owned(), "dns".to_owned(), "marketplace".to_owned()],
+                roles: vec![
+                    "registrar".to_owned(),
+                    "dns".to_owned(),
+                    "marketplace".to_owned(),
+                ],
                 credential_payload: None,
             },
         ];
@@ -357,14 +365,21 @@ mod tests {
         let decoded_cjk = decode_vault_bytes(&encoded_cjk).expect("decode 60-unit CJK label");
         assert_eq!(decoded_cjk[0].display_label, cjk_60);
 
-        for bad_label in ["a".repeat(121), "bad\u{202E}rtl".to_owned(), "bad\u{200B}zwsp".to_owned()] {
+        for bad_label in [
+            "a".repeat(121),
+            "bad\u{202E}rtl".to_owned(),
+            "bad\u{200B}zwsp".to_owned(),
+        ] {
             let entry = vec![PortableVaultCredentialEntry {
                 platform: "cloudflare".to_owned(),
                 display_label: bad_label.clone(),
                 roles: vec![],
                 credential_payload: None,
             }];
-            assert!(encode_vault_bytes(&entry).is_err(), "expected encode rejection for {bad_label:?}");
+            assert!(
+                encode_vault_bytes(&entry).is_err(),
+                "expected encode rejection for {bad_label:?}"
+            );
             let wire = serde_json::json!({
                 "schemaVersion": 1,
                 "entries": [{

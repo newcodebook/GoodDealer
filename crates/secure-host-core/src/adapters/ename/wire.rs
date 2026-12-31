@@ -54,10 +54,7 @@ pub(super) fn unwrap_manage_envelope(bytes: &[u8]) -> Result<Value, AdapterError
     }
     let root: Value = serde_json::from_str(trimmed).map_err(|_| AdapterError::ProtocolRejected)?;
     let code = root.get("code");
-    let msg = root
-        .get("msg")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
+    let msg = root.get("msg").and_then(Value::as_str).unwrap_or_default();
     if code_matches(code, 1000, "1000") {
         return Ok(root.get("data").cloned().unwrap_or(Value::Null));
     }
@@ -88,10 +85,7 @@ pub(super) fn unwrap_auction_envelope(bytes: &[u8]) -> Result<Value, AdapterErro
     }
     let root: Value = serde_json::from_str(trimmed).map_err(|_| AdapterError::ProtocolRejected)?;
     let code = root.get("code");
-    let msg = root
-        .get("msg")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
+    let msg = root.get("msg").and_then(Value::as_str).unwrap_or_default();
     if code_matches(code, 100_000, "100000") {
         return Ok(root.get("data").cloned().unwrap_or(Value::Null));
     }
@@ -182,7 +176,9 @@ pub(super) fn parse_domain_list_page(
         }
         _ => return Err(AdapterError::ProtocolRejected),
     };
-    let page_size = value_to_u32(data.get("pageSize")).unwrap_or(DOMAIN_PAGE_SIZE).max(1);
+    let page_size = value_to_u32(data.get("pageSize"))
+        .unwrap_or(DOMAIN_PAGE_SIZE)
+        .max(1);
     let mut items = Vec::with_capacity(list_val.len());
     for entry in list_val {
         let wire: DomainListItemWire =
@@ -275,11 +271,14 @@ pub(super) fn parse_cloud_zone_page(
         let wire: CloudZoneItemWire =
             serde_json::from_value(entry.clone()).map_err(|_| AdapterError::ProtocolRejected)?;
         let domain = canonical_domain(&wire.domain)?;
-        let zone_id = wire.id.map(|v| match v {
-            Value::String(s) => s,
-            Value::Number(n) => n.to_string(),
-            _ => String::new(),
-        }).filter(|s| !s.is_empty());
+        let zone_id = wire
+            .id
+            .map(|v| match v {
+                Value::String(s) => s,
+                Value::Number(n) => n.to_string(),
+                _ => String::new(),
+            })
+            .filter(|s| !s.is_empty());
         let kind = wire
             .cloud_parse_type
             .as_ref()
@@ -429,7 +428,9 @@ pub(super) fn parse_cny_whole_yuan(value: Option<&Value>) -> Option<String> {
     if whole.is_empty() || !whole.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
-    if !frac.is_empty() && (!frac.bytes().all(|b| b.is_ascii_digit()) || frac.bytes().any(|b| b != b'0')) {
+    if !frac.is_empty()
+        && (!frac.bytes().all(|b| b.is_ascii_digit()) || frac.bytes().any(|b| b != b'0'))
+    {
         return None;
     }
     let yuan: u64 = whole.parse().ok()?;
@@ -545,7 +546,9 @@ pub(super) fn parse_onsale_page(data: &Value, page: u32) -> Result<OnsalePage, A
             }
         }
     }
-    let done = !saw_any || max_bucket_count == 0 || page.saturating_mul(AUCTION_PAGE_SIZE) >= max_bucket_count;
+    let done = !saw_any
+        || max_bucket_count == 0
+        || page.saturating_mul(AUCTION_PAGE_SIZE) >= max_bucket_count;
     Ok(OnsalePage { entries, done })
 }
 
@@ -678,7 +681,8 @@ mod tests {
     fn empty_php_arrays_and_null_lists_decode_as_empty_done_pages() {
         let reg_empty_arr = parse_domain_list_page(&json!([]), 1).unwrap();
         assert!(reg_empty_arr.done && reg_empty_arr.items.is_empty());
-        let reg_null = parse_domain_list_page(&json!({"dataList": null, "totalCount": 0}), 1).unwrap();
+        let reg_null =
+            parse_domain_list_page(&json!({"dataList": null, "totalCount": 0}), 1).unwrap();
         assert!(reg_null.done && reg_null.items.is_empty());
 
         let zone_empty_arr = parse_cloud_zone_page(&json!([]), 1).unwrap();

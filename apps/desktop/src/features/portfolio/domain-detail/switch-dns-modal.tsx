@@ -12,6 +12,7 @@ import { Badge, Banner, Button, Checkbox, Dialog, Input, RefreshCwIcon, Select }
 import { useEffect, useState } from "react";
 
 import { workflowStepKindLabel } from "../../operations/workflow-labels";
+import { skippedRecordsText, workflowBlockedReason, workflowStepInstruction } from "../../operations/workflow-text";
 import "./switch-dns-modal.css";
 
 export interface SwitchDnsModalProps {
@@ -127,12 +128,13 @@ export function SwitchDnsModal({
     preview !== null && preview.steps.every((step) => step.mode === "blocked");
   const oldNs = preview?.steps.find((step) => step.oldNameservers.length > 0)?.oldNameservers ?? [];
   const newNs = preview?.steps.find((step) => step.newNameservers.length > 0)?.newNameservers ?? [];
-  const totalMigrated = preview?.steps.reduce((sum, step) => sum + step.migratedRecordCount, 0) ?? 0;
-  const totalUnmigrated = preview?.steps.reduce((sum, step) => sum + step.unmigratedRecordCount, 0) ?? 0;
-  const sourceMissing = preview?.steps.some((step) => step.sourceObservationMissing) ?? false;
-  const unmigratedWarnings = preview?.steps.flatMap((step) =>
-    step.unmigratedRecordWarning ? [step.unmigratedRecordWarning] : [],
-  ) ?? [];
+  // The Host repeats a domain's record totals and warning on its provision, import and reconcile
+  // steps. Every domain has exactly one provision step, so only that step is counted.
+  const provisionSteps = preview?.steps.filter((step) => step.stepKind === "dns_zone_provision") ?? [];
+  const totalMigrated = provisionSteps.reduce((sum, step) => sum + step.migratedRecordCount, 0);
+  const totalUnmigrated = provisionSteps.reduce((sum, step) => sum + step.unmigratedRecordCount, 0);
+  const sourceMissing = provisionSteps.some((step) => step.sourceObservationMissing);
+  const skippedRecords = provisionSteps.flatMap((step) => skippedRecordsText(locale, step) ?? []);
   const hasCloudflareManualNs =
     preview?.steps.some(
       (step) => step.platform === "cloudflare" && step.blockedReason === "official_api_absent",
@@ -255,7 +257,7 @@ export function SwitchDnsModal({
             </div>
 
             {sourceMissing ? <Banner tone="warning" title={copy.switchDnsSourceMissing} /> : null}
-            {unmigratedWarnings.map((warning) => (
+            {skippedRecords.map((warning) => (
               <Banner key={warning} tone="warning" title={warning} />
             ))}
             {hasCloudflareManualNs ? (
@@ -286,12 +288,12 @@ export function SwitchDnsModal({
                           : copy.switchDnsStepBlocked}
                     </Badge>
                   </div>
-                  {step.manualInstructionSummary ? (
-                    <span className="gd-t-meta">{step.manualInstructionSummary}</span>
-                  ) : null}
-                  {step.blockedReason ? (
-                    <span className="gd-t-meta">{step.blockedReason}</span>
-                  ) : null}
+                  {step.manualInstructionSummary === null ? null : (
+                    <span className="gd-t-meta">{workflowStepInstruction(locale, step)}</span>
+                  )}
+                  {step.blockedReason === null ? null : (
+                    <span className="gd-t-meta">{workflowBlockedReason(locale, step)}</span>
+                  )}
                 </div>
               ))}
             </div>

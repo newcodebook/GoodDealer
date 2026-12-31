@@ -173,9 +173,13 @@ function progressPercent(row: BatchOperationRow): number {
 /**
  * Projects complete Host batch windows into the batch list. Every window must come from one Host
  * generation and together cover every plan. Row keys are scoped to this read, never plan
- * identifiers, and creation stays unavailable: no operation capability is qualified yet.
+ * identifiers, and creation stays unavailable: no operation capability is qualified yet. The
+ * stored title is internal, so the caller passes the name to show.
  */
-export function projectBatchOperationList(windows: readonly BatchOperationsRead[]): BatchOperationListViewModel {
+export function projectBatchOperationList(
+  windows: readonly BatchOperationsRead[],
+  titleOf: (row: BatchOperationRow) => string = (row) => row.title,
+): BatchOperationListViewModel {
   const first = windows[0];
   if (first === undefined) throw new TypeError("batch operations need at least one Host window");
   let expectedStart = 0;
@@ -196,7 +200,7 @@ export function projectBatchOperationList(windows: readonly BatchOperationsRead[
       const phase = batchPhase(row);
       return {
         id: `batch-${index}`,
-        title: row.title,
+        title: titleOf(row),
         ruleLabel: null,
         targetCount: row.targetCount,
         platform: row.providerKinds.length === 0 ? null : row.providerKinds.map((kind) => launchPlatformNames[kind]).join(" / "),

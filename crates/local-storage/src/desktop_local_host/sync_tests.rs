@@ -204,3 +204,94 @@ fn standby_keeps_the_existing_replica_read_only_and_freezes_inbox_and_outbox() {
         1
     );
 }
+
+/// The Renderer opens a Standby workspace only if it accepts both of these reads, so their source
+/// and role facts are part of the wire contract (`client-core` `sync/`).
+#[cfg(unix)]
+#[test]
+fn standby_conflict_and_sync_reads_name_their_role_and_grant_no_resolution() {
+    let directory = crate::test_tempdir::tempdir().unwrap();
+    let mut database = BusinessDatabase::open(
+        &directory.path().join("business.db"),
+        &crate::LocalDatabaseKey::from_bytes([0x6a; 32]),
+        "workspace-local",
+    )
+    .unwrap();
+    database
+        .create_domain_asset_guarded(
+            "mutation-local",
+            "device-local",
+            1,
+            "2026-09-16T00:00:00Z",
+            &crate::DomainAssetWrite {
+                entity_id: "example.test".to_owned(),
+                note: Some("local".to_owned()),
+                portfolio_id: None,
+                tags: Vec::new(),
+                target_price: None,
+            },
+            true,
+            |_| Ok(()),
+            |(), _| Ok(()),
+        )
+        .unwrap();
+    let connection = database.backup_connection_mut();
+    connection
+        .execute(
+            "INSERT INTO sync_conflicts
+             (workspace_id,conflict_id,entity_kind,entity_id,field_path,local_value_json,
+              remote_value_json,local_commit_sequence,remote_server_revision,status,created_at,
+              candidate_version,remote_source_device_id,remote_mutation_digest,
+              remote_order_server_revision,remote_order_source_device_id,remote_order_mutation_id,
+              local_value_hash,remote_value_hash)
+             VALUES ('workspace-local','conflict-1','domain_asset','example.test','note',
+              '\"local\"','\"remote\"',1,1,'open','2026-09-16T00:00:00Z',1,'remote-device',?1,1,
+              'remote-device','remote-mutation',?2,?3)",
+            rusqlite::params!["A".repeat(43), "1".repeat(64), "2".repeat(64)],
+        )
+        .unwrap();
+    connection
+        .execute(
+            "UPDATE active_workspace_metadata SET applied_through_server_revision=1",
+            [],
+        )
+        .unwrap();
+    let host = DesktopLocalHost::development(
+        database,
+        directory.path().join("backup"),
+        "account-local",
+        "workspace-local",
+        "device-local",
+    )
+    .unwrap();
+    let conflicts = || serde_json::to_value(host.read_conflict_center().unwrap()).unwrap();
+
+    let active = conflicts();
+    assert_eq!(active["freshness"]["source"], "active_local");
+    assert_eq!(
+        active["conflicts"][0]["resolutionAdmission"]["state"],
+        "available"
+    );
+
+    publish_standby(&host);
+    let standby = conflicts();
+    assert_eq!(standby["freshness"]["source"], "standby_cloud");
+    assert_eq!(standby["conflicts"][0]["status"], "pending");
+    assert_eq!(
+        standby["conflicts"][0]["resolutionAdmission"],
+        serde_json::json!({"state": "unavailable"})
+    );
+
+    // This replica has no handoff receipt, so an observation of the lane does not describe it.
+    let mut sync = host.read_sync_snapshot().unwrap();
+    sync.apply_transport(
+        crate::DesktopSyncTransportState::Reachable,
+        false,
+        Some(1_790_000_000),
+    );
+    let sync = serde_json::to_value(sync).unwrap();
+    assert_eq!(sync["source"], "standby_cloud");
+    assert_eq!(sync["transport"], "blocked");
+    assert_eq!(sync["blockedReason"], "standby");
+    assert_eq!(sync["openConflictCount"], 1);
+}

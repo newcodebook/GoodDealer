@@ -195,11 +195,17 @@ fn is_authenticated_landing_url(stage: CaptureStage, url: &Url) -> bool {
     match stage {
         CaptureStage::EnameManage => {
             host == "www.ename.net"
-                && !path_starts_with_any(&path, &["/login", "/cas", "/register", "/logout", "/oauth"])
+                && !path_starts_with_any(
+                    &path,
+                    &["/login", "/cas", "/register", "/logout", "/oauth"],
+                )
         }
         CaptureStage::EnameAuction => {
             host == "auction.ename.com"
-                && !path_starts_with_any(&path, &["/login", "/cas", "/register", "/logout", "/oauth"])
+                && !path_starts_with_any(
+                    &path,
+                    &["/login", "/cas", "/register", "/logout", "/oauth"],
+                )
         }
         CaptureStage::TwentyTwoCn => {
             host == "i.22.cn"
@@ -239,9 +245,10 @@ fn format_cookie_header(cookies: &[CapturedCookie], max_bytes: usize) -> Option<
         .iter()
         .filter(|cookie| !is_tracking_cookie(&cookie.name))
         .collect();
-    if ranked.iter().any(|cookie| {
-        !is_valid_cookie_name(&cookie.name) || !is_valid_cookie_value(&cookie.value)
-    }) {
+    if ranked
+        .iter()
+        .any(|cookie| !is_valid_cookie_name(&cookie.name) || !is_valid_cookie_value(&cookie.value))
+    {
         return None;
     }
     ranked.sort_by(|a, b| {
@@ -559,7 +566,8 @@ async fn build_login_window(
         ProviderPlatform::TwentyTwoCn => (TWENTY_TWO_CN_START_URL, "GoodDealer — Sign in to 22.cn"),
         _ => return Err(ProviderRuntimeError::InputRejected),
     };
-    let initial_url = Url::parse(initial_url_raw).map_err(|_| ProviderRuntimeError::InputRejected)?;
+    let initial_url =
+        Url::parse(initial_url_raw).map_err(|_| ProviderRuntimeError::InputRejected)?;
     let app = app_handle.clone();
     let label = format!("provider-login-{}", new_uuid_v4());
     let closed_cb = closed;
@@ -649,12 +657,12 @@ async fn poll_window_snapshot(
                 Ok(PollSnapshot::NotReady)
             };
         };
-        let manage_refresh = if stage == CaptureStage::EnameAuction && !closed.load(Ordering::Acquire)
-        {
-            collect_stage_cookies(&window, &closed, CaptureStage::EnameManage)
-        } else {
-            None
-        };
+        let manage_refresh =
+            if stage == CaptureStage::EnameAuction && !closed.load(Ordering::Acquire) {
+                collect_stage_cookies(&window, &closed, CaptureStage::EnameManage)
+            } else {
+                None
+            };
         Ok(PollSnapshot::Ready {
             primary,
             manage_refresh,
@@ -1046,7 +1054,12 @@ mod tests {
         let bad_name = vec![cookie("bad=name", "val", ".ename.net", "/")];
         assert!(format_cookie_header(&bad_name, MAX_COOKIE_HEADER_BYTES).is_none());
 
-        let huge = vec![cookie("sid", &"a".repeat(MAX_COOKIE_HEADER_BYTES), ".22.cn", "/")];
+        let huge = vec![cookie(
+            "sid",
+            &"a".repeat(MAX_COOKIE_HEADER_BYTES),
+            ".22.cn",
+            "/",
+        )];
         assert!(format_cookie_header(&huge, MAX_COOKIE_HEADER_BYTES).is_none());
     }
 
@@ -1119,12 +1132,7 @@ mod tests {
                 },
             };
             assert!(matches!(
-                stage_outcome_from_probe(
-                    stage,
-                    cookie_header,
-                    secret,
-                    ProbeResult::Unqualified
-                ),
+                stage_outcome_from_probe(stage, cookie_header, secret, ProbeResult::Unqualified),
                 Err(ProviderRuntimeError::Unqualified)
             ));
         }

@@ -34,9 +34,12 @@ impl PortableCredentialVaultPort for NativePortableCredentialVault {
         connections_list: &[ProviderConnectionRecord],
     ) -> Result<Vec<PortableVaultCredentialEntry>, DesktopBackupError> {
         let outcome = tauri::async_runtime::handle()
-            .block_on(self.provider.execute(ProviderOperation::SnapshotPortableVault {
-                connections: connections_list.to_vec(),
-            }))
+            .block_on(
+                self.provider
+                    .execute(ProviderOperation::SnapshotPortableVault {
+                        connections: connections_list.to_vec(),
+                    }),
+            )
             .map_err(map_lane_error)?;
         match outcome {
             ProviderOperationOutcome::PortableVaultSnapshotted(entries) => Ok(entries),
@@ -49,9 +52,12 @@ impl PortableCredentialVaultPort for NativePortableCredentialVault {
         entries: &[PortableVaultCredentialEntry],
     ) -> Result<PortableCredentialRestoreSummary, DesktopBackupError> {
         let outcome = tauri::async_runtime::handle()
-            .block_on(self.provider.execute(ProviderOperation::RestorePortableVault {
-                entries: entries.to_vec(),
-            }))
+            .block_on(
+                self.provider
+                    .execute(ProviderOperation::RestorePortableVault {
+                        entries: entries.to_vec(),
+                    }),
+            )
             .map_err(map_lane_error)?;
         match outcome {
             ProviderOperationOutcome::PortableVaultRestored(summary) => Ok(*summary),

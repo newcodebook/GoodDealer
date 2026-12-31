@@ -1066,11 +1066,19 @@ mod tests {
                 "namecheap:dns:write",
             ),
             ("ename", "dns_verification_txt_publish", "ename:dns:write"),
-            ("ename", "registrar_nameserver_update", "ename:registrar:write"),
+            (
+                "ename",
+                "registrar_nameserver_update",
+                "ename:registrar:write",
+            ),
             ("ename", "reprice_listing", "ename:marketplace:write"),
             ("ename", "delist_listing", "ename:marketplace:write"),
             ("22cn", "dns_verification_txt_publish", "22cn:dns:write"),
-            ("22cn", "registrar_nameserver_update", "22cn:registrar:write"),
+            (
+                "22cn",
+                "registrar_nameserver_update",
+                "22cn:registrar:write",
+            ),
             ("22cn", "reprice_listing", "22cn:marketplace:write"),
             (
                 "spaceship",
@@ -1104,7 +1112,10 @@ mod tests {
             );
             assert!(
                 device
-                    .sign_provider_action_approval_transcript(&transcript(APPROVAL_DOMAIN, &bad_cap))
+                    .sign_provider_action_approval_transcript(&transcript(
+                        APPROVAL_DOMAIN,
+                        &bad_cap
+                    ))
                     .is_err()
             );
         }

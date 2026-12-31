@@ -139,7 +139,10 @@ mod tests {
         sign_manage_params(&mut params, "EncryptSaltVar=tok9", "1700000000");
         assert_eq!(params[3], ("t".to_owned(), "1700000000".to_owned()));
         let expected_preimage = format!("abc11700000000tok9{}", sha1_hex(b"1700000000"));
-        assert_eq!(params[4], ("sign".to_owned(), sha1_hex(expected_preimage.as_bytes())));
+        assert_eq!(
+            params[4],
+            ("sign".to_owned(), sha1_hex(expected_preimage.as_bytes()))
+        );
     }
 
     #[test]

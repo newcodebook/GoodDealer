@@ -202,7 +202,9 @@ fn make_portable_export_credential_guard<'a>(
 ) -> Box<gooddealer_secure_host_core::CredentialGuard<'a>> {
     Box::new(move || {
         if cancel.is_cancelled() || host.recheck_portable_export_epoch(epoch).is_err() {
-            return Err(gooddealer_secure_host_core::ProviderCredentialCustodyError::AuthorityStale);
+            return Err(
+                gooddealer_secure_host_core::ProviderCredentialCustodyError::AuthorityStale,
+            );
         }
         Ok(())
     })
@@ -221,8 +223,8 @@ pub(crate) fn snapshot_for_portable_vault(
     let epoch = host.begin_portable_export_epoch()?;
     let mut entries = Vec::with_capacity(connections_list.len());
     for record in connections_list {
-        let slot = slot_plan_from_record(record)
-            .map_err(|_| DesktopBackupError::OperationRejected)?;
+        let slot =
+            slot_plan_from_record(record).map_err(|_| DesktopBackupError::OperationRejected)?;
         let mut cred_guard = make_portable_export_credential_guard(host, epoch, cancel);
         let secret = load_provider_credential_guarded(&slot, &mut *cred_guard)
             .map_err(|_| DesktopBackupError::OperationRejected)?
@@ -246,7 +248,10 @@ pub(crate) async fn restore_from_portable_vault(
     cancel: &Arc<NativeCloudCancelFence>,
     entries: &[gooddealer_local_storage::PortableVaultCredentialEntry],
 ) -> Result<
-    (gooddealer_local_storage::PortableCredentialRestoreSummary, bool),
+    (
+        gooddealer_local_storage::PortableCredentialRestoreSummary,
+        bool,
+    ),
     gooddealer_local_storage::DesktopBackupError,
 > {
     use gooddealer_local_storage::{
@@ -291,14 +296,8 @@ pub(crate) async fn restore_from_portable_vault(
             });
             continue;
         };
-        let is_duplicate = is_duplicate_connection(
-            host,
-            &admission,
-            cancel,
-            &active_records,
-            platform,
-            &secret,
-        );
+        let is_duplicate =
+            is_duplicate_connection(host, &admission, cancel, &active_records, platform, &secret);
         if is_duplicate {
             already_connected += 1;
             continue;

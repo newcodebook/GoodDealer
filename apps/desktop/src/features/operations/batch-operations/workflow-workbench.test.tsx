@@ -88,6 +88,7 @@ describe("WorkflowWorkbench", () => {
             migratedRecordCount: 0,
             unmigratedRecordCount: 0,
             sourceObservationMissing: false,
+            unmigratedRecordTypes: [],
             unmigratedRecordWarning: null,
           },
         ],
@@ -165,6 +166,47 @@ describe("WorkflowWorkbench", () => {
       highRiskAcknowledged: false,
     });
     expect(onChanged).toHaveBeenCalled();
+  });
+
+  it.each([
+    ["en-US", "Preview plan", ["Switch DNS provider · 1 domain", "Porkbun has no official API for changing nameservers", "Source records left behind: 1 (MX)", "No active Atom connection has permission for this change"]],
+    ["zh-CN", "预览执行计划", ["批量切换 DNS 服务商 · 1 个域名", "Porkbun 没有修改 Nameserver 的官方 API", "未迁移的源记录：1 条（MX）", "没有可用的 Atom 连接具备此变更所需的权限"]],
+  ] as const)("explains the plan in %s instead of showing the Host's codes and sentences", async (locale, button, expected) => {
+    const step = {
+      dependsOnStepId: null, entityId: "aie.cc", connectionId: CONN_ID, credentialGeneration: 1, platform: "cloudflare", capability: "cloudflare:dns:write",
+      actionKind: null, stepKind: "dns_zone_provision", mode: "automatic", blockedReason: null, manualInstructionSummary: null, oldNameservers: [],
+      newNameservers: [], migratedRecordCount: 0, unmigratedRecordCount: 0, sourceObservationMissing: false, unmigratedRecordTypes: [], unmigratedRecordWarning: null,
+    } as const;
+    const id = (digit: number) => `${String(digit).repeat(8)}-1111-4111-8111-111111111111`;
+    const workflows: WorkflowsPort = {
+      readCapabilities: vi.fn(async () => ({ schemaVersion: 2 as const, marketplaces: [...marketplaceCapabilityDescriptors], dnsProviders: [], registrarNameservers: [] })),
+      previewPlan: vi.fn(async () => ({
+        planId: PLAN_ID, operationKind: "switch_dns_provider", intentKind: "switch_dns_provider" as const, primaryPlatform: "cloudflare" as const,
+        workflowRiskLevel: "medium" as const, riskLevel: "standard" as const, planHash: HASH, title: "switch_dns_provider (1 domains)", expiresAt: NOW,
+        requiredCapabilities: ["cloudflare:dns:write"],
+        steps: [
+          { ...step, stepId: id(1), itemId: id(1), ordinal: 0, unmigratedRecordCount: 1, unmigratedRecordTypes: ["MX"],
+            unmigratedRecordWarning: "1 source record(s) (MX) will not be migrated automatically and must be reconfigured after NS cutover." },
+          { ...step, stepId: id(2), itemId: id(2), ordinal: 1, platform: "porkbun" as const, stepKind: "manual_task" as const, mode: "manual_fallback" as const,
+            blockedReason: "official_api_absent", manualInstructionSummary: "porkbun Registrar does not expose an official API" },
+          { ...step, stepId: id(3), itemId: id(3), ordinal: 2, platform: "atom" as const, stepKind: "marketplace_listing_create" as const, mode: "blocked" as const,
+            blockedReason: "missing active connection or atom:marketplace:write scope" },
+        ],
+      })),
+      approvePlan: vi.fn(),
+      readStatus: vi.fn(async () => ({ schemaVersion: 2 as const, plans: [], openManualTasks: [], readGeneration: 8 })),
+      cancelPlan: vi.fn(),
+      recheckManualTask: vi.fn(),
+    };
+    await act(async () => {
+      root.render(<WorkflowWorkbench locale={locale} writable workflows={workflows} prefill={{ intentKind: "delist_listings", domainsText: "aie.cc", platform: "afternic", priceInput: "", seq: 1 }} onChanged={vi.fn()} />);
+    });
+    await settle();
+    await act(async () => [...container.querySelectorAll<HTMLButtonElement>("button")].find((entry) => entry.textContent?.includes(button))!.click());
+    await settle();
+    const text = container.querySelector(".wf-workbench-preview")?.textContent ?? "";
+    for (const part of expected) expect(text).toContain(part);
+    expect(text).not.toMatch(/switch_dns_provider|official_api_absent|source record\(s\)|:marketplace:write/u);
   });
 
   it("localizes term labels in zh-CN, intersects currencies, and forwards descriptor-driven Afternic and Sedo terms", async () => {

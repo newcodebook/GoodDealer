@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   dnsProviderCapabilityDescriptors,
   marketplaceCapabilityDescriptors,
-  parseConflictCenterViewModel,
+  parseConflictCenterRead,
   parseBatchOperationsRead,
   parseDnsHealthRead,
   parseDomainDetailViewModel,
@@ -20,6 +20,7 @@ import {
   type WorkflowPlanPreview,
   type WorkflowPlanStatusResponse,
 } from "@gooddealer/client-core";
+import type { Locale } from "@gooddealer/i18n";
 
 import { adjudicateDesktopPresentation } from "./desktop-presentation";
 import { Onboarding } from "./onboarding";
@@ -45,12 +46,12 @@ const portfolio: AssetLibraryViewModel = {
     targetPrice: { currency: "USD", amount: "4500" }, expiresOn: "2027-09-01", expiring: false, assetVersion: 2, registeredOn: null, listing: null,
   }] },
 };
-const conflicts = parseConflictCenterViewModel({
-  schemaVersion: 1, kind: "conflict_center", readGeneration: generation, candidateSetVersion: 8,
+const conflicts = parseConflictCenterRead({
+  schemaVersion: 2, kind: "conflict_center", readGeneration: generation, candidateSetVersion: 8,
   freshness: { source: "active_local", serverRevision: 8, observedAt: "2026-09-20T00:00:00Z" },
   conflicts: [{
-    candidateId: "c1", candidateKind: "field_conflict", entityDisplay: "vault.io", fieldDisplay: "BIN", group: "price", risk: "normal",
-    note: "remote edit", baseValue: "4,000.00", localValue: "4,500.00", remoteValue: "4,200.00",
+    candidateId: "c1", candidateKind: "field_conflict", entityDisplay: "vault.io", fieldPath: "targetPrice", group: "price", risk: "normal",
+    localValue: { currency: "USD", amount: "4500" }, remoteValue: { currency: "USD", amount: "4200" },
     comparisonServerRevision: 8, currentValueHash: hash, status: "pending",
     resolutionAdmission: { state: "available", candidateId: "c1", expectedRevision: 8, expectedCandidateVersion: 1, expectedCurrentValueHash: hash, choices: ["keep_local", "accept_remote"] },
   }],
@@ -150,7 +151,7 @@ afterEach(() => {
   container.remove();
 });
 
-async function render(state: BusinessStatus["state"], capabilities: BusinessStatus["capabilities"], workspacePorts: AuthoritativeWorkspacePorts = ports(), onRunOnboarding = vi.fn(), readGeneration = generation) {
+async function render(state: BusinessStatus["state"], capabilities: BusinessStatus["capabilities"], workspacePorts: AuthoritativeWorkspacePorts = ports(), onRunOnboarding = vi.fn(), readGeneration = generation, locale: Locale = "en-US") {
   const publication: AuthoritativeWorkspacePublication = {
     status: { schemaVersion: 2, state, capabilities, readGeneration } as BusinessStatus,
     portfolio, conflicts, sync,
@@ -159,7 +160,7 @@ async function render(state: BusinessStatus["state"], capabilities: BusinessStat
   if (presentation.view !== "workspace") throw new Error("expected a workspace");
   await act(async () => {
     root.render(
-      <WorkspaceView locale="en-US" presentation={presentation} ports={workspacePorts} windowFrame={{ platform: "linux", framed: false }}
+      <WorkspaceView locale={locale} presentation={presentation} ports={workspacePorts} windowFrame={{ platform: "linux", framed: false }}
         onPublication={vi.fn()} onRefresh={vi.fn()} onLocaleChange={vi.fn()} onRunOnboarding={onRunOnboarding} />,
     );
   });
@@ -197,6 +198,31 @@ describe("write entries follow the presentation gate", () => {
     expect(previewBtn?.disabled).toBe(!writable);
     expect(workspacePorts.workflows.previewPlan).not.toHaveBeenCalled();
     expect(workspacePorts.workflows.approvePlan).not.toHaveBeenCalled();
+  });
+
+  it("names a batch plan in the current language, also after the language changes", async () => {
+    const workspacePorts: AuthoritativeWorkspacePorts = {
+      ...ports(),
+      batches: { loadBatchOperations: vi.fn(async () => parseBatchOperationsRead({
+        schemaVersion: 1, kind: "batch_operations", readGeneration: generation, freshness, totalRows: 1,
+        window: { startIndex: 0, size: 200, rows: [{
+          title: "switch_dns_provider (2 domains)", operationKind: "switch_dns_provider", planPhase: "awaiting_approval", operationPhase: null,
+          riskLevel: "high", itemCount: 8, targetCount: 2, createdAt: "2026-09-20T00:00:00Z", completedAt: null, providerKinds: ["cloudflare"],
+          planned: { automatic: 8, manual: 0, unsupported: 0, conflict: 0, excluded: 0, highRisk: 8 }, results: null,
+        }] },
+      })) },
+    };
+    const settle = async () => { for (let index = 0; index < 4; index += 1) await act(async () => { await Promise.resolve(); }); };
+    await render("active", ["local:read", "workspace:mutate"], workspacePorts);
+    await clickButton("Batch operations");
+    await settle();
+    expect(container.querySelector(".batch-list")?.textContent).toContain("Switch DNS provider · 2 domains");
+
+    await render("active", ["local:read", "workspace:mutate"], workspacePorts, vi.fn(), generation, "zh-CN");
+    await settle();
+    const list = container.querySelector(".batch-list")?.textContent;
+    expect(list).toContain("批量切换 DNS 服务商 · 2 个域名");
+    expect(list).not.toContain("switch_dns_provider");
   });
 
   it("removes self naming immediately when Host demotes Active while settings reads remain stale", async () => {
@@ -553,6 +579,7 @@ describe("write entries follow the presentation gate", () => {
           migratedRecordCount: 0,
           unmigratedRecordCount: 0,
           sourceObservationMissing: false,
+          unmigratedRecordTypes: [],
           unmigratedRecordWarning: null,
         }],
       };

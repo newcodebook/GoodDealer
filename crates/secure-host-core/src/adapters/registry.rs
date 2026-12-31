@@ -14,13 +14,13 @@ use super::namecheap::NamecheapAdapter;
 use super::porkbun::PorkbunAdapter;
 use super::sedo::SedoAdapter;
 use super::spaceship::SpaceshipAdapter;
-use super::twenty_two_cn::TwentyTwoCnAdapter;
 use super::traits::{
     AdapterContext, AdapterError, AdapterGuard, DnsRecordReadAdapter, DnsVerificationTxtAdapter,
     DnsZoneInventoryAdapter, DnsZoneProvisionAdapter, MarketplaceInventoryAdapter,
     MarketplaceListingWriteAdapter, MarketplaceOwnershipChallengeAdapter, PublicDelegationProbe,
     RegistrarInventoryAdapter, RegistrarNameserverAdapter,
 };
+use super::twenty_two_cn::TwentyTwoCnAdapter;
 use crate::credentials::ProviderSecret;
 
 /// Central runtime lookup registry for all orthogonal Domain & Marketplace capability traits.

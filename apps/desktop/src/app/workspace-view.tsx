@@ -7,14 +7,14 @@ import { DesktopShell, type DesktopShellStatus, type ShellNavigationItem, type S
 import { AssetLibrary, assetLibraryShortcuts, DomainDetail, ListingRepriceDialog, SwitchDnsModal, type AssetLibraryPresentation, type DomainDetailPresentation, type DomainDetailSections, type DomainHistoryEntry, type RepriceScope } from "../features/portfolio";
 import { DnsVerification } from "../features/dns";
 import { SalesDesk } from "../features/marketplace";
-import { BatchList, listingActionPrefill, WorkflowProgressDrawer, WorkflowWorkbench, type ListingActionPrefill } from "../features/operations/batch-operations";
+import { BatchList, listingActionPrefill, workflowPlanTitle, WorkflowProgressDrawer, WorkflowWorkbench, type ListingActionPrefill } from "../features/operations/batch-operations";
 import { ManualTaskInbox } from "../features/operations/manual-tasks";
 import { OperationHistory } from "../features/operations/operation-history";
 import { manualTaskCapabilityLabel } from "../features/operations/workflow-labels";
 import { RenewalDesk, type RenewalListView } from "../features/registration";
 import { ConnectionsHub } from "../features/connections";
 import { DeviceDirectoryPanel, SettingsPanel } from "../features/settings";
-import { ConflictCenter } from "../features/sync/conflict-center";
+import { ConflictCenter, presentConflictCenter } from "../features/sync/conflict-center";
 import { createAppRoute, type AppRoute, type AppRouteId, type DefaultAppRouteId } from "./app-route";
 import type { DesktopPresentation } from "./desktop-presentation";
 import { DesktopRouter } from "./desktop-router";
@@ -707,7 +707,9 @@ function BatchRoute({ locale, ports, readGeneration, revision, onStale, readOnly
   const copy = getPresentationCopy(locale, "batchOperation");
   const { state, retry } = useHostRouteRead(
     ports.batches, (port, request) => port.loadBatchOperations(request), readGeneration, onStale,
-    projectBatchOperationList, { windowSize: hostWindowSize },
+    (windows) => projectBatchOperationList(windows, (row) => workflowPlanTitle(locale, { ...row, domainCount: row.targetCount })),
+    // Titles are named in the current language while projecting, so a language change reads again.
+    { windowSize: hostWindowSize, restartKey: locale },
   );
   const initialIntentKind = batchSeed?.intent === "create"
     ? ("publish_listings" as const)
@@ -1532,6 +1534,7 @@ function ConflictsRoute({ locale, ports, publication, writable, onPublication, o
 }) {
   const shellCopy = getPresentationCopy(locale, "shell");
   const [resolvingId, setResolvingId] = useState<string | null>(null);
+  const view = useMemo(() => presentConflictCenter(locale, publication.conflicts), [locale, publication.conflicts]);
   const resolve = (candidateId: string, choice: ConflictResolutionChoice) => {
     if (resolvingId !== null) return;
     setResolvingId(candidateId);
@@ -1545,7 +1548,7 @@ function ConflictsRoute({ locale, ports, publication, writable, onPublication, o
   return (
     <ConflictCenter
       locale={locale}
-      view={publication.conflicts}
+      view={view}
       resolvingId={resolvingId}
       onRefresh={onRefresh}
       onOpenAsset={onOpenAsset}

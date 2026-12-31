@@ -73,6 +73,9 @@ describe("batch operations read", () => {
       resultCounts: { succeeded: 2, waitingRemote: 0, retryable: 0, outcomeUnknown: 0, manual: 1, failedFinal: 0 },
     });
     expect(JSON.stringify(view)).not.toMatch(/plan-|operation-/u);
+    expect(view.items.map((item) => item.title)).toEqual(["Price change", "Nameserver change"]);
+    expect(projectBatchOperationList([read()], (row) => `${row.operationKind}/${row.targetCount}`).items.map((item) => item.title))
+      .toEqual(["price_change/2", "dns_change/4"]);
   });
 
   it("maps unexecuted plan phases and rejects incomplete or mixed windows", () => {

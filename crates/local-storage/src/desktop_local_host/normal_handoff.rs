@@ -1,8 +1,8 @@
 //! Purpose-bounded receipt persistence and Standby Inbox access; never an Active writer gate.
 use super::{
-    DesktopBusinessRuntime, DesktopLocalHost, DesktopLocalHostError, Ordering, RuntimeRestriction,
-    WorkspaceAuthorityKind, current_unix_seconds, hex_digest, map_host_database_error,
-    map_sync_error,
+    BusinessDatabase, DesktopBusinessRuntime, DesktopLocalHost, DesktopLocalHostError, Ordering,
+    PrivateWorkspaceAuthority, RuntimeRestriction, WorkspaceAuthorityKind, current_unix_seconds,
+    hex_digest, map_host_database_error, map_sync_error,
 };
 use crate::{BusinessDatabaseError, DesktopNativeCloudAdmission};
 
@@ -78,28 +78,7 @@ impl DesktopLocalHost {
             if !standby {
                 return Err(DesktopLocalHostError::AuthorityRejected);
             }
-            let custody = self
-                .production_custody
-                .as_ref()
-                .ok_or(DesktopLocalHostError::AuthorityRejected)?
-                .lock()
-                .map_err(|_| DesktopLocalHostError::StorageRejected)?;
-            let floor = custody
-                .load_authorization_floor()
-                .map_err(|_| DesktopLocalHostError::AuthorityRejected)?
-                .ok_or(DesktopLocalHostError::AuthorityRejected)?;
-            if floor.account_id != current.account_id
-                || floor.workspace_id != current.workspace_id
-                || floor.device_id != current.device_id
-                || floor.account_security_epoch != current.account_security_epoch
-            {
-                return Err(DesktopLocalHostError::AuthorityRejected);
-            }
-            let last_active = floor
-                .last_active_lease_epoch
-                .ok_or(DesktopLocalHostError::AuthorityRejected)?;
-            db.require_normal_handoff_replica(&current.device_id, last_active)
-                .map_err(map_host_database_error)?;
+            self.require_standby_inbox_replica(current, db)?;
         }
         // The same publication mutex remains held across the single database transaction. The
         // last check also catches prompt cancellation before the pending role publication locks.
@@ -107,6 +86,38 @@ impl DesktopLocalHost {
         let result = action(&mut runtime.business, &fence).map_err(map_host_database_error)?;
         fence().map_err(map_host_database_error)?;
         Ok(result)
+    }
+
+    /// Requires proof that this Standby's replica was handed off normally under the last Lease it
+    /// held. Only such a replica follows the Inbox; any other stays frozen. The caller holds the
+    /// authority and runtime locks, which custody follows in the Host lock order.
+    pub(super) fn require_standby_inbox_replica(
+        &self,
+        current: &PrivateWorkspaceAuthority,
+        db: &BusinessDatabase,
+    ) -> Result<(), DesktopLocalHostError> {
+        let custody = self
+            .production_custody
+            .as_ref()
+            .ok_or(DesktopLocalHostError::AuthorityRejected)?
+            .lock()
+            .map_err(|_| DesktopLocalHostError::StorageRejected)?;
+        let floor = custody
+            .load_authorization_floor()
+            .map_err(|_| DesktopLocalHostError::AuthorityRejected)?
+            .ok_or(DesktopLocalHostError::AuthorityRejected)?;
+        if floor.account_id != current.account_id
+            || floor.workspace_id != current.workspace_id
+            || floor.device_id != current.device_id
+            || floor.account_security_epoch != current.account_security_epoch
+        {
+            return Err(DesktopLocalHostError::AuthorityRejected);
+        }
+        let last_active = floor
+            .last_active_lease_epoch
+            .ok_or(DesktopLocalHostError::AuthorityRejected)?;
+        db.require_normal_handoff_replica(&current.device_id, last_active)
+            .map_err(map_host_database_error)
     }
 
     pub(crate) fn store_native_handoff_attempt(

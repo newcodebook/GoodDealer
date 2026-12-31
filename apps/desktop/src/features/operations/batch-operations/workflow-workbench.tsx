@@ -29,6 +29,7 @@ import {
 } from "@gooddealer/ui";
 import { useEffect, useState } from "react";
 
+import { skippedRecordsText, workflowBlockedReason, workflowDomainCount, workflowPlanTitle } from "../workflow-text";
 import type { ListingActionPrefill } from "./listing-action-prefill";
 import { WorkflowProgressDrawer } from "./workflow-progress-drawer";
 import { workflowStepKindLabel } from "../workflow-labels";
@@ -661,7 +662,7 @@ export function WorkflowWorkbench({
             {preview ? (
               <div className="wf-workbench-preview">
                 <div className="wf-workbench-step-head">
-                  <strong>{preview.title}</strong>
+                  <strong>{workflowPlanTitle(locale, { ...preview, domainCount: workflowDomainCount(preview.steps) })}</strong>
                   <Tag>{fill(copy.workflowStepsCount, { count: preview.steps.length })}</Tag>
                 </div>
                 {preview.steps.map((step) => (
@@ -688,15 +689,15 @@ export function WorkflowWorkbench({
                             : detailCopy.switchDnsStepBlocked}
                       </Badge>
                     </div>
-                    {step.blockedReason ? (
-                      <span className="gd-t-meta">{step.blockedReason}</span>
-                    ) : null}
+                    {step.blockedReason === null ? null : (
+                      <span className="gd-t-meta">{workflowBlockedReason(locale, step)}</span>
+                    )}
                     {step.sourceObservationMissing ? (
                       <span className="gd-t-meta">{detailCopy.switchDnsSourceMissing}</span>
                     ) : null}
-                    {step.unmigratedRecordWarning ? (
-                      <span className="gd-t-meta">{step.unmigratedRecordWarning}</span>
-                    ) : null}
+                    {step.unmigratedRecordCount === 0 ? null : (
+                      <span className="gd-t-meta">{skippedRecordsText(locale, step)}</span>
+                    )}
                   </div>
                 ))}
 

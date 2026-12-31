@@ -4,7 +4,8 @@ use super::{
     BusinessDatabase, DesktopBusinessRuntime, DesktopLocalHost, DesktopLocalHostError,
     DesktopRuntimeState, DesktopSyncCommitGuard, DesktopSyncError, DesktopSyncRejectBatch,
     DesktopSyncRejectDisposition, DesktopSyncRunAdmission, DesktopSyncRuntime, Ordering,
-    RuntimeRestriction, WorkspaceAuthorityKind, current_unix_seconds, map_sync_error,
+    PrivateWorkspaceAuthority, RuntimeRestriction, WorkspaceAuthorityKind, current_unix_seconds,
+    map_sync_error,
 };
 
 #[cfg(test)]
@@ -12,7 +13,9 @@ use super::{
 mod tests;
 
 impl DesktopLocalHost {
-    /// Reads the durable sync snapshot under the same authority gate as business reads.
+    /// Reads the durable sync snapshot under the same authority gate as business reads. A Standby
+    /// is blocked by its role only while its replica is frozen; one that follows the Inbox has a
+    /// transport to report, like Active.
     ///
     /// # Errors
     ///
@@ -20,7 +23,7 @@ impl DesktopLocalHost {
     pub fn read_sync_snapshot(
         &self,
     ) -> Result<crate::DesktopSyncSnapshotView, DesktopLocalHostError> {
-        self.with_authorized_business(false, |runtime, _, _, restriction| {
+        self.with_authorized_business(false, |runtime, current, _, restriction| {
             let source = match restriction {
                 RuntimeRestriction::CommercialReadOnly => "local_continuation",
                 RuntimeRestriction::Standby => "standby_cloud",
@@ -28,11 +31,36 @@ impl DesktopLocalHost {
             };
             let blocked_reason = match restriction {
                 RuntimeRestriction::CommercialReadOnly => Some("authorization"),
-                RuntimeRestriction::Standby => Some("standby"),
+                RuntimeRestriction::Standby if self.is_frozen_standby(runtime, current) => {
+                    Some("standby")
+                }
                 _ => None,
             };
             runtime.read_sync_snapshot(source, blocked_reason)
         })
+    }
+
+    /// Whether this device is a Standby whose replica no longer follows the Inbox. The answer
+    /// changes without a role change when a late handoff receipt is accepted, so the sync lane asks
+    /// after each run. A workspace that cannot be read has no such state to report.
+    #[must_use]
+    pub fn standby_replica_frozen(&self) -> bool {
+        self.with_authorized_business(false, |runtime, current, _, restriction| {
+            Ok(restriction == RuntimeRestriction::Standby
+                && self.is_frozen_standby(runtime, current))
+        })
+        .unwrap_or(false)
+    }
+
+    /// Asks the check that admits a Standby pull, so a status never claims more than the lane may
+    /// do. Evidence that is missing or unreadable closes the pull and therefore counts as frozen.
+    fn is_frozen_standby(
+        &self,
+        runtime: &mut DesktopBusinessRuntime,
+        current: &PrivateWorkspaceAuthority,
+    ) -> bool {
+        self.require_standby_inbox_replica(current, runtime.database_for_backup_mut())
+            .is_err()
     }
 
     pub(crate) fn begin_sync_run(&self) -> Result<DesktopSyncRunAdmission, DesktopLocalHostError> {

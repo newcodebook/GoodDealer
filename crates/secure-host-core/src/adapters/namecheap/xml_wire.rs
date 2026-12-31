@@ -151,8 +151,8 @@ pub(super) fn parse_mmddyyyy_date(raw: &str) -> Result<String, AdapterError> {
         .parse()
         .map_err(|_| AdapterError::ProtocolRejected)?;
     let month = Month::try_from(month_num).map_err(|_| AdapterError::ProtocolRejected)?;
-    let date =
-        Date::from_calendar_date(year_num, month, day_num).map_err(|_| AdapterError::ProtocolRejected)?;
+    let date = Date::from_calendar_date(year_num, month, day_num)
+        .map_err(|_| AdapterError::ProtocolRejected)?;
     Ok(format!(
         "{:04}-{:02}-{:02}",
         date.year(),
@@ -238,7 +238,10 @@ fn parse_xml_root(bytes: &[u8]) -> Result<XmlNode, AdapterError> {
     let mut decl_seen = false;
 
     loop {
-        match reader.read_event().map_err(|_| AdapterError::ProtocolRejected)? {
+        match reader
+            .read_event()
+            .map_err(|_| AdapterError::ProtocolRejected)?
+        {
             Event::Decl(_) if root.is_none() && stack.is_empty() && !decl_seen => {
                 decl_seen = true;
             }
@@ -458,7 +461,11 @@ fn parse_domain_item(node: &XmlNode) -> Result<RegistrarScanItem, AdapterError> 
     let id = node.attr("ID").unwrap_or("");
     let registered_on = node.attr("Created").map(parse_mmddyyyy_date).transpose()?;
     let expires_on = node.attr("Expires").map(parse_mmddyyyy_date).transpose()?;
-    let is_expired = node.attr("IsExpired").map(parse_bool).transpose()?.unwrap_or(false);
+    let is_expired = node
+        .attr("IsExpired")
+        .map(parse_bool)
+        .transpose()?
+        .unwrap_or(false);
     let registrar_lock = node.attr("IsLocked").map(parse_bool).transpose()?;
     let auto_renew = node.attr("AutoRenew").map(parse_bool).transpose()?;
     let version = version_token(&[
@@ -482,7 +489,10 @@ fn parse_domain_item(node: &XmlNode) -> Result<RegistrarScanItem, AdapterError> 
     })
 }
 
-pub(super) fn parse_dns_nameservers(bytes: &[u8], expected_domain: &str) -> Result<Vec<String>, AdapterError> {
+pub(super) fn parse_dns_nameservers(
+    bytes: &[u8],
+    expected_domain: &str,
+) -> Result<Vec<String>, AdapterError> {
     let root = parse_xml_root(bytes)?;
     let resp = parse_command_response(&root, "namecheap.domains.dns.getList", false)?;
     let res = resp
@@ -499,7 +509,10 @@ pub(super) fn parse_dns_nameservers(bytes: &[u8], expected_domain: &str) -> Resu
     canonical_nameservers(&raw_ns)
 }
 
-pub(super) fn parse_set_custom_result(bytes: &[u8], expected_domain: &str) -> Result<(), AdapterError> {
+pub(super) fn parse_set_custom_result(
+    bytes: &[u8],
+    expected_domain: &str,
+) -> Result<(), AdapterError> {
     let root = parse_xml_root(bytes)?;
     let resp = parse_command_response(&root, "namecheap.domains.dns.setCustom", true)?;
     let res = resp
@@ -534,7 +547,10 @@ pub(super) struct HostsSnapshot {
     pub hosts: Vec<NamecheapHost>,
 }
 
-pub(super) fn parse_hosts_result(bytes: &[u8], expected_domain: &str) -> Result<HostsSnapshot, AdapterError> {
+pub(super) fn parse_hosts_result(
+    bytes: &[u8],
+    expected_domain: &str,
+) -> Result<HostsSnapshot, AdapterError> {
     let root = parse_xml_root(bytes)?;
     let resp = parse_command_response(&root, "namecheap.domains.dns.getHosts", false)?;
     let res = resp
@@ -559,7 +575,10 @@ pub(super) fn parse_hosts_result(bytes: &[u8], expected_domain: &str) -> Result<
         .map(str::to_owned);
     let mut hosts = Vec::new();
     for node in res.children_named("host") {
-        let name = node.attr("Name").ok_or(AdapterError::ProtocolRejected)?.to_owned();
+        let name = node
+            .attr("Name")
+            .ok_or(AdapterError::ProtocolRejected)?
+            .to_owned();
         let record_type = node
             .attr("Type")
             .ok_or(AdapterError::ProtocolRejected)?
@@ -608,7 +627,10 @@ pub(super) fn project_host_records(
         let owner_name_ascii = if host.name == "@" || host.name.is_empty() {
             domain.to_owned()
         } else {
-            format!("{}.{domain}", host.name.trim_end_matches('.').to_ascii_lowercase())
+            format!(
+                "{}.{domain}",
+                host.name.trim_end_matches('.').to_ascii_lowercase()
+            )
         };
         let priority = matches!(host.record_type.as_str(), "MX" | "MXE")
             .then_some(host.mx_pref)
@@ -672,7 +694,10 @@ pub(super) fn plan_set_hosts_append_txt(
     }
 
     let (sld, tld) = split_namecheap_sld_tld(domain)?;
-    let mut params = vec![("SLD".to_owned(), sld.to_owned()), ("TLD".to_owned(), tld.to_owned())];
+    let mut params = vec![
+        ("SLD".to_owned(), sld.to_owned()),
+        ("TLD".to_owned(), tld.to_owned()),
+    ];
     if let Some(email_type) = snapshot.email_type.as_deref()
         && !email_type.is_empty()
     {
@@ -698,7 +723,10 @@ pub(super) fn plan_set_hosts_append_txt(
     Ok(Some(params))
 }
 
-pub(super) fn parse_set_hosts_result(bytes: &[u8], expected_domain: &str) -> Result<(), AdapterError> {
+pub(super) fn parse_set_hosts_result(
+    bytes: &[u8],
+    expected_domain: &str,
+) -> Result<(), AdapterError> {
     let root = parse_xml_root(bytes)?;
     let resp = parse_command_response(&root, "namecheap.domains.dns.setHosts", true)?;
     let res = resp
@@ -708,7 +736,10 @@ pub(super) fn parse_set_hosts_result(bytes: &[u8], expected_domain: &str) -> Res
     if dom != expected_domain {
         return Err(AdapterError::ProtocolRejected);
     }
-    let ok = parse_bool(res.attr("IsSuccess").ok_or(AdapterError::ProtocolRejected)?)?;
+    let ok = parse_bool(
+        res.attr("IsSuccess")
+            .ok_or(AdapterError::ProtocolRejected)?,
+    )?;
     if !ok {
         return Err(AdapterError::ProviderRejected);
     }
@@ -721,9 +752,18 @@ mod tests {
 
     #[test]
     fn splits_single_and_multi_label_tlds_and_rejects_ambiguous_names() {
-        assert_eq!(split_namecheap_sld_tld("example.com").unwrap(), ("example", "com"));
-        assert_eq!(split_namecheap_sld_tld("shop.co.uk").unwrap(), ("shop", "co.uk"));
-        assert_eq!(split_namecheap_sld_tld("brand.com.cn").unwrap(), ("brand", "com.cn"));
+        assert_eq!(
+            split_namecheap_sld_tld("example.com").unwrap(),
+            ("example", "com")
+        );
+        assert_eq!(
+            split_namecheap_sld_tld("shop.co.uk").unwrap(),
+            ("shop", "co.uk")
+        );
+        assert_eq!(
+            split_namecheap_sld_tld("brand.com.cn").unwrap(),
+            ("brand", "com.cn")
+        );
         assert_eq!(
             split_namecheap_sld_tld("sub.example.com"),
             Err(AdapterError::InputRejected)
@@ -745,7 +785,10 @@ mod tests {
     #[test]
     fn rejects_doctype_and_maps_documented_error_numbers() {
         let doctype = br#"<!DOCTYPE ApiResponse [<!ENTITY x "y">]><ApiResponse Status="OK"/>"#;
-        assert_eq!(parse_xml_root(doctype).unwrap_err(), AdapterError::ProtocolRejected);
+        assert_eq!(
+            parse_xml_root(doctype).unwrap_err(),
+            AdapterError::ProtocolRejected
+        );
 
         let err_xml = |code: &str| {
             format!(
@@ -797,7 +840,10 @@ mod tests {
         let mut dup = DomainListScan::new();
         assert!(!dup.accept_page(page1).unwrap());
         let dup_p2 = br#"<ApiResponse Status="OK"><CommandResponse Type="namecheap.domains.getList"><DomainGetListResult><Domain ID="1" Name="b.com" /></DomainGetListResult><Paging><TotalItems>2</TotalItems><CurrentPage>2</CurrentPage><PageSize>1</PageSize></Paging></CommandResponse></ApiResponse>"#;
-        assert_eq!(dup.accept_page(dup_p2).unwrap_err(), AdapterError::ProtocolRejected);
+        assert_eq!(
+            dup.accept_page(dup_p2).unwrap_err(),
+            AdapterError::ProtocolRejected
+        );
     }
 
     #[test]
@@ -813,8 +859,16 @@ mod tests {
             .unwrap();
         assert!(planned.iter().any(|(k, v)| k == "EmailType" && v == "MX"));
         assert!(planned.iter().any(|(k, v)| k == "MXPref2" && v == "20"));
-        assert!(planned.iter().any(|(k, v)| k == "HostName4" && v == "_spaceship"));
-        assert!(planned.iter().any(|(k, v)| k == "Address4" && v == "tok=123"));
+        assert!(
+            planned
+                .iter()
+                .any(|(k, v)| k == "HostName4" && v == "_spaceship")
+        );
+        assert!(
+            planned
+                .iter()
+                .any(|(k, v)| k == "Address4" && v == "tok=123")
+        );
 
         let mut inactive = snap.clone();
         inactive.hosts[0].is_active = Some(false);

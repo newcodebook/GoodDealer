@@ -57,6 +57,29 @@ describe("sync presentation contracts", () => {
     Object.defineProperty(accessor, "readGeneration", { enumerable: true, get: () => 4 });
     expect(() => parseSyncSnapshotViewModel(accessor)).toThrow();
   });
+  it("accepts every state the Host reports for a Standby replica", () => {
+    const standby = { ...snapshot, source: "standby_cloud", transportObservedAt: null } as const;
+    for (const valid of [
+      { ...standby, transport: "blocked", blockedReason: "standby" },
+      { ...standby, transport: "checking", activity: "syncing" },
+      { ...standby, transport: "reachable", transportObservedAt: timestamp },
+      { ...standby, transport: "offline", transportObservedAt: timestamp },
+      { ...standby, transport: "blocked", blockedReason: "authorization" },
+      { ...standby, transport: "blocked", blockedReason: "security" },
+      { ...standby, transport: "blocked", blockedReason: "recovery_required", recoveryRequired: true },
+    ]) expect(parseSyncSnapshotViewModel(valid)).toEqual(valid);
+  });
+
+  it("keeps the Standby role reason to Standby reads that are blocked", () => {
+    const blocked = { ...snapshot, transport: "blocked", blockedReason: "standby" } as const;
+    for (const invalid of [
+      blocked,
+      { ...blocked, source: "local_continuation" },
+      { ...snapshot, source: "standby_cloud", blockedReason: "standby" },
+      { ...blocked, source: "standby_cloud", activity: "syncing" },
+      { ...snapshot, source: "standby" },
+    ]) expect(() => parseSyncSnapshotViewModel(invalid)).toThrow("invalid sync snapshot projection");
+  });
 
   it("derives unsynced state from the three Cloud acknowledgement watermarks", () => {
     expect(parseSyncStatusViewModel(activeStatus)).toEqual(activeStatus);

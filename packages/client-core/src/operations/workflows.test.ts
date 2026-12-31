@@ -118,6 +118,7 @@ describe("V2 attribute-driven workflow contracts", () => {
             migratedRecordCount: 4,
             unmigratedRecordCount: 1,
             sourceObservationMissing: false,
+            unmigratedRecordTypes: ["MX"],
             unmigratedRecordWarning: "1 SOA/NS record skipped during safe import.",
           },
           {
@@ -140,12 +141,23 @@ describe("V2 attribute-driven workflow contracts", () => {
             migratedRecordCount: 0,
             unmigratedRecordCount: 0,
             sourceObservationMissing: false,
+            unmigratedRecordTypes: [],
             unmigratedRecordWarning: null,
           },
         ],
       },
     });
     expect(preview.steps[1]?.dependsOnStepId).toBe(STEP_1);
+    const withSkipped = (unmigratedRecordCount: number, unmigratedRecordTypes: unknown) => () =>
+      parseWorkflowPlanPreviewResponse({
+        schemaVersion: 2,
+        preview: { ...preview, steps: preview.steps.map((step, index) => (index === 0 ? { ...step, unmigratedRecordCount, unmigratedRecordTypes } : step)) },
+      });
+    expect(withSkipped(3, ["MX", "TXT_VERIFICATION"])).not.toThrow();
+    expect(withSkipped(0, [])).not.toThrow();
+    for (const [count, types] of [[1, []], [0, ["MX"]], [1, ["CAA", "MX"]], [2, ["MX", "MX"]], [1, ["MX\u0007"]], [1, undefined]] as const) {
+      expect(withSkipped(count, types), JSON.stringify([count, types])).toThrow();
+    }
 
     const approveReq = workflowPlanApproveRequestSchema.parse({
       schemaVersion: 2,
@@ -304,6 +316,7 @@ describe("V2 attribute-driven workflow contracts", () => {
               migratedRecordCount: 0,
               unmigratedRecordCount: 0,
               sourceObservationMissing: false,
+              unmigratedRecordTypes: [],
               unmigratedRecordWarning: null,
             },
           ],

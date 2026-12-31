@@ -2,11 +2,12 @@ import { describe, expect, expectTypeOf, it, vi } from "vitest";
 
 import {
   ValidatingConflictQueryPort,
+  conflictCenterReadSchema,
   conflictCenterViewModelSchema,
   conflictResolutionIntentSchema,
   createConflictResolutionIntent,
-  parseConflictCenterViewModel,
-  type ConflictCenterViewModel,
+  parseConflictCenterRead,
+  type ConflictCenterRead,
   type ConflictResolvePort,
 } from "./conflict-center";
 
@@ -15,14 +16,13 @@ const HASH = "a".repeat(64);
 function conflict(overrides: Record<string, unknown> = {}) {
   return {
     candidateId: "candidate-price-1",
+    candidateKind: "field_conflict",
     entityDisplay: "example.com",
-    fieldDisplay: "Target price",
+    fieldPath: "targetPrice",
     group: "price",
     risk: "normal",
-    note: "Concurrent edit",
-    baseValue: "1000 USD",
-    localValue: "1200 USD",
-    remoteValue: "1100 USD",
+    localValue: { currency: "USD", amount: "1200" },
+    remoteValue: { currency: "USD", amount: "1100" },
     comparisonServerRevision: 8,
     currentValueHash: HASH,
     status: "pending",
@@ -38,9 +38,20 @@ function conflict(overrides: Record<string, unknown> = {}) {
   };
 }
 
+/** Another field's conflict; a deletion is the only kind that offers one choice. */
+function fieldConflict(fieldPath: string, localValue: unknown, remoteValue: unknown, overrides: Record<string, unknown> = {}) {
+  const deletion = fieldPath === "lifecycleStatus";
+  return conflict({
+    fieldPath, localValue, remoteValue,
+    candidateKind: deletion ? "delete_conflict" : "field_conflict",
+    ...(deletion ? { resolutionAdmission: { ...conflict().resolutionAdmission, choices: ["accept_remote"] } } : {}),
+    ...overrides,
+  });
+}
+
 function view(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     kind: "conflict_center",
     readGeneration: 3,
     candidateSetVersion: 4,
@@ -56,7 +67,7 @@ function view(overrides: Record<string, unknown> = {}): Record<string, unknown> 
 
 describe("ConflictCenter contract", () => {
   it("parses a strict versioned projection and produces an exact CAS intent", () => {
-    const parsed = parseConflictCenterViewModel(view());
+    const parsed = parseConflictCenterRead(view());
     expect(createConflictResolutionIntent(parsed, "candidate-price-1", "keep_local")).toEqual({
       schemaVersion: 1,
       expectedReadGeneration: 3,
@@ -71,24 +82,82 @@ describe("ConflictCenter contract", () => {
   });
 
   it("allows only accept_remote for remote-delete candidates", () => {
-    expect(conflictCenterViewModelSchema.safeParse({
-      ...view(),
-      conflicts: [conflict({
-        candidateKind: "delete_conflict",
-        resolutionAdmission: {
-          state: "available",
-          candidateId: "candidate-price-1",
-          expectedRevision: 8,
-          expectedCandidateVersion: 1,
-          expectedCurrentValueHash: HASH,
-          choices: ["keep_local"],
-        },
+    const deletion = (choices: readonly string[]) => conflictCenterReadSchema.safeParse(view({
+      conflicts: [fieldConflict("lifecycleStatus", "active", { deletedAt: "2026-08-17T04:00:00Z" }, {
+        resolutionAdmission: { ...conflict().resolutionAdmission, choices },
       })],
-    }).success).toBe(false);
+    })).success;
+    expect(deletion(["accept_remote"])).toBe(true);
+    expect(deletion(["keep_local"])).toBe(false);
+    expect(deletion(["keep_local", "accept_remote"])).toBe(false);
+  });
+
+  it.each([
+    ["note", "local note", null],
+    ["portfolioId", null, "core"],
+    ["tags", ["brandable", "short"], []],
+    ["targetPrice", { currency: "USD", amount: "1200.5" }, null],
+    ["lifecycleStatus", "expired", { deletedAt: null }],
+  ])("admits the values the %s field stores", (fieldPath, localValue, remoteValue) => {
+    expect(parseConflictCenterRead(view({ conflicts: [fieldConflict(fieldPath, localValue, remoteValue)] })).conflicts[0])
+      .toMatchObject({ fieldPath, localValue, remoteValue });
+  });
+
+  it.each([
+    ["an unknown field", fieldConflict("nameservers", "a", "b")],
+    ["another field's value", fieldConflict("note", ["a"], null)],
+    ["stored JSON in place of a price", fieldConflict("targetPrice", "{\"currency\":\"USD\",\"amount\":\"1\"}", null)],
+    ["an extra price property", fieldConflict("targetPrice", { currency: "USD", amount: "1", token: "x" }, null)],
+    ["a non-canonical amount", fieldConflict("targetPrice", { currency: "USD", amount: "1,200" }, null)],
+    ["a missing tag list", fieldConflict("tags", null, [])],
+    ["too many tags", fieldConflict("tags", Array.from({ length: 129 }, (_, index) => `t${index}`), [])],
+    ["an over-long note", fieldConflict("note", "x".repeat(513), null)],
+    ["an unknown lifecycle status", fieldConflict("lifecycleStatus", "deleted", { deletedAt: null })],
+    ["an extra deletion property", fieldConflict("lifecycleStatus", "active", { deletedAt: null, deviceId: "d" })],
+    ["a deletion offered as a field edit", fieldConflict("lifecycleStatus", "active", { deletedAt: null }, { candidateKind: "field_conflict" })],
+    ["a field edit offered as a deletion", fieldConflict("note", "a", "b", { candidateKind: "delete_conflict" })],
+    ["Host display copy", conflict({ note: "Manual review required" })],
+  ])("rejects %s", (_label, item) => {
+    expect(conflictCenterReadSchema.safeParse(view({ conflicts: [item] })).success).toBe(false);
+  });
+
+  it("counts note characters as the Host does and accepts a full read of the largest conflicts", () => {
+    const tags = Array.from({ length: 128 }, (_, index) => `t${index}`);
+    const conflicts = Array.from({ length: 1_000 }, (_, index) => {
+      const candidateId = `c${index}`;
+      const resolutionAdmission = { ...conflict().resolutionAdmission, candidateId };
+      return index === 0
+        ? fieldConflict("note", "😀".repeat(512), null, { candidateId, resolutionAdmission })
+        : fieldConflict("tags", tags, tags, { candidateId, resolutionAdmission });
+    });
+    expect(parseConflictCenterRead(view({ conflicts })).conflicts).toHaveLength(1_000);
+    expect(() => parseConflictCenterRead(view({ conflicts: [...conflicts, conflict({ candidateId: "one-more" })] })))
+      .toThrow("invalid conflict center projection");
+  });
+
+  it("holds the shown view to the same decision rules", () => {
+    const { fieldPath: _fieldPath, localValue: _local, remoteValue: _remote, ...facts } = conflict();
+    const shown = { ...facts, fieldDisplay: "Target price", note: "Needs manual review", baseValue: "Not recorded", localValue: "$1,200.00", remoteValue: "$1,100.00" };
+    const shownView = (item: Record<string, unknown>) => conflictCenterViewModelSchema.safeParse(view({ schemaVersion: 1, conflicts: [item] })).success;
+    expect(shownView(shown)).toBe(true);
+    expect(shownView({ ...shown, comparisonServerRevision: 7 })).toBe(false);
+    expect(shownView({ ...shown, candidateKind: "delete_conflict" })).toBe(false);
+    expect(shownView({ ...shown, localValue: "safe\u202Eevil" })).toBe(false);
+    expect(shownView({ ...shown, fieldPath: "targetPrice" })).toBe(false);
+  });
+
+  it.each(["local_continuation", "standby_cloud"])("reads a %s projection without any way to resolve it", (source) => {
+    const freshness = { source, serverRevision: 8, observedAt: "2026-08-17T05:00:00Z" };
+    const readOnly = view({ freshness, conflicts: [conflict({ resolutionAdmission: { state: "unavailable" } })] });
+    const parsed = parseConflictCenterRead(readOnly);
+    expect(parsed.freshness.source).toBe(source);
+    expect(createConflictResolutionIntent(parsed, "candidate-price-1", "keep_local")).toBeNull();
+    // An admission on a read-only source is a contradiction, not a choice to hide.
+    expect(() => parseConflictCenterRead(view({ freshness }))).toThrow("invalid conflict center projection");
   });
 
   it("accepts cross-revision open candidates only as stale, unavailable reviews", () => {
-    const parsed = parseConflictCenterViewModel({
+    const parsed = parseConflictCenterRead({
       ...view({
         candidateSetVersion: 9,
         freshness: { source: "active_local", serverRevision: 9, observedAt: "2026-08-17T05:00:00Z" },
@@ -132,7 +201,7 @@ describe("ConflictCenter contract", () => {
     const hostileView = view({
       conflicts: [conflict({ resolutionAdmission: admissionWithoutCandidateVersion })],
     });
-    expect(conflictCenterViewModelSchema.safeParse(hostileView).success).toBe(false);
+    expect(conflictCenterReadSchema.safeParse(hostileView).success).toBe(false);
 
     const port = new ValidatingConflictQueryPort({
       getConflictCenter: vi.fn(async () => hostileView),
@@ -149,14 +218,14 @@ describe("ConflictCenter contract", () => {
       choice: "keep_local",
     }).success).toBe(false);
 
-    const parsed = parseConflictCenterViewModel(view());
+    const parsed = parseConflictCenterRead(view());
     const forged = {
       ...parsed,
       conflicts: [{
         ...parsed.conflicts[0],
         resolutionAdmission: admissionWithoutCandidateVersion,
       }],
-    } as unknown as ConflictCenterViewModel;
+    } as unknown as ConflictCenterRead;
     expect(createConflictResolutionIntent(forged, "candidate-price-1", "keep_local")).toBeNull();
 
     expect(parsed.conflicts[0]?.resolutionAdmission).toMatchObject({
@@ -171,7 +240,7 @@ describe("ConflictCenter contract", () => {
     "rejects actionable candidate-set version %s from Host views and intents",
     async (candidateSetVersion) => {
       const hostileView = view({ candidateSetVersion });
-      expect(conflictCenterViewModelSchema.safeParse(hostileView).success).toBe(false);
+      expect(conflictCenterReadSchema.safeParse(hostileView).success).toBe(false);
 
       const port = new ValidatingConflictQueryPort({
         getConflictCenter: vi.fn(async () => hostileView),
@@ -190,9 +259,9 @@ describe("ConflictCenter contract", () => {
       }).success).toBe(false);
 
       const forged = {
-        ...parseConflictCenterViewModel(view()),
+        ...parseConflictCenterRead(view()),
         candidateSetVersion,
-      } as ConflictCenterViewModel;
+      } as ConflictCenterRead;
       expect(createConflictResolutionIntent(forged, "candidate-price-1", "keep_local")).toBeNull();
     },
   );
@@ -235,7 +304,7 @@ describe("ConflictCenter contract", () => {
         choice: "keep_local",
       }).success).toBe(false);
 
-      const base = parseConflictCenterViewModel(view());
+      const base = parseConflictCenterRead(view());
       const current = base.conflicts[0];
       expect(current).toBeDefined();
       const forged = {
@@ -249,7 +318,7 @@ describe("ConflictCenter contract", () => {
             expectedRevision,
           },
         }],
-      } as ConflictCenterViewModel;
+      } as ConflictCenterRead;
       expect(createConflictResolutionIntent(forged, "candidate-price-1", "keep_local")).toBeNull();
     },
   );
@@ -284,7 +353,7 @@ describe("ConflictCenter contract", () => {
         choice: "keep_local",
       }).success).toBe(false);
 
-      const base = parseConflictCenterViewModel(view());
+      const base = parseConflictCenterRead(view());
       const current = base.conflicts[0];
       expect(current).toBeDefined();
       const forged = {
@@ -297,13 +366,13 @@ describe("ConflictCenter contract", () => {
             expectedCandidateVersion,
           },
         }],
-      } as ConflictCenterViewModel;
+      } as ConflictCenterRead;
       expect(createConflictResolutionIntent(forged, "candidate-price-1", "keep_local")).toBeNull();
     },
   );
 
   it("allows revision-zero empty and non-actionable views without creating authority", () => {
-    const empty = parseConflictCenterViewModel(view({
+    const empty = parseConflictCenterRead(view({
       candidateSetVersion: 0,
       freshness: {
         source: "active_local",
@@ -315,7 +384,7 @@ describe("ConflictCenter contract", () => {
     expect(empty.candidateSetVersion).toBe(0);
     expect(createConflictResolutionIntent(empty, "candidate-price-1", "keep_local")).toBeNull();
 
-    const reviewed = parseConflictCenterViewModel(view({
+    const reviewed = parseConflictCenterRead(view({
       candidateSetVersion: 0,
       freshness: {
         source: "active_local",
@@ -332,8 +401,8 @@ describe("ConflictCenter contract", () => {
   });
 
   it("keeps candidate-set CAS exact across refreshed views", () => {
-    const first = parseConflictCenterViewModel(view({ candidateSetVersion: 4 }));
-    const refreshed = parseConflictCenterViewModel(view({ candidateSetVersion: 5 }));
+    const first = parseConflictCenterRead(view({ candidateSetVersion: 4 }));
+    const refreshed = parseConflictCenterRead(view({ candidateSetVersion: 5 }));
     expect(createConflictResolutionIntent(first, "candidate-price-1", "keep_local"))
       .toMatchObject({ candidateSetVersion: 4 });
     expect(createConflictResolutionIntent(refreshed, "candidate-price-1", "keep_local"))
@@ -341,7 +410,7 @@ describe("ConflictCenter contract", () => {
   });
 
   it("accepts maximum safe positive actionable CAS values exactly", () => {
-    const maximum = parseConflictCenterViewModel(view({
+    const maximum = parseConflictCenterRead(view({
       candidateSetVersion: Number.MAX_SAFE_INTEGER,
       freshness: {
         source: "active_local",
@@ -374,7 +443,7 @@ describe("ConflictCenter contract", () => {
       enumerable: true,
       get() { invoked = true; return 1; },
     });
-    expect(() => parseConflictCenterViewModel(hostile)).toThrow("invalid conflict center projection");
+    expect(() => parseConflictCenterRead(hostile)).toThrow("invalid conflict center projection");
     expect(invoked).toBe(false);
   });
 
@@ -385,9 +454,10 @@ describe("ConflictCenter contract", () => {
     ["stale pending review", { ...view(), freshness: { source: "active_local", serverRevision: 9, observedAt: "2026-08-17T05:00:00Z" } }],
     ["mismatched CAS", { ...view(), conflicts: [conflict({ resolutionAdmission: { state: "available", candidateId: "other", expectedRevision: 8, expectedCandidateVersion: 1, expectedCurrentValueHash: HASH, choices: ["keep_local"] } })] }],
     ["continuation action authority", { ...view(), freshness: { source: "local_continuation", serverRevision: 8, observedAt: "2026-08-17T05:00:00Z" } }],
+    ["unknown source", { ...view(), freshness: { source: "standby", serverRevision: 8, observedAt: "2026-08-17T05:00:00Z" } }],
     ["unknown risk", { ...view(), conflicts: [conflict({ risk: "unknown" })] }],
   ])("fails closed for %s", (_label, input) => {
-    expect(conflictCenterViewModelSchema.safeParse(input).success).toBe(false);
+    expect(conflictCenterReadSchema.safeParse(input).success).toBe(false);
   });
 
   it.each([
@@ -395,22 +465,22 @@ describe("ConflictCenter contract", () => {
     "safe\u202Eevil",
     "safe\u0000evil",
   ])("rejects unsafe stored display text %j", (payload) => {
-    expect(conflictCenterViewModelSchema.safeParse({
+    expect(conflictCenterReadSchema.safeParse({
       ...view(),
-      conflicts: [conflict({ note: payload })],
+      conflicts: [fieldConflict("note", payload, null)],
     }).success).toBe(payload.startsWith("<img"));
   });
 
   it("allows text-looking markup only as bounded text and never interprets it as authority", () => {
-    const parsed = parseConflictCenterViewModel({
+    const parsed = parseConflictCenterRead({
       ...view(),
-      conflicts: [conflict({ note: "<img src=x onerror=alert(1)>" })],
+      conflicts: [fieldConflict("note", "<img src=x onerror=alert(1)>", null)],
     });
-    expect(parsed.conflicts[0]?.note).toBe("<img src=x onerror=alert(1)>");
+    expect(parsed.conflicts[0]?.localValue).toBe("<img src=x onerror=alert(1)>");
   });
 
   it("refuses unavailable manual actions", () => {
-    const unavailable = parseConflictCenterViewModel({
+    const unavailable = parseConflictCenterRead({
       ...view(),
       conflicts: [conflict({ resolutionAdmission: { state: "unavailable" } })],
     });
@@ -425,6 +495,6 @@ describe("ConflictCenter contract", () => {
   });
 
   it("keeps the valid model type exact", () => {
-    expectTypeOf(parseConflictCenterViewModel(view())).toEqualTypeOf<ConflictCenterViewModel>();
+    expectTypeOf(parseConflictCenterRead(view())).toEqualTypeOf<ConflictCenterRead>();
   });
 });

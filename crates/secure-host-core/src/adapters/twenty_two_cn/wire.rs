@@ -2,9 +2,7 @@
 
 use std::fmt::Write as _;
 
-use gooddealer_local_storage::{
-    DnsRecordScanItem, MarketplaceListingScanItem, RegistrarScanItem,
-};
+use gooddealer_local_storage::{DnsRecordScanItem, MarketplaceListingScanItem, RegistrarScanItem};
 use serde_json::Value;
 
 use crate::adapters::http::{canonical_dns_owner, canonical_domain};
@@ -97,7 +95,9 @@ pub(super) fn classify_write_response(bytes: &[u8]) -> Result<(), AdapterError> 
         if let Some(code) = json.get("code").or_else(|| json.get("errcode")) {
             let ok = match code {
                 Value::Number(n) => matches!(n.as_i64(), Some(0 | 1 | 200 | 1000)),
-                Value::String(s) => matches!(s.trim(), "0" | "1" | "200" | "1000" | "ok" | "success"),
+                Value::String(s) => {
+                    matches!(s.trim(), "0" | "1" | "200" | "1000" | "ok" | "success")
+                }
                 _ => false,
             };
             return if ok {
@@ -472,10 +472,19 @@ mod tests {
         assert!(page.done);
         assert_eq!(page.rows.len(), 2);
         assert_eq!(page.rows[0].scan.domain, "alpha.cn");
-        assert_eq!(page.rows[0].scan.asking_price_currency.as_deref(), Some("CNY"));
-        assert_eq!(page.rows[0].scan.asking_price_amount.as_deref(), Some("150000.00"));
+        assert_eq!(
+            page.rows[0].scan.asking_price_currency.as_deref(),
+            Some("CNY")
+        );
+        assert_eq!(
+            page.rows[0].scan.asking_price_amount.as_deref(),
+            Some("150000.00")
+        );
         assert_eq!(page.rows[0].scan.fixed_price, Some(true));
-        assert_eq!(page.rows[1].scan.asking_price_amount.as_deref(), Some("8800.00"));
+        assert_eq!(
+            page.rows[1].scan.asking_price_amount.as_deref(),
+            Some("8800.00")
+        );
         assert_eq!(page.rows[1].scan.fixed_price, Some(false));
     }
 

@@ -54,6 +54,7 @@ pub struct WorkflowPlanPreviewStep {
     pub migrated_record_count: u64,
     pub unmigrated_record_count: u64,
     pub source_observation_missing: bool,
+    pub unmigrated_record_types: Vec<String>,
     pub unmigrated_record_warning: Option<String>,
 }
 
@@ -353,6 +354,7 @@ fn to_preview_step(s: &ResolvedPlanStep) -> WorkflowPlanPreviewStep {
         migrated_record_count: s.migrated_record_count,
         unmigrated_record_count: s.unmigrated_record_count,
         source_observation_missing: s.source_observation_missing,
+        unmigrated_record_types: s.unmigrated_record_types.clone(),
         unmigrated_record_warning: s.unmigrated_record_warning.clone(),
     }
 }

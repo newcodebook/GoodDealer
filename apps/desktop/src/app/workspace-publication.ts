@@ -4,7 +4,7 @@ import {
   type BatchOperationsReadPort,
   type HistoryReadPort,
   type ManualTasksReadPort,
-  type ConflictCenterViewModel,
+  type ConflictCenterRead,
   type ConflictResolutionChoice,
   type DeviceDirectorySettingsPort,
   type DnsHealthPort,
@@ -32,7 +32,7 @@ import type { AppRouteId } from "./app-route";
 export interface AuthoritativeWorkspacePublication {
   readonly status: LocalBusinessStatus;
   readonly portfolio: AssetLibraryViewModel | null;
-  readonly conflicts: ConflictCenterViewModel | null;
+  readonly conflicts: ConflictCenterRead | null;
   readonly sync: SyncSnapshotViewModel | null;
 }
 
@@ -114,7 +114,7 @@ export async function readAuthoritativeWorkspacePublication(
 }
 
 export async function resolveConflictAndReadWorkspace(
-  current: ConflictCenterViewModel,
+  current: ConflictCenterRead,
   candidateId: string,
   choice: ConflictResolutionChoice,
   ports: AuthoritativeWorkspacePorts,
