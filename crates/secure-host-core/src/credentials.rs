@@ -1686,6 +1686,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "both session secrets run the same validate, redact, rotate and round-trip checks"
+    )]
     fn ename_and_22cn_cookie_secrets_validate_redact_rotate_and_round_trip() {
         let ename = ProviderSecret::Ename {
             manage_cookie: Zeroizing::new("EncryptSaltVar=salt123; sid=abc".to_owned()),

@@ -179,7 +179,7 @@ impl SpaceshipDnsItemWire {
         if canonical_value.len() > MAX_VALUE_BYTES {
             return Err(invalid);
         }
-        let ttl_seconds = self.ttl.map(|ttl| i64::from(ttl));
+        let ttl_seconds = self.ttl.map(i64::from);
         let record_key = priority.map_or_else(
             || format!("{rtype}:{owner_name_ascii}:{canonical_value}"),
             |p| format!("{rtype}:{owner_name_ascii}:{p}:{canonical_value}"),

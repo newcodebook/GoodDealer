@@ -951,6 +951,10 @@ async fn afternic_write_lifecycle_and_validation() {
 }
 
 #[tokio::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one registry routes every platform's capabilities, so its assertions stay together"
+)]
 async fn adapter_registry_routes_all_capabilities_cleanly() {
     let certified = rcgen::generate_simple_self_signed(vec!["127.0.0.1".to_owned()]).unwrap();
     let root = reqwest::Certificate::from_der(certified.cert.der().as_ref()).unwrap();
