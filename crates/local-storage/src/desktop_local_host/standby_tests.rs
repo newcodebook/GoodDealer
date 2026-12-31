@@ -34,6 +34,12 @@ fn active_grant() -> Vec<u8> {
     .unwrap()
 }
 
+/// Signs a Standby grant that takes over from the grant activated last. The Host refuses a grant issued
+/// before the one it replaces, so call this when Cloud would issue it, not while setting the test up.
+fn standby_grant(lease_epoch_floor: u64) -> Vec<u8> {
+    authority::signed_standby_for_host_test(lease_epoch_floor, 2).1
+}
+
 fn library(host: &DesktopLocalHost) -> crate::AssetLibraryReadSnapshot {
     host.read_asset_library(DesktopAssetLibraryReadRequest {
         start_index: 0,
@@ -91,7 +97,7 @@ fn signed_standby_first_login_has_directory_authority_without_an_empty_replica()
 fn signed_demotion_retains_real_assets_but_closes_mutations_and_active_replay() {
     let directory = crate::test_tempdir::tempdir().unwrap();
     let path = directory.path().canonicalize().unwrap().join("GoodDealer");
-    let (verifier, standby) = authority::signed_standby_for_host_test(2, 2);
+    let (verifier, _) = authority::signed_standby_for_host_test(2, 2);
     let host = native_host(&path, &TestRebootstrapKeyStore::default(), verifier);
     let active = active_grant();
     host.activate_authorization_grant(&active).unwrap();
@@ -99,6 +105,7 @@ fn signed_demotion_retains_real_assets_but_closes_mutations_and_active_replay() 
         .unwrap();
     let old_admission = host.begin_native_cloud_run().unwrap();
     let pending_create = create_request(&host, "forbidden.test");
+    let standby = standby_grant(2);
     host.activate_authorization_grant(&standby).unwrap();
     assert_eq!(
         host.business_status().state,
@@ -133,12 +140,13 @@ fn standby_native_floor_survives_close_and_reopen_and_rejects_old_active() {
     let directory = crate::test_tempdir::tempdir().unwrap();
     let path = directory.path().canonicalize().unwrap().join("GoodDealer");
     let store = TestRebootstrapKeyStore::default();
-    let (verifier, standby) = authority::signed_standby_for_host_test(2, 2);
+    let (verifier, _) = authority::signed_standby_for_host_test(2, 2);
     let host = native_host(&path, &store, verifier);
     let active = active_grant();
     host.activate_authorization_grant(&active).unwrap();
     host.create_domain_asset(create_request(&host, "reopened.test"))
         .unwrap();
+    let standby = standby_grant(2);
     host.activate_authorization_grant(&standby).unwrap();
     drop(host);
 
@@ -237,7 +245,7 @@ fn frozen_standby_reports_its_role_after_a_live_demotion_and_after_a_restart() {
     let directory = crate::test_tempdir::tempdir().unwrap();
     let path = directory.path().canonicalize().unwrap().join("GoodDealer");
     let store = TestRebootstrapKeyStore::default();
-    let (verifier, standby) = authority::signed_standby_for_host_test(2, 2);
+    let (verifier, _) = authority::signed_standby_for_host_test(2, 2);
     let host = native_host(&path, &store, verifier);
     host.activate_authorization_grant(&active_grant()).unwrap();
     host.create_domain_asset(create_request(&host, "frozen.test"))
@@ -245,6 +253,7 @@ fn frozen_standby_reports_its_role_after_a_live_demotion_and_after_a_restart() {
     assert_real_transport_status(&host);
 
     // The lane still holds what it observed while this device was Active.
+    let standby = standby_grant(2);
     host.activate_authorization_grant(&standby).unwrap();
     assert_frozen_standby_status(&host);
     drop(host);
@@ -261,11 +270,12 @@ fn standby_status_follows_the_handoff_receipt_and_freezes_again_after_a_forced_t
     let directory = crate::test_tempdir::tempdir().unwrap();
     let path = directory.path().canonicalize().unwrap().join("GoodDealer");
     let store = TestRebootstrapKeyStore::default();
-    let (verifier, standby) = authority::signed_standby_for_host_test(2, 2);
+    let (verifier, _) = authority::signed_standby_for_host_test(2, 2);
     let host = native_host(&path, &store, verifier);
     let active = active_grant();
     host.activate_authorization_grant(&active).unwrap();
     let receipt = persist_handoff(&host, &active);
+    let standby = standby_grant(2);
     host.activate_authorization_grant(&standby).unwrap();
     // The drain was sent, but no receipt proves the handoff yet, so the Inbox stays closed.
     assert_frozen_standby_status(&host);
@@ -280,7 +290,7 @@ fn standby_status_follows_the_handoff_receipt_and_freezes_again_after_a_forced_t
     assert_real_transport_status(&host);
     drop(host);
 
-    let (verifier, forced) = authority::signed_standby_for_host_test(4, 2);
+    let (verifier, _) = authority::signed_standby_for_host_test(4, 2);
     let host = native_host(&path, &store, verifier);
     host.activate_authorization_grant(&standby).unwrap();
     assert_real_transport_status(&host);
@@ -299,7 +309,8 @@ fn standby_status_follows_the_handoff_receipt_and_freezes_again_after_a_forced_t
     )
     .unwrap();
     // The old receipt belongs to epoch 2 and cannot vouch for a replica forced out of epoch 3.
-    host.activate_authorization_grant(&forced).unwrap();
+    host.activate_authorization_grant(&standby_grant(4))
+        .unwrap();
     assert_frozen_standby_status(&host);
 }
 
@@ -307,7 +318,7 @@ fn standby_status_follows_the_handoff_receipt_and_freezes_again_after_a_forced_t
 fn signed_role_transition_keeps_the_final_business_commit_fence() {
     let directory = crate::test_tempdir::tempdir().unwrap();
     let path = directory.path().canonicalize().unwrap().join("GoodDealer");
-    let (verifier, standby) = authority::signed_standby_for_host_test(2, 2);
+    let (verifier, _) = authority::signed_standby_for_host_test(2, 2);
     let host = native_host(&path, &TestRebootstrapKeyStore::default(), verifier);
     host.activate_authorization_grant(&active_grant()).unwrap();
     let request = create_request(&host, "racing.test");
@@ -317,6 +328,7 @@ fn signed_role_transition_keeps_the_final_business_commit_fence() {
         host.create_domain_asset(request).unwrap_err(),
         DesktopLocalHostError::AuthorityRejected
     );
+    let standby = standby_grant(2);
     host.activate_authorization_grant(&standby).unwrap();
     assert!(library(&host).window.rows.is_empty());
     assert_eq!(
@@ -492,7 +504,7 @@ fn normal_handoff_inbox_final_fence_rolls_back_and_later_active_epoch_refreezes_
         Err(DesktopLocalHostError::AuthorityRejected)
     );
     drop(host);
-    let (verifier, forced) = authority::signed_standby_for_host_test(4, 2);
+    let (verifier, _) = authority::signed_standby_for_host_test(4, 2);
     let host = native_host(&path, &store, verifier);
     let (_, active) = authority::tests::long_lived_signed_grant_at_epoch(
         2,
@@ -502,7 +514,8 @@ fn normal_handoff_inbox_final_fence_rolls_back_and_later_active_epoch_refreezes_
     );
     host.activate_authorization_grant(&serde_json::to_vec(&serde_json::json!({"schemaVersion":5,"role":"active", "grant":serde_json::from_slice::<serde_json::Value>(&active).unwrap()})).unwrap()).unwrap();
     assert!(library(&host).window.rows.is_empty());
-    host.activate_authorization_grant(&forced).unwrap();
+    host.activate_authorization_grant(&standby_grant(4))
+        .unwrap();
     let admission = host.begin_native_cloud_read_run().unwrap();
     // Source epoch 2's genuine normal receipt cannot thaw an epoch 3 forced-out replica.
     assert!(
