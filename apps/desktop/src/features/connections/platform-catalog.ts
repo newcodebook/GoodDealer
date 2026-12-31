@@ -75,16 +75,29 @@ const implementedPlatforms: ReadonlySet<LaunchPlatformKind> = new Set([
   "22cn",
 ]);
 
+/**
+ * What the connection window tells the user to grant. Permission names are the provider's own, and a
+ * list holds only what the platform's `secure-host-core` adapter calls need:
+ *
+ * - `godaddy`: replacing nameservers has its own scope; `domains.domain:update` is for domain settings.
+ *   GoDaddy has no read-only DNS scope, so `domains.dns:update` also covers reading records.
+ * - `aliyun`: RAM action names differ from the API operation names. `SaveBatchTaskForModifyingDomainDns`
+ *   is `domain:DnsModification`, and polling that job with `QueryTaskDetailList` is
+ *   `domain:QueryDomainTask`. `alidns:DeleteDomain` is left out on purpose: the adapter implements zone
+ *   deletion, but no workflow plans that step. Add it together with the first one that does.
+ */
 const minimalScopesByPlatform: Readonly<Record<LaunchPlatformKind, readonly string[]>> = {
   spaceship: ["domains:read", "domains:write", "dnsrecords:read", "dnsrecords:write", "sellerhub:read", "sellerhub:write"],
   cloudflare: ["Zone:Read", "Zone:Edit", "DNS:Read", "DNS:Edit", "Registrar Domains:Read"],
   afternic: ["Portfolio API Key", "Portfolio API Secret"],
   porkbun: ["API Key", "Secret API Key", "Domain API Access"],
-  godaddy: ["domains.domain:read", "domains.domain:update", "domains.dns:update"],
+  godaddy: ["domains.domain:read", "domains.dns:update", "domains.nameserver:update"],
   aliyun: [
     "domain:QueryCommonInfo",
-    "domain:ModifyDomainDNS",
+    "domain:DnsModification",
+    "domain:QueryDomainTask",
     "alidns:DescribeDomains",
+    "alidns:DescribeDomainInfo",
     "alidns:DescribeDomainRecords",
     "alidns:AddDomain",
     "alidns:AddDomainRecord",
