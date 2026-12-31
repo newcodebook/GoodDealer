@@ -12,6 +12,7 @@ function status(overrides: Partial<DesktopShellStatus> = {}, sync: Partial<Deskt
   return {
     sync: {
       transport: "reachable",
+      blockedReason: null,
       activity: "idle",
       pendingMutationCount: 3,
       appliedThroughServerRevision: 8241,
@@ -99,6 +100,20 @@ describe("DesktopShell", () => {
   it("reports transport problems instead of a healthy sync label", () => {
     expect(render(status({}, { transport: "offline" }))).toContain("设备断网");
     expect(render(status({}, { transport: "checking" }))).toContain("同步中");
+  });
+
+  it("states a frozen Standby calmly and keeps every other block an alarm", () => {
+    const frozen = render(status({ device: { name: "MacBook Air", role: "standby" } }, { transport: "blocked", blockedReason: "standby" }));
+    expect(frozen).toContain("已停止同步");
+    expect(frozen).toContain("gd-statusdot-i--neutral");
+    for (const claim of ["已同步", "同步中", "降级", "gd-statusdot-i--danger", "gd-statusdot--pulse"]) expect(frozen).not.toContain(claim);
+
+    for (const blockedReason of ["authorization", "security", "recovery_required"] as const) {
+      const blocked = render(status({}, { transport: "blocked", blockedReason }));
+      expect(blocked).toContain("降级");
+      expect(blocked).toContain("gd-statusdot-i--danger");
+      expect(blocked).not.toContain("已停止同步");
+    }
   });
 
   it("renders breadcrumb before the h1 page title in natural Parent / Current order", () => {

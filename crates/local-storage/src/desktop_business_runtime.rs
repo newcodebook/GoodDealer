@@ -215,6 +215,9 @@ pub enum DesktopSyncTransportState {
 }
 
 impl DesktopSyncSnapshotView {
+    /// Applies what the sync lane last observed. A frozen Standby keeps its role as the reason: no
+    /// lane updates its replica, so an observation from another stage, or from before a demotion,
+    /// says nothing about it. A refused session or a security stop still shows.
     pub fn apply_transport(
         &mut self,
         state: DesktopSyncTransportState,
@@ -225,11 +228,12 @@ impl DesktopSyncSnapshotView {
             return;
         }
         let (transport, blocked_reason) = match state {
+            DesktopSyncTransportState::AuthorizationBlocked => ("blocked", Some("authorization")),
+            DesktopSyncTransportState::SecurityBlocked => ("blocked", Some("security")),
+            _ if self.blocked_reason == Some("standby") => return,
             DesktopSyncTransportState::Checking => ("checking", None),
             DesktopSyncTransportState::Reachable => ("reachable", None),
             DesktopSyncTransportState::Offline => ("offline", None),
-            DesktopSyncTransportState::AuthorizationBlocked => ("blocked", Some("authorization")),
-            DesktopSyncTransportState::SecurityBlocked => ("blocked", Some("security")),
         };
         self.transport = transport;
         self.blocked_reason = blocked_reason;

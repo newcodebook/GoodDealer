@@ -282,7 +282,7 @@ fn standby_conflict_and_sync_reads_name_their_role_and_grant_no_resolution() {
         serde_json::json!({"state": "unavailable"})
     );
 
-    // Native replaces the role reason with what the pull lane observed, and the source stays.
+    // This replica has no handoff receipt, so an observation of the lane does not describe it.
     let mut sync = host.read_sync_snapshot().unwrap();
     sync.apply_transport(
         crate::DesktopSyncTransportState::Reachable,
@@ -291,7 +291,7 @@ fn standby_conflict_and_sync_reads_name_their_role_and_grant_no_resolution() {
     );
     let sync = serde_json::to_value(sync).unwrap();
     assert_eq!(sync["source"], "standby_cloud");
-    assert_eq!(sync["transport"], "reachable");
-    assert_eq!(sync["blockedReason"], serde_json::Value::Null);
+    assert_eq!(sync["transport"], "blocked");
+    assert_eq!(sync["blockedReason"], "standby");
     assert_eq!(sync["openConflictCount"], 1);
 }

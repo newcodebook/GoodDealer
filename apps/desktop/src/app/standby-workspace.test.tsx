@@ -100,6 +100,25 @@ describe("a Standby device with a local replica", () => {
     expect(labels).not.toContain(conflictCopy.acceptRemote);
   });
 
+  it.each([["en-US", "Not syncing", "Synced"], ["zh-CN", "已停止同步", "已同步"]] as const)("says a frozen replica no longer syncs in %s", async (locale, frozen, synced) => {
+    const sync = {
+      ...structuredClone(wire["local_sync_status"]) as object,
+      transport: "blocked", blockedReason: "standby", transportObservedAt: null,
+    };
+    invokeMock.mockImplementation(async (command: string) => command === "local_sync_status" ? sync : structuredClone(wire[command]));
+    const presentation = adjudicateDesktopPresentation(false, await readAuthoritativeWorkspacePublication(ports), "authenticated");
+    if (presentation.view !== "workspace") throw new Error(`expected a workspace, got ${presentation.view}`);
+    await act(async () => {
+      root.render(
+        <WorkspaceView locale={locale} presentation={presentation} ports={ports} windowFrame={{ platform: "linux", framed: false }}
+          onPublication={vi.fn()} onRefresh={vi.fn()} onLocaleChange={vi.fn()} onRunOnboarding={vi.fn()} />,
+      );
+    });
+    const telemetry = container.querySelector(".gd-desktop-shell-telemetry-btn");
+    expect(telemetry?.textContent).toBe(frozen);
+    expect(telemetry?.textContent).not.toContain(synced);
+  });
+
   it("refuses the publication when the Host offers a resolution on a Standby read", async () => {
     const read = structuredClone(wire["local_conflict_center_read"]) as { conflicts: { resolutionAdmission: unknown }[] };
     read.conflicts[0]!.resolutionAdmission = {

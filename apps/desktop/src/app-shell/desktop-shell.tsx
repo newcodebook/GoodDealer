@@ -366,10 +366,13 @@ function ShellStatusBar({
   const showSecondary = width >= secondaryWidth;
   const showTertiary = width >= tertiaryWidth;
   const syncing = sync.activity === "syncing" || sync.transport === "checking";
+  // A Standby whose replica is frozen is where it should be, so it is stated without an alarm.
+  const frozenStandby = sync.transport === "blocked" && sync.blockedReason === "standby";
   const syncLabel = sync.transport === "offline"
     ? copy.deviceOffline
-    : sync.transport === "blocked" ? copy.degraded : syncing ? copy.syncing : copy.synced;
-  const syncDot = sync.transport === "offline" ? "warning" : sync.transport === "blocked" ? "danger" : "sync";
+    : frozenStandby ? copy.standbyNotSyncing
+      : sync.transport === "blocked" ? copy.degraded : syncing ? copy.syncing : copy.synced;
+  const syncDot = sync.transport === "offline" ? "warning" : frozenStandby ? "neutral" : sync.transport === "blocked" ? "danger" : "sync";
   const lastSync = formatLastSyncLabel(locale, sync.lastReplicationActivityAt);
 
   const left: ReactNode[] = [

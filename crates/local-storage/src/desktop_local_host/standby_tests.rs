@@ -163,6 +163,146 @@ fn standby_native_floor_survives_close_and_reopen_and_rejects_old_active() {
     assert!(!resumed.begin_native_cloud_read_run().unwrap().is_active());
 }
 
+/// What the status command sends: the durable snapshot with the lane's last observation applied.
+fn sync_status(
+    host: &DesktopLocalHost,
+    observed: crate::DesktopSyncTransportState,
+    syncing: bool,
+) -> (String, Option<String>, String) {
+    let mut snapshot = host.read_sync_snapshot().unwrap();
+    snapshot.apply_transport(observed, syncing, Some(1_790_000_000));
+    let wire = serde_json::to_value(snapshot).unwrap();
+    let text = |key: &str| wire[key].as_str().map(str::to_owned);
+    assert_eq!(
+        wire["transportObservedAt"].is_null(),
+        matches!(text("transport").as_deref(), Some("checking"))
+            || text("blockedReason").as_deref() == Some("standby")
+    );
+    (
+        text("transport").unwrap(),
+        text("blockedReason"),
+        text("activity").unwrap(),
+    )
+}
+
+fn assert_frozen_standby_status(host: &DesktopLocalHost) {
+    use crate::DesktopSyncTransportState::{
+        AuthorizationBlocked, Checking, Offline, Reachable, SecurityBlocked,
+    };
+    let blocked = |reason: &str| {
+        (
+            "blocked".to_owned(),
+            Some(reason.to_owned()),
+            "idle".to_owned(),
+        )
+    };
+    for observed in [Checking, Reachable, Offline] {
+        for syncing in [false, true] {
+            assert_eq!(
+                sync_status(host, observed, syncing),
+                blocked("standby"),
+                "{observed:?}"
+            );
+        }
+    }
+    assert!(host.standby_replica_frozen());
+    // A refused session or a security stop is never hidden behind the role.
+    assert_eq!(
+        sync_status(host, AuthorizationBlocked, false),
+        blocked("authorization")
+    );
+    assert_eq!(
+        sync_status(host, SecurityBlocked, false),
+        blocked("security")
+    );
+}
+
+fn assert_real_transport_status(host: &DesktopLocalHost) {
+    use crate::DesktopSyncTransportState::{Checking, Offline, Reachable};
+    assert!(!host.standby_replica_frozen());
+    for (observed, transport) in [
+        (Checking, "checking"),
+        (Reachable, "reachable"),
+        (Offline, "offline"),
+    ] {
+        assert_eq!(
+            sync_status(host, observed, true),
+            (transport.to_owned(), None, "syncing".to_owned())
+        );
+    }
+}
+
+#[test]
+fn frozen_standby_reports_its_role_after_a_live_demotion_and_after_a_restart() {
+    let directory = crate::test_tempdir::tempdir().unwrap();
+    let path = directory.path().canonicalize().unwrap().join("GoodDealer");
+    let store = TestRebootstrapKeyStore::default();
+    let (verifier, standby) = authority::signed_standby_for_host_test(2, 2);
+    let host = native_host(&path, &store, verifier);
+    host.activate_authorization_grant(&active_grant()).unwrap();
+    host.create_domain_asset(create_request(&host, "frozen.test"))
+        .unwrap();
+    assert_real_transport_status(&host);
+
+    // The lane still holds what it observed while this device was Active.
+    host.activate_authorization_grant(&standby).unwrap();
+    assert_frozen_standby_status(&host);
+    drop(host);
+
+    let (verifier, _) = authority::signed_standby_for_host_test(2, 2);
+    let restarted = native_host(&path, &store, verifier);
+    restarted.activate_authorization_grant(&standby).unwrap();
+    assert_eq!(library(&restarted).window.rows[0].domain, "frozen.test");
+    assert_frozen_standby_status(&restarted);
+}
+
+#[test]
+fn standby_status_follows_the_handoff_receipt_and_freezes_again_after_a_forced_takeover() {
+    let directory = crate::test_tempdir::tempdir().unwrap();
+    let path = directory.path().canonicalize().unwrap().join("GoodDealer");
+    let store = TestRebootstrapKeyStore::default();
+    let (verifier, standby) = authority::signed_standby_for_host_test(2, 2);
+    let host = native_host(&path, &store, verifier);
+    let active = active_grant();
+    host.activate_authorization_grant(&active).unwrap();
+    let receipt = persist_handoff(&host, &active);
+    host.activate_authorization_grant(&standby).unwrap();
+    // The drain was sent, but no receipt proves the handoff yet, so the Inbox stays closed.
+    assert_frozen_standby_status(&host);
+    let admission = host.begin_native_cloud_read_run().unwrap();
+    host.complete_native_device_switch_response(
+        &admission,
+        "normal-switch",
+        &serde_json::to_vec(&receipt).unwrap(),
+    )
+    .unwrap();
+    assert!(host.prepare_native_sync_pull(&admission).is_ok());
+    assert_real_transport_status(&host);
+    drop(host);
+
+    let (verifier, forced) = authority::signed_standby_for_host_test(4, 2);
+    let host = native_host(&path, &store, verifier);
+    host.activate_authorization_grant(&standby).unwrap();
+    assert_real_transport_status(&host);
+    let (_, later) = authority::tests::long_lived_signed_grant_at_epoch(
+        2,
+        &"11".repeat(32),
+        "2099-12-31T23:59:59Z",
+        3,
+    );
+    host.activate_authorization_grant(
+        &serde_json::to_vec(&serde_json::json!({
+            "schemaVersion": 5, "role": "active",
+            "grant": serde_json::from_slice::<serde_json::Value>(&later).unwrap(),
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    // The old receipt belongs to epoch 2 and cannot vouch for a replica forced out of epoch 3.
+    host.activate_authorization_grant(&forced).unwrap();
+    assert_frozen_standby_status(&host);
+}
+
 #[test]
 fn signed_role_transition_keeps_the_final_business_commit_fence() {
     let directory = crate::test_tempdir::tempdir().unwrap();

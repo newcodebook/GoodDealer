@@ -166,6 +166,7 @@ const enUSDictionary = {
     commandShortcut: "⌘K",
     synced: "Synced",
     syncing: "Syncing",
+    standbyNotSyncing: "Not syncing",
     active: "Active",
     standby: "Standby",
     credentialEncryptedLocally: "Credentials encrypted locally",

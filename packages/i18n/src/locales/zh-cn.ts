@@ -117,6 +117,7 @@ const zhCNDictionary = {
     commandShortcut: "⌘K",
     synced: "已同步",
     syncing: "同步中",
+    standbyNotSyncing: "已停止同步",
     active: "主设备",
     standby: "备用只读",
     credentialEncryptedLocally: "凭据本地加密",
