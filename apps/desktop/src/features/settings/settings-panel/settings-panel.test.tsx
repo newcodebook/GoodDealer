@@ -61,7 +61,7 @@ describe("Settings panel", () => {
       <SettingsPanel locale="zh-CN" initialSection="devices" connections={activeConnections} devices={devices} onHandoff={noop} license={null} sync={sync} about={about} />,
     );
     expect(html.match(/>移交执行权</gu)).toHaveLength(1);
-    expect(html).toContain("Epoch 42");
+    expect(html).toContain("执行权编号 42");
     expect(html).not.toContain("Sunset");
   });
 

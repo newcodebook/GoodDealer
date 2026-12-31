@@ -36,6 +36,7 @@ it("confirms a listed Standby target once and reports retained unknown operation
   const native = port(); await render(native);
   await click("Hand off to Laptop · peer");
   expect(button("Confirm handoff").disabled).toBe(true);
+  expect([...element.querySelectorAll("form p")].map((line) => line.textContent)).toContain("This computer first uploads its unsynced changes, then stops acting.");
   const input = element.querySelector<HTMLInputElement>("input")!;
   expect(element.querySelector(`label[for="${input.id}"]`)).not.toBeNull();
   await act(async () => input.click());
