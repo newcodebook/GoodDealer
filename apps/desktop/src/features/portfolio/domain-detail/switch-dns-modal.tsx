@@ -12,6 +12,7 @@ import { getPresentationCopy, type DesktopCopy, type Locale } from "@gooddealer/
 import { Badge, Banner, Button, Checkbox, Dialog, Input, RefreshCwIcon, Select } from "@gooddealer/ui";
 import { useEffect, useState } from "react";
 
+import { skippedRecordsText, workflowBlockedReason, workflowStepInstruction } from "../../operations/workflow-text";
 import "./switch-dns-modal.css";
 
 export interface SwitchDnsModalProps {
@@ -37,16 +38,6 @@ function stepName(stepKind: WorkflowPlanPreviewStep["stepKind"], copy: DomainDet
     case "manual_task": return copy.switchDnsStepManualTask;
     case "dns_zone_reconcile_and_succeed": return copy.switchDnsStepReconcile;
     default: return copy.switchDnsStepOther;
-  }
-}
-
-/** Explains the codes that turn the nameserver step manual; any other reason is already Host text. */
-function blockedReasonText(reason: string, copy: DomainDetailCopy): string {
-  switch (reason) {
-    case "official_api_absent": return copy.switchDnsReasonOfficialApiAbsent;
-    case "missing_registrar_write_scope": return copy.switchDnsReasonMissingWriteScope;
-    case "external_registrar": return copy.switchDnsReasonExternalRegistrar;
-    default: return reason;
   }
 }
 
@@ -157,9 +148,7 @@ export function SwitchDnsModal({
   const totalMigrated = provisionSteps.reduce((sum, step) => sum + step.migratedRecordCount, 0);
   const totalUnmigrated = provisionSteps.reduce((sum, step) => sum + step.unmigratedRecordCount, 0);
   const sourceMissing = provisionSteps.some((step) => step.sourceObservationMissing);
-  const unmigratedWarnings = provisionSteps.flatMap((step) =>
-    step.unmigratedRecordWarning ? [step.unmigratedRecordWarning] : [],
-  );
+  const skippedRecords = provisionSteps.flatMap((step) => skippedRecordsText(locale, step) ?? []);
   const hasCloudflareManualNs =
     preview?.steps.some(
       (step) => step.platform === "cloudflare" && step.blockedReason === "official_api_absent",
@@ -282,7 +271,7 @@ export function SwitchDnsModal({
             </div>
 
             {sourceMissing ? <Banner tone="warning" title={copy.switchDnsSourceMissing} /> : null}
-            {unmigratedWarnings.map((warning) => (
+            {skippedRecords.map((warning) => (
               <Banner key={warning} tone="warning" title={warning} />
             ))}
             {hasCloudflareManualNs ? (
@@ -313,12 +302,12 @@ export function SwitchDnsModal({
                           : copy.switchDnsStepBlocked}
                     </Badge>
                   </div>
-                  {step.manualInstructionSummary ? (
-                    <span className="gd-t-meta">{step.manualInstructionSummary}</span>
-                  ) : null}
-                  {step.blockedReason ? (
-                    <span className="gd-t-meta">{blockedReasonText(step.blockedReason, copy)}</span>
-                  ) : null}
+                  {step.manualInstructionSummary === null ? null : (
+                    <span className="gd-t-meta">{workflowStepInstruction(locale, step)}</span>
+                  )}
+                  {step.blockedReason === null ? null : (
+                    <span className="gd-t-meta">{workflowBlockedReason(locale, step)}</span>
+                  )}
                 </div>
               ))}
             </div>

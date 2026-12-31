@@ -7,7 +7,7 @@ import { DesktopShell, type DesktopShellStatus, type ShellNavigationSection, typ
 import { AssetLibrary, DomainDetail, ListingRepriceDialog, SwitchDnsModal, type AssetLibraryPresentation, type DomainDetailPresentation, type DomainDetailSections, type DomainHistoryEntry, type RepriceScope } from "../features/portfolio";
 import { DnsVerification } from "../features/dns";
 import { SalesDesk } from "../features/marketplace";
-import { BatchList, listingActionPrefill, WorkflowProgressDrawer, WorkflowWorkbench, type ListingActionPrefill } from "../features/operations/batch-operations";
+import { BatchList, listingActionPrefill, workflowPlanTitle, WorkflowProgressDrawer, WorkflowWorkbench, type ListingActionPrefill } from "../features/operations/batch-operations";
 import { ManualTaskInbox } from "../features/operations/manual-tasks";
 import { OperationHistory } from "../features/operations/operation-history";
 import { RenewalDesk, type RenewalListView } from "../features/registration";
@@ -695,7 +695,9 @@ function BatchRoute({ locale, ports, readGeneration, revision, onStale, readOnly
   const copy = getPresentationCopy(locale, "batchOperation");
   const { state, retry } = useHostRouteRead(
     ports.batches, (port, request) => port.loadBatchOperations(request), readGeneration, onStale,
-    projectBatchOperationList, { windowSize: hostWindowSize },
+    (windows) => projectBatchOperationList(windows, (row) => workflowPlanTitle(locale, { ...row, domainCount: row.targetCount })),
+    // Titles are named in the current language while projecting, so a language change reads again.
+    { windowSize: hostWindowSize, restartKey: locale },
   );
   const initialIntentKind = batchSeed?.intent === "create"
     ? ("publish_listings" as const)

@@ -58,7 +58,8 @@ function planSteps(cloudflareOfficialAbsent: boolean): PlanStep[] {
     migratedRecordCount: 12,
     unmigratedRecordCount: 2,
     sourceObservationMissing: false,
-    unmigratedRecordWarning: "2 source record(s) (MX) will not be migrated automatically",
+    unmigratedRecordTypes: ["MX"],
+    unmigratedRecordWarning: "2 source record(s) (MX) will not be migrated automatically and must be reconfigured after NS cutover.",
   } as const;
   const nameservers = {
     oldNameservers: ["ns1.old.com"],
@@ -103,10 +104,11 @@ function planSteps(cloudflareOfficialAbsent: boolean): PlanStep[] {
       stepKind: cloudflareOfficialAbsent ? "manual_task" : "registrar_nameserver_update",
       mode: cloudflareOfficialAbsent ? "manual_fallback" : "automatic",
       blockedReason: cloudflareOfficialAbsent ? "official_api_absent" : null,
-      manualInstructionSummary: cloudflareOfficialAbsent ? "Update NS in Cloudflare Registrar dashboard" : null,
+      manualInstructionSummary: cloudflareOfficialAbsent ? "cloudflare Registrar does not expose an official API for changing authoritative nameservers; update NS in the cloudflare portal or support channel for cloudflare and recheck." : null,
       migratedRecordCount: 0,
       unmigratedRecordCount: 0,
       sourceObservationMissing: false,
+      unmigratedRecordTypes: [],
       unmigratedRecordWarning: null,
     },
     {
@@ -246,7 +248,7 @@ describe("SwitchDnsModal", () => {
 
     expect(text).toContain("12 records will be migrated · 2 records skipped");
     expect(text).not.toContain("36 records");
-    expect(text.split("2 source record(s) (MX)")).toHaveLength(2);
+    expect(text.split("Source records left behind: 2 (MX)")).toHaveLength(2);
   });
 
   it("names every step and manual reason in English and Simplified Chinese", async () => {
@@ -267,8 +269,13 @@ describe("SwitchDnsModal", () => {
       "3. Cloudflare · 手动更新 Nameserver",
       "4. Cloudflare · 确认委派并完成切换",
     ]);
-    expect(chinese).toContain("注册商没有修改 Nameserver 的官方 API");
+    expect(chinese).toContain("Cloudflare 没有修改 Nameserver 的官方 API");
+    expect(chinese).toContain("请在 Cloudflare 将 aie.cc 的 Nameserver 改为新 Zone 的 Nameserver");
+    expect(chinese).toContain("未迁移的源记录：2 条（MX）");
 
-    for (const text of [english, chinese]) expect(text).not.toMatch(/[a-z]+_[a-z]+/u);
+    for (const text of [english, chinese]) {
+      expect(text).not.toMatch(/[a-z]+_[a-z]+/u);
+      expect(text).not.toMatch(/source record\(s\)|does not expose an official API/u);
+    }
   });
 });

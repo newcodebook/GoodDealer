@@ -156,6 +156,8 @@ export const workflowPlanPreviewStepSchema = z
     migratedRecordCount: safeUnsignedInteger,
     unmigratedRecordCount: safeUnsignedInteger,
     sourceObservationMissing: z.boolean(),
+    /** Distinct types of the skipped records; `TXT_VERIFICATION` is an ownership TXT record. */
+    unmigratedRecordTypes: z.array(safeText(512)).max(64).readonly(),
     unmigratedRecordWarning: safeText(500).nullable(),
   })
   .strict();
@@ -181,6 +183,10 @@ export const workflowPlanPreviewSchema = z
       ctx.addIssue({ code: "custom", path: ["steps"], message: "stepId values must be unique" });
     }
     for (const [idx, step] of preview.steps.entries()) {
+      const { unmigratedRecordCount: skipped, unmigratedRecordTypes: types } = step;
+      if ((skipped === 0) !== (types.length === 0) || types.length > skipped || new Set(types).size !== types.length) {
+        ctx.addIssue({ code: "custom", path: ["steps", idx, "unmigratedRecordTypes"], message: "skipped records and their distinct types must agree" });
+      }
       if (step.dependsOnStepId !== null && (step.dependsOnStepId === step.stepId || !ids.has(step.dependsOnStepId))) {
         ctx.addIssue({
           code: "custom",

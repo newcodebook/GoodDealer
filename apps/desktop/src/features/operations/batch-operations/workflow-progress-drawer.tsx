@@ -9,6 +9,7 @@ import { getPresentationCopy, type Locale } from "@gooddealer/i18n";
 import { Badge, Banner, Button, Panel, RefreshCwIcon, Tag } from "@gooddealer/ui";
 import { useCallback, useEffect, useState } from "react";
 
+import { manualTaskInstruction, workflowDomainCount, workflowPlanTitle } from "../workflow-text";
 import "./workflow-progress-drawer.css";
 
 export interface WorkflowProgressDrawerProps {
@@ -146,7 +147,7 @@ export function WorkflowProgressDrawer({
             >
               <div className="wf-drawer-head">
                 <div className="wf-drawer-title">
-                  <strong>{plan.title}</strong>
+                  <strong>{workflowPlanTitle(locale, { ...plan, domainCount: workflowDomainCount(plan.steps) })}</strong>
                   <Tag>{launchPlatformNames[plan.primaryPlatform]}</Tag>
                   <Badge
                     tone={plan.workflowRiskLevel === "high" ? "danger" : "neutral"}
@@ -222,7 +223,7 @@ export function WorkflowProgressDrawer({
                     </Button>
                   ) : null}
                 </div>
-                <p className="gd-t-body-2">{task.instructionSummary}</p>
+                <p className="gd-t-body-2">{manualTaskInstruction(locale, task)}</p>
                 {task.verificationRecord ? (
                   <div className="wf-drawer-record">
                     TXT {task.verificationRecord.name} = {task.verificationRecord.value}

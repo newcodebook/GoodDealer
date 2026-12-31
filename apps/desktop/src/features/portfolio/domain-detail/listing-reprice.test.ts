@@ -69,6 +69,7 @@ function samplePreview(): WorkflowPlanPreview {
         migratedRecordCount: 0,
         unmigratedRecordCount: 0,
         sourceObservationMissing: false,
+        unmigratedRecordTypes: [],
         unmigratedRecordWarning: null,
       },
       {
@@ -91,6 +92,7 @@ function samplePreview(): WorkflowPlanPreview {
         migratedRecordCount: 0,
         unmigratedRecordCount: 0,
         sourceObservationMissing: false,
+        unmigratedRecordTypes: [],
         unmigratedRecordWarning: null,
       },
     ],

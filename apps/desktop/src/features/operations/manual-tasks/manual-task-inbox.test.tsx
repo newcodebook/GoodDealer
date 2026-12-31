@@ -116,6 +116,13 @@ describe("Manual task inbox", () => {
     expect(activeHtml).toContain("alice.ns.cloudflare.com, bob.ns.cloudflare.com");
     expect(activeHtml).toContain("_verify = token-123");
     expect(activeHtml).toContain("重新检查");
+    expect(activeHtml).toContain("请在 aie.cc 的注册商处将 Nameserver 改为新 Zone 的 Nameserver");
+    expect(activeHtml).not.toContain("Update registrar nameservers to Cloudflare");
+    const englishHtml = renderToStaticMarkup(
+      <ManualTaskInbox locale="en-US" view={projected} openWorkflowTasks={workflowTasks} onRecheckWorkflowTask={onRecheck} />,
+    );
+    expect(englishHtml).toContain("At the registrar of aie.cc, change its nameservers");
+    expect(englishHtml).not.toContain("Update registrar nameservers to Cloudflare");
 
     const standbyHtml = renderToStaticMarkup(
       <ManualTaskInbox locale="zh-CN" view={view("awaiting_user", true)} openWorkflowTasks={workflowTasks} onRecheckWorkflowTask={onRecheck} />,

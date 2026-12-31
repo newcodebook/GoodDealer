@@ -57,7 +57,7 @@ describe("WorkflowProgressDrawer", () => {
             planPhase: "executing" as const,
             operationPhase: "running" as const,
             highRiskAcknowledged: true,
-            title: "Switch DNS to Cloudflare",
+            title: "switch_dns_provider (1 domains)",
             expiresAt: NOW,
             createdAt: NOW,
             approvedAt: NOW,
@@ -101,7 +101,7 @@ describe("WorkflowProgressDrawer", () => {
             connectionId: null,
             taskKind: "nameserver_switch" as const,
             status: "open" as const,
-            instructionSummary: "Update nameservers at Cloudflare dashboard.",
+            instructionSummary: "Domain aie.cc uses an external registrar; point its nameservers to the cloudflare nameservers provisioned in Step 1, then recheck.",
             targetNameservers: ["ada.ns.cloudflare.com", "bob.ns.cloudflare.com"],
             verificationRecord: { name: "_verify.aie.cc", value: "tok-123" },
             createdAt: NOW,
@@ -127,7 +127,9 @@ describe("WorkflowProgressDrawer", () => {
     });
     await settle();
 
-    expect(container.textContent).toContain("Switch DNS to Cloudflare");
+    expect(container.textContent).toContain("Switch DNS provider · 1 domain");
+    expect(container.textContent).toContain("At the registrar of aie.cc, change its nameservers");
+    expect(container.textContent).not.toMatch(/switch_dns_provider|uses an external registrar/u);
     expect(container.textContent).toContain("_verify.aie.cc = tok-123");
     expect(container.textContent).toContain("ada.ns.cloudflare.com, bob.ns.cloudflare.com");
 
@@ -150,5 +152,13 @@ describe("WorkflowProgressDrawer", () => {
     await settle();
     expect(workflows.cancelPlan).toHaveBeenCalledWith(PLAN_ID);
     expect(onChanged).toHaveBeenCalled();
+
+    await act(async () => {
+      root.render(<WorkflowProgressDrawer locale="zh-CN" writable workflows={workflows} activePlanId={PLAN_ID} onChanged={onChanged} />);
+    });
+    await settle();
+    expect(container.textContent).toContain("批量切换 DNS 服务商 · 1 个域名");
+    expect(container.textContent).toContain("请在 aie.cc 的注册商处将 Nameserver 改为新 Zone 的 Nameserver");
+    expect(container.textContent).not.toMatch(/switch_dns_provider|uses an external registrar/u);
   });
 });

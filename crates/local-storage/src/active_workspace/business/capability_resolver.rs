@@ -595,6 +595,9 @@ pub(crate) struct ResolvedPlanStep {
     pub migrated_record_count: u64,
     pub unmigrated_record_count: u64,
     pub source_observation_missing: bool,
+    /// Distinct types behind `unmigrated_record_count`. Shown on the preview only: it is neither
+    /// stored nor part of the plan hash.
+    pub unmigrated_record_types: Vec<String>,
     pub unmigrated_record_warning: Option<String>,
 }
 
@@ -1139,6 +1142,7 @@ fn resolve_marketplace_intent(
                 migrated_record_count: 0,
                 unmigrated_record_count: 0,
                 source_observation_missing: false,
+                unmigrated_record_types: Vec::new(),
                 unmigrated_record_warning: None,
             });
 
@@ -1185,6 +1189,7 @@ fn resolve_marketplace_intent(
 
 #[expect(
     clippy::too_many_arguments,
+    clippy::too_many_lines,
     reason = "attaches polymorphic DNS verification TXT child or manual fallback dynamically"
 )]
 fn append_dynamic_verification_step(
@@ -1267,6 +1272,7 @@ fn append_dynamic_verification_step(
                 migrated_record_count: 0,
                 unmigrated_record_count: 0,
                 source_observation_missing: false,
+                unmigrated_record_types: Vec::new(),
                 unmigrated_record_warning: None,
             });
             return Ok(());
@@ -1392,6 +1398,7 @@ fn build_manual_verification_step(
         migrated_record_count: 0,
         unmigrated_record_count: 0,
         source_observation_missing: false,
+        unmigrated_record_types: Vec::new(),
         unmigrated_record_warning: None,
     })
 }
@@ -1471,6 +1478,7 @@ fn resolve_ownership_review_intent(
                 migrated_record_count: 0,
                 unmigrated_record_count: 0,
                 source_observation_missing: false,
+                unmigrated_record_types: Vec::new(),
                 unmigrated_record_warning: None,
             });
         }
@@ -1492,7 +1500,29 @@ struct SourceRecordMigrationPlan {
     migratable_records: Vec<Value>,
     unmigrated_record_count: u64,
     source_observation_missing: bool,
+    unmigrated_record_types: Vec<String>,
     warning: Option<String>,
+}
+
+/// Names an ownership TXT record among the skipped types. It is never imported, so it is told apart
+/// from an ordinary `TXT` record, which is.
+const VERIFICATION_TXT_TYPE: &str = "TXT_VERIFICATION";
+
+fn skipped_records_warning(count: u64, record_types: &[String]) -> Option<String> {
+    if count == 0 {
+        return None;
+    }
+    let names: Vec<&str> = record_types
+        .iter()
+        .map(|kind| match kind.as_str() {
+            VERIFICATION_TXT_TYPE => "TXT (verification)",
+            other => other,
+        })
+        .collect();
+    Some(format!(
+        "{count} source record(s) ({}) will not be migrated automatically and must be reconfigured after NS cutover.",
+        names.join(", ")
+    ))
 }
 
 fn inspect_source_records_for_migration(
@@ -1516,6 +1546,7 @@ fn inspect_source_records_for_migration(
             migratable_records: Vec::new(),
             unmigrated_record_count: 0,
             source_observation_missing: true,
+            unmigrated_record_types: Vec::new(),
             warning,
         });
     };
@@ -1565,7 +1596,7 @@ fn inspect_source_records_for_migration(
             let val_hash = hex_digest(&Sha256::digest(value.as_bytes()));
             if verification_hashes.contains(&val_hash) {
                 unmigrated_count += 1;
-                unmigrated_types.insert("TXT (verification)".to_owned());
+                unmigrated_types.insert(VERIFICATION_TXT_TYPE.to_owned());
                 continue;
             }
         }
@@ -1589,20 +1620,13 @@ fn inspect_source_records_for_migration(
         }
     }
 
-    let warning = if unmigrated_count > 0 {
-        let types: Vec<String> = unmigrated_types.into_iter().collect();
-        Some(format!(
-            "{unmigrated_count} source record(s) ({}) will not be migrated automatically and must be reconfigured after NS cutover.",
-            types.join(", ")
-        ))
-    } else {
-        None
-    };
-
+    let unmigrated_types: Vec<String> = unmigrated_types.into_iter().collect();
+    let warning = skipped_records_warning(unmigrated_count, &unmigrated_types);
     Ok(SourceRecordMigrationPlan {
         migratable_records: migratable,
         unmigrated_record_count: unmigrated_count,
         source_observation_missing: false,
+        unmigrated_record_types: unmigrated_types,
         warning,
     })
 }
@@ -1749,6 +1773,7 @@ fn resolve_dns_switch_intent(
             migrated_record_count: migrated_count,
             unmigrated_record_count: migration.unmigrated_record_count,
             source_observation_missing: migration.source_observation_missing,
+            unmigrated_record_types: migration.unmigrated_record_types.clone(),
             unmigrated_record_warning: migration.warning.clone(),
         });
 
@@ -1800,6 +1825,7 @@ fn resolve_dns_switch_intent(
                 migrated_record_count: migrated_count,
                 unmigrated_record_count: migration.unmigrated_record_count,
                 source_observation_missing: migration.source_observation_missing,
+                unmigrated_record_types: migration.unmigrated_record_types.clone(),
                 unmigrated_record_warning: migration.warning.clone(),
             });
             last_auto_step_id.clone_from(&import_step_id);
@@ -1867,6 +1893,7 @@ fn resolve_dns_switch_intent(
                     migrated_record_count: 0,
                     unmigrated_record_count: 0,
                     source_observation_missing: false,
+                    unmigrated_record_types: Vec::new(),
                     unmigrated_record_warning: None,
                 });
                 prev_step_id = s2_step_id;
@@ -1930,6 +1957,7 @@ fn resolve_dns_switch_intent(
                     migrated_record_count: 0,
                     unmigrated_record_count: 0,
                     source_observation_missing: false,
+                    unmigrated_record_types: Vec::new(),
                     unmigrated_record_warning: None,
                 });
                 prev_step_id = s2_step_id;
@@ -1987,6 +2015,7 @@ fn resolve_dns_switch_intent(
                 migrated_record_count: 0,
                 unmigrated_record_count: 0,
                 source_observation_missing: false,
+                unmigrated_record_types: Vec::new(),
                 unmigrated_record_warning: None,
             });
             prev_step_id = s2_step_id;
@@ -2032,6 +2061,7 @@ fn resolve_dns_switch_intent(
             migrated_record_count: migrated_count,
             unmigrated_record_count: migration.unmigrated_record_count,
             source_observation_missing: migration.source_observation_missing,
+            unmigrated_record_types: migration.unmigrated_record_types,
             unmigrated_record_warning: migration.warning,
         });
     }
@@ -2426,6 +2456,13 @@ mod tests {
                 .as_deref()
                 .is_some_and(|w| w.contains("MX"))
         );
+        // The types are typed facts of the domain, repeated with its totals.
+        let record_types: Vec<_> = plan
+            .steps
+            .iter()
+            .map(|step| step.unmigrated_record_types.join(","))
+            .collect();
+        assert_eq!(record_types, ["MX", "MX", "", "MX"]);
         assert_eq!(plan.steps[1].step_kind, "dns_record_import");
         assert_eq!(plan.steps[2].step_kind, "registrar_nameserver_update");
         assert_eq!(plan.steps[2].platform, "porkbun");
@@ -2438,6 +2475,46 @@ mod tests {
             .map(|step| (step.migrated_record_count, step.unmigrated_record_count))
             .collect();
         assert_eq!(record_counts, [(1, 1), (1, 1), (0, 0), (1, 1)]);
+    }
+
+    /// A Renderer names the skipped types itself, so the ownership TXT record has its own token.
+    #[test]
+    fn skipped_ownership_txt_is_told_apart_from_other_skipped_types() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE dns_verification_txt_digests (workspace_id, entity_id, value_sha256);
+             CREATE TABLE dns_record_observations (
+                 workspace_id, zone_observation_id, record_key, record_type, owner_name_ascii,
+                 ttl_seconds, priority, canonical_value, proxied);
+             INSERT INTO dns_record_observations VALUES
+                 ('w', 'z', '1', 'TXT', 'aie.cc', 300, NULL, 'token', NULL),
+                 ('w', 'z', '2', 'TXT', 'aie.cc', 300, NULL, 'v=spf1 -all', NULL),
+                 ('w', 'z', '3', 'MX', 'aie.cc', 300, 10, 'mail.aie.cc', NULL),
+                 ('w', 'z', '4', 'NS', 'aie.cc', 300, NULL, 'ns1.old.com', NULL);",
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO dns_verification_txt_digests VALUES ('w', 'aie.cc', ?1)",
+            params![hex_digest(&Sha256::digest(b"token"))],
+        )
+        .unwrap();
+        let zone = BoundZoneInfo {
+            connection_id: "c".to_owned(),
+            platform: "porkbun".to_owned(),
+            zone_observation_id: Some("z".to_owned()),
+            nameservers: Vec::new(),
+        };
+
+        let plan =
+            inspect_source_records_for_migration(&conn, "w", "aie.cc", Some(&zone), true).unwrap();
+        assert_eq!(plan.migratable_records.len(), 1);
+        assert_eq!(plan.unmigrated_record_count, 2);
+        assert_eq!(plan.unmigrated_record_types, ["MX", "TXT_VERIFICATION"]);
+
+        let missing =
+            inspect_source_records_for_migration(&conn, "w", "aie.cc", None, true).unwrap();
+        assert!(missing.source_observation_missing);
+        assert!(missing.unmigrated_record_types.is_empty());
     }
 
     #[test]

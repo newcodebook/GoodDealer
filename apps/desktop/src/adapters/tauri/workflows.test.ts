@@ -75,6 +75,7 @@ describe("Desktop Tauri V2 workflows adapter", () => {
             migratedRecordCount: 0,
             unmigratedRecordCount: 0,
             sourceObservationMissing: false,
+            unmigratedRecordTypes: [],
             unmigratedRecordWarning: null,
           },
         ],

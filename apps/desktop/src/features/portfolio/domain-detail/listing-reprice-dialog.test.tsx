@@ -70,6 +70,7 @@ function preview(): WorkflowPlanPreview {
         migratedRecordCount: 0,
         unmigratedRecordCount: 0,
         sourceObservationMissing: false,
+        unmigratedRecordTypes: [],
         unmigratedRecordWarning: null,
       },
     ],
