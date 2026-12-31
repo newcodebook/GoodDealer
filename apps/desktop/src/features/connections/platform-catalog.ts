@@ -81,6 +81,8 @@ const implementedPlatforms: ReadonlySet<LaunchPlatformKind> = new Set([
  *
  * - `godaddy`: replacing nameservers has its own scope; `domains.domain:update` is for domain settings.
  *   GoDaddy has no read-only DNS scope, so `domains.dns:update` also covers reading records.
+ * - `porkbun`: `dns/create` needs `dns` and `domain/updateNs` needs `domains`; the Read-only preset has
+ *   neither. The "Manage, but no purchases" preset is wider than the adapter needs.
  * - `aliyun`: RAM action names differ from the API operation names. `SaveBatchTaskForModifyingDomainDns`
  *   is `domain:DnsModification`, and polling that job with `QueryTaskDetailList` is
  *   `domain:QueryDomainTask`. `alidns:DeleteDomain` is left out on purpose: the adapter implements zone
@@ -90,7 +92,7 @@ const minimalScopesByPlatform: Readonly<Record<LaunchPlatformKind, readonly stri
   spaceship: ["domains:read", "domains:write", "dnsrecords:read", "dnsrecords:write", "sellerhub:read", "sellerhub:write"],
   cloudflare: ["Zone:Read", "Zone:Edit", "DNS:Read", "DNS:Edit", "Registrar Domains:Read"],
   afternic: ["Portfolio API Key", "Portfolio API Secret"],
-  porkbun: ["API Key", "Secret API Key", "Domain API Access"],
+  porkbun: ["read", "dns", "domains"],
   godaddy: ["domains.domain:read", "domains.dns:update", "domains.nameserver:update"],
   aliyun: [
     "domain:QueryCommonInfo",
